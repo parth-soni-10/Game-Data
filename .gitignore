@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+config.json
+sessions.json
+active_sessions.json
+logs/
+*.log
+.tmp-selftest/

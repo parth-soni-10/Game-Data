@@ -1,0 +1,22 @@
+{
+  "github": {
+    "username": "your-github-username",
+    "repo": "your-private-repo",
+    "branch": "main",
+    "path": "sessions.json",
+    "token": "github_pat_xxxxxxxxxxxxxxxxxxxx",
+    "api_url": "https://api.github.com"
+  },
+  "sync_mode": "cloud",
+  "cloud": {
+    "api_url": "https://game-hours.pages.dev",
+    "token": "the-value-you-set-as-SYNC_TOKEN-on-the-pages-project"
+  },
+  "dashboard_url": "https://game-hours.pages.dev/",
+  "notifications": true,
+  "poll_seconds": 5,
+  "grace_seconds": 60,
+  "detect_steam": true,
+  "game_folders": ["E:\\ELDEN RING"],
+  "steam_ignored": []
+}
