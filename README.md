@@ -110,3 +110,15 @@ the data folder. It does not start the tray or tracker.
 ```powershell
 cargo test
 ```
+
+## Releases
+
+Pushes to `main` run `.github/workflows/release.yml`, which tests and builds the
+Windows release, then publishes a GitHub Release with:
+
+- `gamehours-windows-x64.exe`
+- `gamehours-windows-x64.zip`
+- `gamehours-windows-x64.sha256`
+
+The release tag is based on the `Cargo.toml` version and the workflow run
+number, so every update to `main` gets its own downloadable release.
