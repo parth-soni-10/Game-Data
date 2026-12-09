@@ -77,6 +77,7 @@ class DetectionEngine:
         on_start: Callable[[ActiveSession], None] | None = None,
         on_finish: Callable[[dict], None] | None = None,
         steam_provider: Callable[[], list[SteamGame]] | None = None,
+        auto_provider: Callable[[], list] | None = None,
     ) -> None:
         self.games_provider = games_provider
         self.state_path = state_path
@@ -85,6 +86,11 @@ class DetectionEngine:
         self.grace_seconds = grace_seconds
         self.on_start = on_start
         self.on_finish = on_finish
+        # Universal detection: any process that looks like a game (Steam, Epic,
+        # GOG, a repack, a crack, an emulator) also gets a session. Its provider
+        # is polled every tick and keeps recently-seen games around so the grace
+        # window can merge a crash + relaunch into one session.
+        self.auto_provider = auto_provider
         # Installed Steam games, rescanned every few minutes (libraries rarely
         # change, and the scan touches every appmanifest on every drive).
         self.steam_provider = steam_provider
@@ -145,13 +151,17 @@ class DetectionEngine:
         # games.json first: an explicit entry always wins over Steam detection.
         manual = {key.lower(): display for key, display in (self.games_provider() or {}).items()}
         steam_games = self._steam_games()
+        auto_games = self._auto_games()
         known: dict[str, str] = dict(manual)
         for game in steam_games:
+            known.setdefault(game.key, game.name)
+        for game in auto_games:
             known.setdefault(game.key, game.name)
 
         running: set[str] = {exe for exe in manual if exe in snapshot}
         manual_running = set(running)
         lowered_paths = [path.lower() for path in paths]
+        steam_prefixes: list[str] = []
         for game in steam_games:
             inside = [path for path in lowered_paths if path.startswith(game.prefix)]
             if not inside:
@@ -160,6 +170,30 @@ class DetectionEngine:
             # do not open a second session for the same game.
             if all(Path(path).name in manual_running for path in inside):
                 continue
+            running.add(game.key)
+            steam_prefixes.append(game.prefix)
+
+        # Universal detection. Skip a candidate when a manual entry or a Steam
+        # game already covers it, and skip two candidates with the same name, so
+        # one launch never becomes two sessions.
+        running_names = {manual[key].casefold() for key in manual_running}
+        running_names.update(known[key].casefold() for key in running)
+        auto_names: set[str] = set()
+        for game in auto_games:
+            try:
+                game_path = str(game.exe_path).lower()
+                game_name = str(game.name)
+            except Exception:
+                continue
+            if game_path not in lowered_paths:
+                continue
+            if Path(game_path).name in manual_running:
+                continue
+            if any(game_path.startswith(prefix) for prefix in steam_prefixes):
+                continue
+            if game_name.casefold() in running_names or game_name.casefold() in auto_names:
+                continue
+            auto_names.add(game_name.casefold())
             running.add(game.key)
 
         started: list[ActiveSession] = []
@@ -216,6 +250,16 @@ class DetectionEngine:
                     self.log.exception("Steam library scan failed; keeping the previous list")
                 self._steam_loaded_at = now
             return list(self._steam_cache)
+
+    def _auto_games(self) -> list:
+        """Every candidate game from the universal heuristic scanner."""
+        if self.auto_provider is None:
+            return []
+        try:
+            return list(self.auto_provider() or [])
+        except Exception:
+            self.log.exception("universal game scan failed; continuing with known games")
+            return []
 
     def _finish(self, session: ActiveSession) -> None:
         end = max(session.last_seen, session.start)

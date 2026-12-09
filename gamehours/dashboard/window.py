@@ -210,6 +210,23 @@ class DashboardWindow(QMainWindow):
         header.addWidget(following)
         outer.addLayout(header)
 
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+        shelf_button = QPushButton("Game shelf")
+        shelf_button.setToolTip("Statuses, ratings, reviews, backlog and wishlist")
+        shelf_button.clicked.connect(self.controller.tray_open_library)
+        log_button = QPushButton("Log a session")
+        log_button.setToolTip("Add a console game or a session the tracker missed")
+        log_button.clicked.connect(self.controller.tray_log_session)
+        year_button = QPushButton("Year in review")
+        year_button.setToolTip("Your Spotify-style yearly recap")
+        year_button.clicked.connect(self._open_year_recap)
+        tools.addWidget(shelf_button)
+        tools.addWidget(log_button)
+        tools.addWidget(year_button)
+        tools.addStretch(1)
+        outer.addLayout(tools)
+
         # Stat cards -----------------------------------------------------------
         cards = QHBoxLayout()
         cards.setSpacing(12)
@@ -420,6 +437,11 @@ class DashboardWindow(QMainWindow):
             self.controller.delete_session(record["id"])
 
     # ------------------------------------------------------------------ window
+    def _open_year_recap(self) -> None:
+        from .library_dialogs import WrappedDialog
+
+        WrappedDialog(self.controller, self, mode="year").exec()
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.reload()

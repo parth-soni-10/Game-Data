@@ -1,0 +1,110 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![allow(dead_code)]
+
+mod aggregate;
+mod autostart;
+mod cards;
+mod config;
+mod detector;
+mod dialogs;
+mod format;
+mod gamedetect;
+mod library;
+mod notify;
+mod procs;
+mod shared;
+mod steam;
+mod steamstore;
+mod store;
+mod stores;
+mod sync;
+mod timeutil;
+mod tray;
+mod ui;
+mod ui_images;
+mod ui_theme;
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use log::{info, LevelFilter};
+use simplelog::{Config as LogConfig, WriteLogger};
+
+use crate::config::{AppPaths, Config, GameList};
+use crate::library::LibraryStore;
+use crate::store::SessionStore;
+
+fn main() {
+    let probe = std::env::args().any(|arg| arg == "--probe");
+    let paths = AppPaths::default();
+    if let Err(err) = fs::create_dir_all(&paths.root) {
+        eprintln!("could not create {}: {err}", paths.root.display());
+        return;
+    }
+    setup_logging(&paths);
+    info!("GameHours {} starting (root={})", env!("CARGO_PKG_VERSION"), paths.root.display());
+    let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));
+    let games = GameList::load(paths.games_file());
+    let sessions = SessionStore::load(paths.sessions_file());
+    let library = LibraryStore::load(paths.library_file());
+
+    if probe {
+        let report = shared::probe(&paths, &config, &games, &sessions, &library);
+        let _ = fs::write(paths.root.join("probe.txt"), report + "\n");
+        return;
+    }
+
+    let shared = shared::Shared::new(paths, config, games, sessions, library);
+    let tracker = shared.spawn_tracker();
+    let app_shared = shared.clone();
+    let start_minimized = shared.config().start_minimized;
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_inner_size([1320.0, 900.0])
+            .with_min_inner_size([1100.0, 720.0])
+            .with_title("Game Hours")
+            .with_visible(!start_minimized),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "Game Hours",
+        options,
+        Box::new(move |cc| {
+            let tray = tray::create(&app_shared, cc.egui_ctx.clone());
+            if tray.is_some() {
+                log::info!("tray icon created");
+            } else {
+                log::warn!("tray icon could not be created; dashboard still works");
+            }
+            if app_shared.config().start_minimized {
+                crate::notify::notify(
+                    "Game Hours",
+                    "Running in the tray — double-click the icon to open the dashboard.",
+                );
+            }
+            log::info!("window app created");
+            Ok(Box::new(ui::GameHoursApp::new(cc, app_shared.clone(), tray)))
+        }),
+    );
+    shared.stop.store(true, Ordering::SeqCst);
+    let _ = shared.sync.flush(Duration::from_secs(4));
+    let _ = tracker.join();
+    if let Err(err) = result {
+        log::error!("eframe failed: {err}");
+        eprintln!("Game Hours window failed: {err}");
+    }
+}
+
+fn setup_logging(paths: &AppPaths) {
+    let log_path = paths.log_file();
+    if let Some(parent) = log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(file) = fs::File::create(&log_path) {
+        let _ = WriteLogger::init(LevelFilter::Info, LogConfig::default(), file);
+    }
+}
+
+fn _unused_path(_path: &Path) {}

@@ -61,8 +61,15 @@ QPushButton:checked {{
     color: {TEXT};
 }}
 QPushButton#nav {{ padding: 4px 10px; font-size: 15px; }}
+QPushButton#accent {{
+    background: {ACCENT_STRONG};
+    border-color: {ACCENT};
+    color: #ffffff;
+    font-weight: 600;
+}}
+QPushButton#accent:hover {{ background: #7c5cff; }}
 QPushButton#danger:hover {{ background: rgba(248,113,113,0.20); border-color: {BAD}; }}
-QLineEdit, QComboBox, QDateTimeEdit, QListWidget, QTableWidget {{
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit, QListWidget, QTableWidget {{
     background: {PANEL_SOFT};
     border: 1px solid {LINE};
     border-radius: 9px;
@@ -71,7 +78,25 @@ QLineEdit, QComboBox, QDateTimeEdit, QListWidget, QTableWidget {{
     selection-background-color: {ACCENT_STRONG};
     selection-color: #ffffff;
 }}
-QLineEdit:focus, QDateTimeEdit:focus {{ border-color: {ACCENT}; }}
+QPlainTextEdit {{ padding: 8px; }}
+QComboBox QAbstractItemView {{
+    background: {PANEL_SOFT};
+    border: 1px solid {LINE};
+    color: {TEXT};
+    selection-background-color: {ACCENT_STRONG};
+}}
+QCheckBox {{ color: #e5e7eb; spacing: 6px; }}
+QMenu {{
+    background: {PANEL_SOFT};
+    border: 1px solid {LINE};
+    color: {TEXT};
+    padding: 4px;
+}}
+QMenu::item {{ padding: 6px 18px; border-radius: 6px; }}
+QMenu::item:selected {{ background: {ACCENT_STRONG}; }}
+QMenu::separator {{ height: 1px; background: {LINE}; margin: 4px 8px; }}
+QScrollArea {{ border: none; background: transparent; }}
+QLineEdit:focus, QDateTimeEdit:focus, QPlainTextEdit:focus {{ border-color: {ACCENT}; }}
 QTableWidget, QTableWidget QTableCornerButton::section, QHeaderView {{ background: transparent; border: none; }}
 QTableWidget::item {{ padding: 4px 6px; border: none; }}
 QTableWidget::item:selected {{ background: rgba(109,74,255,0.30); }}

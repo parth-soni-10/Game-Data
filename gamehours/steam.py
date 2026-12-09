@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Apps that live in steamapps but are tools, not games. Tracking them would
@@ -51,6 +52,139 @@ _PAIR = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s+"((?:[^"\\]|\\.)*)"')
 
 def _unescape(value: str) -> str:
     return value.replace('\\"', '"').replace("\\\\", "\\")
+
+
+_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
+
+
+def _tokens(text: str):
+    """Yield ``("str", value)`` or ``("brace", "{"|"}")``, skipping comments."""
+    for match in _TOKEN.finditer(text):
+        if match.group(1) is not None:
+            yield "str", _unescape(match.group(1))
+        elif match.group(2):
+            yield "brace", match.group(2)
+
+
+def _parse_vdf_tree(text: str) -> dict:
+    """Minimal nested VDF parser (enough for ``localconfig.vdf``).
+
+    The flat ``"key" "value"`` pair parser above is all the ACF manifests need.
+    Steam's per-user playtime lives in nested blocks, so this keeps a stack of
+    dictionaries while walking the token stream.
+    """
+    root: dict = {}
+    stack: list[dict] = [root]
+    key: str | None = None
+    for kind, value in _tokens(text):
+        if kind == "str":
+            if key is None:
+                key = value
+            else:
+                stack[-1][key] = value
+                key = None
+            continue
+        if value == "{":
+            child: dict = {}
+            if key is not None:
+                existing = stack[-1].get(key)
+                if isinstance(existing, dict):
+                    child = existing
+                else:
+                    stack[-1][key] = child
+                key = None
+            stack.append(child)
+        elif value == "}" and len(stack) > 1:
+            stack.pop()
+            key = None
+    return root
+
+
+def _find_apps_block(node, depth: int = 0) -> dict | None:
+    """Find the ``apps`` object whose children look like appid → settings."""
+    if depth > 12 or not isinstance(node, dict):
+        return None
+    for key, value in node.items():
+        if key.casefold() == "apps" and isinstance(value, dict):
+            if any(isinstance(child, dict) for child in value.values()):
+                return value
+        found = _find_apps_block(value, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+def localconfig_path(root: Path | None = None) -> Path | None:
+    """The most recently written ``userdata/<id>/config/localconfig.vdf``."""
+    root = root or steam_root()
+    if root is None:
+        return None
+    candidates = []
+    try:
+        candidates = list((root / "userdata").glob("*/config/localconfig.vdf"))
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    try:
+        return max(candidates, key=lambda path: path.stat().st_mtime)
+    except OSError:
+        return candidates[0]
+
+
+def read_playtime(root: Path | None = None) -> dict[str, "SteamPlaytime"]:
+    """Steam's own per-game playtime, from the local user config.
+
+    ``localconfig.vdf`` stores each app as ``"<appid>" { "Playtime" "<minutes>" }``
+    (plus ``LastPlayed`` as a Unix timestamp). Reading it lets the shelf import a
+    Steam library with real hours, not just the games that are installed now.
+    Returns ``{}`` when Steam is absent or the file cannot be parsed.
+    """
+    path = localconfig_path(root)
+    if path is None:
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    try:
+        tree = _parse_vdf_tree(text)
+    except Exception:
+        return {}
+    apps = _find_apps_block(tree)
+    if not apps:
+        return {}
+    found: dict[str, SteamPlaytime] = {}
+    for appid, settings in apps.items():
+        if not str(appid).isdigit() or not isinstance(settings, dict):
+            continue
+        minutes = 0
+        try:
+            minutes = int(float(settings.get("Playtime") or 0))
+        except (TypeError, ValueError):
+            minutes = 0
+        last = ""
+        try:
+            stamp = int(float(settings.get("LastPlayed") or 0))
+            if stamp > 0:
+                last = datetime.fromtimestamp(stamp, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        except (TypeError, ValueError, OSError):
+            last = ""
+        if minutes <= 0 and not last:
+            continue
+        found[str(appid)] = SteamPlaytime(appid=str(appid), minutes=max(0, minutes), last_played=last)
+    return found
+
+
+@dataclass(frozen=True)
+class SteamPlaytime:
+    appid: str
+    minutes: int
+    last_played: str = ""
+
+    @property
+    def hours(self) -> float:
+        return self.minutes / 60.0
 
 
 def _pairs(text: str):

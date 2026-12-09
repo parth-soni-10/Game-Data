@@ -1,0 +1,53 @@
+[package]
+name = "gamehours"
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Automatic gaming hours tracker with a game shelf"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.31"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["clock"] }
+uuid = { version = "1", features = ["v4"] }
+sysinfo = "0.33"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.52"
+ureq = { version = "2.12", features = ["json", "tls"] }
+base64 = "0.22"
+sha1 = "0.10"
+regex = "1"
+rand = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+imageproc = "0.25"
+ab_glyph = "0.2"
+arboard = "3"
+tray-icon = "0.20"
+winrt-notification = "0.5"
+rfd = "0.15"
+open = "5"
+log = "0.4"
+simplelog = "0.12"
+anyhow = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
