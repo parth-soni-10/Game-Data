@@ -35,6 +35,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open dashboard", true, None);
     let track = MenuItem::with_id("track", "Add a game…", true, None);
+    let share = MenuItem::with_id("share", "Share summary…", true, None);
     let sync = MenuItem::with_id("sync", "Sync now", shared.config().sync_enabled(), None);
     let status = MenuItem::with_id("status", "Not configured", false, None);
     let data = MenuItem::with_id("data", "Open data folder", true, None);
@@ -53,6 +54,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let sep2 = PredefinedMenuItem::separator();
     let _ = menu.append(&open);
     let _ = menu.append(&track);
+    let _ = menu.append(&share);
     let _ = menu.append(&sep1);
     let _ = menu.append(&sync);
     let _ = menu.append(&status);

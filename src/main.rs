@@ -11,6 +11,7 @@ mod gamedetect;
 mod notify;
 mod procs;
 mod shared;
+mod share;
 mod steam;
 mod store;
 mod stores;
