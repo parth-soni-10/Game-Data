@@ -1,7 +1,0 @@
-/target/
-/data/
-logs/
-config.json
-sessions.json
-active_sessions.json
-*.log

@@ -1,108 +1,91 @@
 # Game Hours
 
-A small Windows tray app that works out how long you played, without any
-start/stop buttons. Every few seconds it looks at running processes and starts a
-session when a game appears; when the process is gone, the session ends at the
-last sighting. Sessions are stored in a local `sessions.json`.
+A lightweight native Windows tray app that works out how long you played, without
+any start/stop buttons. Every few seconds it looks at running processes and
+starts a session when a game appears; when the process is gone, the session ends
+at the last sighting. Sessions are stored in a local `sessions.json`.
 
-There are two implementations in this repo:
+No account, shelf, social feed, store search, Python runtime, database, webview
+or cloud connection is required.
 
-- **`rust/`** — the recommended app: a single lightweight native Windows
-  executable with a tray icon, a local dashboard and no runtime dependencies.
-- **`gamehours/`** — the original Python tracker, kept as the reference
-  implementation.
-
-Both are tracker-only apps. There is no account, shelf, social feed, store
-search, or cloud requirement.
-
----
-
-## Rust app (recommended)
-
-Build and run:
+## Build
 
 ```powershell
-cd rust
 cargo build --release
 .\target\release\gamehours.exe
 ```
 
-The release binary is a single native `.exe`. It starts in the tray by default;
-double-click the tray icon to open the dashboard. Closing or minimizing the
-window returns it to the tray, and choosing **Quit** exits.
+The release profile uses `opt-level = "s"`, LTO, one codegen unit, stripped
+symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
 
-What it does:
+## What it does
 
-- Tracks games automatically from the process list, Steam libraries,
-  configured game folders, and a universal detector for other stores,
-  launchers, emulators, repacks and cracked copies.
-- Has an optional aggressive fallback for small/2D/unknown games, enabled by
-  default and configurable in Settings. False positives can be removed from
-  the tray and are remembered.
-- Shows a local dashboard with weekly/monthly/yearly charts, per-game totals,
-  a live "currently playing" card, and editable session history.
-- Optionally syncs sessions to your own GitHub repo or cloud endpoint. The
-  default is `sync_mode: "local"`, which makes no network calls.
-- Starts with Windows (optional), starts minimized (optional), has
-  notifications, Dark/Light/System themes, and per-store tracking switches.
-- Keeps one instance only; launching it again opens the existing dashboard.
+- **Tray-first:** starts hidden in the tray by default, closes/minimizes to the
+  tray, and opens the dashboard on double-click. Quit is in the tray menu.
+- **Local dashboard:** weekly/monthly/yearly charts, stat cards, per-game
+  breakdown, a live "currently playing" card and editable/deletable session
+  history. It reads local JSON and works offline.
+- **Detection:**
+  - Steam libraries from `steamapps/libraryfolders.vdf` and app manifests.
+  - Configured non-Steam game folders.
+  - Manual process tracking via **Add a game…**.
+  - Universal detection for Epic, GOG, Game Pass, emulators, repacks and cracked
+    copies using window/fullscreen state, engine DLLs, game files, paths and
+    version metadata.
+  - Optional aggressive fallback records any visible, non-denylisted windowed
+    app, catching small 2D and unknown games. False positives are removed from
+    the tray and remembered.
+- **Store/operator switches:** exclude Steam, Epic, GOG, Xbox, etc. Disabled
+  stores are not tracked and are omitted from charts.
+- **Sessions:** 5-second polling by default, 60-second grace for relaunches,
+  crash recovery via `active_sessions.json`, and end time taken from the last
+  sighting.
+- **Optional sync:** `local` by default (no network worker is started). Set
+  `sync_mode` to `github` or `cloud` only if you want it.
+- **Settings:** start with Windows, start minimized, notifications, aggressive
+  detection, store switches, data folder, and Dark/Light/System theme.
+- **Single instance:** launching the exe again focuses the existing dashboard
+  instead of starting a second tracker.
 
-Local files (next to the executable when writable, otherwise in
-`%APPDATA%\GameHours`; override with `GAMEHOURS_HOME`):
+## Local files
+
+Data lives next to the executable when that folder is writable, otherwise in
+`%APPDATA%\GameHours` (or `%LOCALAPPDATA%\GameHours`). Set `GAMEHOURS_HOME` to
+force a folder. Debug builds use `data/` in the project folder.
 
 | File | Purpose |
 |---|---|
 | `config.json` | local settings |
 | `games.json` | manual process name → display name |
-| `sessions.json` | the session ledger |
+| `sessions.json` | session ledger |
 | `active_sessions.json` | open sessions for crash recovery |
 | `logs/gamehours.log` | debug log |
 
-See [`rust/README.md`](rust/README.md) for detection and configuration details.
+Writes are atomic. No cover cache, export folder or auxiliary database is
+created.
 
----
+## Configuration
 
-## Python reference app
+`config.json` is created on first run. Important keys:
 
-The original Python tracker is still in `gamehours/`:
-
-```bat
-py -3 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\pythonw run_gamehours.py
+```json
+{
+  "sync_mode": "local",
+  "notifications": true,
+  "poll_seconds": 5,
+  "grace_seconds": 60,
+  "detect_steam": true,
+  "detect_all_games": true,
+  "aggressive_detection": true,
+  "disabled_stores": [],
+  "theme_mode": "system",
+  "start_minimized": true,
+  "game_folders": [],
+  "steam_ignored": []
+}
 ```
 
-It uses the same local session format and supports Steam library detection,
-manual process tracking, the local dashboard, notifications and optional
-GitHub/cloud sync. Configuration is described in `config.example.json`.
-
----
-
-## How tracking works
-
-- **Poll:** every `poll_seconds` (5) the process list is read. Matching is
-  case-insensitive on the executable name.
-- **Per game:** each tracked game gets its own session; multiple games can run
-  at once.
-- **Steam:** every `steamapps/libraryfolders.vdf` library is scanned. A process
-  running under a game's install folder is recorded with the game's name.
-- **Other stores/folders:** add a process manually, or point `game_folders` at
-  install folders for non-Steam games.
-- **Universal detection:** window/fullscreen state, engine DLLs, game files,
-  path hints and version metadata catch games without a launcher or manifest.
-  Aggressive fallback records any visible non-denylisted windowed app; remove
-  false positives from the tray.
-- **60 s grace:** a disappeared process is not closed immediately. If it
-  returns within `grace_seconds`, it is the same session.
-- **End time = last sighting:** sessions end at the last poll where the game was
-  seen, not when the app noticed.
-- **Crash recovery:** open sessions are mirrored to `active_sessions.json` on
-  every poll and resumed/closed correctly on the next start.
-
-The tray menu shows the running game and elapsed time while tracking, turns the
-icon green, and updates the tooltip.
-
-### games.json
+`games.json` maps an executable name to a display name:
 
 ```json
 {
@@ -111,24 +94,16 @@ icon green, and updates the tooltip.
 }
 ```
 
-This list is only for games that detection does not find on its own. Track the
-game's own executable, not a launcher.
+Use the game's own executable, not its launcher.
 
----
+## Diagnostics
 
-## Configuration
+`gamehours.exe --probe` prints the detected config, Steam games, running
+tracked games, and universal detection candidates to stdout and `probe.txt` in
+the data folder. It does not start the tray or tracker.
 
-`config.json` is created on first run. The important fields are:
+## Tests
 
-- `sync_mode`: `local` (default), `github`, or `cloud`.
-- `notifications`: session start/end balloons.
-- `poll_seconds` / `grace_seconds`: poll cadence and crash window.
-- `detect_steam`, `detect_all_games`, `aggressive_detection`: detection toggles.
-- `disabled_stores`: operators to exclude (for example `["Epic"]`).
-- `game_folders`: install folders of games outside Steam.
-- `steam_ignored`: Steam appids excluded from detection.
-- `theme_mode`: `system`, `dark`, or `light`.
-- `start_minimized`: start hidden in the tray.
-- `github` / `cloud`: optional sync credentials.
-
-`config.json` is git-ignored. Keep tokens private.
+```powershell
+cargo test
+```
