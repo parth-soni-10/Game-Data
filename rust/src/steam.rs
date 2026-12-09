@@ -120,7 +120,7 @@ fn read_manifest(path: &Path) -> Option<SteamGame> {
         .get("appid")
         .map(|s| s.trim().to_string())
         .or_else(|| path.file_stem().map(|s| {
-            s.to_string_lossy().split('_').last().unwrap_or("").to_string()
+            s.to_string_lossy().split('_').next_back().unwrap_or("").to_string()
         }))
         .unwrap_or_default();
     if name.is_empty() || install_dir_name.is_empty() || appid.is_empty() {

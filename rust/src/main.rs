@@ -43,6 +43,10 @@ fn main() {
         eprintln!("could not create {}: {err}", paths.root.display());
         return;
     }
+    if !probe && already_running() {
+        focus_running_instance();
+        return;
+    }
     setup_logging(&paths);
     info!("GameHours {} starting (root={})", env!("CARGO_PKG_VERSION"), paths.root.display());
     let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));
@@ -60,6 +64,7 @@ fn main() {
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
     let start_minimized = shared.config().start_minimized;
+    info!("start_minimized={start_minimized}");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1320.0, 900.0])
@@ -78,7 +83,7 @@ fn main() {
             } else {
                 log::warn!("tray icon could not be created; dashboard still works");
             }
-            if app_shared.config().start_minimized {
+            if app_shared.config().start_minimized && tray.is_some() {
                 crate::notify::notify(
                     "Game Hours",
                     "Running in the tray — double-click the icon to open the dashboard.",
@@ -96,6 +101,53 @@ fn main() {
         eprintln!("Game Hours window failed: {err}");
     }
 }
+
+#[cfg(windows)]
+fn already_running() -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    let name = OsStr::new("Local\\GameHoursSingleton")
+        .encode_wide()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if handle.is_null() {
+            return false;
+        }
+        // Keep the handle open for the whole process. Windows releases it when
+        // the app exits, so the next launch starts normally.
+        GetLastError() == ERROR_ALREADY_EXISTS
+    }
+}
+
+#[cfg(not(windows))]
+fn already_running() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn focus_running_instance() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+
+    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn focus_running_instance() {}
 
 fn setup_logging(paths: &AppPaths) {
     let log_path = paths.log_file();

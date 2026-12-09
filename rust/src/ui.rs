@@ -152,6 +152,11 @@ impl GameHoursApp {
         app.shared.sync.request_sync();
         if tray_missing {
             app.show_window(&cc.egui_ctx);
+        } else if app.shared.config().start_minimized {
+            // eframe/winit may still realize the native window on Windows;
+            // explicitly hide it so startup is genuinely tray-first.
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         app
     }

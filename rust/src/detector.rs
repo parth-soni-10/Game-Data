@@ -388,6 +388,5 @@ mod tests {
         let third = engine.tick(&empty, &Default::default(), &[], &auto, &Default::default(), now + Duration::seconds(120));
         assert_eq!(third.finished.len(), 1);
         assert_eq!(third.finished[0].duration, 30);
-        let _ = log();
     }
 }

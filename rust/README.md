@@ -88,7 +88,9 @@ windowed release build it also writes `probe.txt` in the data folder.
   session history. It works fully offline; internet is only used by optional
   sync, Steam Store search and cover downloads.
 - Tray-first: closes and minimizes to the tray, and a double-click on the tray
-  icon opens the Dashboard.
+  icon opens the Dashboard. Start minimized is genuinely hidden on launch.
+  Launching the app again focuses the existing dashboard instead of starting a
+  second tracker, so local files are never written by two processes.
 
 The Python implementation is still in the repository root. The Rust app keeps
 the same file names and JSON shapes so the two can read the same local data.

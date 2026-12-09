@@ -355,3 +355,37 @@ pub fn configured_github(config: &Config) -> bool {
 pub fn _unused(value: Option<&String>) -> String {
     value_string(&value.cloned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_local_first() {
+        let config = Config::default();
+        assert_eq!(config.sync_mode, "local");
+        assert_eq!(config.theme_mode, "system");
+        assert!(config.start_minimized);
+        assert!(config.aggressive_detection);
+        assert!(config.detect_all_games);
+    }
+
+    #[test]
+    fn missing_fields_keep_defaults() {
+        let config: Config = serde_json::from_str("{}").expect("config");
+        assert_eq!(config.sync_mode, "local");
+        assert_eq!(config.theme_mode, "system");
+        assert!(config.detect_steam);
+    }
+
+    #[test]
+    fn theme_and_store_choices_round_trip() {
+        let mut config = Config::default();
+        config.theme_mode = "light".into();
+        config.disabled_stores.push("Epic".into());
+        let text = serde_json::to_string(&config).expect("serialize");
+        let loaded: Config = serde_json::from_str(&text).expect("deserialize");
+        assert_eq!(loaded.theme_mode, "light");
+        assert_eq!(loaded.disabled_stores, vec!["Epic".to_string()]);
+    }
+}
