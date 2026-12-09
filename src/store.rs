@@ -168,6 +168,13 @@ impl SessionStore {
         &self.path
     }
 
+    pub fn reload(&self) {
+        let data = Self::read_file(&self.path);
+        if let Ok(mut guard) = self.data.lock() {
+            *guard = data;
+        }
+    }
+
     pub fn records(&self) -> Vec<Session> {
         self.data.lock().map(|guard| guard.clone()).unwrap_or_default()
     }
@@ -343,6 +350,24 @@ mod tests {
         tombstone.deleted = true;
         assert!(store.merge(vec![tombstone]));
         assert!(store.records()[0].deleted);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn reload_reads_external_writes() {
+        let path = temp_path();
+        let store = SessionStore::load(path.clone());
+        let writer = SessionStore::load(path.clone());
+        writer.add_session(Session {
+            game: "External game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            ..Session::default()
+        });
+        assert!(store.records().is_empty());
+        store.reload();
+        assert_eq!(store.records().len(), 1);
+        assert_eq!(store.records()[0].game, "External game");
         let _ = fs::remove_file(path);
     }
 }

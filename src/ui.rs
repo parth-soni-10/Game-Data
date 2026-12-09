@@ -102,10 +102,17 @@ impl GameHoursApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
     }
 
+    fn open_dashboard(&mut self, ctx: &egui::Context) {
+        self.shared.reload_local();
+        self.rebuild();
+        self.show_window(ctx);
+        log::info!("dashboard opened from local data");
+    }
+
     fn handle_tray(&mut self, id: &str, ctx: &egui::Context) {
         match id {
             "open" => {
-                self.show_window(ctx);
+                self.open_dashboard(ctx);
             }
             "track" => {
                 self.dialog = Some(Dialog::Track(TrackProcess::new()));
@@ -217,6 +224,11 @@ impl GameHoursApp {
                     if ui.button("Today").clicked() {
                         self.anchor = local_date(utcnow());
                         self.rebuild();
+                    }
+                    if ui.button("Refresh").clicked() {
+                        self.shared.reload_local();
+                        self.rebuild();
+                        self.status_message = "Dashboard reloaded from local data".into();
                     }
                 });
             });
@@ -376,6 +388,11 @@ impl eframe::App for GameHoursApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
+        let show_request = self.shared.paths.root.join("show.request");
+        if show_request.exists() {
+            let _ = std::fs::remove_file(&show_request);
+            self.open_dashboard(ctx);
+        }
         if ctx.input(|input| input.viewport().close_requested()) {
             log::info!("close requested; hiding to tray");
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -398,7 +415,7 @@ impl eframe::App for GameHoursApp {
             self.handle_tray(&id, ctx);
         }
         if tray_clicked {
-            self.show_window(ctx);
+            self.open_dashboard(ctx);
         }
         self.ensure_fresh();
         self.top_panel(ctx);

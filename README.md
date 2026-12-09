@@ -22,8 +22,11 @@ symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
 
 - **Tray-first:** starts hidden in the tray by default, closes/minimizes to the
   tray, and opens the dashboard on double-click. Quit is in the tray menu.
-- **Local dashboard:** weekly/monthly/yearly charts, time totals, session
-  history and a live "currently playing" card. It reads local JSON and works
+- **Local dashboard:** open it from the tray's **Open dashboard** item, by
+  double-clicking the tray icon, or by launching the app again. It re-reads
+  `sessions.json` and `games.json` from disk every time it opens, and the
+  **Refresh** button reloads them while it is open. Weekly/monthly/yearly charts,
+  time totals, session history and a live "currently playing" card. It works
   offline.
 - **Detection:**
   - Steam libraries from `steamapps/libraryfolders.vdf` and app manifests.

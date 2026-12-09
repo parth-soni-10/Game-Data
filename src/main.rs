@@ -39,9 +39,12 @@ fn main() {
         return;
     }
     if !probe && already_running() {
+        // Ask the running instance to open its dashboard and re-read local data.
+        let _ = fs::write(paths.root.join("show.request"), b"1");
         focus_running_instance();
         return;
     }
+    let _ = fs::remove_file(paths.root.join("show.request"));
     setup_logging(&paths);
     info!("GameHours {} starting (root={})", env!("CARGO_PKG_VERSION"), paths.root.display());
     let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));

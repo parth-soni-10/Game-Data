@@ -5,6 +5,7 @@ logs/
 config.json
 sessions.json
 active_sessions.json
+show.request
 .venv/
 __pycache__/
 *.pyc

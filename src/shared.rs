@@ -105,6 +105,15 @@ impl Shared {
         self.sessions.records()
     }
 
+    pub fn reload_local(&self) {
+        self.sessions.reload();
+        if let Ok(mut games) = self.games.lock() {
+            let path = games.path.clone();
+            *games = GameList::load(path);
+        }
+        self.bump();
+    }
+
     pub fn included_sessions(&self) -> Vec<Session> {
         let records = self.sessions.records();
         let disabled = self
