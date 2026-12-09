@@ -25,8 +25,8 @@ use crate::timeutil::{local_date, utcnow};
 use crate::tray::TrayState;
 use crate::ui_images::ImageCache;
 use crate::ui_theme::{
-    accent_button, card_frame, initials, placeholder_color, section, stat_card, truncate, ACCENT,
-    BG, LINE, MUTED, OK, PANEL, PANEL_SOFT, TEXT, WARN,
+    accent, accent_button, bg, card_frame, initials, line, muted_color, ok, panel, panel_soft,
+    placeholder_color, section, stat_card, text_color, truncate, warn,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,6 +119,7 @@ pub struct GameHoursApp {
     status_message: String,
     clipboard: Option<String>,
     first_frame: bool,
+    theme_mode: String,
 }
 
 impl GameHoursApp {
@@ -127,7 +128,8 @@ impl GameHoursApp {
         shared: Arc<Shared>,
         tray: Option<TrayState>,
     ) -> Self {
-        crate::ui_theme::install_style(&cc.egui_ctx);
+        let theme_mode = shared.config().theme_mode;
+        crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
         let covers = ImageCache::new(&shared.paths.covers_dir());
         let tray_missing = tray.is_none();
         let mut app = Self {
@@ -144,6 +146,7 @@ impl GameHoursApp {
             status_message: String::new(),
             clipboard: None,
             first_frame: false,
+            theme_mode,
         };
         app.rebuild();
         app.shared.sync.request_sync();
@@ -271,16 +274,16 @@ impl GameHoursApp {
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::NONE
-                    .fill(BG)
+                    .fill(bg())
                     .inner_margin(egui::Margin::symmetric(20, 12)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new("Game Hours").size(24.0).strong());
-                        ui.label(RichText::new("Tracked automatically — nothing to start or stop").color(MUTED).size(11.0));
+                        ui.label(RichText::new("Tracked automatically — nothing to start or stop").color(muted_color()).size(11.0));
                         let path = truncate(&format!("Local data: {}", self.shared.paths.root.display()), 78);
-                        ui.label(RichText::new(path).color(MUTED).size(9.0));
+                        ui.label(RichText::new(path).color(muted_color()).size(9.0));
                     });
                     ui.add_space(18.0);
                     if ui.selectable_label(self.view == View::Dashboard, "Dashboard").clicked() {
@@ -308,7 +311,7 @@ impl GameHoursApp {
                         if ui.button("Share").clicked() {
                             self.dialog = Some(Dialog::Share(ShareDialog::new()));
                         }
-                        ui.label(RichText::new(self.shared.sync_status()).color(MUTED).size(10.0));
+                        ui.label(RichText::new(self.shared.sync_status()).color(muted_color()).size(10.0));
                     });
                 });
             });
@@ -379,11 +382,11 @@ impl GameHoursApp {
                         &fmt_duration(period.total_seconds, false),
                         &format!("{:.1} hours in this period", period.total_seconds as f64 / 3600.0),
                         false,
-                        TEXT,
+                        text_color(),
                     );
                 });
                 ui.allocate_ui_with_layout(Vec2::new(width, 96.0), Layout::top_down(Align::Min), |ui| {
-                    stat_card(ui, "Average per day", &fmt_duration(period.avg_per_day, false), "per day in this period", false, TEXT);
+                    stat_card(ui, "Average per day", &fmt_duration(period.avg_per_day, false), "per day in this period", false, text_color());
                 });
                 ui.allocate_ui_with_layout(Vec2::new(width, 96.0), Layout::top_down(Align::Min), |ui| {
                     stat_card(
@@ -392,7 +395,7 @@ impl GameHoursApp {
                         &longest_value,
                         &longest_note,
                         true,
-                        WARN,
+                        warn(),
                     );
                 });
                 ui.allocate_ui_with_layout(Vec2::new(width, 96.0), Layout::top_down(Align::Min), |ui| {
@@ -402,7 +405,7 @@ impl GameHoursApp {
                         &most_value,
                         &most_note,
                         true,
-                        ACCENT,
+                        accent(),
                     );
                 });
                 ui.allocate_ui_with_layout(Vec2::new(width, 96.0), Layout::top_down(Align::Min), |ui| {
@@ -412,13 +415,13 @@ impl GameHoursApp {
                             let elapsed = crate::timeutil::parse_iso(&session.start)
                                 .map(|start| (utcnow() - start).num_seconds().max(0))
                                 .unwrap_or(0);
-                            (format!("● {}", session.game), format!("{} elapsed", fmt_duration(elapsed, true)), OK)
+                            (format!("● {}", session.game), format!("{} elapsed", fmt_duration(elapsed, true)), ok())
                         } else {
-                            ("Nothing running".to_string(), "Tracking resumes automatically".to_string(), MUTED)
+                            ("Nothing running".to_string(), "Tracking resumes automatically".to_string(), muted_color())
                         };
-                        ui.label(RichText::new("CURRENTLY PLAYING").color(MUTED).size(10.0).strong());
+                        ui.label(RichText::new("CURRENTLY PLAYING").color(muted_color()).size(10.0).strong());
                         ui.label(RichText::new(label).color(accent).size(17.0).strong());
-                        ui.label(RichText::new(note).color(MUTED).size(11.0));
+                        ui.label(RichText::new(note).color(muted_color()).size(11.0));
                     });
                 });
             });
@@ -440,11 +443,11 @@ impl GameHoursApp {
                     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                         egui::Grid::new("games-grid").num_columns(5).striped(true).spacing([10.0, 5.0]).show(ui, |ui| {
                             for header in ["GAME", "HOURS", "SESSIONS", "AVG", "%"] {
-                                ui.label(RichText::new(header).color(MUTED).size(9.0).strong());
+                                ui.label(RichText::new(header).color(muted_color()).size(9.0).strong());
                             }
                             ui.end_row();
                             for game in &period.games {
-                                let color = self.cache.colors.get(&game.game).copied().unwrap_or(ACCENT);
+                                let color = self.cache.colors.get(&game.game).copied().unwrap_or(accent());
                                 ui.label(RichText::new(format!("● {}", game.game)).color(color));
                                 ui.label(fmt_duration(game.seconds, false));
                                 ui.label(game.sessions.to_string());
@@ -463,9 +466,9 @@ impl GameHoursApp {
                                 let start = crate::timeutil::parse_iso(&session.start)
                                     .map(|moment| crate::timeutil::local_naive(moment).format("%Y-%m-%d %H:%M").to_string())
                                     .unwrap_or_default();
-                                ui.label(RichText::new(start).color(MUTED).size(10.0));
+                                ui.label(RichText::new(start).color(muted_color()).size(10.0));
                                 ui.label(RichText::new(&session.game).strong());
-                                ui.label(RichText::new(fmt_duration(session.duration, false)).color(MUTED).size(10.0));
+                                ui.label(RichText::new(fmt_duration(session.duration, false)).color(muted_color()).size(10.0));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui.small_button("Delete").clicked() {
                                         self.dialog = Some(Dialog::Confirm(crate::dialogs::ConfirmDialog::new(
@@ -480,13 +483,13 @@ impl GameHoursApp {
                             });
                         }
                         if self.cache.history.is_empty() {
-                            ui.label(RichText::new("No sessions in this period").color(MUTED));
+                            ui.label(RichText::new("No sessions in this period").color(muted_color()));
                         }
                     });
                 });
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("Dashboard reads the local JSON ledger — it works offline. Internet is only used by optional sync, Steam Store search and cover downloads.").color(MUTED).size(10.0));
+            ui.label(RichText::new("Dashboard reads the local JSON ledger — it works offline. Internet is only used by optional sync, Steam Store search and cover downloads.").color(muted_color()).size(10.0));
         });
     }
 
@@ -495,7 +498,7 @@ impl GameHoursApp {
         egui::SidePanel::left("shelf-side")
             .resizable(false)
             .exact_width(220.0)
-            .frame(egui::Frame::NONE.fill(BG).inner_margin(egui::Margin::symmetric(12, 12)))
+            .frame(egui::Frame::NONE.fill(bg()).inner_margin(egui::Margin::symmetric(12, 12)))
             .show_inside(ui, |ui| {
                 section(ui, "Shelves");
                 if ui.selectable_label(self.shelf.status.is_none() && self.shelf.list_id.is_none() && !self.shelf.favorites, format!("All games   {}", self.cache.stats.total)).clicked() {
@@ -543,7 +546,7 @@ impl GameHoursApp {
                 });
             });
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(BG).inner_margin(egui::Margin::symmetric(12, 12)))
+            .frame(egui::Frame::NONE.fill(bg()).inner_margin(egui::Margin::symmetric(12, 12)))
             .show_inside(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if ui.add(accent_button("Pick for me")).clicked() {
@@ -608,7 +611,7 @@ impl GameHoursApp {
                             }
                         });
                     ui.checkbox(&mut self.shelf.favorites, "Favourites only");
-                    ui.label(RichText::new(format!("{} games · {}", self.filtered_games().len(), fmt_duration(self.cache.stats.total_tracked_seconds, false))).color(MUTED).size(11.0));
+                    ui.label(RichText::new(format!("{} games · {}", self.filtered_games().len(), fmt_duration(self.cache.stats.total_tracked_seconds, false))).color(muted_color()).size(11.0));
                 });
                 let filtered = self.filtered_games();
                 let is_empty = filtered.is_empty();
@@ -669,17 +672,17 @@ impl GameHoursApp {
                         }
                     });
                     if is_empty {
-                        ui.label(RichText::new("No games on this shelf yet. Add one, import Steam, or start a game and let detection do it.").color(MUTED));
+                        ui.label(RichText::new("No games on this shelf yet. Add one, import Steam, or start a game and let detection do it.").color(muted_color()));
                     }
                 });
                 ui.separator();
                 if let Some(game) = self.selected_game() {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&game.name).size(16.0).strong());
-                        ui.label(RichText::new(status_label(&game.status)).color(MUTED));
-                        ui.label(RichText::new(rating_stars(game.rating)).color(WARN));
+                        ui.label(RichText::new(status_label(&game.status)).color(muted_color()));
+                        ui.label(RichText::new(rating_stars(game.rating)).color(warn()));
                         if let Some(stats) = self.cache.tracked.get(&game.name) {
-                            ui.label(RichText::new(fmt_duration(stats.seconds, false)).color(MUTED));
+                            ui.label(RichText::new(fmt_duration(stats.seconds, false)).color(muted_color()));
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.small_button("Remove").clicked() {
@@ -703,14 +706,14 @@ impl GameHoursApp {
                         });
                     });
                     if !game.verdict.is_empty() {
-                        ui.label(RichText::new(format!("“{}”", game.verdict)).color(ACCENT));
+                        ui.label(RichText::new(format!("“{}”", game.verdict)).color(accent()));
                     }
                     if !game.review.is_empty() {
                         let review = truncate(&game.review, 240);
-                        ui.label(RichText::new(review).color(MUTED).size(11.0));
+                        ui.label(RichText::new(review).color(muted_color()).size(11.0));
                     }
                 } else {
-                    ui.label(RichText::new("Select a game to see its verdict and notes.").color(MUTED).size(11.0));
+                    ui.label(RichText::new("Select a game to see its verdict and notes.").color(muted_color()).size(11.0));
                 }
             });
         if let Some(action) = action {
@@ -721,12 +724,12 @@ impl GameHoursApp {
     fn shelf_card(&mut self, ui: &mut egui::Ui, game: &Game, selected: bool) -> egui::Response {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(166.0, 248.0), Sense::click());
         let painter = ui.painter();
-        let fill = if response.hovered() { PANEL_SOFT } else { PANEL };
+        let fill = if response.hovered() { panel_soft() } else { panel() };
         painter.rect_filled(rect, 14.0_f32, fill);
         if selected {
-            painter.rect_stroke(rect, 14.0_f32, Stroke::new(1.5_f32, ACCENT), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, 14.0_f32, Stroke::new(1.5_f32, accent()), egui::StrokeKind::Inside);
         } else {
-            painter.rect_stroke(rect, 14.0_f32, Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, 14.0_f32, Stroke::new(1.0_f32, line()), egui::StrokeKind::Inside);
         }
         let cover_rect = Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), Vec2::new(150.0, 184.0));
         let cover_url = game.cover_url().unwrap_or_default();
@@ -744,7 +747,7 @@ impl GameHoursApp {
                 Align2::CENTER_CENTER,
                 initials(&game.name),
                 FontId::proportional(28.0),
-                TEXT,
+                text_color(),
             );
         }
         let running = self.shared.snapshot().live.iter().any(|session| session.game.eq_ignore_ascii_case(&game.name));
@@ -757,21 +760,21 @@ impl GameHoursApp {
             Align2::LEFT_TOP,
             truncate(&format!("{star}{}", game.name), 19),
             FontId::proportional(13.0),
-            TEXT,
+            text_color(),
         );
         painter.text(
             rect.min + egui::vec2(9.0, 216.0),
             Align2::LEFT_TOP,
             truncate(&format!("{status} · {stars}"), 21),
             FontId::proportional(10.0),
-            if running { OK } else { MUTED },
+            if running { ok() } else { muted_color() },
         );
         painter.text(
             rect.min + egui::vec2(9.0, 232.0),
             Align2::LEFT_TOP,
             hours,
             FontId::proportional(10.0),
-            MUTED,
+            muted_color(),
         );
         let mut tooltip = format!("{}\n{}", game.name, status_label(&game.status));
         if !game.genres.is_empty() {
@@ -883,6 +886,13 @@ impl eframe::App for GameHoursApp {
             self.first_frame = true;
             log::info!("ui first frame");
         }
+        let theme_mode = self.shared.config().theme_mode;
+        if theme_mode != self.theme_mode
+            || crate::ui_theme::resolve_light(&theme_mode) != crate::ui_theme::is_light()
+        {
+            crate::ui_theme::apply_theme(ctx, &theme_mode);
+            self.theme_mode = theme_mode;
+        }
         if self.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -917,13 +927,13 @@ impl eframe::App for GameHoursApp {
         self.top_panel(ctx);
         if !self.status_message.is_empty() {
             egui::TopBottomPanel::bottom("status")
-                .frame(egui::Frame::NONE.fill(PANEL).inner_margin(egui::Margin::symmetric(18, 6)))
+                .frame(egui::Frame::NONE.fill(panel()).inner_margin(egui::Margin::symmetric(18, 6)))
                 .show(ctx, |ui| {
-                    ui.label(RichText::new(&self.status_message).color(MUTED).size(11.0));
+                    ui.label(RichText::new(&self.status_message).color(muted_color()).size(11.0));
                 });
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(BG).inner_margin(egui::Margin::symmetric(18, 12)))
+            .frame(egui::Frame::NONE.fill(bg()).inner_margin(egui::Margin::symmetric(18, 12)))
             .show(ctx, |ui| match self.view {
                 View::Dashboard => self.dashboard(ui),
                 View::Shelf => self.shelf(ui),
@@ -941,16 +951,16 @@ impl eframe::App for GameHoursApp {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [BG.r() as f32 / 255.0, BG.g() as f32 / 255.0, BG.b() as f32 / 255.0, 1.0]
+        [bg().r() as f32 / 255.0, bg().g() as f32 / 255.0, bg().b() as f32 / 255.0, 1.0]
     }
 }
 
 fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<String, Color32>) {
     let (response, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), 240.0), Sense::hover());
     let rect = response.rect;
-    painter.rect_filled(rect, 0.0_f32, PANEL);
+    painter.rect_filled(rect, 0.0_f32, panel());
     if period.total_seconds == 0 {
-        painter.text(rect.center(), Align2::CENTER_CENTER, "No sessions in this period", FontId::proportional(12.0), MUTED);
+        painter.text(rect.center(), Align2::CENTER_CENTER, "No sessions in this period", FontId::proportional(12.0), muted_color());
         return;
     }
     let chart = Rect::from_min_max(egui::pos2(rect.left() + 44.0, rect.top() + 12.0), egui::pos2(rect.right() - 12.0, rect.bottom() - 28.0));
@@ -977,7 +987,7 @@ fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<Str
             painter.rect_filled(
                 Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + bar_width, bottom)),
                 2.0,
-                colors.get(&game.game).copied().unwrap_or(ACCENT),
+                colors.get(&game.game).copied().unwrap_or(accent()),
             );
             bottom = top;
         }
@@ -988,21 +998,21 @@ fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<Str
                 Align2::CENTER_TOP,
                 &bucket.label,
                 FontId::proportional(9.0),
-                MUTED,
+                muted_color(),
             );
         }
     }
-    painter.text(egui::pos2(rect.left() + 6.0, chart.top()), Align2::LEFT_TOP, format!("{max_hours:.1}h"), FontId::proportional(9.0), MUTED);
-    painter.text(egui::pos2(rect.left() + 6.0, chart.bottom()), Align2::LEFT_BOTTOM, "0h", FontId::proportional(9.0), MUTED);
+    painter.text(egui::pos2(rect.left() + 6.0, chart.top()), Align2::LEFT_TOP, format!("{max_hours:.1}h"), FontId::proportional(9.0), muted_color());
+    painter.text(egui::pos2(rect.left() + 6.0, chart.bottom()), Align2::LEFT_BOTTOM, "0h", FontId::proportional(9.0), muted_color());
 }
 
 fn draw_game_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<String, Color32>) {
     let (response, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), 240.0), Sense::hover());
     let rect = response.rect;
-    painter.rect_filled(rect, 0.0_f32, PANEL);
+    painter.rect_filled(rect, 0.0_f32, panel());
     let rows = period.games.iter().filter(|game| game.seconds > 0).take(7).collect::<Vec<_>>();
     if rows.is_empty() {
-        painter.text(rect.center(), Align2::CENTER_CENTER, "Nothing tracked yet", FontId::proportional(12.0), MUTED);
+        painter.text(rect.center(), Align2::CENTER_CENTER, "Nothing tracked yet", FontId::proportional(12.0), muted_color());
         return;
     }
     let max = rows.iter().map(|game| game.seconds).max().unwrap_or(1) as f32;
@@ -1012,11 +1022,11 @@ fn draw_game_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<Stri
     let row_height = 26.0;
     for (index, game) in rows.iter().enumerate() {
         let y = top + index as f32 * row_height;
-        painter.text(egui::pos2(rect.left() + 8.0, y), Align2::LEFT_TOP, truncate(&game.game, 15), FontId::proportional(10.0), TEXT);
+        painter.text(egui::pos2(rect.left() + 8.0, y), Align2::LEFT_TOP, truncate(&game.game, 15), FontId::proportional(10.0), text_color());
         let width = (game.seconds as f32 / max * (right - left)).max(5.0);
-        painter.rect_filled(Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(right - left, 12.0)), 6.0, PANEL_SOFT);
-        painter.rect_filled(Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(width, 12.0)), 6.0, colors.get(&game.game).copied().unwrap_or(ACCENT));
-        painter.text(egui::pos2(right + 6.0, y), Align2::LEFT_TOP, fmt_hours_short(game.seconds), FontId::proportional(9.0), MUTED);
+        painter.rect_filled(Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(right - left, 12.0)), 6.0, panel_soft());
+        painter.rect_filled(Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(width, 12.0)), 6.0, colors.get(&game.game).copied().unwrap_or(accent()));
+        painter.text(egui::pos2(right + 6.0, y), Align2::LEFT_TOP, fmt_hours_short(game.seconds), FontId::proportional(9.0), muted_color());
     }
 }
 

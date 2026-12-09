@@ -19,7 +19,8 @@ use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_images::ImageCache;
 use crate::ui_theme::{
-    accent_button, card_frame, initials, muted, placeholder_color, section, ACCENT, BAD, MUTED, TEXT,
+    accent, accent_button, bad, card_frame, initials, muted, muted_color, placeholder_color,
+    section, text_color,
 };
 
 pub enum Dialog {
@@ -82,7 +83,7 @@ fn parse_local(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 }
 
 fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
-    ui.label(RichText::new(label).color(MUTED).size(11.0));
+    ui.label(RichText::new(label).color(muted_color()).size(11.0));
     ui.add(TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
 }
 
@@ -113,7 +114,7 @@ fn normalize_rating_index(rating: f64) -> usize {
 }
 
 fn invalid(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).color(BAD).size(11.0));
+    ui.label(RichText::new(text).color(bad()).size(11.0));
 }
 
 fn save_row(ui: &mut Ui, save_text: &str, save: &mut bool, cancel: &mut bool) {
@@ -212,21 +213,21 @@ impl GameEditor {
         window(if self.is_new { "Add a game" } else { "Edit game" })
             .open(&mut keep)
             .show(ctx, |ui| {
-                ui.label(RichText::new("A status, a half-star rating and a verdict. Everything except the name is optional.").color(MUTED).size(11.0));
+                ui.label(RichText::new("A status, a half-star rating and a verdict. Everything except the name is optional.").color(muted_color()).size(11.0));
                 ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
                     field(ui, "Name", &mut self.draft.name, "e.g. Elden Ring");
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("Status").color(MUTED).size(11.0));
+                            ui.label(RichText::new("Status").color(muted_color()).size(11.0));
                             status_combo(ui, &mut self.draft.status);
                         });
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("Rating").color(MUTED).size(11.0));
+                            ui.label(RichText::new("Rating").color(muted_color()).size(11.0));
                             rating_combo(ui, &mut self.draft.rating);
                         });
                     });
                     field(ui, "Verdict", &mut self.draft.verdict, "They cooked · Fine · Why does this exist");
-                    ui.label(RichText::new("Review").color(MUTED).size(11.0));
+                    ui.label(RichText::new("Review").color(muted_color()).size(11.0));
                     ui.add(TextEdit::multiline(&mut self.draft.review).desired_rows(3).desired_width(f32::INFINITY));
                     ui.checkbox(&mut self.draft.review_spoiler, "This review contains spoilers");
                     ui.checkbox(&mut self.draft.favorite, "Favourite");
@@ -305,10 +306,10 @@ impl GameEditor {
                         }
                         if self.fetching {
                             ui.spinner();
-                            ui.label(RichText::new("Fetching…").color(MUTED));
+                            ui.label(RichText::new("Fetching…").color(muted_color()));
                         }
                     });
-                    ui.label(RichText::new("Notes").color(MUTED).size(11.0));
+                    ui.label(RichText::new("Notes").color(muted_color()).size(11.0));
                     ui.add(TextEdit::multiline(&mut self.draft.notes).desired_rows(2).desired_width(f32::INFINITY));
                     if !self.error.is_empty() {
                         invalid(ui, &self.error);
@@ -530,7 +531,7 @@ impl PickEditor {
                         } else {
                             let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 128.0), egui::Sense::hover());
                             ui.painter().rect_filled(rect, 10.0, placeholder_color(&game.name));
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, initials(&game.name), egui::FontId::proportional(26.0), TEXT);
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, initials(&game.name), egui::FontId::proportional(26.0), text_color());
                         }
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&game.name).size(20.0).strong());
@@ -542,8 +543,8 @@ impl PickEditor {
                                 meta.push(year.to_string());
                             }
                             meta.push(game.platform.clone());
-                            ui.label(RichText::new(meta.join(" · ")).color(MUTED).size(11.0));
-                            ui.label(RichText::new(reason).color(ACCENT).size(12.0));
+                            ui.label(RichText::new(meta.join(" · ")).color(muted_color()).size(11.0));
+                            ui.label(RichText::new(reason).color(accent()).size(12.0));
                             ui.horizontal(|ui| {
                                 if ui.button("Mark as playing").clicked() {
                                     shared.set_status(&game.id, "playing");
@@ -680,7 +681,7 @@ impl WrappedView {
                         ui.add(egui::Image::new(texture).max_size(max));
                     }
                 }
-                ui.label(RichText::new(self.summary.replace('\n', "  ·  ")).color(MUTED).size(11.0));
+                ui.label(RichText::new(self.summary.replace('\n', "  ·  ")).color(muted_color()).size(11.0));
             });
         if save {
             if let Some(image) = &self.image {
@@ -758,7 +759,7 @@ impl ProfileView {
                     ui.add(egui::Image::new(texture).max_size(egui::vec2(520.0, 520.0)));
                 }
             }
-            ui.label(RichText::new(self.summary.replace('\n', "  ·  ")).color(MUTED).size(11.0));
+            ui.label(RichText::new(self.summary.replace('\n', "  ·  ")).color(muted_color()).size(11.0));
         });
         if save {
             if let Some(image) = &self.image {
@@ -944,7 +945,7 @@ impl SteamImport {
         let mut cancel = false;
         window("Import Steam library").open(&mut keep).show(ctx, |ui| {
             ui.label(muted("Installed Steam games and the playtime Steam already recorded. Games already on the shelf are left alone."));
-            ui.label(RichText::new(&self.header).color(MUTED).size(11.0));
+            ui.label(RichText::new(&self.header).color(muted_color()).size(11.0));
             ui.horizontal(|ui| {
                 if ui.button("Select all").clicked() {
                     for row in &mut self.rows {
@@ -978,9 +979,9 @@ impl SteamImport {
                             ui.checkbox(&mut row.checked, "");
                         }
                         ui.label(RichText::new(&row.name).strong());
-                        ui.label(RichText::new(if row.minutes > 0 { format!("{:.1}h on Steam", row.minutes as f64 / 60.0) } else { "no playtime".into() }).color(MUTED).size(11.0));
+                        ui.label(RichText::new(if row.minutes > 0 { format!("{:.1}h on Steam", row.minutes as f64 / 60.0) } else { "no playtime".into() }).color(muted_color()).size(11.0));
                         if row.on_shelf {
-                            ui.label(RichText::new("already added").color(MUTED).size(10.0));
+                            ui.label(RichText::new("already added").color(muted_color()).size(10.0));
                         }
                     });
                 }
@@ -1073,7 +1074,7 @@ impl DiscoverDialog {
                     ctx.request_repaint_after(std::time::Duration::from_millis(150));
                 }
             }
-            ui.label(RichText::new(&self.status).color(MUTED).size(11.0));
+            ui.label(RichText::new(&self.status).color(muted_color()).size(11.0));
             ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
                 for hit in &self.hits {
                     let selected = self.selected.as_deref() == Some(hit.appid.as_str());
@@ -1083,11 +1084,11 @@ impl DiscoverDialog {
                         } else {
                             let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 58.0), egui::Sense::hover());
                             ui.painter().rect_filled(rect, 6.0, placeholder_color(&hit.name));
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, initials(&hit.name), egui::FontId::proportional(14.0), TEXT);
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, initials(&hit.name), egui::FontId::proportional(14.0), text_color());
                         }
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&hit.name).strong());
-                            ui.label(RichText::new(format!("App ID {}  ·  {}", hit.appid, hit.price)).color(MUTED).size(10.0));
+                            ui.label(RichText::new(format!("App ID {}  ·  {}", hit.appid, hit.price)).color(muted_color()).size(10.0));
                         });
                     }).response;
                     let response = ui.interact(row.rect, egui::Id::new(("discover-hit", &hit.appid)), egui::Sense::click());
@@ -1120,7 +1121,7 @@ impl DiscoverDialog {
                         }
                     });
                     if selected {
-                        ui.painter().rect_stroke(ui.max_rect(), 6.0_f32, egui::Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(ui.max_rect(), 6.0_f32, egui::Stroke::new(1.0_f32, accent()), egui::StrokeKind::Inside);
                     }
                 }
             });
@@ -1199,7 +1200,7 @@ impl RemoveGames {
                 for (key, name) in shared.tracked_games() {
                     ui.horizontal(|ui| {
                         ui.label(&name);
-                        ui.label(RichText::new(&key).color(MUTED).size(9.0));
+                        ui.label(RichText::new(&key).color(muted_color()).size(9.0));
                         if ui.small_button("Remove").clicked() {
                             remove = Some(key.clone());
                         }
@@ -1486,7 +1487,7 @@ impl ShareDialog {
                     ui.add(egui::Image::new(texture).max_size(max));
                 }
             }
-            ui.label(RichText::new(&self.summary).color(MUTED).size(10.0));
+            ui.label(RichText::new(&self.summary).color(muted_color()).size(10.0));
             ui.horizontal_wrapped(|ui| {
                 if ui.add(accent_button("Copy image")).clicked() {
                     copy_image = true;
@@ -1509,7 +1510,7 @@ impl ShareDialog {
                 }
             });
             if !self.message.is_empty() {
-                ui.label(RichText::new(&self.message).color(ACCENT).size(10.0));
+                ui.label(RichText::new(&self.message).color(accent()).size(10.0));
             }
         });
         if !window_open {
@@ -1603,6 +1604,33 @@ impl SettingsDialog {
         let mut window_open = self.open;
         let config = shared.config();
         window("Settings").open(&mut window_open).show(ctx, |ui| {
+            section(ui, "Appearance");
+            let theme_mode = config.theme_mode.clone();
+            let theme_label = match theme_mode.as_str() {
+                "dark" => "Dark",
+                "light" => "Light",
+                _ => "System default",
+            };
+            egui::ComboBox::from_label("Theme")
+                .selected_text(theme_label)
+                .show_ui(ui, |ui| {
+                    for (value, label) in [
+                        ("system", "System default"),
+                        ("dark", "Dark"),
+                        ("light", "Light"),
+                    ] {
+                        if ui
+                            .selectable_label(theme_mode == value, label)
+                            .clicked()
+                        {
+                            shared.update_config(|config| config.theme_mode = value.to_string());
+                            self.message = format!("Theme set to {label}");
+                        }
+                    }
+                });
+            ui.label(muted("System default follows your Windows light/dark setting."));
+
+            ui.add_space(8.0);
             section(ui, "Windows");
             let mut start_with_windows = crate::autostart::is_enabled();
             if ui
@@ -1654,12 +1682,12 @@ impl SettingsDialog {
 
             ui.add_space(8.0);
             section(ui, "Data");
-            ui.label(RichText::new(shared.paths.root.display().to_string()).color(MUTED).size(10.0));
+            ui.label(RichText::new(shared.paths.root.display().to_string()).color(muted_color()).size(10.0));
             if ui.button("Open data folder").clicked() {
                 shared.open_data_folder();
             }
             if !self.message.is_empty() {
-                ui.label(RichText::new(&self.message).color(ACCENT).size(11.0));
+                ui.label(RichText::new(&self.message).color(accent()).size(11.0));
             }
             if ui.button("Close").clicked() {
                 keep = false;

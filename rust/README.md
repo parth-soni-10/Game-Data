@@ -79,9 +79,10 @@ windowed release build it also writes `probe.txt` in the data folder.
   custom month, filtered by game and store/operator. Copy the image to the
   clipboard for WhatsApp or any app, save it, or open WhatsApp with the text.
 - **Settings:** start with Windows, start minimized in the tray, notifications,
-  and include/exclude stores such as Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA,
-  Battle.net and itch. Disabled stores are not tracked and are left out of
-  charts, recaps and shares.
+  and appearance (Dark, Light or System default, following the Windows
+  light/dark setting). Include/exclude stores such as Steam, Epic, GOG, Xbox,
+  Riot, Ubisoft, EA, Battle.net and itch. Disabled stores are not tracked and
+  are left out of charts, recaps and shares.
 - **Dashboard:** an in-app Dashboard reads the local ledger and library directly
   (no web view or server), with weekly/monthly/yearly charts, stats and editable
   session history. It works fully offline; internet is only used by optional
