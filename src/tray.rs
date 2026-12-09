@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::format::fmt_duration;
 use crate::shared::Shared;
@@ -101,14 +101,6 @@ impl TrayState {
     pub fn poll_clicks(&self) -> bool {
         let mut clicked = false;
         while let Ok(event) = self.click_rx.try_recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                clicked = true;
-            }
             if let TrayIconEvent::DoubleClick { .. } = event {
                 clicked = true;
             }
