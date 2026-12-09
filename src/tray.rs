@@ -40,7 +40,13 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let data = MenuItem::with_id("data", "Open data folder", true, None);
     let settings = MenuItem::with_id("settings", "Settings…", true, None);
     let remove = MenuItem::with_id("remove", "Remove a game…", true, None);
-    let startup = CheckMenuItem::with_id("startup", "Start with Windows", true, crate::autostart::is_enabled(), None);
+    let startup = CheckMenuItem::with_id(
+        "startup",
+        "Start with Windows",
+        true,
+        crate::autostart::is_enabled(),
+        None,
+    );
     let notifications = CheckMenuItem::with_id(
         "notifications",
         "Notifications",
@@ -140,14 +146,17 @@ impl TrayState {
         };
         if title != self.last_title {
             self.last_title = title.clone();
-            let _ = self.tray.set_tooltip(Some(title.chars().take(120).collect::<String>()));
+            let _ = self
+                .tray
+                .set_tooltip(Some(title.chars().take(120).collect::<String>()));
         }
         let status = shared.sync_status();
         if self.status.text() != status {
             self.status.set_text(status);
         }
         self.startup.set_checked(crate::autostart::is_enabled());
-        self.notifications.set_checked(shared.config().notifications);
+        self.notifications
+            .set_checked(shared.config().notifications);
     }
 }
 

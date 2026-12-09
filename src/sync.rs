@@ -66,7 +66,11 @@ impl SyncHandle {
                 .spawn(move || run_worker(worker, rx))
                 .ok();
         }
-        Self { tx, status, enabled }
+        Self {
+            tx,
+            status,
+            enabled,
+        }
     }
 
     pub fn request_push(&self) {
@@ -312,7 +316,10 @@ impl Worker {
                 path,
                 &value,
                 remote.sha,
-                &format!("GameHours: update sessions ({})", chrono::Local::now().format("%Y-%m-%d %H:%M")),
+                &format!(
+                    "GameHours: update sessions ({})",
+                    chrono::Local::now().format("%Y-%m-%d %H:%M")
+                ),
             ) {
                 Ok(()) => {
                     self.synced();

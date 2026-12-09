@@ -49,12 +49,12 @@ impl Default for PeriodKind {
 pub fn period_bounds(kind: PeriodKind, anchor: NaiveDate) -> (NaiveDate, NaiveDate) {
     match kind {
         PeriodKind::Weekly => {
-            let start = anchor - chrono::Duration::days(anchor.weekday().num_days_from_monday() as i64);
+            let start =
+                anchor - chrono::Duration::days(anchor.weekday().num_days_from_monday() as i64);
             (start, start + chrono::Duration::days(6))
         }
         PeriodKind::Monthly => {
-            let start = NaiveDate::from_ymd_opt(anchor.year(), anchor.month(), 1)
-                .unwrap_or(anchor);
+            let start = NaiveDate::from_ymd_opt(anchor.year(), anchor.month(), 1).unwrap_or(anchor);
             let (next_year, next_month) = if anchor.month() == 12 {
                 (anchor.year() + 1, 1)
             } else {
@@ -81,8 +81,9 @@ pub fn shift_anchor(kind: PeriodKind, anchor: NaiveDate, delta: i64) -> NaiveDat
             let month = month_index.rem_euclid(12) as u32 + 1;
             NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(anchor)
         }
-        PeriodKind::Yearly => NaiveDate::from_ymd_opt(anchor.year() + delta as i32, 1, 1)
-            .unwrap_or(anchor),
+        PeriodKind::Yearly => {
+            NaiveDate::from_ymd_opt(anchor.year() + delta as i32, 1, 1).unwrap_or(anchor)
+        }
     }
 }
 
@@ -92,18 +93,29 @@ pub fn period_label(kind: PeriodKind, start: NaiveDate, end: NaiveDate) -> Strin
             if start.year() != end.year() {
                 format!(
                     "{} {}, {} – {} {}, {}",
-                    start.format("%b"), start.day(), start.year(),
-                    end.format("%b"), end.day(), end.year()
+                    start.format("%b"),
+                    start.day(),
+                    start.year(),
+                    end.format("%b"),
+                    end.day(),
+                    end.year()
                 )
             } else if start.month() != end.month() {
                 format!(
                     "{} {} – {} {}, {}",
-                    start.format("%b"), start.day(), end.format("%b"), end.day(), end.year()
+                    start.format("%b"),
+                    start.day(),
+                    end.format("%b"),
+                    end.day(),
+                    end.year()
                 )
             } else {
                 format!(
                     "{} {} – {}, {}",
-                    start.format("%b"), start.day(), end.day(), end.year()
+                    start.format("%b"),
+                    start.day(),
+                    end.day(),
+                    end.year()
                 )
             }
         }
@@ -121,8 +133,12 @@ pub fn bucket_label(kind: PeriodKind, day: NaiveDate) -> String {
 }
 
 fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
-    let Some(start) = parse_iso(start_iso) else { return Vec::new() };
-    let Some(end) = parse_iso(end_iso) else { return Vec::new() };
+    let Some(start) = parse_iso(start_iso) else {
+        return Vec::new();
+    };
+    let Some(end) = parse_iso(end_iso) else {
+        return Vec::new();
+    };
     if end <= start {
         return Vec::new();
     }
@@ -134,7 +150,11 @@ fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
             Some(value) => value,
             None => break,
         };
-        let segment_end = if end < next_midnight { end } else { next_midnight };
+        let segment_end = if end < next_midnight {
+            end
+        } else {
+            next_midnight
+        };
         let seconds = (segment_end - cursor).num_seconds();
         if seconds > 0 {
             chunks.push((date, seconds));
@@ -148,14 +168,22 @@ fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
 }
 
 pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
-    let Some(period_start) = local_midnight(start) else { return Vec::new() };
-    let Some(period_end) = next_local_midnight(end) else { return Vec::new() };
+    let Some(period_start) = local_midnight(start) else {
+        return Vec::new();
+    };
+    let Some(period_end) = next_local_midnight(end) else {
+        return Vec::new();
+    };
     let mut found = records
         .iter()
         .filter(|record| !record.deleted)
         .filter(|record| {
-            let Some(rec_start) = record.start_dt() else { return false };
-            let Some(rec_end) = record.end_dt() else { return false };
+            let Some(rec_start) = record.start_dt() else {
+                return false;
+            };
+            let Some(rec_end) = record.end_dt() else {
+                return false;
+            };
             rec_start < period_end && rec_end > period_start
         })
         .cloned()
@@ -262,7 +290,10 @@ mod tests {
     use crate::timeutil::{format_iso, local_midnight, next_local_midnight};
     use serde_json::Map;
 
-    fn session(start: chrono::DateTime<chrono::Utc>, end: chrono::DateTime<chrono::Utc>) -> Session {
+    fn session(
+        start: chrono::DateTime<chrono::Utc>,
+        end: chrono::DateTime<chrono::Utc>,
+    ) -> Session {
         Session {
             id: uuid::Uuid::new_v4().simple().to_string(),
             game: "Test Game".into(),
@@ -282,8 +313,16 @@ mod tests {
         let record = session(start, end);
         let period = build_period(&[record], PeriodKind::Weekly, anchor, Some(anchor));
         assert_eq!(period.total_seconds, 7200);
-        let first = period.buckets.iter().find(|bucket| bucket.day == anchor).expect("first day");
-        let second = period.buckets.iter().find(|bucket| bucket.day == anchor + chrono::Duration::days(1)).expect("second day");
+        let first = period
+            .buckets
+            .iter()
+            .find(|bucket| bucket.day == anchor)
+            .expect("first day");
+        let second = period
+            .buckets
+            .iter()
+            .find(|bucket| bucket.day == anchor + chrono::Duration::days(1))
+            .expect("second day");
         assert_eq!(first.seconds, 3600);
         assert_eq!(second.seconds, 3600);
     }

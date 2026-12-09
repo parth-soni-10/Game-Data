@@ -415,12 +415,7 @@ fn finish_session(shared: &Shared, session: Session) {
     }
 }
 
-pub fn probe(
-    paths: &AppPaths,
-    config: &Config,
-    games: &GameList,
-    store: &SessionStore,
-) -> String {
+pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &SessionStore) -> String {
     let mut lines: Vec<String> = Vec::new();
     macro_rules! say {
         ($($arg:tt)*) => {
@@ -438,7 +433,11 @@ pub fn probe(
     );
     say!(
         "aggressive fallback: {}",
-        if config.aggressive_detection { "on" } else { "off" }
+        if config.aggressive_detection {
+            "on"
+        } else {
+            "off"
+        }
     );
     let snapshot = procs::current_snapshot();
     say!("processes visible: {}", snapshot.entries.len());

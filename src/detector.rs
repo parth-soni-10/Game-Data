@@ -120,7 +120,9 @@ impl DetectionEngine {
         let grace = Duration::seconds(self.grace_seconds);
         let mut finished = Vec::new();
         for record in records {
-            let Some(session) = record.into_session() else { continue };
+            let Some(session) = record.into_session() else {
+                continue;
+            };
             if now - session.last_seen <= grace {
                 self.active.insert(session.exe.to_lowercase(), session);
             } else {
@@ -149,7 +151,9 @@ impl DetectionEngine {
             known.entry(game.key()).or_insert_with(|| game.name.clone());
         }
         for game in auto_games {
-            known.entry(game.key.clone()).or_insert_with(|| game.name.clone());
+            known
+                .entry(game.key.clone())
+                .or_insert_with(|| game.name.clone());
         }
         let mut running: HashSet<String> = manual_lower
             .keys()
@@ -174,7 +178,9 @@ impl DetectionEngine {
             let all_manual = inside.iter().all(|path| {
                 Path::new(path)
                     .file_name()
-                    .map(|name| manual_running.contains(name.to_string_lossy().to_lowercase().as_str()))
+                    .map(|name| {
+                        manual_running.contains(name.to_string_lossy().to_lowercase().as_str())
+                    })
                     .unwrap_or(false)
             });
             if all_manual {
@@ -228,10 +234,7 @@ impl DetectionEngine {
                             id: Uuid::new_v4().simple().to_string(),
                             game: display.clone(),
                             exe: key.clone(),
-                            store: stores
-                                .get(key)
-                                .cloned()
-                                .unwrap_or_else(|| "Other".into()),
+                            store: stores.get(key).cloned().unwrap_or_else(|| "Other".into()),
                             start: now,
                             last_seen: now,
                         };
@@ -380,12 +383,33 @@ mod tests {
             entries: Vec::new(),
         };
         let now = Utc::now();
-        let first = engine.tick(&snapshot, &Default::default(), &[], &auto, &Default::default(), now);
+        let first = engine.tick(
+            &snapshot,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            now,
+        );
         assert_eq!(first.started.len(), 1);
-        let second = engine.tick(&snapshot, &Default::default(), &[], &auto, &Default::default(), now + Duration::seconds(30));
+        let second = engine.tick(
+            &snapshot,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            now + Duration::seconds(30),
+        );
         assert!(second.finished.is_empty());
         let empty = Snapshot::default();
-        let third = engine.tick(&empty, &Default::default(), &[], &auto, &Default::default(), now + Duration::seconds(120));
+        let third = engine.tick(
+            &empty,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            now + Duration::seconds(120),
+        );
         assert_eq!(third.finished.len(), 1);
         assert_eq!(third.finished[0].duration, 30);
     }

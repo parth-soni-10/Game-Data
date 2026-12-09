@@ -46,7 +46,11 @@ fn main() {
     }
     let _ = fs::remove_file(paths.root.join("show.request"));
     setup_logging(&paths);
-    info!("GameHours {} starting (root={})", env!("CARGO_PKG_VERSION"), paths.root.display());
+    info!(
+        "GameHours {} starting (root={})",
+        env!("CARGO_PKG_VERSION"),
+        paths.root.display()
+    );
     let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));
     let games = GameList::load(paths.games_file());
     let sessions = SessionStore::load(paths.sessions_file());
@@ -87,7 +91,11 @@ fn main() {
                 );
             }
             log::info!("window app created");
-            Ok(Box::new(ui::GameHoursApp::new(cc, app_shared.clone(), tray)))
+            Ok(Box::new(ui::GameHoursApp::new(
+                cc,
+                app_shared.clone(),
+                tray,
+            )))
         }),
     );
     shared.stop.store(true, Ordering::SeqCst);

@@ -34,7 +34,11 @@ impl SteamGame {
     }
     pub fn prefix(&self) -> String {
         let text = self.install_dir.to_string_lossy().to_lowercase();
-        format!("{}{}", text.trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR)
+        format!(
+            "{}{}",
+            text.trim_end_matches(['\\', '/']),
+            std::path::MAIN_SEPARATOR
+        )
     }
 }
 
@@ -52,10 +56,7 @@ pub fn steam_root() -> Option<PathBuf> {
             }
         }
     }
-    for guess in [
-        r"C:\Program Files (x86)\Steam",
-        r"C:\Program Files\Steam",
-    ] {
+    for guess in [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] {
         let path = PathBuf::from(guess);
         if path.is_dir() {
             return Some(path);
@@ -96,7 +97,10 @@ pub fn library_folders(root: &Path) -> Vec<PathBuf> {
 fn read_manifest(path: &Path) -> Option<SteamGame> {
     let text = fs::read_to_string(path).ok()?;
     let fields: BTreeMap<String, String> = flat_pairs(&text).into_iter().collect();
-    let name = fields.get("name").map(|s| s.trim().to_string()).unwrap_or_default();
+    let name = fields
+        .get("name")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let install_dir_name = fields
         .get("installdir")
         .map(|s| s.trim().to_string())
@@ -104,9 +108,15 @@ fn read_manifest(path: &Path) -> Option<SteamGame> {
     let appid = fields
         .get("appid")
         .map(|s| s.trim().to_string())
-        .or_else(|| path.file_stem().map(|s| {
-            s.to_string_lossy().split('_').next_back().unwrap_or("").to_string()
-        }))
+        .or_else(|| {
+            path.file_stem().map(|s| {
+                s.to_string_lossy()
+                    .split('_')
+                    .next_back()
+                    .unwrap_or("")
+                    .to_string()
+            })
+        })
         .unwrap_or_default();
     if name.is_empty() || install_dir_name.is_empty() || appid.is_empty() {
         return None;
@@ -152,7 +162,8 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     if depth <= 1 {
         return false;
     }
-    dirs.into_iter().any(|dir| contains_executable(&dir, depth - 1))
+    dirs.into_iter()
+        .any(|dir| contains_executable(&dir, depth - 1))
 }
 
 fn folder_games_in(steamapps: &Path, covered: &HashSet<String>) -> Vec<SteamGame> {
@@ -288,7 +299,10 @@ mod tests {
         "#,
         );
         let map: BTreeMap<_, _> = pairs.into_iter().collect();
-        assert_eq!(map.get("name").map(String::as_str), Some("Counter-Strike 2"));
+        assert_eq!(
+            map.get("name").map(String::as_str),
+            Some("Counter-Strike 2")
+        );
         assert_eq!(map.get("appid").map(String::as_str), Some("730"));
     }
 }

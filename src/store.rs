@@ -176,7 +176,10 @@ impl SessionStore {
     }
 
     pub fn records(&self) -> Vec<Session> {
-        self.data.lock().map(|guard| guard.clone()).unwrap_or_default()
+        self.data
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
     }
 
     pub fn get(&self, id: &str) -> Option<Session> {
@@ -264,7 +267,9 @@ impl SessionStore {
             .collect();
         let mut changed = false;
         for raw in incoming {
-            let Some(clean) = raw.normalize() else { continue };
+            let Some(clean) = raw.normalize() else {
+                continue;
+            };
             let id = clean.id.clone();
             if let Some(current) = by_id.get(&id) {
                 let winner = preferred(current, &clean);

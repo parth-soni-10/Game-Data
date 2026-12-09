@@ -57,7 +57,11 @@ fn is_writable(path: &Path) -> bool {
         return false;
     }
     let probe = path.join(".gamehours-write-test");
-    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
         Ok(_) => {
             let _ = fs::remove_file(probe);
             true

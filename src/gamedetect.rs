@@ -10,77 +10,346 @@ use crate::procs::{ProcEntry, Snapshot};
 
 // ---------------------------------------------------------------- exclusions
 const NON_GAME_NAMES: &[&str] = &[
-    "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "iexplore",
-    "chromium", "arc", "thorium", "waterfox", "librewolf", "floorp", "zen",
-    "discord", "discordcanary", "discordptb", "slack", "teams", "ms-teams", "zoom",
-    "skype", "telegram", "whatsapp", "signal", "element", "messenger", "guilded",
-    "mumble", "ts3client_win64", "ts3client_win32",
-    "spotify", "vlc", "mpv", "potplayermini64", "potplayermini", "wmplayer", "itunes",
-    "musicbee", "foobar2000", "plex", "plexmediaplayer", "obs64", "obs32",
-    "obs-browser-page", "streamlabs obs", "handbrake", "resolve", "photoshop",
-    "illustrator", "aftereffects", "audition", "lightroom",
-    "code", "cursor", "windsurf", "sublime_text", "notepad++", "idea64", "pycharm64",
-    "webstorm64", "rider64", "clion64", "studio64", "devenv", "eclipse",
-    "androidstudio64", "postman", "insomnia", "winword", "excel", "powerpoint",
-    "outlook", "onenote", "msaccess", "mspub", "visio", "acrobat", "acrord32",
-    "foxitreader", "notepad", "wordpad", "explorer", "taskmgr", "regedit", "mmc",
+    "chrome",
+    "msedge",
+    "firefox",
+    "brave",
+    "opera",
+    "opera_gx",
+    "vivaldi",
+    "iexplore",
+    "chromium",
+    "arc",
+    "thorium",
+    "waterfox",
+    "librewolf",
+    "floorp",
+    "zen",
+    "discord",
+    "discordcanary",
+    "discordptb",
+    "slack",
+    "teams",
+    "ms-teams",
+    "zoom",
+    "skype",
+    "telegram",
+    "whatsapp",
+    "signal",
+    "element",
+    "messenger",
+    "guilded",
+    "mumble",
+    "ts3client_win64",
+    "ts3client_win32",
+    "spotify",
+    "vlc",
+    "mpv",
+    "potplayermini64",
+    "potplayermini",
+    "wmplayer",
+    "itunes",
+    "musicbee",
+    "foobar2000",
+    "plex",
+    "plexmediaplayer",
+    "obs64",
+    "obs32",
+    "obs-browser-page",
+    "streamlabs obs",
+    "handbrake",
+    "resolve",
+    "photoshop",
+    "illustrator",
+    "aftereffects",
+    "audition",
+    "lightroom",
+    "code",
+    "cursor",
+    "windsurf",
+    "sublime_text",
+    "notepad++",
+    "idea64",
+    "pycharm64",
+    "webstorm64",
+    "rider64",
+    "clion64",
+    "studio64",
+    "devenv",
+    "eclipse",
+    "androidstudio64",
+    "postman",
+    "insomnia",
+    "winword",
+    "excel",
+    "powerpoint",
+    "outlook",
+    "onenote",
+    "msaccess",
+    "mspub",
+    "visio",
+    "acrobat",
+    "acrord32",
+    "foxitreader",
+    "notepad",
+    "wordpad",
+    "explorer",
+    "taskmgr",
+    "regedit",
+    "mmc",
     "systemsettings",
-    "steam", "steamwebhelper", "steamservice", "steamerrorreporter",
-    "epicgameslauncher", "epicwebhelper", "riotclientservices", "riotclientux",
-    "riotclientcrashhandler", "battle.net", "battle.net helper", "agent", "origin",
-    "eaapp", "eadesktop", "ubisoftconnect", "upc", "uplay", "galaxyclient",
-    "galaxyclienthelper", "goggalaxy", "itch", "rockstarlauncher", "socialclub",
-    "playnite", "amazon games", "bethesdanetlauncher",
-    "rundll32", "dllhost", "sihost", "conhost", "gamebar", "gamebarftserver",
-    "nvidia share", "nvcontainer", "amdow", "radeonsoftware", "rtkngui64",
-    "igfxem", "ctfmon", "lockapp", "logonui", "dwm", "securityhealthsystray",
-    "wallpaper32", "wallpaper64", "rainmeter", "lightshot", "sharex",
-    "everything", "7zfm", "winrar", "searchhost",
-    "gamingservices", "gamingservicesnet", "crossdeviceservice", "widgetservice",
-    "microsoftstartfeedprovider", "snippingtool", "quickassist", "todo", "rtkuwp",
-    "nahimic3", "nahimicservice", "applicationframehost",
-    "nvcontainer", "nvidia app", "nvsphelper64", "geforce experience", "nvidia broadcast",
-    "amdow", "amdrsserv", "radeonsoftware", "rtss", "rivatuner", "msiafterburner",
-    "msi afterburner", "asusframework", "armourycrate", "lightingservice",
-    "logioptionsplus", "lghub", "logitechg", "synapse", "razer synapse", "icue",
-    "corsair", "signalrgb", "wallpaper engine", "wallpaper32", "wallpaper64",
-    "rainmeter", "voicemod", "streamlabs obs", "elgato", "wave link", "overwolf",
-    "medal", "outplayed", "obs", "streamlabs", "elgato studio",
-    "calculator", "calculatorapp", "photos", "photosapp", "microsoft.photos",
-    "video.ui", "movies", "netflix", "hulu", "disney", "primevideo", "spotify",
-    "todos", "screensketch", "yourphone", "phoneexperiencehost", "msteams",
-    "winstore", "xboxapp", "xboxpcapp", "xbox", "gamingapp", "gamepass",
-    "settings", "mail", "calendar",
-    "people", "camera", "soundrecorder", "mediaplayer", "stickynotes", "paint",
-    "clock", "alarms", "maps", "weather", "news", "feedbackhub", "gethelp",
-    "store", "officehub", "onenote", "word", "excel", "powerpoint", "outlook",
-    "microsoftstore", "microsoftstart", "quickassist", "todo", "yourphone",
-    "unity", "unityhub", "unrealeditor", "ue4editor", "ue5editor", "godot",
-    "gamemaker", "gms2", "rpgmaker", "blender", "krita", "aseprite",
-    "vortex", "modorganizer", "mo2",
-    "easyanticheat", "easyanticheat_eos", "easyanticheat_setup", "beservice",
-    "battleye", "vgc", "vgk", "vgtray", "riotvanguard", "anticheatexpert",
-    "crashpad_handler", "crashreporter", "werfault", "dxsetup", "vcredist_x64",
-    "vcredist_x86", "msiexec", "unins000", "uninstall", "setup", "installer",
-    "update", "updater", "patcher", "launcher_installer",
-    "python", "pythonw", "py", "gamehours",
+    "steam",
+    "steamwebhelper",
+    "steamservice",
+    "steamerrorreporter",
+    "epicgameslauncher",
+    "epicwebhelper",
+    "riotclientservices",
+    "riotclientux",
+    "riotclientcrashhandler",
+    "battle.net",
+    "battle.net helper",
+    "agent",
+    "origin",
+    "eaapp",
+    "eadesktop",
+    "ubisoftconnect",
+    "upc",
+    "uplay",
+    "galaxyclient",
+    "galaxyclienthelper",
+    "goggalaxy",
+    "itch",
+    "rockstarlauncher",
+    "socialclub",
+    "playnite",
+    "amazon games",
+    "bethesdanetlauncher",
+    "rundll32",
+    "dllhost",
+    "sihost",
+    "conhost",
+    "gamebar",
+    "gamebarftserver",
+    "nvidia share",
+    "nvcontainer",
+    "amdow",
+    "radeonsoftware",
+    "rtkngui64",
+    "igfxem",
+    "ctfmon",
+    "lockapp",
+    "logonui",
+    "dwm",
+    "securityhealthsystray",
+    "wallpaper32",
+    "wallpaper64",
+    "rainmeter",
+    "lightshot",
+    "sharex",
+    "everything",
+    "7zfm",
+    "winrar",
+    "searchhost",
+    "gamingservices",
+    "gamingservicesnet",
+    "crossdeviceservice",
+    "widgetservice",
+    "microsoftstartfeedprovider",
+    "snippingtool",
+    "quickassist",
+    "todo",
+    "rtkuwp",
+    "nahimic3",
+    "nahimicservice",
+    "applicationframehost",
+    "nvcontainer",
+    "nvidia app",
+    "nvsphelper64",
+    "geforce experience",
+    "nvidia broadcast",
+    "amdow",
+    "amdrsserv",
+    "radeonsoftware",
+    "rtss",
+    "rivatuner",
+    "msiafterburner",
+    "msi afterburner",
+    "asusframework",
+    "armourycrate",
+    "lightingservice",
+    "logioptionsplus",
+    "lghub",
+    "logitechg",
+    "synapse",
+    "razer synapse",
+    "icue",
+    "corsair",
+    "signalrgb",
+    "wallpaper engine",
+    "wallpaper32",
+    "wallpaper64",
+    "rainmeter",
+    "voicemod",
+    "streamlabs obs",
+    "elgato",
+    "wave link",
+    "overwolf",
+    "medal",
+    "outplayed",
+    "obs",
+    "streamlabs",
+    "elgato studio",
+    "calculator",
+    "calculatorapp",
+    "photos",
+    "photosapp",
+    "microsoft.photos",
+    "video.ui",
+    "movies",
+    "netflix",
+    "hulu",
+    "disney",
+    "primevideo",
+    "spotify",
+    "todos",
+    "screensketch",
+    "yourphone",
+    "phoneexperiencehost",
+    "msteams",
+    "winstore",
+    "xboxapp",
+    "xboxpcapp",
+    "xbox",
+    "gamingapp",
+    "gamepass",
+    "settings",
+    "mail",
+    "calendar",
+    "people",
+    "camera",
+    "soundrecorder",
+    "mediaplayer",
+    "stickynotes",
+    "paint",
+    "clock",
+    "alarms",
+    "maps",
+    "weather",
+    "news",
+    "feedbackhub",
+    "gethelp",
+    "store",
+    "officehub",
+    "onenote",
+    "word",
+    "excel",
+    "powerpoint",
+    "outlook",
+    "microsoftstore",
+    "microsoftstart",
+    "quickassist",
+    "todo",
+    "yourphone",
+    "unity",
+    "unityhub",
+    "unrealeditor",
+    "ue4editor",
+    "ue5editor",
+    "godot",
+    "gamemaker",
+    "gms2",
+    "rpgmaker",
+    "blender",
+    "krita",
+    "aseprite",
+    "vortex",
+    "modorganizer",
+    "mo2",
+    "easyanticheat",
+    "easyanticheat_eos",
+    "easyanticheat_setup",
+    "beservice",
+    "battleye",
+    "vgc",
+    "vgk",
+    "vgtray",
+    "riotvanguard",
+    "anticheatexpert",
+    "crashpad_handler",
+    "crashreporter",
+    "werfault",
+    "dxsetup",
+    "vcredist_x64",
+    "vcredist_x86",
+    "msiexec",
+    "unins000",
+    "uninstall",
+    "setup",
+    "installer",
+    "update",
+    "updater",
+    "patcher",
+    "launcher_installer",
+    "python",
+    "pythonw",
+    "py",
+    "gamehours",
 ];
 
 const NON_GAME_SUBSTRINGS: &[&str] = &[
-    "crashhandler", "crashreport", "crashpad", "bugreport", "unins", "installer",
-    "updater", "patcher", "redist", "dxsetup", "vcredist", "dotnet", "webview",
-    "gamebar", "overlay", "cef", "easyanticheat", "battleye", "vgc", "vgk",
-    "headless", "service",
+    "crashhandler",
+    "crashreport",
+    "crashpad",
+    "bugreport",
+    "unins",
+    "installer",
+    "updater",
+    "patcher",
+    "redist",
+    "dxsetup",
+    "vcredist",
+    "dotnet",
+    "webview",
+    "gamebar",
+    "overlay",
+    "cef",
+    "easyanticheat",
+    "battleye",
+    "vgc",
+    "vgk",
+    "headless",
+    "service",
 ];
 
 const NON_GAME_COMPANIES: &[&str] = &[
-    "google llc", "google inc.", "mozilla corporation", "adobe inc.", "adobe systems",
-    "slack technologies", "discord inc.", "zoom video communications, inc.",
-    "microsoft corporation", "apple inc.", "valence media", "netflix, inc.",
-    "spotify ab", "obs project", "valve corporation", "nvidia corporation",
-    "advanced micro devices, inc.", "razer inc.", "logitech", "corsair memory, inc.",
-    "realtek semiconductor corp.", "micro-star international", "asustek computer inc.",
-    "signalrgb", "overwolf ltd.", "elgato", "logitech europe s.a.",
+    "google llc",
+    "google inc.",
+    "mozilla corporation",
+    "adobe inc.",
+    "adobe systems",
+    "slack technologies",
+    "discord inc.",
+    "zoom video communications, inc.",
+    "microsoft corporation",
+    "apple inc.",
+    "valence media",
+    "netflix, inc.",
+    "spotify ab",
+    "obs project",
+    "valve corporation",
+    "nvidia corporation",
+    "advanced micro devices, inc.",
+    "razer inc.",
+    "logitech",
+    "corsair memory, inc.",
+    "realtek semiconductor corp.",
+    "micro-star international",
+    "asustek computer inc.",
+    "signalrgb",
+    "overwolf ltd.",
+    "elgato",
+    "logitech europe s.a.",
 ];
 
 const GAME_PATH_HINTS: &[&str] = &[
@@ -110,39 +379,108 @@ const GAME_PATH_HINTS: &[&str] = &[
 ];
 
 const CRACK_HINTS: &[&str] = &[
-    "fitgirl", "dodi", "repack", "codex", "plaza", "skidrow", "empress", "razor1911",
-    "reloaded", "prophet", "cpy", "goldberg", "steamemu", "onlinefix", "crack",
-    "cracked", "elamigos", "masquerade", "tenoke", "gog-games", "rune", "hoodlum",
+    "fitgirl",
+    "dodi",
+    "repack",
+    "codex",
+    "plaza",
+    "skidrow",
+    "empress",
+    "razor1911",
+    "reloaded",
+    "prophet",
+    "cpy",
+    "goldberg",
+    "steamemu",
+    "onlinefix",
+    "crack",
+    "cracked",
+    "elamigos",
+    "masquerade",
+    "tenoke",
+    "gog-games",
+    "rune",
+    "hoodlum",
 ];
 
 const GAME_WINDOW_CLASSES: &[&str] = &[
-    "unitywndclass", "unrealwindow", "sdl_app", "glfw30", "glfw40", "valve001",
-    "riotwindowclass", "launchunrealuwindowsclient", "eaglwindow", "cryengine",
-    "gamewindowclass", "sfml", "aalayerwindow", "bwengine",
+    "unitywndclass",
+    "unrealwindow",
+    "sdl_app",
+    "glfw30",
+    "glfw40",
+    "valve001",
+    "riotwindowclass",
+    "launchunrealuwindowsclient",
+    "eaglwindow",
+    "cryengine",
+    "gamewindowclass",
+    "sfml",
+    "aalayerwindow",
+    "bwengine",
 ];
 
 const NON_GAME_WINDOW_CLASSES: &[&str] = &[
-    "chrome_widgetwin_1", "mozillawindowclass", "notepad", "cabinetwclass",
-    "cascadia_hosting_window_class", "mintty", "applicationframehost",
+    "chrome_widgetwin_1",
+    "mozillawindowclass",
+    "notepad",
+    "cabinetwclass",
+    "cascadia_hosting_window_class",
+    "mintty",
+    "applicationframehost",
     "winuidesktopwin32windowclass",
 ];
 
 const THREE_D_MODULES: &[&str] = &[
-    "d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll", "opengl32.dll",
-    "vulkan-1.dll", "d3d8.dll", "ddraw.dll",
+    "d3d9.dll",
+    "d3d10.dll",
+    "d3d11.dll",
+    "d3d12.dll",
+    "dxgi.dll",
+    "opengl32.dll",
+    "vulkan-1.dll",
+    "d3d8.dll",
+    "ddraw.dll",
 ];
 const ENGINE_MODULES: &[&str] = &[
-    "unityplayer.dll", "ue4-", "ue5-", "mono-2.0", "gameassembly.dll", "cryengine",
+    "unityplayer.dll",
+    "ue4-",
+    "ue5-",
+    "mono-2.0",
+    "gameassembly.dll",
+    "cryengine",
 ];
 const GAME_MODULES: &[&str] = &[
-    "steam_api.dll", "steam_api64.dll", "gameoverlayrenderer", "xinput", "bink2", "fmod",
-    "wwise", "sdl2.dll", "sdl.dll", "sfml", "allegro", "godot", "libgdx", "openal32.dll",
+    "steam_api.dll",
+    "steam_api64.dll",
+    "gameoverlayrenderer",
+    "xinput",
+    "bink2",
+    "fmod",
+    "wwise",
+    "sdl2.dll",
+    "sdl.dll",
+    "sfml",
+    "allegro",
+    "godot",
+    "libgdx",
+    "openal32.dll",
 ];
 const ANTICHEAT_MODULES: &[&str] = &[
-    "easyanticheat", "battleye", "vgk", "vanguard", "nprotect", "anticheat",
+    "easyanticheat",
+    "battleye",
+    "vgk",
+    "vanguard",
+    "nprotect",
+    "anticheat",
 ];
 const NON_GAME_MODULES: &[&str] = &[
-    "libcef.dll", "chrome_elf.dll", "electron", "node.dll", "qt5core", "qt6core",
+    "libcef.dll",
+    "chrome_elf.dll",
+    "electron",
+    "node.dll",
+    "qt5core",
+    "qt6core",
 ];
 
 const SYSTEM_PATH_PREFIXES: &[&str] = &[
@@ -153,21 +491,85 @@ const SYSTEM_PATH_PREFIXES: &[&str] = &[
 ];
 
 const GENERIC_FOLDERS: &[&str] = &[
-    "bin", "binaries", "win64", "win32", "x64", "x86", "game", "data", "content",
-    "engine", "build", "release", "debug", "platforms", "assets", "shipping",
-    "retail", "app", "application", "program files", "program files (x86)",
-    "steamapps", "common", "games", "game files", "client",
+    "bin",
+    "binaries",
+    "win64",
+    "win32",
+    "x64",
+    "x86",
+    "game",
+    "data",
+    "content",
+    "engine",
+    "build",
+    "release",
+    "debug",
+    "platforms",
+    "assets",
+    "shipping",
+    "retail",
+    "app",
+    "application",
+    "program files",
+    "program files (x86)",
+    "steamapps",
+    "common",
+    "games",
+    "game files",
+    "client",
 ];
 
 const EMULATORS: &[&str] = &[
-    "retroarch", "retroarch_debug", "dolphin", "dolphin-emu", "pcsx2", "pcsx2-qt",
-    "rpcs3", "yuzu", "yuzu-cmd", "ryujinx", "citra", "citra-qt", "ppsspp",
-    "ppssppwindows", "ppssppwindows64", "project64", "project64k", "mupen64",
-    "mupen64plus", "snes9x", "snes9x-x64", "mgba", "visualboyadvance",
-    "visualboyadvance-m", "duckstation", "xemu", "cemu", "xenia", "vita3k",
-    "shadps4", "melonds", "desmume", "flycast", "gzdoom", "zdoom", "lzdoom",
-    "prboom", "chocolate-doom", "mame", "mame64", "fbneo", "mednafen",
-    "sameboy", "bsnes", "higan", "ares", "kegs", "dosbox", "dosbox-x", "scummvm",
+    "retroarch",
+    "retroarch_debug",
+    "dolphin",
+    "dolphin-emu",
+    "pcsx2",
+    "pcsx2-qt",
+    "rpcs3",
+    "yuzu",
+    "yuzu-cmd",
+    "ryujinx",
+    "citra",
+    "citra-qt",
+    "ppsspp",
+    "ppssppwindows",
+    "ppssppwindows64",
+    "project64",
+    "project64k",
+    "mupen64",
+    "mupen64plus",
+    "snes9x",
+    "snes9x-x64",
+    "mgba",
+    "visualboyadvance",
+    "visualboyadvance-m",
+    "duckstation",
+    "xemu",
+    "cemu",
+    "xenia",
+    "vita3k",
+    "shadps4",
+    "melonds",
+    "desmume",
+    "flycast",
+    "gzdoom",
+    "zdoom",
+    "lzdoom",
+    "prboom",
+    "chocolate-doom",
+    "mame",
+    "mame64",
+    "fbneo",
+    "mednafen",
+    "sameboy",
+    "bsnes",
+    "higan",
+    "ares",
+    "kegs",
+    "dosbox",
+    "dosbox-x",
+    "scummvm",
     "openemu",
 ];
 
@@ -257,7 +659,14 @@ impl AutoDetector {
         let windows = collect_windows();
         let now = Instant::now();
         for entry in &snapshot.entries {
-            self.evaluate(entry, &windows, &ignored_names, &ignored_paths, aggressive, now);
+            self.evaluate(
+                entry,
+                &windows,
+                &ignored_names,
+                &ignored_paths,
+                aggressive,
+                now,
+            );
         }
         self.prune(now);
         self.recent
@@ -317,7 +726,10 @@ impl AutoDetector {
             return;
         }
         let has_title = window
-            .map(|w| !w.title.trim().is_empty() || GAME_WINDOW_CLASSES.contains(&w.class_name.to_lowercase().as_str()))
+            .map(|w| {
+                !w.title.trim().is_empty()
+                    || GAME_WINDOW_CLASSES.contains(&w.class_name.to_lowercase().as_str())
+            })
             .unwrap_or(false);
         let game_class = window
             .map(|w| GAME_WINDOW_CLASSES.contains(&w.class_name.to_lowercase().as_str()))
@@ -348,10 +760,11 @@ impl AutoDetector {
         } else {
             HashSet::new()
         };
-        if modules
-            .iter()
-            .any(|module| NON_GAME_MODULES.iter().any(|marker| module.contains(marker)))
-            && !(path_hint || crack_hint)
+        if modules.iter().any(|module| {
+            NON_GAME_MODULES
+                .iter()
+                .any(|marker| module.contains(marker))
+        }) && !(path_hint || crack_hint)
         {
             return;
         }
@@ -412,10 +825,11 @@ impl AutoDetector {
             score += 2;
             reasons.push("game runtime".to_string());
         }
-        if modules
-            .iter()
-            .any(|module| ANTICHEAT_MODULES.iter().any(|marker| module.contains(marker)))
-        {
+        if modules.iter().any(|module| {
+            ANTICHEAT_MODULES
+                .iter()
+                .any(|marker| module.contains(marker))
+        }) {
             score += 5;
             reasons.push("anti-cheat".to_string());
         }
@@ -482,9 +896,13 @@ impl AutoDetector {
         };
         let strong_pass = score >= threshold || (score >= 6 && strong);
         let bad_class = window
-            .map(|window| NON_GAME_WINDOW_CLASSES.contains(&window.class_name.to_lowercase().as_str()))
+            .map(|window| {
+                NON_GAME_WINDOW_CLASSES.contains(&window.class_name.to_lowercase().as_str())
+            })
             .unwrap_or(false);
-        let age_seconds = chrono::Utc::now().timestamp().saturating_sub(proc.start_time as i64);
+        let age_seconds = chrono::Utc::now()
+            .timestamp()
+            .saturating_sub(proc.start_time as i64);
         let fallback_pass = aggressive
             && has_window
             && !bad_class
@@ -500,9 +918,7 @@ impl AutoDetector {
         }
         let path = if path.is_empty() {
             if !has_window
-                || (!fullscreen
-                    && proc.memory < 700 * 1024 * 1024
-                    && !(aggressive && has_title))
+                || (!fullscreen && proc.memory < 700 * 1024 * 1024 && !(aggressive && has_title))
             {
                 return;
             }
@@ -511,23 +927,53 @@ impl AutoDetector {
             path
         };
         let key = format!("auto:{}", short_hash(&norm_path(&path)));
-        let mut display = display_name(&path, window.map(|w| w.title.as_str()).unwrap_or(""), &version);
+        let mut display = display_name(
+            &path,
+            window.map(|w| w.title.as_str()).unwrap_or(""),
+            &version,
+        );
         if EMULATORS.contains(&stem(&proc.name).as_str()) {
             if let Some(window) = window {
                 if !window.title.trim().is_empty() {
                     let mut emulated = clean_name(&window.title);
                     if let Some(suffix) = [
-                        "retroarch", "dolphin", "pcsx2", "rpcs3", "yuzu", "ryujinx",
-                        "citra", "ppsspp", "project64", "mupen64", "snes9x", "mgba",
-                        "duckstation", "xemu", "cemu", "xenia", "vita3k", "shadps4",
-                        "melonds", "desmume", "flycast", "gzdoom", "zdoom", "mame",
-                        "mednafen", "bsnes", "ares", "dosbox", "scummvm",
+                        "retroarch",
+                        "dolphin",
+                        "pcsx2",
+                        "rpcs3",
+                        "yuzu",
+                        "ryujinx",
+                        "citra",
+                        "ppsspp",
+                        "project64",
+                        "mupen64",
+                        "snes9x",
+                        "mgba",
+                        "duckstation",
+                        "xemu",
+                        "cemu",
+                        "xenia",
+                        "vita3k",
+                        "shadps4",
+                        "melonds",
+                        "desmume",
+                        "flycast",
+                        "gzdoom",
+                        "zdoom",
+                        "mame",
+                        "mednafen",
+                        "bsnes",
+                        "ares",
+                        "dosbox",
+                        "scummvm",
                     ]
                     .iter()
                     .find(|suffix| emulated.to_lowercase().ends_with(**suffix))
                     {
                         let keep = emulated.len() - suffix.len();
-                        emulated = emulated[..keep].trim_matches(['-', '–', '—', ' ']).to_string();
+                        emulated = emulated[..keep]
+                            .trim_matches(['-', '–', '—', ' '])
+                            .to_string();
                     }
                     if !emulated.is_empty() {
                         display = emulated;
@@ -555,7 +1001,10 @@ impl AutoDetector {
                 recent.game = game.clone();
                 recent.last_seen = now;
             })
-            .or_insert(Recent { game, last_seen: now });
+            .or_insert(Recent {
+                game,
+                last_seen: now,
+            });
     }
 
     fn prune(&mut self, now: Instant) {
@@ -565,7 +1014,8 @@ impl AutoDetector {
         self.last_prune = now;
         self.recent
             .retain(|_, recent| now.duration_since(recent.last_seen) <= RECENT_SECONDS);
-        self.modules.retain(|_, (seen, _)| now.duration_since(*seen) <= MODULE_TTL * 2);
+        self.modules
+            .retain(|_, (seen, _)| now.duration_since(*seen) <= MODULE_TTL * 2);
     }
 
     fn loaded_modules(&mut self, proc: &ProcEntry) -> HashSet<String> {
@@ -623,7 +1073,9 @@ impl AutoDetector {
 
 // ------------------------------------------------------------------ helpers
 fn norm_path(path: &str) -> String {
-    path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn stem(name: &str) -> String {
@@ -658,12 +1110,10 @@ fn clean_name(text: &str) -> String {
     static TRADEMARK: OnceLock<regex::Regex> = OnceLock::new();
     static VERSION: OnceLock<regex::Regex> = OnceLock::new();
     static SUFFIX: OnceLock<regex::Regex> = OnceLock::new();
-    let trademark = TRADEMARK.get_or_init(|| {
-        regex::Regex::new(r"\s*(?:\(tm\)|\(r\)|®|™|©)\s*").expect("regex")
-    });
-    let version = VERSION.get_or_init(|| {
-        regex::Regex::new(r"\s*[-–—]\s*(?:v?\d+(?:\.\d+)+.*)$").expect("regex")
-    });
+    let trademark = TRADEMARK
+        .get_or_init(|| regex::Regex::new(r"\s*(?:\(tm\)|\(r\)|®|™|©)\s*").expect("regex"));
+    let version = VERSION
+        .get_or_init(|| regex::Regex::new(r"\s*[-–—]\s*(?:v?\d+(?:\.\d+)+.*)$").expect("regex"));
     let suffix = SUFFIX.get_or_init(|| {
         regex::Regex::new(
             r"\s*[-–—]\s*(?:steam|epic|gog|directx|windowed|fullscreen|launcher|version).*$",
@@ -674,7 +1124,9 @@ fn clean_name(text: &str) -> String {
     text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     text = version.replace(&text, "").to_string();
     text = suffix.replace(&text, "").to_string();
-    text = text.trim_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '-' | '_')).to_string();
+    text = text
+        .trim_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '-' | '_'))
+        .to_string();
     if text.chars().all(|c| !c.is_uppercase()) {
         text = text
             .split_whitespace()
@@ -695,7 +1147,12 @@ fn folder_name(path: &str) -> String {
     let mut parent = Path::new(path).parent();
     for _ in 0..4 {
         let Some(current) = parent else { break };
-        let cleaned = clean_name(&current.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+        let cleaned = clean_name(
+            &current
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        );
         if !cleaned.is_empty() && !GENERIC_FOLDERS.contains(&cleaned.to_lowercase().as_str()) {
             static REPACK: OnceLock<regex::Regex> = OnceLock::new();
             let repack = REPACK.get_or_init(|| {
@@ -718,9 +1175,26 @@ fn meaningful(text: &str) -> bool {
         return false;
     }
     ![
-        "microsoft", "windows", "runtime", "redistributable", "driver", "installer",
-        "setup", "updater", "launcher", "steam client", "google", "mozilla", "electron",
-        "node.js", "unity crash", "crash handler", "python", "java", "directx", "visual c++",
+        "microsoft",
+        "windows",
+        "runtime",
+        "redistributable",
+        "driver",
+        "installer",
+        "setup",
+        "updater",
+        "launcher",
+        "steam client",
+        "google",
+        "mozilla",
+        "electron",
+        "node.js",
+        "unity crash",
+        "crash handler",
+        "python",
+        "java",
+        "directx",
+        "visual c++",
     ]
     .iter()
     .any(|word| lower.contains(word))
@@ -802,7 +1276,9 @@ fn game_files_hint(path: &str) -> bool {
     };
     for base in [Some(folder.as_path()), folder.parent()] {
         let Some(base) = base else { continue };
-        let Ok(entries) = fs::read_dir(base) else { continue };
+        let Ok(entries) = fs::read_dir(base) else {
+            continue;
+        };
         let mut count = 0;
         for entry in entries.flatten() {
             count += 1;
@@ -811,19 +1287,25 @@ fn game_files_hint(path: &str) -> bool {
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
             if [
-                "unityplayer.dll", "steam_api.dll", "steam_api64.dll", "gameassembly.dll",
-                "baselib.dll", "fmod.dll", "wwise",
+                "unityplayer.dll",
+                "steam_api.dll",
+                "steam_api64.dll",
+                "gameassembly.dll",
+                "baselib.dll",
+                "fmod.dll",
+                "wwise",
             ]
             .contains(&name.as_str())
             {
                 return true;
             }
-            if name.starts_with("ue4-") || name.starts_with("ue5-") || name.starts_with("cri_ware") {
+            if name.starts_with("ue4-") || name.starts_with("ue5-") || name.starts_with("cri_ware")
+            {
                 return true;
             }
             if [
-                ".pak", ".uasset", ".umap", ".bundle", ".assets", ".wad", ".pk3", ".vpk",
-                ".pck", ".rpa", ".love", ".xp3", ".big", ".ipk", ".obb",
+                ".pak", ".uasset", ".umap", ".bundle", ".assets", ".wad", ".pk3", ".vpk", ".pck",
+                ".rpa", ".love", ".xp3", ".big", ".ipk", ".obb",
             ]
             .iter()
             .any(|ext| name.ends_with(ext))
@@ -831,8 +1313,10 @@ fn game_files_hint(path: &str) -> bool {
                 return true;
             }
             if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
-                && (["content", "binaries", "engine", "data", "assets", "game", "levels", "maps"]
-                    .contains(&name.as_str())
+                && ([
+                    "content", "binaries", "engine", "data", "assets", "game", "levels", "maps",
+                ]
+                .contains(&name.as_str())
                     || name.ends_with("_data"))
             {
                 return true;
@@ -854,9 +1338,9 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW,
-        GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-        IsIconic, IsWindowVisible, IsZoomed, GWL_STYLE, GW_OWNER, WS_CAPTION, WS_POPUP,
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        IsZoomed, GWL_STYLE, GW_OWNER, WS_CAPTION, WS_POPUP,
     };
 
     unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> i32 {
@@ -877,7 +1361,12 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
         if !GetWindow(hwnd, GW_OWNER).is_null() {
             return TRUE;
         }
-        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return TRUE;
         }
@@ -895,7 +1384,9 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
         let length = GetWindowTextLengthW(hwnd).max(0) as usize;
         let mut buffer = vec![0u16; length + 1];
         GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
-        let title = String::from_utf16_lossy(&buffer[..length.min(buffer.len())]).trim().to_string();
+        let title = String::from_utf16_lossy(&buffer[..length.min(buffer.len())])
+            .trim()
+            .to_string();
         let mut class_buffer = [0u16; 256];
         GetClassNameW(hwnd, class_buffer.as_mut_ptr(), class_buffer.len() as i32);
         let class_name = String::from_utf16_lossy(&class_buffer)
@@ -908,8 +1399,18 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
             let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
-                rcMonitor: RECT { left: 0, top: 0, right: 0, bottom: 0 },
-                rcWork: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+                rcMonitor: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                rcWork: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
                 dwFlags: 0,
             };
             if !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0 {
@@ -919,10 +1420,8 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
                     let ratio_w = width as f64 / monitor_width as f64;
                     let ratio_h = height as f64 / monitor_height as f64;
                     let borderless = style & WS_POPUP != 0 || style & WS_CAPTION == 0;
-                    fullscreen = ratio_w >= 0.92
-                        && ratio_h >= 0.92
-                        && borderless
-                        && IsZoomed(hwnd) == 0;
+                    fullscreen =
+                        ratio_w >= 0.92 && ratio_h >= 0.92 && borderless && IsZoomed(hwnd) == 0;
                 }
             }
         }
@@ -992,8 +1491,13 @@ fn try_loaded_modules(pid: u32) -> HashSet<String> {
             let count = ((needed as usize / size_of::<HMODULE>()).min(modules.len())) as usize;
             for module in modules.iter().take(count) {
                 let mut buffer = [0u16; 320];
-                if GetModuleBaseNameW(handle, *module, buffer.as_mut_ptr(), buffer.len() as u32) > 0 {
-                    names.insert(String::from_utf16_lossy(&buffer).trim_matches('\0').to_lowercase());
+                if GetModuleBaseNameW(handle, *module, buffer.as_mut_ptr(), buffer.len() as u32) > 0
+                {
+                    names.insert(
+                        String::from_utf16_lossy(&buffer)
+                            .trim_matches('\0')
+                            .to_lowercase(),
+                    );
                 }
             }
         }
@@ -1022,12 +1526,19 @@ fn try_file_version(path: &str) -> HashMap<String, String> {
         return HashMap::new();
     }
     let mut buffer = vec![0u8; size as usize];
-    if unsafe { GetFileVersionInfoW(wide.as_ptr(), 0, size, buffer.as_mut_ptr() as *mut c_void) } == 0 {
+    if unsafe { GetFileVersionInfoW(wide.as_ptr(), 0, size, buffer.as_mut_ptr() as *mut c_void) }
+        == 0
+    {
         return HashMap::new();
     }
     let mut values = HashMap::new();
     for lang in ["040904b0", "040904e4", "000004b0"] {
-        for key in ["ProductName", "FileDescription", "CompanyName", "OriginalFilename"] {
+        for key in [
+            "ProductName",
+            "FileDescription",
+            "CompanyName",
+            "OriginalFilename",
+        ] {
             if values.contains_key(key) {
                 continue;
             }
@@ -1045,7 +1556,10 @@ fn try_file_version(path: &str) -> HashMap<String, String> {
             if ok != 0 && !out.is_null() && length > 0 {
                 let text = unsafe {
                     let slice = std::slice::from_raw_parts(out as *const u16, length as usize);
-                    String::from_utf16_lossy(slice).trim_matches('\0').trim().to_string()
+                    String::from_utf16_lossy(slice)
+                        .trim_matches('\0')
+                        .trim()
+                        .to_string()
                 };
                 if !text.is_empty() {
                     values.insert(key.to_string(), text);
@@ -1082,7 +1596,9 @@ mod tests {
 
     #[test]
     fn path_heuristics() {
-        assert!(path_hint(r"D:\Steam\steamapps\common\Elden Ring\eldenring.exe"));
+        assert!(path_hint(
+            r"D:\Steam\steamapps\common\Elden Ring\eldenring.exe"
+        ));
         assert!(crack_hint(r"D:\FitGirl Repacks\Setup.exe"));
         assert!(!path_hint(r"C:\Program Files\Google\Chrome\chrome.exe"));
     }
