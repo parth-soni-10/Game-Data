@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches.Groups[1].Value
+          $tag = "v$version-build.${{ github.run_number }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/gamehours.exe dist/gamehours-windows-x64.exe
+          Compress-Archive -Path dist/gamehours-windows-x64.exe -DestinationPath dist/gamehours-windows-x64.zip -Force
+          $hash = (Get-FileHash dist/gamehours-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  gamehours-windows-x64.exe" | Out-File -Encoding ascii dist/gamehours-windows-x64.sha256
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG `
+            dist/gamehours-windows-x64.exe `
+            dist/gamehours-windows-x64.zip `
+            dist/gamehours-windows-x64.sha256 `
+            --title "Game Hours $env:TAG" `
+            --notes "Automated Windows build from main at commit ${{ github.sha }}."
