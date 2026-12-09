@@ -8,14 +8,13 @@ use crate::aggregate::{
     build_period, game_colors, records_in_period, shift_anchor, PeriodData, PeriodKind,
 };
 use crate::dialogs::{ConfirmDialog, Dialog, PendingDelete, RemoveGames, SessionEditor, SettingsDialog, TrackProcess};
-use crate::format::{fmt_duration, fmt_hours_short};
+use crate::format::fmt_duration;
 use crate::shared::Shared;
 use crate::store::Session;
 use crate::timeutil::{local_date, utcnow};
 use crate::tray::TrayState;
 use crate::ui_theme::{
-    accent, bg, card_frame, muted_color, ok, panel, panel_soft, section, stat_card, text_color,
-    truncate, warn,
+    accent, bg, card_frame, muted_color, ok, panel, section, stat_card, text_color, truncate,
 };
 
 struct DataCache {
@@ -219,31 +218,18 @@ impl GameHoursApp {
                     self.anchor = shift_anchor(self.kind, self.anchor, 1);
                     self.rebuild();
                 }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Today").clicked() {
+                        self.anchor = local_date(utcnow());
+                        self.rebuild();
+                    }
+                });
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             let period = &self.cache.period;
             let live = self.shared.snapshot().live;
-            let longest_value = if period.longest_seconds > 0 {
-                fmt_duration(period.longest_seconds, false)
-            } else {
-                "—".to_string()
-            };
-            let longest_note = if period.longest_game.is_empty() {
-                "No sessions yet".to_string()
-            } else {
-                period.longest_game.clone()
-            };
-            let most_value = if period.most_played.is_empty() {
-                "—".to_string()
-            } else {
-                period.most_played.clone()
-            };
-            let most_note = if period.most_played.is_empty() {
-                "No sessions yet".to_string()
-            } else {
-                fmt_duration(period.most_played_seconds, false)
-            };
-            let width = (ui.available_width() - 4.0 * 12.0) / 5.0;
+            let sessions = self.cache.history.len();
+            let width = (ui.available_width() - 3.0 * 12.0) / 4.0;
             ui.horizontal(|ui| {
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, 96.0),
@@ -251,12 +237,26 @@ impl GameHoursApp {
                     |ui| {
                         stat_card(
                             ui,
-                            "Total hours",
+                            "Time played",
                             &fmt_duration(period.total_seconds, false),
                             &format!(
                                 "{:.1} hours in this period",
                                 period.total_seconds as f64 / 3600.0
                             ),
+                            false,
+                            text_color(),
+                        );
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(width, 96.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        stat_card(
+                            ui,
+                            "Sessions",
+                            &sessions.to_string(),
+                            "completed sessions",
                             false,
                             text_color(),
                         );
@@ -280,30 +280,9 @@ impl GameHoursApp {
                     Vec2::new(width, 96.0),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        stat_card(
-                            ui,
-                            "Longest session",
-                            &longest_value,
-                            &longest_note,
-                            true,
-                            warn(),
-                        );
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 96.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        stat_card(ui, "Most played", &most_value, &most_note, true, accent());
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 96.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
                         card_frame().show(ui, |ui| {
                             ui.set_min_height(84.0);
-                            let (label, note, accent) = if let Some(session) = live.first() {
+                            let (label, note, color) = if let Some(session) = live.first() {
                                 let elapsed = crate::timeutil::parse_iso(&session.start)
                                     .map(|start| (utcnow() - start).num_seconds().max(0))
                                     .unwrap_or(0);
@@ -325,119 +304,59 @@ impl GameHoursApp {
                                     .size(10.0)
                                     .strong(),
                             );
-                            ui.label(RichText::new(label).color(accent).size(17.0).strong());
+                            ui.label(RichText::new(label).color(color).size(17.0).strong());
                             ui.label(RichText::new(note).color(muted_color()).size(11.0));
                         });
                     },
                 );
             });
             ui.add_space(10.0);
-            ui.columns(2, |columns| {
-                card_frame().show(&mut columns[0], |ui| {
-                    section(ui, "Hours over time");
-                    draw_hours_chart(ui, period, &self.cache.colors);
-                });
-                card_frame().show(&mut columns[1], |ui| {
-                    section(ui, "Time per game");
-                    draw_game_chart(ui, period, &self.cache.colors);
-                });
+            card_frame().show(ui, |ui| {
+                section(ui, "Hours over time");
+                draw_hours_chart(ui, period, &self.cache.colors);
             });
             ui.add_space(10.0);
-            ui.columns(2, |columns| {
-                card_frame().show(&mut columns[0], |ui| {
-                    section(ui, "Per-game breakdown");
-                    egui::ScrollArea::vertical()
-                        .max_height(220.0)
-                        .show(ui, |ui| {
-                            egui::Grid::new("games-grid")
-                                .num_columns(5)
-                                .striped(true)
-                                .spacing([10.0, 5.0])
-                                .show(ui, |ui| {
-                                    for header in ["GAME", "HOURS", "SESSIONS", "AVG", "%"] {
-                                        ui.label(
-                                            RichText::new(header)
-                                                .color(muted_color())
-                                                .size(9.0)
-                                                .strong(),
-                                        );
-                                    }
-                                    ui.end_row();
-                                    for game in &period.games {
-                                        let color = self
-                                            .cache
-                                            .colors
-                                            .get(&game.game)
-                                            .copied()
-                                            .unwrap_or(accent());
-                                        ui.label(
-                                            RichText::new(format!("● {}", game.game)).color(color),
-                                        );
-                                        ui.label(fmt_duration(game.seconds, false));
-                                        ui.label(game.sessions.to_string());
-                                        ui.label(fmt_duration(game.avg_seconds, false));
-                                        ui.label(format!("{:.0}%", game.percent));
-                                        ui.end_row();
-                                    }
-                                });
-                        });
-                });
-                card_frame().show(&mut columns[1], |ui| {
-                    section(ui, "Session history");
-                    egui::ScrollArea::vertical()
-                        .max_height(220.0)
-                        .show(ui, |ui| {
-                            for session in self.cache.history.iter().take(300) {
-                                ui.horizontal(|ui| {
-                                    let start = crate::timeutil::parse_iso(&session.start)
-                                        .map(|moment| {
-                                            crate::timeutil::local_naive(moment)
-                                                .format("%Y-%m-%d %H:%M")
-                                                .to_string()
-                                        })
-                                        .unwrap_or_default();
-                                    ui.label(
-                                        RichText::new(start).color(muted_color()).size(10.0),
-                                    );
-                                    ui.label(RichText::new(&session.game).strong());
-                                    ui.label(
-                                        RichText::new(fmt_duration(session.duration, false))
-                                            .color(muted_color())
-                                            .size(10.0),
-                                    );
-                                    ui.with_layout(
-                                        Layout::right_to_left(Align::Center),
-                                        |ui| {
-                                            if ui.small_button("Delete").clicked() {
-                                                self.dialog = Some(Dialog::Confirm(
-                                                    ConfirmDialog::new(
-                                                        format!(
-                                                            "Delete the {} session?",
-                                                            session.game
-                                                        ),
-                                                        PendingDelete::Session(
-                                                            session.id.clone(),
-                                                        ),
-                                                    ),
-                                                ));
-                                            }
-                                            if ui.small_button("Edit").clicked() {
-                                                self.dialog = Some(Dialog::Session(
-                                                    SessionEditor::new(session),
-                                                ));
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                            if self.cache.history.is_empty() {
+            card_frame().show(ui, |ui| {
+                section(ui, "Session history");
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for session in self.cache.history.iter().take(300) {
+                            ui.horizontal(|ui| {
+                                let start = crate::timeutil::parse_iso(&session.start)
+                                    .map(|moment| {
+                                        crate::timeutil::local_naive(moment)
+                                            .format("%Y-%m-%d %H:%M")
+                                            .to_string()
+                                    })
+                                    .unwrap_or_default();
+                                ui.label(RichText::new(start).color(muted_color()).size(10.0));
+                                ui.label(RichText::new(&session.game).strong());
                                 ui.label(
-                                    RichText::new("No sessions in this period")
-                                        .color(muted_color()),
+                                    RichText::new(fmt_duration(session.duration, false))
+                                        .color(muted_color())
+                                        .size(10.0),
                                 );
-                            }
-                        });
-                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.small_button("Delete").clicked() {
+                                        self.dialog = Some(Dialog::Confirm(ConfirmDialog::new(
+                                            format!("Delete the {} session?", session.game),
+                                            PendingDelete::Session(session.id.clone()),
+                                        )));
+                                    }
+                                    if ui.small_button("Edit").clicked() {
+                                        self.dialog =
+                                            Some(Dialog::Session(SessionEditor::new(session)));
+                                    }
+                                });
+                            });
+                        }
+                        if self.cache.history.is_empty() {
+                            ui.label(
+                                RichText::new("No sessions in this period").color(muted_color()),
+                            );
+                        }
+                    });
             });
             ui.add_space(8.0);
             ui.label(RichText::new("Dashboard reads the local JSON ledger — it works offline. Internet is only used by optional sync.").color(muted_color()).size(10.0));
@@ -600,60 +519,4 @@ fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<Str
         FontId::proportional(9.0),
         muted_color(),
     );
-}
-
-fn draw_game_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<String, Color32>) {
-    let (response, painter) =
-        ui.allocate_painter(Vec2::new(ui.available_width(), 240.0), Sense::hover());
-    let rect = response.rect;
-    painter.rect_filled(rect, 0.0_f32, panel());
-    let rows = period
-        .games
-        .iter()
-        .filter(|game| game.seconds > 0)
-        .take(7)
-        .collect::<Vec<_>>();
-    if rows.is_empty() {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "Nothing tracked yet",
-            FontId::proportional(12.0),
-            muted_color(),
-        );
-        return;
-    }
-    let max = rows.iter().map(|game| game.seconds).max().unwrap_or(1) as f32;
-    let left = rect.left() + 104.0;
-    let right = rect.right() - 60.0;
-    let top = rect.top() + 14.0;
-    let row_height = 26.0;
-    for (index, game) in rows.iter().enumerate() {
-        let y = top + index as f32 * row_height;
-        painter.text(
-            egui::pos2(rect.left() + 8.0, y),
-            Align2::LEFT_TOP,
-            truncate(&game.game, 15),
-            FontId::proportional(10.0),
-            text_color(),
-        );
-        let width = (game.seconds as f32 / max * (right - left)).max(5.0);
-        painter.rect_filled(
-            Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(right - left, 12.0)),
-            6.0,
-            panel_soft(),
-        );
-        painter.rect_filled(
-            Rect::from_min_size(egui::pos2(left, y + 3.0), Vec2::new(width, 12.0)),
-            6.0,
-            colors.get(&game.game).copied().unwrap_or(accent()),
-        );
-        painter.text(
-            egui::pos2(right + 6.0, y),
-            Align2::LEFT_TOP,
-            fmt_hours_short(game.seconds),
-            FontId::proportional(9.0),
-            muted_color(),
-        );
-    }
 }
