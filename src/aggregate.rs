@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::{Datelike, NaiveDate, Timelike};
 
@@ -22,20 +22,11 @@ impl PeriodKind {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct GameTotal {
-    pub game: String,
-    pub seconds: i64,
-    pub sessions: i64,
-    pub avg_seconds: i64,
-    pub percent: f64,
-}
-
 #[derive(Clone, Debug)]
 pub struct Bucket {
     pub day: NaiveDate,
     pub label: String,
-    pub seconds_by_game: HashMap<String, i64>,
+    pub seconds: i64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -45,13 +36,8 @@ pub struct PeriodData {
     pub end: NaiveDate,
     pub label: String,
     pub buckets: Vec<Bucket>,
-    pub games: Vec<GameTotal>,
     pub total_seconds: i64,
     pub avg_per_day: i64,
-    pub longest_game: String,
-    pub longest_seconds: i64,
-    pub most_played: String,
-    pub most_played_seconds: i64,
 }
 
 impl Default for PeriodKind {
@@ -195,7 +181,7 @@ pub fn build_period(
                 .map(|day| Bucket {
                     day: *day,
                     label: day.format("%b").to_string(),
-                    seconds_by_game: HashMap::new(),
+                    seconds: 0,
                 })
                 .collect::<Vec<_>>();
             let index = months
@@ -218,7 +204,7 @@ pub fn build_period(
                 .map(|day| Bucket {
                     day: *day,
                     label: bucket_label(kind, *day),
-                    seconds_by_game: HashMap::new(),
+                    seconds: 0,
                 })
                 .collect::<Vec<_>>();
             let index = days
@@ -231,61 +217,22 @@ pub fn build_period(
         }
     };
     let mut buckets = buckets;
-    let mut per_bucket: Vec<HashMap<String, i64>> = vec![HashMap::new(); buckets.len()];
-    let mut game_seconds: HashMap<String, i64> = HashMap::new();
-    let mut game_sessions: HashMap<String, i64> = HashMap::new();
-    let mut longest_game = String::new();
-    let mut longest_seconds = 0;
+    let mut per_bucket = vec![0_i64; buckets.len()];
     let mut total_seconds = 0;
     for record in records {
         if record.deleted {
             continue;
         }
-        let game = if record.game.trim().is_empty() {
-            "Unknown game".to_string()
-        } else {
-            record.game.clone()
-        };
-        let chunks = day_chunks(&record.start, &record.end);
-        let mut in_period = 0;
-        for (day, seconds) in chunks {
+        for (day, seconds) in day_chunks(&record.start, &record.end) {
             if let Some(position) = locate(day) {
-                *per_bucket[position].entry(game.clone()).or_insert(0) += seconds;
-                in_period += seconds;
+                per_bucket[position] += seconds;
+                total_seconds += seconds;
             }
         }
-        if in_period <= 0 {
-            continue;
-        }
-        *game_seconds.entry(game.clone()).or_insert(0) += in_period;
-        *game_sessions.entry(game.clone()).or_insert(0) += 1;
-        total_seconds += in_period;
-        if record.duration > longest_seconds {
-            longest_seconds = record.duration;
-            longest_game = game;
-        }
     }
-    for (bucket, values) in buckets.iter_mut().zip(per_bucket.into_iter()) {
-        bucket.seconds_by_game = values;
+    for (bucket, seconds) in buckets.iter_mut().zip(per_bucket) {
+        bucket.seconds = seconds;
     }
-    let mut games = game_seconds
-        .into_iter()
-        .map(|(game, seconds)| {
-            let sessions = game_sessions.get(&game).copied().unwrap_or(1);
-            GameTotal {
-                game,
-                seconds,
-                sessions,
-                avg_seconds: seconds / sessions.max(1),
-                percent: if total_seconds > 0 {
-                    seconds as f64 / total_seconds as f64 * 100.0
-                } else {
-                    0.0
-                },
-            }
-        })
-        .collect::<Vec<_>>();
-    games.sort_by(|a, b| b.seconds.cmp(&a.seconds).then_with(|| a.game.cmp(&b.game)));
     let today = now.unwrap_or_else(|| local_date(utcnow()));
     let counted_days = if start > today {
         match kind {
@@ -297,49 +244,15 @@ pub fn build_period(
     }
     .max(1);
     let avg_per_day = total_seconds / counted_days;
-    let most_played = games.first().map(|game| game.game.clone()).unwrap_or_default();
-    let most_played_seconds = games.first().map(|game| game.seconds).unwrap_or(0);
     PeriodData {
         kind,
         start,
         end,
         label: period_label(kind, start, end),
         buckets,
-        games,
         total_seconds,
         avg_per_day,
-        longest_game,
-        longest_seconds,
-        most_played,
-        most_played_seconds,
     }
-}
-
-pub fn game_colors(records: &[Session]) -> HashMap<String, egui::Color32> {
-    const PALETTE: [egui::Color32; 10] = [
-        egui::Color32::from_rgb(167, 139, 250),
-        egui::Color32::from_rgb(74, 222, 128),
-        egui::Color32::from_rgb(251, 191, 36),
-        egui::Color32::from_rgb(244, 114, 182),
-        egui::Color32::from_rgb(96, 165, 250),
-        egui::Color32::from_rgb(251, 146, 60),
-        egui::Color32::from_rgb(52, 211, 153),
-        egui::Color32::from_rgb(192, 132, 252),
-        egui::Color32::from_rgb(248, 113, 113),
-        egui::Color32::from_rgb(34, 211, 238),
-    ];
-    let names = records
-        .iter()
-        .filter(|record| !record.deleted)
-        .map(|record| record.game.clone())
-        .collect::<HashSet<_>>();
-    let mut names = names.into_iter().collect::<Vec<_>>();
-    names.sort();
-    names
-        .into_iter()
-        .enumerate()
-        .map(|(index, name)| (name, PALETTE[index % PALETTE.len()]))
-        .collect()
 }
 
 pub fn sessions_in_local_range(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
@@ -379,8 +292,8 @@ mod tests {
         assert_eq!(period.total_seconds, 7200);
         let first = period.buckets.iter().find(|bucket| bucket.day == anchor).expect("first day");
         let second = period.buckets.iter().find(|bucket| bucket.day == anchor + chrono::Duration::days(1)).expect("second day");
-        assert_eq!(first.seconds_by_game.values().sum::<i64>(), 3600);
-        assert_eq!(second.seconds_by_game.values().sum::<i64>(), 3600);
+        assert_eq!(first.seconds, 3600);
+        assert_eq!(second.seconds, 3600);
     }
 
     #[test]

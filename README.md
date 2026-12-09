@@ -5,8 +5,8 @@ any start/stop buttons. Every few seconds it looks at running processes and
 starts a session when a game appears; when the process is gone, the session ends
 at the last sighting. Sessions are stored in a local `sessions.json`.
 
-No account, shelf, social feed, store search, Python runtime, database, webview
-or cloud connection is required.
+No account, social feed, store search, Python runtime, database, webview or cloud
+connection is required.
 
 ## Build
 

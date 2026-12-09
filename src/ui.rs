@@ -1,11 +1,10 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::NaiveDate;
-use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Vec2};
+use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Sense, Vec2};
 
 use crate::aggregate::{
-    build_period, game_colors, records_in_period, shift_anchor, PeriodData, PeriodKind,
+    build_period, records_in_period, shift_anchor, PeriodData, PeriodKind,
 };
 use crate::dialogs::{ConfirmDialog, Dialog, PendingDelete, RemoveGames, SessionEditor, SettingsDialog, TrackProcess};
 use crate::format::fmt_duration;
@@ -20,7 +19,6 @@ use crate::ui_theme::{
 struct DataCache {
     revision: u64,
     period: PeriodData,
-    colors: HashMap<String, Color32>,
     history: Vec<Session>,
 }
 
@@ -29,7 +27,6 @@ impl Default for DataCache {
         Self {
             revision: 0,
             period: build_period(&[], PeriodKind::Weekly, local_date(utcnow()), None),
-            colors: HashMap::new(),
             history: Vec::new(),
         }
     }
@@ -86,11 +83,9 @@ impl GameHoursApp {
         let records = self.shared.included_sessions();
         let period = build_period(&records, self.kind, self.anchor, None);
         let history = records_in_period(&records, period.start, period.end);
-        let colors = game_colors(&records);
         self.cache = DataCache {
             revision: self.shared.revision(),
             period,
-            colors,
             history,
         };
     }
@@ -313,7 +308,7 @@ impl GameHoursApp {
             ui.add_space(10.0);
             card_frame().show(ui, |ui| {
                 section(ui, "Hours over time");
-                draw_hours_chart(ui, period, &self.cache.colors);
+                draw_hours_chart(ui, period);
             });
             ui.add_space(10.0);
             card_frame().show(ui, |ui| {
@@ -448,7 +443,7 @@ impl eframe::App for GameHoursApp {
     }
 }
 
-fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<String, Color32>) {
+fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData) {
     let (response, painter) =
         ui.allocate_painter(Vec2::new(ui.available_width(), 240.0), Sense::hover());
     let rect = response.rect;
@@ -467,33 +462,26 @@ fn draw_hours_chart(ui: &mut egui::Ui, period: &PeriodData, colors: &HashMap<Str
         egui::pos2(rect.left() + 44.0, rect.top() + 12.0),
         egui::pos2(rect.right() - 12.0, rect.bottom() - 28.0),
     );
-    let total_by_bucket = period
+    let max_hours = period
         .buckets
         .iter()
-        .map(|bucket| bucket.seconds_by_game.values().sum::<i64>())
-        .collect::<Vec<_>>();
-    let max_hours = total_by_bucket.iter().copied().max().unwrap_or(1) as f32 / 3600.0;
+        .map(|bucket| bucket.seconds)
+        .max()
+        .unwrap_or(1) as f32
+        / 3600.0;
     let max_hours = max_hours.max(0.1);
     let count = period.buckets.len().max(1);
     let slot = chart.width() / count as f32;
     let bar_width = (slot * 0.72).max(2.0);
     for (index, bucket) in period.buckets.iter().enumerate() {
         let x = chart.left() + index as f32 * slot + (slot - bar_width) / 2.0;
-        let mut bottom = chart.bottom();
-        for game in &period.games {
-            let seconds = bucket.seconds_by_game.get(&game.game).copied().unwrap_or(0);
-            if seconds <= 0 {
-                continue;
-            }
-            let height = seconds as f32 / 3600.0 / max_hours * chart.height();
-            let top = bottom - height;
-            painter.rect_filled(
-                Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + bar_width, bottom)),
-                2.0,
-                colors.get(&game.game).copied().unwrap_or(accent()),
-            );
-            bottom = top;
-        }
+        let height = bucket.seconds as f32 / 3600.0 / max_hours * chart.height();
+        let top = chart.bottom() - height;
+        painter.rect_filled(
+            Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + bar_width, chart.bottom())),
+            2.0,
+            accent(),
+        );
         let show_label = count <= 16 || index % 2 == 0;
         if show_label {
             painter.text(
