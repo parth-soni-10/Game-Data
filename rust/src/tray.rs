@@ -34,13 +34,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     }));
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open dashboard", true, None);
-    let shelf = MenuItem::with_id("shelf", "Open game shelf", true, None);
-    let pick = MenuItem::with_id("pick", "Pick for me…", true, None);
-    let track = MenuItem::with_id("track", "Track a running process…", true, None);
-    let log = MenuItem::with_id("log", "Log a session…", true, None);
-    let month = MenuItem::with_id("month", "This month wrapped…", true, None);
-    let year = MenuItem::with_id("year", "Year in review…", true, None);
-    let share = MenuItem::with_id("share", "Share summary…", true, None);
+    let track = MenuItem::with_id("track", "Add a game…", true, None);
     let sync = MenuItem::with_id("sync", "Sync now", shared.config().sync_enabled(), None);
     let status = MenuItem::with_id("status", "Not configured", false, None);
     let data = MenuItem::with_id("data", "Open data folder", true, None);
@@ -57,15 +51,8 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let quit = MenuItem::with_id("quit", "Quit", true, None);
     let sep1 = PredefinedMenuItem::separator();
     let sep2 = PredefinedMenuItem::separator();
-    let sep3 = PredefinedMenuItem::separator();
     let _ = menu.append(&open);
-    let _ = menu.append(&shelf);
-    let _ = menu.append(&pick);
     let _ = menu.append(&track);
-    let _ = menu.append(&log);
-    let _ = menu.append(&month);
-    let _ = menu.append(&year);
-    let _ = menu.append(&share);
     let _ = menu.append(&sep1);
     let _ = menu.append(&sync);
     let _ = menu.append(&status);
@@ -75,7 +62,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let _ = menu.append(&remove);
     let _ = menu.append(&startup);
     let _ = menu.append(&notifications);
-    let _ = menu.append(&sep3);
     let _ = menu.append(&quit);
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))

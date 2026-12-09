@@ -9,7 +9,6 @@ use log::{info, warn};
 use serde_json::{json, Map, Value};
 
 use crate::config::{Config, GithubConfig};
-use crate::library::{canonical_data, LibraryData, LibraryStore};
 use crate::store::{canonical_records, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
@@ -28,11 +27,7 @@ pub struct SyncHandle {
 }
 
 impl SyncHandle {
-    pub fn start(
-        sessions: Arc<SessionStore>,
-        library: Arc<LibraryStore>,
-        config: Arc<Mutex<Config>>,
-    ) -> Self {
+    pub fn start(sessions: Arc<SessionStore>, config: Arc<Mutex<Config>>) -> Self {
         let mode = config
             .lock()
             .map(|guard| guard.sync_mode.clone())
@@ -59,7 +54,6 @@ impl SyncHandle {
         if enabled {
             let worker = Worker {
                 sessions,
-                library,
                 config,
                 status: status.clone(),
                 agent: ureq::AgentBuilder::new()
@@ -109,7 +103,6 @@ impl SyncHandle {
 
 struct Worker {
     sessions: Arc<SessionStore>,
-    library: Arc<LibraryStore>,
     config: Arc<Mutex<Config>>,
     status: Arc<Mutex<String>>,
     agent: ureq::Agent,
@@ -147,7 +140,7 @@ impl Worker {
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud_pull(&config)
         } else {
-            self.github_pull_sessions(&config) && self.github_pull_library(&config)
+            self.github_pull_sessions(&config)
         }
     }
 
@@ -160,7 +153,7 @@ impl Worker {
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud_push(&config)
         } else {
-            self.github_push_sessions(&config) && self.github_push_library(&config)
+            self.github_push_sessions(&config)
         }
     }
 
@@ -295,28 +288,6 @@ impl Worker {
         }
     }
 
-    fn github_pull_library(&self, config: &Config) -> bool {
-        let path = if config.github.library_path.trim().is_empty() {
-            "library.json"
-        } else {
-            config.github.library_path.trim()
-        };
-        match self.github_fetch(&config.github, path) {
-            Ok(remote) if !remote.missing => {
-                let data = parse_library(&remote.value);
-                if self.library.merge(data) {
-                    info!("pulled remote shelf");
-                }
-                true
-            }
-            Ok(_) => true,
-            Err(err) => {
-                warn!("shelf pull failed: {err}");
-                false
-            }
-        }
-    }
-
     fn github_push_sessions(&self, config: &Config) -> bool {
         let path = if config.github.path.trim().is_empty() {
             "sessions.json"
@@ -347,41 +318,6 @@ impl Worker {
                     self.synced();
                     return true;
                 }
-                Err(_) if attempt < 2 => {
-                    thread::sleep(Duration::from_millis(400 * (attempt + 1) as u64));
-                }
-                Err(_) => return false,
-            }
-        }
-        false
-    }
-
-    fn github_push_library(&self, config: &Config) -> bool {
-        let path = if config.github.library_path.trim().is_empty() {
-            "library.json"
-        } else {
-            config.github.library_path.trim()
-        };
-        for attempt in 0..3 {
-            let remote = match self.github_fetch(&config.github, path) {
-                Ok(remote) => remote,
-                Err(_) => return false,
-            };
-            let remote_data = parse_library(&remote.value);
-            self.library.merge(remote_data.clone());
-            let local = self.library.payload();
-            if self.library.canonical() == canonical_data(&remote_data) {
-                return true;
-            }
-            let value = serde_json::to_value(&local).unwrap_or(Value::Null);
-            match self.github_put(
-                &config.github,
-                path,
-                &value,
-                remote.sha,
-                &format!("GameHours: update shelf ({})", chrono::Local::now().format("%Y-%m-%d %H:%M")),
-            ) {
-                Ok(()) => return true,
                 Err(_) if attempt < 2 => {
                     thread::sleep(Duration::from_millis(400 * (attempt + 1) as u64));
                 }
@@ -475,26 +411,6 @@ fn parse_sessions(value: &Value) -> Vec<Session> {
         .filter_map(|item| serde_json::from_value::<Session>(item).ok())
         .filter_map(Session::normalize)
         .collect()
-}
-
-fn parse_library(value: &Value) -> LibraryData {
-    if value.is_array() {
-        let games = value
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .cloned()
-                    .filter_map(|item| serde_json::from_value::<crate::library::Game>(item).ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        return LibraryData {
-            games,
-            ..LibraryData::default()
-        };
-    }
-    serde_json::from_value::<LibraryData>(value.clone()).unwrap_or_default()
 }
 
 fn encode_path(path: &str) -> String {

@@ -3,15 +3,10 @@ __pycache__/
 *.pyc
 build/
 dist/
-target/
 *.spec
-.freebuff/
 config.json
 sessions.json
-library.json
 active_sessions.json
 logs/
 *.log
-covers/
-exports/
 .tmp-selftest/

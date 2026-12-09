@@ -1,10 +1,7 @@
 /target/
 /data/
-covers/
-exports/
 logs/
 config.json
 sessions.json
-library.json
 active_sessions.json
 *.log

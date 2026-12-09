@@ -3,25 +3,21 @@
 
 mod aggregate;
 mod autostart;
-mod cards;
 mod config;
 mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
-mod library;
 mod notify;
 mod procs;
 mod shared;
 mod steam;
-mod steamstore;
 mod store;
 mod stores;
 mod sync;
 mod timeutil;
 mod tray;
 mod ui;
-mod ui_images;
 mod ui_theme;
 
 use std::fs;
@@ -33,7 +29,6 @@ use log::{info, LevelFilter};
 use simplelog::{Config as LogConfig, WriteLogger};
 
 use crate::config::{AppPaths, Config, GameList};
-use crate::library::LibraryStore;
 use crate::store::SessionStore;
 
 fn main() {
@@ -52,15 +47,14 @@ fn main() {
     let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));
     let games = GameList::load(paths.games_file());
     let sessions = SessionStore::load(paths.sessions_file());
-    let library = LibraryStore::load(paths.library_file());
 
     if probe {
-        let report = shared::probe(&paths, &config, &games, &sessions, &library);
+        let report = shared::probe(&paths, &config, &games, &sessions);
         let _ = fs::write(paths.root.join("probe.txt"), report + "\n");
         return;
     }
 
-    let shared = shared::Shared::new(paths, config, games, sessions, library);
+    let shared = shared::Shared::new(paths, config, games, sessions);
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
     let start_minimized = shared.config().start_minimized;

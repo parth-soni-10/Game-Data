@@ -44,17 +44,8 @@ impl AppPaths {
     pub fn sessions_file(&self) -> PathBuf {
         self.root.join("sessions.json")
     }
-    pub fn library_file(&self) -> PathBuf {
-        self.root.join("library.json")
-    }
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
-    }
-    pub fn covers_dir(&self) -> PathBuf {
-        self.root.join("covers")
-    }
-    pub fn exports_dir(&self) -> PathBuf {
-        self.root.join("exports")
     }
     pub fn log_file(&self) -> PathBuf {
         self.root.join("logs").join("gamehours.log")
@@ -116,7 +107,6 @@ pub struct GithubConfig {
     pub repo: String,
     pub branch: String,
     pub path: String,
-    pub library_path: String,
     pub token: String,
     pub api_url: String,
     #[serde(flatten)]
@@ -130,7 +120,6 @@ impl Default for GithubConfig {
             repo: String::new(),
             branch: "main".into(),
             path: "sessions.json".into(),
-            library_path: "library.json".into(),
             token: String::new(),
             api_url: "https://api.github.com".into(),
             extra: Map::new(),
@@ -180,8 +169,6 @@ pub struct Config {
     pub detect_all_games: bool,
     pub aggressive_detection: bool,
     pub detect_steam: bool,
-    pub auto_add_games: bool,
-    pub wishlist_alerts: bool,
     pub start_minimized: bool,
     pub theme_mode: String,
     pub disabled_stores: Vec<String>,
@@ -206,8 +193,6 @@ impl Default for Config {
             detect_all_games: true,
             aggressive_detection: true,
             detect_steam: true,
-            auto_add_games: true,
-            wishlist_alerts: true,
             start_minimized: true,
             theme_mode: "system".into(),
             disabled_stores: Vec::new(),

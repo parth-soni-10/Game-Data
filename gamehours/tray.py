@@ -71,13 +71,7 @@ class Tray:
             [
                 Menu.SEPARATOR,
                 MenuItem("Open dashboard", lambda *_: controller.tray_open_dashboard(), default=True),
-                MenuItem("Open game shelf", lambda *_: controller.tray_open_library()),
                 MenuItem("Open dashboard link", lambda *_: controller.tray_open_link()),
-                Menu.SEPARATOR,
-                MenuItem("Pick for me…", lambda *_: controller.tray_pick()),
-                MenuItem("Log a session…", lambda *_: controller.tray_log_session()),
-                MenuItem("This month wrapped…", lambda *_: controller.tray_wrapped()),
-                MenuItem("Year in review…", lambda *_: controller.tray_year_recap()),
                 Menu.SEPARATOR,
                 MenuItem(
                     "Sync now",

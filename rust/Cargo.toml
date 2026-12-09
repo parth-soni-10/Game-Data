@@ -3,7 +3,7 @@ name = "gamehours"
 version = "2.0.0"
 edition = "2021"
 rust-version = "1.80"
-description = "Automatic gaming hours tracker with a game shelf"
+description = "Lightweight automatic gaming hours tracker"
 license = "MIT"
 
 [dependencies]
@@ -29,18 +29,11 @@ ureq = { version = "2.12", features = ["json", "tls"] }
 base64 = "0.22"
 sha1 = "0.10"
 regex = "1"
-rand = "0.8"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-imageproc = "0.25"
-ab_glyph = "0.2"
-arboard = "3"
 tray-icon = "0.20"
 winrt-notification = "0.5"
-rfd = "0.15"
 open = "5"
 log = "0.4"
 simplelog = "0.12"
-anyhow = "1"
 
 [profile.release]
 opt-level = "s"

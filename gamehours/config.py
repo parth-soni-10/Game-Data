@@ -22,7 +22,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "repo": "",
         "branch": "main",
         "path": "sessions.json",
-        "library_path": "library.json",
         "token": "",
         # Only useful for GitHub Enterprise; leave as GitHub's public API.
         "api_url": "https://api.github.com",
@@ -39,19 +38,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Detection cadence and the crash/relaunch grace window, both in seconds.
     "poll_seconds": 5,
     "grace_seconds": 60,
-    # Universal detection: any process that looks like a game is tracked, even
-    # if Steam has never heard of it (repacks, cracks, emulators, other stores).
-    "detect_all_games": True,
-    # Names/paths the universal scanner should never treat as a game. Filled in
-    # by "Remove a game" in the tray.
-    "ignored_processes": [],
-    "ignored_paths": [],
     # Games opened from Steam are tracked automatically by install folder.
     "detect_steam": True,
-    # Games seen for the first time join the shelf automatically.
-    "auto_add_games": True,
-    # Wishlist games whose release date is within a week trigger a notification.
-    "wishlist_alerts": True,
     # Install folders of games that Steam did not install (other launchers,
     # repacks). Any .exe running inside one is that game.
     "game_folders": [],
@@ -91,18 +79,6 @@ class AppPaths:
     @property
     def sessions_file(self) -> Path:
         return self.root / "sessions.json"
-
-    @property
-    def library_file(self) -> Path:
-        return self.root / "library.json"
-
-    @property
-    def covers_dir(self) -> Path:
-        return self.root / "covers"
-
-    @property
-    def exports_dir(self) -> Path:
-        return self.root / "exports"
 
     @property
     def active_file(self) -> Path:
