@@ -56,8 +56,3 @@ pub fn from_path(path: &str) -> String {
         "Other".into()
     }
 }
-
-pub fn is_known(value: &str) -> bool {
-    let normalized = normalize(value);
-    ALL.iter().any(|store| *store == normalized)
-}

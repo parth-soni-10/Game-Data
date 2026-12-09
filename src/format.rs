@@ -16,14 +16,6 @@ pub fn fmt_duration(seconds: i64, show_seconds: bool) -> String {
     text
 }
 
-pub fn fmt_hours_short(seconds: i64) -> String {
-    format!("{:.1}h", seconds.max(0) as f64 / 3600.0)
-}
-
-pub fn fmt_hours(seconds: i64) -> String {
-    format!("{:.1}", seconds.max(0) as f64 / 3600.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

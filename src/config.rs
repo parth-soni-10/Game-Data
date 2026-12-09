@@ -96,10 +96,6 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(tmp, path)
 }
 
-fn value_string(value: &Option<String>) -> String {
-    value.clone().unwrap_or_default()
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GithubConfig {
@@ -335,10 +331,6 @@ impl GameList {
 
 pub fn configured_github(config: &Config) -> bool {
     config.github.configured()
-}
-
-pub fn _unused(value: Option<&String>) -> String {
-    value_string(&value.cloned())
 }
 
 #[cfg(test)]

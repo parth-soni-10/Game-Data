@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate, Timelike};
+use chrono::{Datelike, NaiveDate};
 
 use crate::store::Session;
 use crate::timeutil::{local_date, local_midnight, next_local_midnight, parse_iso, utcnow};
@@ -253,14 +253,6 @@ pub fn build_period(
         total_seconds,
         avg_per_day,
     }
-}
-
-pub fn sessions_in_local_range(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
-    records_in_period(records, start, end)
-}
-
-pub fn hour_of_local(dt: chrono::DateTime<chrono::Utc>) -> u32 {
-    dt.with_timezone(&chrono::Local).hour()
 }
 
 #[cfg(test)]

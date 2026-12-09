@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::timeutil::{format_iso, parse_iso, utcnow};
+use crate::timeutil::{format_iso, parse_iso};
 
 pub type Record = Map<String, Value>;
 
@@ -179,13 +179,6 @@ impl SessionStore {
         self.data.lock().map(|guard| guard.clone()).unwrap_or_default()
     }
 
-    pub fn live_records(&self) -> Vec<Session> {
-        self.records()
-            .into_iter()
-            .filter(|record| !record.deleted)
-            .collect()
-    }
-
     pub fn get(&self, id: &str) -> Option<Session> {
         self.records().into_iter().find(|record| record.id == id)
     }
@@ -314,10 +307,6 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         handle.sync_all()?;
     }
     fs::rename(tmp, path)
-}
-
-pub fn now_iso() -> String {
-    format_iso(utcnow())
 }
 
 #[cfg(test)]
