@@ -9,13 +9,11 @@ use crate::aggregate::{
 use crate::dialogs::{ConfirmDialog, Dialog, PendingDelete, RemoveGames, SessionEditor, SettingsDialog, TrackProcess};
 use crate::format::fmt_duration;
 use crate::shared::Shared;
-use crate::share::ShareDialog;
 use crate::store::Session;
 use crate::timeutil::{local_date, utcnow};
 use crate::tray::TrayState;
 use crate::ui_theme::{
-    accent, accent_button, bg, card_frame, muted_color, ok, panel, section, stat_card, text_color,
-    truncate,
+    accent, bg, card_frame, muted_color, ok, panel, section, stat_card, text_color, truncate,
 };
 
 struct DataCache {
@@ -131,10 +129,6 @@ impl GameHoursApp {
                 self.dialog = Some(Dialog::Settings(SettingsDialog::new()));
                 self.show_window(ctx);
             }
-            "share" => {
-                self.dialog = Some(Dialog::Share(ShareDialog::new(&self.shared)));
-                self.show_window(ctx);
-            }
             "remove" => {
                 self.dialog = Some(Dialog::Remove(RemoveGames::new()));
                 self.show_window(ctx);
@@ -191,9 +185,6 @@ impl GameHoursApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Settings").clicked() {
                             self.dialog = Some(Dialog::Settings(SettingsDialog::new()));
-                        }
-                        if ui.add(accent_button("Share")).clicked() {
-                            self.dialog = Some(Dialog::Share(ShareDialog::new(&self.shared)));
                         }
                         ui.label(
                             RichText::new(self.shared.sync_status())

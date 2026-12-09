@@ -6,7 +6,6 @@ config.json
 sessions.json
 active_sessions.json
 show.request
-exports/
 .venv/
 __pycache__/
 *.pyc

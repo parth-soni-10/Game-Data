@@ -4,7 +4,6 @@ use chrono::NaiveDateTime;
 use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::shared::Shared;
-use crate::share::ShareDialog;
 use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
 use crate::ui_theme::{
@@ -16,7 +15,6 @@ pub enum Dialog {
     Remove(RemoveGames),
     Track(TrackProcess),
     Settings(SettingsDialog),
-    Share(ShareDialog),
     Confirm(ConfirmDialog),
 }
 
@@ -27,7 +25,6 @@ impl Dialog {
             Self::Remove(dialog) => dialog.show(ctx, shared),
             Self::Track(dialog) => dialog.show(ctx, shared),
             Self::Settings(dialog) => dialog.show(ctx, shared),
-            Self::Share(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
         }
     }

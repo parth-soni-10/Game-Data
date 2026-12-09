@@ -28,10 +28,6 @@ symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
   **Refresh** button reloads them while it is open. Weekly/monthly/yearly charts,
   time totals, session history and a live "currently playing" card. It works
   offline.
-- **Share summary:** the Share button builds a PNG from local sessions with
-  period (week/month/year/all/custom month), game and operator filters. Copy the
-  image to the clipboard, save it, copy the text summary, or open WhatsApp with
-  the summary text and paste the copied image. Nothing is uploaded.
 - **Detection:**
   - Steam libraries from `steamapps/libraryfolders.vdf` and app manifests.
   - Configured non-Steam game folders.

@@ -34,11 +34,6 @@ winrt-notification = "0.5"
 open = "5"
 log = "0.4"
 simplelog = "0.12"
-image = { version = "0.25", default-features = false, features = ["png"] }
-imageproc = "0.25"
-ab_glyph = "0.2"
-arboard = "3"
-rfd = "0.15"
 
 [profile.release]
 opt-level = "s"
