@@ -6,15 +6,12 @@ use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
 use crate::shared::Shared;
 use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
-use crate::ui_theme::{
-    accent, accent_button, bad, muted, muted_color, section,
-};
+use crate::ui_theme::{accent_button, bad, muted, muted_color};
 
 pub enum Dialog {
     Session(SessionEditor),
     Remove(RemoveGames),
     Track(TrackProcess),
-    Settings(SettingsDialog),
     Confirm(ConfirmDialog),
 }
 
@@ -24,7 +21,6 @@ impl Dialog {
             Self::Session(dialog) => dialog.show(ctx, shared),
             Self::Remove(dialog) => dialog.show(ctx, shared),
             Self::Track(dialog) => dialog.show(ctx, shared),
-            Self::Settings(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
         }
     }
@@ -58,7 +54,11 @@ fn parse_local(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 
 fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
     ui.label(RichText::new(label).color(muted_color()).size(11.0));
-    ui.add(TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
+    ui.add(
+        TextEdit::singleline(value)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY),
+    );
 }
 
 fn invalid(ui: &mut Ui, text: &str) {
@@ -91,7 +91,9 @@ impl SessionEditor {
         Self {
             id: session.id.clone(),
             game: session.game.clone(),
-            start: parse_iso(&session.start).map(local_text).unwrap_or_default(),
+            start: parse_iso(&session.start)
+                .map(local_text)
+                .unwrap_or_default(),
             end: parse_iso(&session.end).map(local_text).unwrap_or_default(),
             error: String::new(),
             open: true,
@@ -271,129 +273,6 @@ impl TrackProcess {
                 }
                 _ => self.error = "Pick a process and give it a display name.".into(),
             }
-        }
-        self.open = keep;
-        keep
-    }
-}
-
-// ------------------------------------------------------------------ settings
-pub struct SettingsDialog {
-    pub open: bool,
-    pub message: String,
-}
-
-impl SettingsDialog {
-    pub fn new() -> Self {
-        Self {
-            open: true,
-            message: String::new(),
-        }
-    }
-
-    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
-        let mut keep = self.open;
-        let mut window_open = self.open;
-        let config = shared.config();
-        window("Settings").open(&mut window_open).show(ctx, |ui| {
-            section(ui, "Appearance");
-            let theme_mode = config.theme_mode.clone();
-            let theme_label = match theme_mode.as_str() {
-                "dark" => "Dark",
-                "light" => "Light",
-                _ => "System default",
-            };
-            egui::ComboBox::from_label("Theme")
-                .selected_text(theme_label)
-                .show_ui(ui, |ui| {
-                    for (value, label) in [
-                        ("system", "System default"),
-                        ("dark", "Dark"),
-                        ("light", "Light"),
-                    ] {
-                        if ui.selectable_label(theme_mode == value, label).clicked() {
-                            shared.update_config(|config| config.theme_mode = value.to_string());
-                            self.message = format!("Theme set to {label}");
-                        }
-                    }
-                });
-            ui.label(muted("System default follows your Windows light/dark setting."));
-
-            ui.add_space(8.0);
-            section(ui, "Windows");
-            let mut start_with_windows = crate::autostart::is_enabled();
-            if ui
-                .add_enabled(
-                    crate::autostart::supported(),
-                    egui::Checkbox::new(&mut start_with_windows, "Start with Windows"),
-                )
-                .changed()
-            {
-                let enabled = crate::autostart::set_enabled(start_with_windows);
-                self.message = if enabled {
-                    "Start with Windows is on".into()
-                } else {
-                    "Start with Windows could not be changed".into()
-                };
-            }
-            let mut start_minimized = config.start_minimized;
-            if ui
-                .checkbox(&mut start_minimized, "Start minimized in the tray")
-                .changed()
-            {
-                shared.update_config(|config| config.start_minimized = start_minimized);
-            }
-            let mut notifications = config.notifications;
-            if ui
-                .checkbox(&mut notifications, "Session notifications")
-                .changed()
-            {
-                shared.update_config(|config| config.notifications = notifications);
-            }
-            let mut aggressive = config.aggressive_detection;
-            if ui
-                .checkbox(&mut aggressive, "Aggressive detection — record every visible game")
-                .changed()
-            {
-                shared.update_config(|config| config.aggressive_detection = aggressive);
-            }
-            ui.label(muted("Aggressive detection catches small, 2D, repacked and cracked games that lack engine signatures. Newly seen apps are notified; remove any false positive from Remove a game."));
-
-            ui.add_space(8.0);
-            section(ui, "Stores / operators");
-            ui.label(muted("Turn a store off to stop tracking it and leave its sessions out of charts."));
-            let mut disabled = config.disabled_stores.clone();
-            for store in crate::stores::ALL {
-                let mut included = !disabled.iter().any(|item| item.eq_ignore_ascii_case(store));
-                if ui.checkbox(&mut included, store).changed() {
-                    if included {
-                        disabled.retain(|item| !item.eq_ignore_ascii_case(store));
-                    } else if !disabled.iter().any(|item| item.eq_ignore_ascii_case(store)) {
-                        disabled.push(store.to_string());
-                    }
-                    shared.update_config(|config| config.disabled_stores = disabled.clone());
-                }
-            }
-
-            ui.add_space(8.0);
-            section(ui, "Data");
-            ui.label(
-                RichText::new(shared.paths.root.display().to_string())
-                    .color(muted_color())
-                    .size(10.0),
-            );
-            if ui.button("Open data folder").clicked() {
-                shared.open_data_folder();
-            }
-            if !self.message.is_empty() {
-                ui.label(RichText::new(&self.message).color(accent()).size(11.0));
-            }
-            if ui.button("Close").clicked() {
-                keep = false;
-            }
-        });
-        if !window_open {
-            keep = false;
         }
         self.open = keep;
         keep
