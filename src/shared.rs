@@ -40,6 +40,7 @@ pub struct Shared {
     pub update_status: Arc<Mutex<String>>,
     pub cover_failed: Arc<Mutex<HashSet<String>>>,
     pub cover_inflight: Arc<Mutex<HashSet<String>>>,
+    pub scan: Arc<Mutex<crate::scan::ScanState>>,
 }
 
 impl Shared {
@@ -66,6 +67,11 @@ impl Shared {
             update_status: Arc::new(Mutex::new("Not checked".into())),
             cover_failed: Arc::new(Mutex::new(HashSet::new())),
             cover_inflight: Arc::new(Mutex::new(HashSet::new())),
+            scan: Arc::new(Mutex::new(crate::scan::ScanState {
+                scanning: false,
+                status: "Not scanned yet".into(),
+                results: Vec::new(),
+            })),
         })
     }
 
@@ -300,6 +306,162 @@ impl Shared {
 
     pub fn cover_path(&self, appid: &str) -> std::path::PathBuf {
         crate::covers::cache_path(&self.paths.root, appid)
+    }
+
+    pub fn start_scan(self: &Arc<Self>) {
+        {
+            let mut guard = match self.scan.lock() {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+            if guard.scanning {
+                return;
+            }
+            guard.scanning = true;
+            guard.status = "Scanning this PC…".into();
+        }
+        let shared = self.clone();
+        let _ = thread::Builder::new()
+            .name("game-scan".into())
+            .spawn(move || {
+                let config = shared.config();
+                let results = crate::scan::scan_system(&config);
+                let manual = shared
+                    .games
+                    .lock()
+                    .map(|games| games.normalized())
+                    .unwrap_or_default();
+                let detected = shared.snapshot().detected;
+                let tracked = results
+                    .iter()
+                    .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
+                    .count();
+                if let Ok(mut guard) = shared.scan.lock() {
+                    guard.status = format!("Found {} game(s) · {tracked} tracked", results.len());
+                    guard.results = results;
+                    guard.scanning = false;
+                }
+                shared.bump();
+            });
+    }
+
+    pub fn scan_snapshot(&self) -> crate::scan::ScanState {
+        self.scan
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_game_tracking(&self, game: &crate::scan::ScannedGame, on: bool) {
+        use crate::scan::{dir_appid, normalize_dir, ScanKind};
+
+        match game.kind {
+            ScanKind::Steam => {
+                let Some(appid) = game.appid.clone() else {
+                    return;
+                };
+                if appid.is_empty() {
+                    return;
+                }
+                self.update_config(|config| {
+                    if on {
+                        config
+                            .steam_ignored
+                            .retain(|item| !item.eq_ignore_ascii_case(&appid));
+                    } else if !config
+                        .steam_ignored
+                        .iter()
+                        .any(|item| item.eq_ignore_ascii_case(&appid))
+                    {
+                        config.steam_ignored.push(appid.clone());
+                    }
+                });
+                self.steam_dirty.store(true, Ordering::SeqCst);
+            }
+            ScanKind::Folder | ScanKind::Registry => {
+                let dir = game.install_dir.clone();
+                if dir.trim().is_empty() {
+                    return;
+                }
+                let dir_id = dir_appid(&dir);
+                let dir_norm = normalize_dir(&dir);
+                self.update_config(|config| {
+                    if on {
+                        if !config
+                            .game_folders
+                            .iter()
+                            .any(|folder| normalize_dir(folder) == dir_norm)
+                        {
+                            config.game_folders.push(dir.clone());
+                        }
+                        config
+                            .steam_ignored
+                            .retain(|item| !item.eq_ignore_ascii_case(&dir_id));
+                    } else {
+                        config
+                            .game_folders
+                            .retain(|folder| normalize_dir(folder) != dir_norm);
+                        if !config
+                            .steam_ignored
+                            .iter()
+                            .any(|item| item.eq_ignore_ascii_case(&dir_id))
+                        {
+                            config.steam_ignored.push(dir_id.clone());
+                        }
+                    }
+                });
+                self.steam_dirty.store(true, Ordering::SeqCst);
+            }
+            ScanKind::Running => {
+                let base = std::path::Path::new(&game.exe_path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                if on {
+                    let exe_path = game.exe_path.clone();
+                    self.update_config(|config| {
+                        config
+                            .ignored_paths
+                            .retain(|item| !item.eq_ignore_ascii_case(&exe_path));
+                        config
+                            .ignored_processes
+                            .retain(|item| !item.eq_ignore_ascii_case(&base));
+                    });
+                    if !base.is_empty() {
+                        if let Ok(mut games) = self.games.lock() {
+                            let _ = games.add(&base, &game.name);
+                        }
+                    }
+                } else {
+                    if !base.is_empty() {
+                        if let Ok(mut games) = self.games.lock() {
+                            games.remove(&base);
+                        }
+                    }
+                    let exe_path = game.exe_path.clone();
+                    self.update_config(|config| {
+                        if exe_path.starts_with("<protected>") {
+                            if !base.is_empty()
+                                && !config
+                                    .ignored_processes
+                                    .iter()
+                                    .any(|item| item.eq_ignore_ascii_case(&base))
+                            {
+                                config.ignored_processes.push(base.clone());
+                            }
+                        } else if !exe_path.is_empty()
+                            && !config
+                                .ignored_paths
+                                .iter()
+                                .any(|item| item.eq_ignore_ascii_case(&exe_path))
+                        {
+                            config.ignored_paths.push(exe_path.clone());
+                        }
+                    });
+                }
+            }
+        }
+        self.bump();
     }
 
     pub fn ensure_cover(&self, appid: &str) {
@@ -693,6 +855,17 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
         }
     }
     let records = store.records();
+    let scanned = crate::scan::scan_system(config);
+    say!("scan: {} potential game(s) found on this PC", scanned.len());
+    for game in scanned.iter().take(25) {
+        say!(
+            "  scan game: {} [{}] ({}) tracked={}",
+            game.name,
+            game.store,
+            game.source,
+            crate::scan::is_tracked(game, config, &manual, &auto)
+        );
+    }
     say!(
         "sessions: {} live / {} total (tombstones included)",
         records.iter().filter(|session| !session.deleted).count(),
@@ -719,4 +892,61 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
     let report = lines.join("\n");
     println!("{report}");
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::{ScanKind, ScannedGame};
+
+    fn test_shared(root: std::path::PathBuf) -> Arc<Shared> {
+        std::fs::create_dir_all(&root).expect("temp dir");
+        Shared::new(
+            AppPaths { root: root.clone() },
+            Config::default(),
+            GameList::load(root.join("games.json")),
+            SessionStore::load(root.join("sessions.json")),
+        )
+    }
+
+    fn scanned(kind: ScanKind, appid: Option<&str>) -> ScannedGame {
+        ScannedGame {
+            name: "Test Game".into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: r"C:\Games\Test Game".into(),
+            exe_path: r"C:\Games\Test Game\test.exe".into(),
+            appid: appid.map(str::to_string),
+            kind,
+            running: false,
+        }
+    }
+
+    #[test]
+    fn toggles_steam_and_folder_tracking() {
+        let root = std::env::temp_dir().join(format!("gh-shared-{}", uuid::Uuid::new_v4()));
+        let shared = test_shared(root.clone());
+
+        let steam = scanned(ScanKind::Steam, Some("730"));
+        shared.set_game_tracking(&steam, false);
+        assert!(shared.config().steam_ignored.contains(&"730".to_string()));
+        shared.set_game_tracking(&steam, true);
+        assert!(!shared.config().steam_ignored.contains(&"730".to_string()));
+
+        let folder = scanned(ScanKind::Folder, None);
+        shared.set_game_tracking(&folder, true);
+        assert!(shared
+            .config()
+            .game_folders
+            .iter()
+            .any(|path| path == r"C:\Games\Test Game"));
+        shared.set_game_tracking(&folder, false);
+        assert!(shared.config().game_folders.is_empty());
+        assert!(shared
+            .config()
+            .steam_ignored
+            .iter()
+            .any(|item| item == "dir:Test Game"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

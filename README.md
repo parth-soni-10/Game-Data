@@ -69,6 +69,10 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   background or the machine is idle.
 - **Stats & goals:** a 12-week heatmap, store breakdown, week-over-week delta,
   optional daily goal with streak, and a copyable text summary.
+- **Library scan:** open **Library** (or Ctrl+L) to scan this PC for potential
+  games — Steam libraries, configured folders, Windows registry installs,
+  common `Games` folders, and games detected running now — then toggle
+  tracking per game. Results are also listed by `--probe`.
 - **Optional sync:** `local` by default (no network worker is started). Set
   `sync_mode` to `github`, `cloud`, or `folder` only if you want it. Tokens are
   encrypted with Windows DPAPI in `config.json`. `folder` syncs `sessions.json`
@@ -90,7 +94,7 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   detection, Steam scan, aggressive detection, focus-only tracking, idle pause,
   daily goal, store switches, open the data folder, and Dark/Light/System theme.
 - **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
-  search, `Ctrl+R` refresh, `Ctrl+Q` quit.
+  search, `Ctrl+L` library scan, `Ctrl+R` refresh, `Ctrl+Q` quit.
 - **Single instance:** launching the exe again focuses the existing dashboard
   instead of starting a second tracker.
 

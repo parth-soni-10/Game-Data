@@ -30,6 +30,7 @@ use crate::ui_theme::{
 enum Screen {
     Dashboard,
     Sessions,
+    Library,
     Settings,
 }
 
@@ -92,6 +93,8 @@ pub struct GameHoursApp {
     theme_mode: String,
     screen: Screen,
     search: String,
+    scan_search: String,
+    scan_started: bool,
     focus_search: bool,
     window_visible: bool,
     covers: CoverCache,
@@ -109,6 +112,7 @@ impl GameHoursApp {
         #[cfg(debug_assertions)]
         let initial_screen = match std::env::var("GAMEHOURS_START_SCREEN").as_deref() {
             Ok("sessions") => Screen::Sessions,
+            Ok("library") => Screen::Library,
             Ok("settings") => Screen::Settings,
             _ => Screen::Dashboard,
         };
@@ -128,6 +132,8 @@ impl GameHoursApp {
             theme_mode,
             screen: initial_screen,
             search: String::new(),
+            scan_search: String::new(),
+            scan_started: false,
             focus_search: false,
             window_visible,
             covers: CoverCache::default(),
@@ -333,6 +339,7 @@ impl GameHoursApp {
                 match self.screen {
                     Screen::Dashboard => self.dashboard(ui),
                     Screen::Sessions => self.sessions(ui),
+                    Screen::Library => self.library(ui),
                     Screen::Settings => self.settings(ui),
                 }
             });
@@ -367,7 +374,8 @@ impl GameHoursApp {
         for (screen, label, index) in [
             (Screen::Dashboard, "Dashboard", "01"),
             (Screen::Sessions, "Sessions", "02"),
-            (Screen::Settings, "Settings", "03"),
+            (Screen::Library, "Library", "03"),
+            (Screen::Settings, "Settings", "04"),
         ] {
             if nav_item(ui, label, index, self.screen == screen).clicked() {
                 self.screen = screen;
@@ -957,6 +965,158 @@ impl GameHoursApp {
         }
     }
 
+    fn library(&mut self, ui: &mut Ui) {
+        let state = self.shared.scan_snapshot();
+        if state.results.is_empty() && !state.scanning && !self.scan_started {
+            self.scan_started = true;
+            self.shared.start_scan();
+        }
+        ui.horizontal(|ui| {
+            title_block(
+                ui,
+                "LIBRARY / THIS PC",
+                "Find games",
+                "Scan this PC for installed games, then choose what to track.",
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, "Rescan").clicked() {
+                    self.scan_started = true;
+                    self.shared.start_scan();
+                }
+                ui.add_sized(
+                    [232.0, 30.0],
+                    egui::TextEdit::singleline(&mut self.scan_search)
+                        .hint_text("Search found games…")
+                        .font(mono(9.5))
+                        .text_color(text_color())
+                        .margin(Margin::symmetric(10, 6)),
+                );
+            });
+        });
+        ui.add_space(16.0);
+        let state = self.shared.scan_snapshot();
+        let config = self.shared.config();
+        let manual = self
+            .shared
+            .games
+            .lock()
+            .map(|games| games.normalized())
+            .unwrap_or_default();
+        let detected = self.shared.snapshot().detected;
+        let needle = self.scan_search.trim().to_lowercase();
+        let filtered = state
+            .results
+            .iter()
+            .filter(|game| {
+                needle.is_empty()
+                    || game.name.to_lowercase().contains(&needle)
+                    || game.store.to_lowercase().contains(&needle)
+                    || game.source.to_lowercase().contains(&needle)
+                    || game.install_dir.to_lowercase().contains(&needle)
+            })
+            .collect::<Vec<_>>();
+        let tracked_count = state
+            .results
+            .iter()
+            .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
+            .count();
+        egui::ScrollArea::vertical()
+            .id_salt("library-scroll")
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    section(ui, "Installed games");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(mono_label(
+                            if state.scanning {
+                                state.status.clone()
+                            } else {
+                                format!("{} FOUND · {} TRACKED", state.results.len(), tracked_count)
+                            },
+                            8.0,
+                        ));
+                    });
+                });
+                ui.add_space(10.0);
+                if state.scanning && state.results.is_empty() {
+                    empty_state(
+                        ui,
+                        "Scanning this PC…",
+                        "Checking Steam, folders and installed apps.",
+                    );
+                } else if filtered.is_empty() {
+                    let note = if state.results.is_empty() {
+                        "No games found yet — click Rescan."
+                    } else {
+                        "Try a different search."
+                    };
+                    empty_state(ui, "No games found", note);
+                } else {
+                    let mut toggle: Option<(crate::scan::ScannedGame, bool)> = None;
+                    for game in filtered {
+                        let mut tracked =
+                            crate::scan::is_tracked(game, &config, &manual, &detected);
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_max_width((ui.available_width() - 230.0).max(200.0));
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(&game.name)
+                                                .font(FontId::proportional(12.5))
+                                                .color(text_color()),
+                                        );
+                                        badge(ui, &game.store);
+                                        if game.running {
+                                            badge(ui, "Running");
+                                        }
+                                    });
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {}",
+                                            game.source,
+                                            truncate(&game.install_dir, 72)
+                                        ))
+                                        .font(mono(8.5))
+                                        .color(faint_color()),
+                                    );
+                                    if !game.exe_path.is_empty() {
+                                        ui.label(
+                                            RichText::new(truncate(&game.exe_path, 72))
+                                                .font(mono(8.5))
+                                                .color(faint_color()),
+                                        );
+                                    }
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(mono_label(
+                                        if tracked { "TRACKING" } else { "OFF" },
+                                        8.0,
+                                    ));
+                                    if switch(ui, &mut tracked).changed() {
+                                        toggle = Some((game.clone(), tracked));
+                                    }
+                                });
+                            });
+                        });
+                        ui.add_space(8.0);
+                    }
+                    if let Some((game, on)) = toggle {
+                        self.shared.set_game_tracking(&game, on);
+                        self.status_message = format!(
+                            "{} is now {}",
+                            game.name,
+                            if on { "tracked" } else { "not tracked" }
+                        );
+                    }
+                }
+                ui.add_space(18.0);
+            });
+    }
+
     fn settings_header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             title_block(
@@ -1298,6 +1458,9 @@ impl GameHoursApp {
                     if primary_button(ui, "Open folder").clicked() {
                         self.shared.open_data_folder();
                     }
+                    if quiet_button(ui, "Scan for games").clicked() {
+                        self.screen = Screen::Library;
+                    }
                     if quiet_button(ui, "Remove game").clicked() {
                         self.dialog = Some(Dialog::Remove(RemoveGames::new()));
                     }
@@ -1546,6 +1709,7 @@ impl eframe::App for GameHoursApp {
                 input.key_pressed(egui::Key::F),
                 input.key_pressed(egui::Key::D),
                 input.key_pressed(egui::Key::S),
+                input.key_pressed(egui::Key::L),
             )
         });
         if shortcuts.0 {
@@ -1571,6 +1735,9 @@ impl eframe::App for GameHoursApp {
             }
             if shortcuts.5 {
                 self.screen = Screen::Settings;
+            }
+            if shortcuts.6 {
+                self.screen = Screen::Library;
             }
         }
         self.ensure_fresh();

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.0
+
+- Add a Library screen that scans this PC for potential games (Steam
+  libraries, configured folders, Windows registry installs, common game
+  folders, and games detected running now) with a search box, rescan, and a
+  per-game tracking switch. Toggling uses the existing mechanisms
+  (`steam_ignored`, `game_folders`, manual games, ignored paths/processes).
+  `--probe` now also lists scan results. Shortcut: `Ctrl+L`.
+
 ## 2.2.0
 
 - Complete sync hardening: DPAPI token encryption, GitHub blob reads for

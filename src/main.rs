@@ -10,6 +10,7 @@ mod format;
 mod gamedetect;
 mod notify;
 mod procs;
+mod scan;
 mod shared;
 mod shortcut;
 mod steam;
