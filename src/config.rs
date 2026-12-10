@@ -162,7 +162,6 @@ pub struct Config {
     pub github: GithubConfig,
     pub sync_mode: String,
     pub cloud: CloudConfig,
-    pub dashboard_url: String,
     pub notifications: bool,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
@@ -186,7 +185,6 @@ impl Default for Config {
             github: GithubConfig::default(),
             sync_mode: "local".into(),
             cloud: CloudConfig::default(),
-            dashboard_url: String::new(),
             notifications: true,
             poll_seconds: 5,
             grace_seconds: 60,
@@ -206,7 +204,7 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn load(path: &Path, log: Option<&Path>) -> Self {
+    pub fn load(path: &Path) -> Self {
         if !path.exists() {
             let config = Self::default();
             let _ = config.save(path);
@@ -216,10 +214,7 @@ impl Config {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
                 Ok(config) => config,
                 Err(err) => {
-                    if let Some(log) = log {
-                        let _ = fs::create_dir_all(log.parent().unwrap_or(Path::new(".")));
-                        let _ = fs::write(log, format!("config.json unreadable: {err}\n"));
-                    }
+                    log::error!("config.json unreadable: {err}");
                     Self::default()
                 }
             },
@@ -230,10 +225,6 @@ impl Config {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into()) + "\n";
         write_atomic(path, &text)
-    }
-
-    pub fn set_poll(&mut self, seconds: u64) {
-        self.poll_seconds = seconds.max(1);
     }
 
     pub fn is_ignored_path(&self, path: &str) -> bool {
@@ -279,10 +270,6 @@ impl GameList {
     pub fn save(&self) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(&self.games).unwrap_or_else(|_| "{}".into()) + "\n";
         write_atomic(&self.path, &text)
-    }
-
-    pub fn items(&self) -> BTreeMap<String, String> {
-        self.games.clone()
     }
 
     pub fn normalized(&self) -> BTreeMap<String, String> {
@@ -333,10 +320,6 @@ impl GameList {
     }
 }
 
-pub fn configured_github(config: &Config) -> bool {
-    config.github.configured()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,8 +344,10 @@ mod tests {
 
     #[test]
     fn theme_and_store_choices_round_trip() {
-        let mut config = Config::default();
-        config.theme_mode = "light".into();
+        let mut config = Config {
+            theme_mode: "light".into(),
+            ..Config::default()
+        };
         config.disabled_stores.push("Epic".into());
         let text = serde_json::to_string(&config).expect("serialize");
         let loaded: Config = serde_json::from_str(&text).expect("deserialize");

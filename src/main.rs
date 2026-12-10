@@ -1,5 +1,4 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-#![allow(dead_code)]
 
 mod aggregate;
 mod autostart;
@@ -21,7 +20,6 @@ mod ui;
 mod ui_theme;
 
 use std::fs;
-use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -51,7 +49,7 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         paths.root.display()
     );
-    let config = Config::load(&paths.config_file(), Some(paths.log_file().as_path()));
+    let config = Config::load(&paths.config_file());
     let games = GameList::load(paths.games_file());
     let sessions = SessionStore::load(paths.sessions_file());
 
@@ -138,16 +136,23 @@ fn already_running() -> bool {
 #[cfg(windows)]
 fn focus_running_instance() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        BringWindowToTop, FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
 
     let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
+    // The running instance may still be creating its window; retry briefly.
+    for _ in 0..15 {
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                ShowWindow(hwnd, SW_RESTORE);
+                ShowWindow(hwnd, SW_SHOW);
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                return;
+            }
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
@@ -163,5 +168,3 @@ fn setup_logging(paths: &AppPaths) {
         let _ = WriteLogger::init(LevelFilter::Info, LogConfig::default(), file);
     }
 }
-
-fn _unused_path(_path: &Path) {}

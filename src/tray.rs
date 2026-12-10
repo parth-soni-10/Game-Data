@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent, MouseButton};
+use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::format::fmt_duration;
 use crate::shared::Shared;
@@ -23,14 +23,58 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let (menu_tx, menu_rx) = mpsc::channel();
     let (click_tx, click_rx) = mpsc::channel();
     let repaint = ctx.clone();
-    MenuEvent::set_event_handler(Some(move |event| {
-        let _ = menu_tx.send(event);
-        repaint.request_repaint();
+    let menu_shared = shared.clone();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        let id = event.id.0.clone();
+        match id.as_str() {
+            // These need the dashboard. eframe stops repainting a hidden window
+            // when idle, so a queued viewport command alone would never run:
+            // show the native window first to wake the UI, then queue the open.
+            "open" | "track" | "settings" | "remove" => {
+                show_dashboard_window();
+                repaint.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                repaint.request_repaint();
+                let _ = menu_tx.send(event);
+            }
+            "quit" => {
+                menu_shared
+                    .stop
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = menu_shared.sync.flush(std::time::Duration::from_secs(2));
+                std::process::exit(0);
+            }
+            "data" => menu_shared.open_data_folder(),
+            "sync" => menu_shared.sync.request_sync(),
+            "startup" => {
+                menu_shared.toggle_startup();
+            }
+            "notifications" => {
+                menu_shared.toggle_notifications();
+            }
+            _ => {
+                let _ = menu_tx.send(event);
+                repaint.request_repaint();
+            }
+        }
     }));
     let repaint = ctx.clone();
-    TrayIconEvent::set_event_handler(Some(move |event| {
-        let _ = click_tx.send(event);
+    TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+        // Open on a left click (a double click arrives as two clicks because
+        // tray-icon's Windows window class does not enable CS_DBLCLKS).
+        let open = matches!(
+            &event,
+            TrayIconEvent::DoubleClick { .. }
+                | TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    ..
+                }
+        );
+        if open {
+            show_dashboard_window();
+            repaint.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        }
         repaint.request_repaint();
+        let _ = click_tx.send(event);
     }));
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open dashboard", true, None);
@@ -71,6 +115,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let _ = menu.append(&quit);
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .with_tooltip("Game Hours — idle")
         .with_icon(make_icon(false)?)
         .build()
@@ -166,6 +211,27 @@ impl TrayState {
             .set_checked(shared.config().notifications);
     }
 }
+
+#[cfg(windows)]
+fn show_dashboard_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_RESTORE);
+            ShowWindow(hwnd, SW_SHOW);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn show_dashboard_window() {}
 
 fn make_icon(tracking: bool) -> Option<Icon> {
     let size = 32u32;

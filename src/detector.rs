@@ -24,10 +24,6 @@ pub struct ActiveSession {
 }
 
 impl ActiveSession {
-    pub fn elapsed(&self, now: DateTime<Utc>) -> i64 {
-        (now - self.start).num_seconds().max(0)
-    }
-
     fn record(&self) -> ActiveRecord {
         ActiveRecord {
             id: self.id.clone(),
@@ -85,18 +81,13 @@ impl ActiveRecord {
 pub struct TickResult {
     pub started: Vec<ActiveSession>,
     pub finished: Vec<Session>,
-    pub live: Vec<LiveSession>,
 }
 
 #[derive(Clone, Debug)]
 pub struct LiveSession {
-    pub id: String,
     pub game: String,
-    pub exe: String,
     pub store: String,
     pub start: String,
-    pub last_seen: String,
-    pub elapsed: i64,
 }
 
 pub struct DetectionEngine {
@@ -201,14 +192,22 @@ impl DetectionEngine {
         }
         let mut auto_names = HashSet::new();
         for game in auto_games {
-            let path = game.exe_path.to_lowercase();
-            if !lowered_paths.contains(&path) {
-                continue;
-            }
             let file_name = Path::new(&game.exe_path)
                 .file_name()
                 .map(|name| name.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
+            let path = game.exe_path.to_lowercase();
+            let running_now = if game.exe_path.starts_with("<protected>") {
+                // Elevated/protected processes expose no exe path. The detector
+                // records them as "<protected>\name.exe", so match by process
+                // name instead of by path.
+                snapshot.by_name.contains_key(&file_name)
+            } else {
+                lowered_paths.contains(&path)
+            };
+            if !running_now {
+                continue;
+            }
             if manual_running.contains(&file_name) {
                 continue;
             }
@@ -266,28 +265,20 @@ impl DetectionEngine {
             }
         }
         self.save_state();
-        TickResult {
-            started,
-            finished,
-            live: self.live(now),
-        }
+        TickResult { started, finished }
     }
 
-    pub fn live(&self, now: DateTime<Utc>) -> Vec<LiveSession> {
+    pub fn live(&self) -> Vec<LiveSession> {
         let mut sessions = self
             .active
             .values()
             .map(|session| LiveSession {
-                id: session.id.clone(),
                 game: session.game.clone(),
-                exe: session.exe.clone(),
                 store: session.store.clone(),
                 start: format_iso(session.start),
-                last_seen: format_iso(session.last_seen),
-                elapsed: session.elapsed(now),
             })
             .collect::<Vec<_>>();
-        sessions.sort_by(|a, b| a.game.to_lowercase().cmp(&b.game.to_lowercase()));
+        sessions.sort_by_key(|a| a.game.to_lowercase());
         sessions
     }
 
@@ -344,17 +335,6 @@ impl DetectionEngine {
             let _ = crate::store::write_atomic(&self.state_path, &(text + "\n"));
         }
     }
-
-    pub fn active_count(&self) -> usize {
-        self.active.len()
-    }
-
-    pub fn active_games(&self) -> Vec<(String, String)> {
-        self.active
-            .values()
-            .map(|session| (session.exe.clone(), session.game.clone()))
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -362,11 +342,12 @@ mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
 
-    fn log() {}
-
     #[test]
     fn session_lifecycle() {
-        let path = std::env::temp_dir().join("gamehours-rust-detector-test.json");
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-rust-detector-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
         let _ = fs::remove_file(&path);
         let mut engine = DetectionEngine::new(path, 60);
         let auto = vec![AutoGame {

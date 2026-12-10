@@ -10,7 +10,12 @@ use uuid::Uuid;
 
 use crate::timeutil::{format_iso, parse_iso};
 
-pub type Record = Map<String, Value>;
+fn now_timestamp() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -49,6 +54,18 @@ impl Default for Session {
 }
 
 impl Session {
+    fn updated(&self) -> i64 {
+        self.extra
+            .get("updated")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    }
+
+    fn touch(&mut self) {
+        self.extra
+            .insert("updated".into(), Value::from(now_timestamp()));
+    }
+
     pub fn normalize(mut self) -> Option<Self> {
         if self.id.trim().is_empty() {
             self.id = Uuid::new_v4().simple().to_string();
@@ -66,9 +83,6 @@ impl Session {
         self.start = format_iso(start);
         self.end = format_iso(end);
         self.duration = (end - start).num_seconds().max(0);
-        if !self.deleted {
-            self.deleted = false;
-        }
         Some(self)
     }
 
@@ -82,6 +96,15 @@ impl Session {
 }
 
 fn preferred(current: &Session, incoming: &Session) -> Session {
+    let current_updated = current.updated();
+    let incoming_updated = incoming.updated();
+    if (current_updated != 0 || incoming_updated != 0) && incoming_updated != current_updated {
+        return if incoming_updated > current_updated {
+            incoming.clone()
+        } else {
+            current.clone()
+        };
+    }
     if current.deleted != incoming.deleted {
         return if incoming.deleted {
             incoming.clone()
@@ -157,15 +180,23 @@ impl SessionStore {
         } else {
             return Vec::new();
         };
-        items
+        let total = items.len();
+        let sessions = items
             .into_iter()
             .filter_map(|item| serde_json::from_value::<Session>(item).ok())
             .filter_map(Session::normalize)
-            .collect()
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
+            .collect::<Vec<_>>();
+        if sessions.len() < total {
+            let backup = path.with_file_name(format!("sessions.invalid-{}.json", now_timestamp()));
+            let _ = fs::copy(path, &backup);
+            log::warn!(
+                "{} unreadable session(s) in {}; backup kept at {}",
+                total - sessions.len(),
+                path.display(),
+                backup.display()
+            );
+        }
+        sessions
     }
 
     pub fn reload(&self) {
@@ -180,10 +211,6 @@ impl SessionStore {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default()
-    }
-
-    pub fn get(&self, id: &str) -> Option<Session> {
-        self.records().into_iter().find(|record| record.id == id)
     }
 
     fn save_locked(&self, guard: &mut Vec<Session>) {
@@ -230,6 +257,7 @@ impl SessionStore {
                 next.end = end;
             }
             next.deleted = false;
+            next.touch();
             if let Some(clean) = next.normalize() {
                 *record = clean;
                 self.save_locked(&mut guard);
@@ -248,6 +276,7 @@ impl SessionStore {
         for record in guard.iter_mut() {
             if record.id == id {
                 record.deleted = true;
+                record.touch();
                 self.save_locked(&mut guard);
                 return true;
             }
@@ -287,11 +316,6 @@ impl SessionStore {
             self.save_locked(&mut guard);
         }
         changed
-    }
-
-    pub fn canonical(&self) -> Option<String> {
-        let records = self.records();
-        canonical(&records)
     }
 }
 
@@ -338,12 +362,65 @@ mod tests {
         store.add_session(base.clone());
         let mut renamed = base.clone();
         renamed.game = "New Name".into();
+        renamed
+            .extra
+            .insert("updated".into(), serde_json::json!(now_timestamp() + 10));
         assert!(store.merge(vec![renamed]));
         assert_eq!(store.records()[0].game, "New Name");
         let mut tombstone = base.clone();
         tombstone.deleted = true;
+        tombstone
+            .extra
+            .insert("updated".into(), serde_json::json!(now_timestamp() + 20));
         assert!(store.merge(vec![tombstone]));
         assert!(store.records()[0].deleted);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn newer_edit_can_trim_and_restore() {
+        let path = temp_path();
+        let store = SessionStore::load(path.clone());
+        let mut base = Session {
+            id: "edit-session".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        };
+        base.extra.insert("updated".into(), serde_json::json!(100));
+        assert!(store.merge(vec![base.clone()]));
+
+        let mut trimmed = base.clone();
+        trimmed.end = "2026-01-01T00:30:00Z".into();
+        trimmed
+            .extra
+            .insert("updated".into(), serde_json::json!(200));
+        assert!(store.merge(vec![trimmed]));
+        let record = store.records()[0].clone();
+        assert_eq!(record.end, "2026-01-01T00:30:00Z");
+        assert_eq!(record.duration, 1800);
+
+        let mut tombstone = base.clone();
+        tombstone.deleted = true;
+        tombstone
+            .extra
+            .insert("updated".into(), serde_json::json!(300));
+        assert!(store.merge(vec![tombstone]));
+        assert!(store.records()[0].deleted);
+
+        let mut restored = base.clone();
+        restored.game = "Restored".into();
+        restored
+            .extra
+            .insert("updated".into(), serde_json::json!(400));
+        assert!(store.merge(vec![restored]));
+        let record = store.records()[0].clone();
+        assert!(!record.deleted);
+        assert_eq!(record.game, "Restored");
+
         let _ = fs::remove_file(path);
     }
 

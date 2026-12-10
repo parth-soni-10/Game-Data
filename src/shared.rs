@@ -6,8 +6,6 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
-use chrono::Utc;
-
 use crate::autostart;
 use crate::config::{AppPaths, Config, GameList};
 use crate::detector::{DetectionEngine, LiveSession};
@@ -99,10 +97,6 @@ impl Shared {
 
     pub fn tracked_games(&self) -> BTreeMap<String, String> {
         self.snapshot().tracked
-    }
-
-    pub fn sessions(&self) -> Vec<Session> {
-        self.sessions.records()
     }
 
     pub fn reload_local(&self) {
@@ -247,10 +241,6 @@ impl Shared {
     }
 }
 
-pub fn spawn_tracker(shared: Arc<Shared>) -> JoinHandle<()> {
-    shared.spawn_tracker()
-}
-
 fn tracker_loop(shared: Arc<Shared>) {
     info!("tracker thread started");
     let config = shared.config();
@@ -282,9 +272,9 @@ fn tracker_loop(shared: Arc<Shared>) {
             .into_iter()
             .filter(|_| !disabled_stores.contains("Manual"))
             .collect::<BTreeMap<_, _>>();
-        if steam_loaded.elapsed() >= Duration::from_secs(300)
-            || shared.steam_dirty.swap(false, Ordering::SeqCst)
-        {
+        let steam_timer_due = steam_loaded.elapsed() >= Duration::from_secs(300);
+        let steam_dirty = shared.steam_dirty.swap(false, Ordering::SeqCst);
+        if steam_timer_due || steam_dirty {
             let mut games = Vec::new();
             if config.detect_steam {
                 games.extend(steam::games(None));
@@ -360,7 +350,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             tracked.insert(game.key.clone(), game.name.clone());
         }
         if let Ok(mut snapshot) = shared.snapshot.lock() {
-            snapshot.live = engine.live(Utc::now());
+            snapshot.live = engine.live();
             snapshot.tracked = tracked;
             snapshot.detected = auto_games;
         }

@@ -16,7 +16,6 @@ const USER_AGENT: &str = "GameHours/2.0 (+rust)";
 pub enum Request {
     Push,
     SyncNow(Sender<()>),
-    Stop,
 }
 
 #[derive(Clone)]
@@ -187,26 +186,42 @@ impl Worker {
                 let payload = response
                     .into_json::<Value>()
                     .map_err(|err| format!("invalid JSON: {err}"))?;
+                let sha = payload
+                    .get("sha")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
+                let encoding = payload
+                    .get("encoding")
+                    .and_then(Value::as_str)
+                    .unwrap_or("base64");
                 let content = payload
                     .get("content")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .replace(['\n', '\r', ' '], "");
-                let bytes = BASE64
-                    .decode(content)
-                    .map_err(|err| format!("bad base64: {err}"))?;
-                let value = if bytes.is_empty() {
-                    Value::Null
+                // GitHub's Contents API omits the body (`"encoding": "none"`)
+                // for files larger than 1 MB. Fall back to the blobs API so a
+                // large sessions.json is never mistaken for an empty file.
+                let bytes = if encoding == "none" || content.is_empty() {
+                    match sha.as_deref() {
+                        Some(sha) => Some(self.github_fetch_blob(gh, sha)?),
+                        None => None,
+                    }
                 } else {
-                    serde_json::from_slice::<Value>(&bytes)
-                        .map_err(|err| format!("remote file is not JSON: {err}"))?
+                    Some(
+                        BASE64
+                            .decode(content)
+                            .map_err(|err| format!("bad base64: {err}"))?,
+                    )
+                };
+                let value = match bytes {
+                    Some(bytes) if !bytes.is_empty() => serde_json::from_slice::<Value>(&bytes)
+                        .map_err(|err| format!("remote file is not JSON: {err}"))?,
+                    _ => Value::Null,
                 };
                 Ok(RemoteFile {
                     value,
-                    sha: payload
-                        .get("sha")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string),
+                    sha,
                     missing: false,
                 })
             }
@@ -222,6 +237,45 @@ impl Worker {
             Err(err) => {
                 self.set_status("Offline — will retry");
                 Err(format!("network error: {err}"))
+            }
+        }
+    }
+
+    fn github_fetch_blob(&self, gh: &GithubConfig, sha: &str) -> Result<Vec<u8>, String> {
+        let url = format!(
+            "{}/repos/{}/{}/git/blobs/{}",
+            gh.api(),
+            gh.username,
+            gh.repo,
+            sha
+        );
+        let request = self
+            .agent
+            .get(&url)
+            .set("Authorization", &format!("Bearer {}", gh.token))
+            .set("Accept", "application/vnd.github+json")
+            .set("X-GitHub-Api-Version", "2022-11-28");
+        match request.call() {
+            Ok(response) => {
+                let payload = response
+                    .into_json::<Value>()
+                    .map_err(|err| format!("invalid blob JSON: {err}"))?;
+                let content = payload
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .replace(['\n', '\r', ' '], "");
+                BASE64
+                    .decode(content)
+                    .map_err(|err| format!("bad blob base64: {err}"))
+            }
+            Err(ureq::Error::Status(code, _)) => {
+                self.set_status(format!("Sync failed ({code})"));
+                Err(format!("blob HTTP {code}"))
+            }
+            Err(err) => {
+                self.set_status("Offline — will retry");
+                Err(format!("blob network error: {err}"))
             }
         }
     }
@@ -413,11 +467,19 @@ fn parse_sessions(value: &Value) -> Vec<Session> {
     } else {
         Vec::new()
     };
-    items
+    let total = items.len();
+    let sessions = items
         .into_iter()
         .filter_map(|item| serde_json::from_value::<Session>(item).ok())
         .filter_map(Session::normalize)
-        .collect()
+        .collect::<Vec<_>>();
+    if sessions.len() < total {
+        log::warn!(
+            "ignored {} invalid remote session(s)",
+            total - sessions.len()
+        );
+    }
+    sessions
 }
 
 fn encode_path(path: &str) -> String {
@@ -445,10 +507,6 @@ fn run_worker(worker: Worker, rx: Receiver<Request>) {
                     dirty = !worker.push();
                     let _ = ack.send(());
                 }
-                Ok(Request::Stop) => {
-                    worker.push();
-                    break;
-                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     dirty = !worker.push();
                 }
@@ -464,7 +522,6 @@ fn run_worker(worker: Worker, rx: Receiver<Request>) {
                     dirty = !worker.push();
                     let _ = ack.send(());
                 }
-                Ok(Request::Stop) => break,
                 Err(_) => break,
             }
         }

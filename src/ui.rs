@@ -34,6 +34,7 @@ enum Screen {
 
 struct DataCache {
     revision: u64,
+    date: NaiveDate,
     period: PeriodData,
     history: Vec<Session>,
     all: Vec<Session>,
@@ -46,6 +47,7 @@ impl Default for DataCache {
         let today = local_date(utcnow());
         Self {
             revision: 0,
+            date: today,
             period: build_period(&[], PeriodKind::Weekly, today, None),
             history: Vec::new(),
             all: Vec::new(),
@@ -73,6 +75,7 @@ pub struct GameHoursApp {
     theme_mode: String,
     screen: Screen,
     search: String,
+    window_visible: bool,
 }
 
 impl GameHoursApp {
@@ -92,6 +95,7 @@ impl GameHoursApp {
         };
         #[cfg(not(debug_assertions))]
         let initial_screen = Screen::Dashboard;
+        let window_visible = tray_missing || !shared.config().start_minimized;
         let mut app = Self {
             shared,
             kind: PeriodKind::Weekly,
@@ -105,6 +109,7 @@ impl GameHoursApp {
             theme_mode,
             screen: initial_screen,
             search: String::new(),
+            window_visible,
         };
         app.rebuild();
         app.shared.sync.request_sync();
@@ -113,6 +118,7 @@ impl GameHoursApp {
         } else if app.shared.config().start_minimized {
             // eframe/winit may still realize the native window on Windows;
             // explicitly hide it so startup is genuinely tray-first.
+            app.window_visible = false;
             cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
@@ -127,12 +133,14 @@ impl GameHoursApp {
             .filter(|record| !record.deleted)
             .collect::<Vec<_>>();
         all.sort_by(|a, b| b.start.cmp(&a.start));
+        let today = local_date(utcnow());
         let period = build_period(&all, self.kind, self.anchor, None);
         let history = records_in_period(&all, period.start, period.end);
-        let week = build_period(&all, PeriodKind::Weekly, local_date(utcnow()), None);
+        let week = build_period(&all, PeriodKind::Weekly, today, None);
         let week_sessions = records_in_period(&all, week.start, week.end).len();
         self.cache = DataCache {
             revision: self.shared.revision(),
+            date: today,
             period,
             history,
             all,
@@ -142,12 +150,14 @@ impl GameHoursApp {
     }
 
     fn ensure_fresh(&mut self) {
-        if self.cache.revision != self.shared.revision() {
+        if self.cache.revision != self.shared.revision() || self.cache.date != local_date(utcnow())
+        {
             self.rebuild();
         }
     }
 
     fn show_window(&mut self, ctx: &egui::Context) {
+        self.window_visible = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -377,8 +387,8 @@ impl GameHoursApp {
                 }
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    if icon_button_sized(ui, "›", 24.0, 14.0).clicked() {
-                        self.anchor = shift_anchor(self.kind, self.anchor, 1);
+                    if icon_button_sized(ui, "‹", 24.0, 14.0).clicked() {
+                        self.anchor = shift_anchor(self.kind, self.anchor, -1);
                         self.rebuild();
                     }
                     ui.allocate_ui_with_layout(
@@ -395,8 +405,8 @@ impl GameHoursApp {
                             );
                         },
                     );
-                    if icon_button_sized(ui, "‹", 24.0, 14.0).clicked() {
-                        self.anchor = shift_anchor(self.kind, self.anchor, -1);
+                    if icon_button_sized(ui, "›", 24.0, 14.0).clicked() {
+                        self.anchor = shift_anchor(self.kind, self.anchor, 1);
                         self.rebuild();
                     }
                 });
@@ -416,11 +426,8 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    for (kind, label) in [
-                        (PeriodKind::Weekly, "Weekly"),
-                        (PeriodKind::Monthly, "Monthly"),
-                        (PeriodKind::Yearly, "Yearly"),
-                    ] {
+                    for kind in [PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Yearly] {
+                        let label = kind.label();
                         let selected = current == kind;
                         let response = ui.add(
                             egui::Button::new(
@@ -890,11 +897,13 @@ impl GameHoursApp {
                 "Launch Game Hours when you sign in.",
                 &mut startup,
             ) {
-                let enabled = crate::autostart::set_enabled(startup);
-                self.status_message = if enabled {
+                let changed = crate::autostart::set_enabled(startup);
+                self.status_message = if !changed {
+                    "Start with Windows could not be changed".into()
+                } else if startup {
                     "Start with Windows is on".into()
                 } else {
-                    "Start with Windows could not be changed".into()
+                    "Start with Windows is off".into()
                 };
             }
             ui.add_space(4.0);
@@ -1102,12 +1111,20 @@ impl eframe::App for GameHoursApp {
             self.open_dashboard(ctx);
         }
         if ctx.input(|input| input.viewport().close_requested()) {
-            log::info!("close requested; hiding to tray");
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            if self.tray.is_some() {
+                log::info!("close requested; hiding to tray");
+                self.window_visible = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else {
+                log::info!("close requested; no tray, quitting");
+            }
         }
-        if matches!(ctx.input(|input| input.viewport().minimized), Some(true)) {
+        if self.tray.is_some()
+            && matches!(ctx.input(|input| input.viewport().minimized), Some(true))
+        {
             log::info!("minimized; hiding to tray");
+            self.window_visible = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
@@ -1133,7 +1150,12 @@ impl eframe::App for GameHoursApp {
                 self.dialog = Some(dialog);
             }
         }
-        ctx.request_repaint_after(Duration::from_millis(500));
+        let interval = if self.tray.is_some() && !self.window_visible {
+            Duration::from_secs(2)
+        } else {
+            Duration::from_millis(500)
+        };
+        ctx.request_repaint_after(interval);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -1243,6 +1265,9 @@ fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
     let today = local_date(utcnow());
     let painter = ui.painter();
     for (index, bucket) in buckets.iter().enumerate() {
+        if bucket.seconds <= 0 {
+            continue;
+        }
         let height = (bucket.seconds as f32 / max as f32 * (rect.height() - 2.0)).max(2.0);
         let width = (slot * 0.55).clamp(2.0, 12.0);
         let x = rect.left() + index as f32 * slot + (slot - width) / 2.0;

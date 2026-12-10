@@ -197,7 +197,7 @@ impl TrackProcess {
             .filter(|entry| seen.insert(entry.name.to_lowercase()))
             .map(|entry| (entry.name, entry.exe))
             .collect::<Vec<_>>();
-        entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        entries.sort_by_key(|entry| entry.0.to_lowercase());
         Self {
             entries,
             search: String::new(),
@@ -282,7 +282,6 @@ impl TrackProcess {
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
-    Tracking(String),
 }
 
 pub struct ConfirmDialog {
@@ -322,9 +321,6 @@ impl ConfirmDialog {
             match &self.pending {
                 PendingDelete::Session(id) => {
                     shared.delete_session(id);
-                }
-                PendingDelete::Tracking(key) => {
-                    shared.remove_tracking(key);
                 }
             }
             keep = false;

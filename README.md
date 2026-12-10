@@ -18,10 +18,23 @@ cargo build --release
 The release profile uses `opt-level = "s"`, LTO, one codegen unit, stripped
 symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
 
+`gamehours.exe` is a portable **runner**, not an installer. There is no setup
+step, no service and no admin prompt: double-click it and it runs. It keeps its
+data next to the exe when that folder is writable, otherwise in
+`%APPDATA%\GameHours`. The only system change it can make is the optional
+"Start with Windows" entry under `HKCU\...\CurrentVersion\Run`.
+
+> **Vendored dependency:** `vendor/tray-icon` is tray-icon 0.20.1 with a small
+> Windows patch. Upstream drops all tray click events when `Shell_NotifyIconGetRect`
+> does not return `S_OK` (common for icons kept in the notification-area
+> overflow), which made the tray icon unresponsive. The patch still delivers the
+> click and falls back to the cursor position.
+
 ## What it does
 
 - **Tray-first:** starts hidden in the tray by default, closes/minimizes to the
-  tray, and opens the dashboard on double-click. Quit is in the tray menu.
+  tray, and opens the dashboard on a left click (or double-click). Right-click
+  the icon for the menu; Quit is in the tray menu.
 - **Local dashboard:** open it from the tray's **Open dashboard** item, by
   double-clicking the tray icon, or by launching the app again. It re-reads
   `sessions.json` and `games.json` from disk every time it opens, and the
@@ -45,8 +58,9 @@ symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
   sighting.
 - **Optional sync:** `local` by default (no network worker is started). Set
   `sync_mode` to `github` or `cloud` only if you want it.
-- **Settings:** start with Windows, start minimized, notifications, aggressive
-  detection, store switches, data folder, and Dark/Light/System theme.
+- **Settings:** start with Windows, start minimized, notifications, universal
+  detection, Steam scan, aggressive detection, store switches, open the data
+  folder, and Dark/Light/System theme.
 - **Single instance:** launching the exe again focuses the existing dashboard
   instead of starting a second tracker.
 
@@ -101,9 +115,10 @@ Use the game's own executable, not its launcher.
 
 ## Diagnostics
 
-`gamehours.exe --probe` prints the detected config, Steam games, running
-tracked games, and universal detection candidates to stdout and `probe.txt` in
-the data folder. It does not start the tray or tracker.
+`gamehours.exe --probe` writes the detected config, Steam games, running
+tracked games, and universal detection candidates to `probe.txt` in the data
+folder (debug builds also print it to stdout). It does not start the tray or
+tracker.
 
 ## Tests
 

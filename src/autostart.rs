@@ -9,7 +9,29 @@ pub fn supported() -> bool {
 }
 
 #[cfg(windows)]
+static ENABLED_CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(windows)]
 pub fn is_enabled() -> bool {
+    use std::time::{Duration, Instant};
+
+    if let Ok(guard) = ENABLED_CACHE.lock() {
+        if let Some((checked, value)) = *guard {
+            if checked.elapsed() < Duration::from_secs(2) {
+                return value;
+            }
+        }
+    }
+    let value = read_enabled();
+    if let Ok(mut guard) = ENABLED_CACHE.lock() {
+        *guard = Some((Instant::now(), value));
+    }
+    value
+}
+
+#[cfg(windows)]
+fn read_enabled() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
     RegKey::predef(HKEY_CURRENT_USER)
@@ -38,9 +60,16 @@ pub fn set_enabled(enabled: bool) -> bool {
     if enabled {
         let exe = std::env::current_exe().unwrap_or_default();
         let command = format!("\"{}\"", exe.display());
-        key.set_value("GameHours", &command).is_ok()
+        let result = key.set_value("GameHours", &command).is_ok();
+        if let Ok(mut cache) = ENABLED_CACHE.lock() {
+            *cache = None;
+        }
+        result
     } else {
         let _ = key.delete_value("GameHours");
+        if let Ok(mut cache) = ENABLED_CACHE.lock() {
+            *cache = None;
+        }
         true
     }
 }

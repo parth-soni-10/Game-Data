@@ -20,7 +20,6 @@ pub struct Palette {
     pub accent_fill: Color32,
     pub on_accent: Color32,
     pub highlight: Color32,
-    pub ok: Color32,
     pub warn: Color32,
     pub bad: Color32,
 }
@@ -38,7 +37,6 @@ const DARK: Palette = Palette {
     accent_fill: Color32::from_rgb(200, 240, 75),
     on_accent: Color32::from_rgb(26, 32, 8),
     highlight: Color32::from_rgb(200, 240, 75),
-    ok: Color32::from_rgb(139, 207, 106),
     warn: Color32::from_rgb(229, 181, 103),
     bad: Color32::from_rgb(228, 101, 92),
 };
@@ -56,7 +54,6 @@ const LIGHT: Palette = Palette {
     accent_fill: Color32::from_rgb(74, 100, 31),
     on_accent: Color32::from_rgb(247, 248, 239),
     highlight: Color32::from_rgb(200, 240, 75),
-    ok: Color32::from_rgb(60, 125, 70),
     warn: Color32::from_rgb(150, 101, 27),
     bad: Color32::from_rgb(179, 66, 53),
 };
@@ -132,14 +129,6 @@ pub fn on_accent() -> Color32 {
 
 pub fn highlight() -> Color32 {
     colors().highlight
-}
-
-pub fn ok() -> Color32 {
-    colors().ok
-}
-
-pub fn warn() -> Color32 {
-    colors().warn
 }
 
 pub fn bad() -> Color32 {
@@ -259,7 +248,29 @@ pub fn install_fonts(ctx: &egui::Context) {
 }
 
 #[cfg(windows)]
+static SYSTEM_LIGHT_CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(windows)]
 pub fn system_is_light() -> bool {
+    use std::time::{Duration, Instant};
+
+    if let Ok(guard) = SYSTEM_LIGHT_CACHE.lock() {
+        if let Some((checked, value)) = *guard {
+            if checked.elapsed() < Duration::from_secs(2) {
+                return value;
+            }
+        }
+    }
+    let value = read_system_is_light();
+    if let Ok(mut guard) = SYSTEM_LIGHT_CACHE.lock() {
+        *guard = Some((Instant::now(), value));
+    }
+    value
+}
+
+#[cfg(windows)]
+fn read_system_is_light() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
     RegKey::predef(HKEY_CURRENT_USER)
@@ -404,10 +415,6 @@ pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
         )
         .frame(false),
     )
-}
-
-pub fn icon_button(ui: &mut Ui, glyph: &str) -> egui::Response {
-    icon_button_sized(ui, glyph, 28.0, 13.0)
 }
 
 pub fn icon_button_sized(ui: &mut Ui, glyph: &str, size: f32, font_size: f32) -> egui::Response {
@@ -597,22 +604,10 @@ pub fn section(ui: &mut Ui, text: &str) {
     );
 }
 
-pub fn title(text: impl Into<String>, size: f32) -> RichText {
-    RichText::new(text.into())
-        .font(display_font(size))
-        .color(colors().text)
-}
-
 pub fn mono_label(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text.into())
         .font(mono_medium(size))
         .color(colors().muted)
-}
-
-pub fn mono_value(text: impl Into<String>, size: f32) -> RichText {
-    RichText::new(text.into())
-        .font(mono_semibold(size))
-        .color(colors().text)
 }
 
 pub fn truncate(text: &str, max: usize) -> String {

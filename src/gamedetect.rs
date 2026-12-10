@@ -19,12 +19,10 @@ const NON_GAME_NAMES: &[&str] = &[
     "vivaldi",
     "iexplore",
     "chromium",
-    "arc",
     "thorium",
     "waterfox",
     "librewolf",
     "floorp",
-    "zen",
     "discord",
     "discordcanary",
     "discordptb",
@@ -81,7 +79,6 @@ const NON_GAME_NAMES: &[&str] = &[
     "postman",
     "insomnia",
     "winword",
-    "excel",
     "powerpoint",
     "outlook",
     "onenote",
@@ -163,14 +160,11 @@ const NON_GAME_NAMES: &[&str] = &[
     "nahimic3",
     "nahimicservice",
     "applicationframehost",
-    "nvcontainer",
     "nvidia app",
     "nvsphelper64",
     "geforce experience",
     "nvidia broadcast",
-    "amdow",
     "amdrsserv",
-    "radeonsoftware",
     "rtss",
     "rivatuner",
     "msiafterburner",
@@ -187,11 +181,7 @@ const NON_GAME_NAMES: &[&str] = &[
     "corsair",
     "signalrgb",
     "wallpaper engine",
-    "wallpaper32",
-    "wallpaper64",
-    "rainmeter",
     "voicemod",
-    "streamlabs obs",
     "elgato",
     "wave link",
     "overwolf",
@@ -211,7 +201,6 @@ const NON_GAME_NAMES: &[&str] = &[
     "hulu",
     "disney",
     "primevideo",
-    "spotify",
     "todos",
     "screensketch",
     "yourphone",
@@ -220,10 +209,8 @@ const NON_GAME_NAMES: &[&str] = &[
     "winstore",
     "xboxapp",
     "xboxpcapp",
-    "xbox",
     "gamingapp",
     "gamepass",
-    "settings",
     "mail",
     "calendar",
     "people",
@@ -239,18 +226,9 @@ const NON_GAME_NAMES: &[&str] = &[
     "news",
     "feedbackhub",
     "gethelp",
-    "store",
     "officehub",
-    "onenote",
-    "word",
-    "excel",
-    "powerpoint",
-    "outlook",
     "microsoftstore",
     "microsoftstart",
-    "quickassist",
-    "todo",
-    "yourphone",
     "unity",
     "unityhub",
     "unrealeditor",
@@ -296,6 +274,11 @@ const NON_GAME_NAMES: &[&str] = &[
     "py",
     "gamehours",
 ];
+
+/// Names that are only non-games when they come from a system/Windows app path.
+/// A real game can legitimately be called "Settings", "Store", "Arc", etc.
+const GENERIC_NON_GAME_NAMES: &[&str] =
+    &["arc", "zen", "store", "word", "excel", "xbox", "settings"];
 
 const NON_GAME_SUBSTRINGS: &[&str] = &[
     "crashhandler",
@@ -587,12 +570,6 @@ pub struct AutoGame {
     pub store: String,
 }
 
-impl AutoGame {
-    pub fn prefix(&self) -> String {
-        self.exe_path.to_lowercase()
-    }
-}
-
 #[derive(Clone, Debug)]
 struct Recent {
     game: AutoGame,
@@ -601,7 +578,6 @@ struct Recent {
 
 #[derive(Clone, Debug, Default)]
 struct WindowInfo {
-    pid: u32,
     title: String,
     class_name: String,
     width: i32,
@@ -632,12 +608,6 @@ impl AutoDetector {
             windows_games: HashMap::new(),
             last_prune: Instant::now(),
         }
-    }
-
-    pub fn forget(&mut self, exe_path: &str) {
-        let target = norm_path(exe_path);
-        self.recent
-            .retain(|_, recent| norm_path(&recent.game.exe_path) != target);
     }
 
     pub fn games(
@@ -704,6 +674,14 @@ impl AutoDetector {
             return;
         }
         let path_lower = path.to_lowercase();
+        if is_generic_non_game_name(&proc.name)
+            && (path.is_empty()
+                || is_system_path(&path)
+                || path_lower.contains("\\windowsapps\\")
+                || path_lower.contains("\\microsoft office\\"))
+        {
+            return;
+        }
         if path_lower.contains("\\site-packages\\") || path_lower.contains("\\node_modules\\") {
             return;
         }
@@ -1099,6 +1077,10 @@ fn is_non_game_name(name: &str) -> bool {
     NON_GAME_SUBSTRINGS.iter().any(|part| stem.contains(part))
 }
 
+fn is_generic_non_game_name(name: &str) -> bool {
+    GENERIC_NON_GAME_NAMES.contains(&stem(name).as_str())
+}
+
 fn is_system_path(path: &str) -> bool {
     let lower = path.to_lowercase();
     SYSTEM_PATH_PREFIXES
@@ -1257,70 +1239,65 @@ fn chromium_app(path: &str) -> bool {
     let Ok(folder) = Path::new(path).canonicalize() else {
         return false;
     };
-    for base in [Some(folder.as_path()), folder.parent()] {
-        let Some(base) = base else { continue };
-        if base.join("resources").join("app.asar").exists()
-            || base.join("resources").join("default_app.asar").exists()
-            || base.join("icudtl.dat").exists()
-            || (base.join("resources.pak").exists() && base.join("locales").is_dir())
-        {
-            return true;
-        }
-    }
-    false
+    let Some(base) = folder.parent() else {
+        return false;
+    };
+    base.join("resources").join("app.asar").exists()
+        || base.join("resources").join("default_app.asar").exists()
+        || base.join("icudtl.dat").exists()
+        || (base.join("resources.pak").exists() && base.join("locales").is_dir())
 }
 
 fn game_files_hint(path: &str) -> bool {
     let Ok(folder) = Path::new(path).canonicalize() else {
         return false;
     };
-    for base in [Some(folder.as_path()), folder.parent()] {
-        let Some(base) = base else { continue };
-        let Ok(entries) = fs::read_dir(base) else {
-            continue;
-        };
-        let mut count = 0;
-        for entry in entries.flatten() {
-            count += 1;
-            if count > 3000 {
-                break;
-            }
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            if [
-                "unityplayer.dll",
-                "steam_api.dll",
-                "steam_api64.dll",
-                "gameassembly.dll",
-                "baselib.dll",
-                "fmod.dll",
-                "wwise",
+    let Some(base) = folder.parent() else {
+        return false;
+    };
+    let Ok(entries) = fs::read_dir(base) else {
+        return false;
+    };
+    let mut count = 0;
+    for entry in entries.flatten() {
+        count += 1;
+        if count > 3000 {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if [
+            "unityplayer.dll",
+            "steam_api.dll",
+            "steam_api64.dll",
+            "gameassembly.dll",
+            "baselib.dll",
+            "fmod.dll",
+            "wwise",
+        ]
+        .contains(&name.as_str())
+        {
+            return true;
+        }
+        if name.starts_with("ue4-") || name.starts_with("ue5-") || name.starts_with("cri_ware") {
+            return true;
+        }
+        if [
+            ".pak", ".uasset", ".umap", ".bundle", ".assets", ".wad", ".pk3", ".vpk", ".pck",
+            ".rpa", ".love", ".xp3", ".big", ".ipk", ".obb",
+        ]
+        .iter()
+        .any(|ext| name.ends_with(ext))
+        {
+            return true;
+        }
+        if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
+            && ([
+                "content", "binaries", "engine", "data", "assets", "game", "levels", "maps",
             ]
             .contains(&name.as_str())
-            {
-                return true;
-            }
-            if name.starts_with("ue4-") || name.starts_with("ue5-") || name.starts_with("cri_ware")
-            {
-                return true;
-            }
-            if [
-                ".pak", ".uasset", ".umap", ".bundle", ".assets", ".wad", ".pk3", ".vpk", ".pck",
-                ".rpa", ".love", ".xp3", ".big", ".ipk", ".obb",
-            ]
-            .iter()
-            .any(|ext| name.ends_with(ext))
-            {
-                return true;
-            }
-            if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
-                && ([
-                    "content", "binaries", "engine", "data", "assets", "game", "levels", "maps",
-                ]
-                .contains(&name.as_str())
-                    || name.ends_with("_data"))
-            {
-                return true;
-            }
+                || name.ends_with("_data"))
+        {
+            return true;
         }
     }
     false
@@ -1431,7 +1408,6 @@ fn collect_windows() -> HashMap<u32, WindowInfo> {
             GetWindowThreadProcessId(foreground_handle, &mut foreground_pid);
         }
         let info = WindowInfo {
-            pid,
             title,
             class_name,
             width,

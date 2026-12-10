@@ -5,8 +5,9 @@ use chrono::{Datelike, NaiveDate};
 use crate::store::Session;
 use crate::timeutil::{local_date, local_midnight, next_local_midnight, parse_iso, utcnow};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PeriodKind {
+    #[default]
     Weekly,
     Monthly,
     Yearly,
@@ -22,13 +23,6 @@ impl PeriodKind {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct Bucket {
-    pub day: NaiveDate,
-    pub label: String,
-    pub seconds: i64,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct PeriodData {
     pub kind: PeriodKind,
@@ -40,11 +34,14 @@ pub struct PeriodData {
     pub avg_per_day: i64,
 }
 
-impl Default for PeriodKind {
-    fn default() -> Self {
-        Self::Weekly
-    }
+#[derive(Clone, Debug)]
+pub struct Bucket {
+    pub day: NaiveDate,
+    pub label: String,
+    pub seconds: i64,
 }
+
+type Locate = Box<dyn Fn(NaiveDate) -> Option<usize>>;
 
 pub fn period_bounds(kind: PeriodKind, anchor: NaiveDate) -> (NaiveDate, NaiveDate) {
     match kind {
@@ -199,7 +196,7 @@ pub fn build_period(
     now: Option<NaiveDate>,
 ) -> PeriodData {
     let (start, end) = period_bounds(kind, anchor);
-    let (buckets, locate): (Vec<Bucket>, Box<dyn Fn(NaiveDate) -> Option<usize>>) = match kind {
+    let (buckets, locate): (Vec<Bucket>, Locate) = match kind {
         PeriodKind::Yearly => {
             let months = (1..=12)
                 .filter_map(|month| NaiveDate::from_ymd_opt(start.year(), month, 1))

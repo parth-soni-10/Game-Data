@@ -44,9 +44,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:TAG `
-            dist/gamehours-windows-x64.exe `
-            dist/gamehours-windows-x64.zip `
-            dist/gamehours-windows-x64.sha256 `
-            --title "Game Hours $env:TAG" `
-            --notes "Automated Windows build from main at commit ${{ github.sha }}."
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG `
+              dist/gamehours-windows-x64.exe `
+              dist/gamehours-windows-x64.zip `
+              dist/gamehours-windows-x64.sha256 `
+              --clobber
+          } else {
+            gh release create $env:TAG `
+              dist/gamehours-windows-x64.exe `
+              dist/gamehours-windows-x64.zip `
+              dist/gamehours-windows-x64.sha256 `
+              --title "Game Hours $env:TAG" `
+              --notes "Automated Windows build from main at commit ${{ github.sha }}."
+          }

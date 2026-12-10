@@ -281,7 +281,7 @@ pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
             }
         }
     }
-    found.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    found.sort_by_key(|game| game.name.to_lowercase());
     found
 }
 

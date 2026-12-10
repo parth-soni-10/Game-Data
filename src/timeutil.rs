@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc};
 
 pub fn utcnow() -> DateTime<Utc> {
     Utc::now()
@@ -52,27 +52,4 @@ pub fn local_midnight(date: NaiveDate) -> Option<DateTime<Utc>> {
 pub fn next_local_midnight(date: NaiveDate) -> Option<DateTime<Utc>> {
     let next = date.succ_opt()?;
     local_midnight(next)
-}
-
-pub fn month_bounds(year: i32, month: u32) -> (NaiveDate, NaiveDate) {
-    let start = NaiveDate::from_ymd_opt(year, month, 1)
-        .unwrap_or_else(|| NaiveDate::from_ymd_opt(year, 1, 1).expect("valid date"));
-    let (next_year, next_month) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    let end = NaiveDate::from_ymd_opt(next_year, next_month, 1).expect("valid month");
-    (start, end)
-}
-
-pub fn year_bounds(year: i32) -> (NaiveDate, NaiveDate) {
-    (
-        NaiveDate::from_ymd_opt(year, 1, 1).expect("valid year"),
-        NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("valid year"),
-    )
-}
-
-pub fn local_year(dt: DateTime<Utc>) -> i32 {
-    dt.with_timezone(&Local).year()
 }
