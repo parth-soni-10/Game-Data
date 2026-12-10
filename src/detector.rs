@@ -94,14 +94,18 @@ pub struct DetectionEngine {
     active: HashMap<String, ActiveSession>,
     state_path: PathBuf,
     grace_seconds: i64,
+    focus_only: bool,
+    idle_pause: i64,
 }
 
 impl DetectionEngine {
-    pub fn new(state_path: PathBuf, grace_seconds: i64) -> Self {
+    pub fn new(state_path: PathBuf, grace_seconds: i64, focus_only: bool, idle_pause: i64) -> Self {
         Self {
             active: HashMap::new(),
             state_path,
             grace_seconds: grace_seconds.max(0),
+            focus_only,
+            idle_pause: idle_pause.max(0),
         }
     }
 
@@ -222,11 +226,56 @@ impl DetectionEngine {
             running.insert(game.key.clone());
         }
 
+        let mut active = running.clone();
+        if self.focus_only {
+            active.clear();
+            if let Some(foreground) = snapshot.foreground.as_ref() {
+                let fg_name = foreground.name.to_lowercase();
+                let fg_exe = foreground.exe.to_lowercase();
+                for key in running.iter() {
+                    let focused = if let Some(game) =
+                        steam_games.iter().find(|game| game.key() == key.as_str())
+                    {
+                        !fg_exe.is_empty() && fg_exe.starts_with(&game.prefix())
+                    } else if let Some(game) =
+                        auto_games.iter().find(|game| game.key == key.as_str())
+                    {
+                        if game.exe_path.starts_with("<protected>") {
+                            Path::new(&game.exe_path)
+                                .file_name()
+                                .map(|name| {
+                                    name.to_string_lossy()
+                                        .eq_ignore_ascii_case(&foreground.name)
+                                })
+                                .unwrap_or(false)
+                        } else {
+                            !fg_exe.is_empty()
+                                && game.exe_path.eq_ignore_ascii_case(&foreground.exe)
+                        }
+                    } else {
+                        fg_name == key.as_str()
+                            || Path::new(&foreground.exe)
+                                .file_name()
+                                .map(|name| name.to_string_lossy().eq_ignore_ascii_case(key))
+                                .unwrap_or(false)
+                    };
+                    if focused {
+                        active.insert(key.clone());
+                    }
+                }
+            }
+        }
+        if self.idle_pause > 0 && snapshot.idle_seconds >= self.idle_pause as u64 {
+            active.clear();
+        }
+
         let grace = Duration::seconds(self.grace_seconds);
+        let inactive_grace = Duration::seconds(self.grace_seconds.max(self.idle_pause));
         let mut started = Vec::new();
         let mut finished = Vec::new();
         for (key, display) in known.iter() {
-            if running.contains(key) {
+            let is_running = running.contains(key);
+            if active.contains(key) {
                 match self.active.get_mut(key) {
                     None => {
                         let session = ActiveSession {
@@ -246,7 +295,8 @@ impl DetectionEngine {
                     }
                 }
             } else if let Some(session) = self.active.get(key) {
-                if now - session.last_seen > grace {
+                let limit = if is_running { inactive_grace } else { grace };
+                if now - session.last_seen > limit {
                     if let Some(session) = self.active.remove(key) {
                         finished.push(self.finish_record(&session));
                     }
@@ -349,7 +399,7 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         let _ = fs::remove_file(&path);
-        let mut engine = DetectionEngine::new(path, 60);
+        let mut engine = DetectionEngine::new(path, 60, false, 0);
         let auto = vec![AutoGame {
             key: "auto:test".into(),
             name: "Cracked Game".into(),
@@ -362,6 +412,7 @@ mod tests {
             by_name: HashMap::new(),
             paths: vec![r"C:\Games\Cracked Game\game.exe".into()],
             entries: Vec::new(),
+            ..Snapshot::default()
         };
         let now = Utc::now();
         let first = engine.tick(

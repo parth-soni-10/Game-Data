@@ -1,13 +1,14 @@
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
 use crate::aggregate::{
-    build_period, records_in_period, shift_anchor, Bucket, PeriodData, PeriodKind,
+    build_period, daily_totals, records_in_period, shift_anchor, Bucket, PeriodData, PeriodKind,
 };
 use crate::detector::LiveSession;
 use crate::dialogs::{
@@ -40,6 +41,11 @@ struct DataCache {
     all: Vec<Session>,
     week: PeriodData,
     week_sessions: usize,
+    heatmap: Vec<(NaiveDate, i64)>,
+    store_totals: Vec<(String, i64)>,
+    previous_total: i64,
+    today_seconds: i64,
+    streak: u32,
 }
 
 impl Default for DataCache {
@@ -53,6 +59,11 @@ impl Default for DataCache {
             all: Vec::new(),
             week: build_period(&[], PeriodKind::Weekly, today, None),
             week_sessions: 0,
+            heatmap: Vec::new(),
+            store_totals: Vec::new(),
+            previous_total: 0,
+            today_seconds: 0,
+            streak: 0,
         }
     }
 }
@@ -75,6 +86,7 @@ pub struct GameHoursApp {
     theme_mode: String,
     screen: Screen,
     search: String,
+    focus_search: bool,
     window_visible: bool,
 }
 
@@ -109,6 +121,7 @@ impl GameHoursApp {
             theme_mode,
             screen: initial_screen,
             search: String::new(),
+            focus_search: false,
             window_visible,
         };
         app.rebuild();
@@ -138,6 +151,32 @@ impl GameHoursApp {
         let history = records_in_period(&all, period.start, period.end);
         let week = build_period(&all, PeriodKind::Weekly, today, None);
         let week_sessions = records_in_period(&all, week.start, week.end).len();
+        let mut store_map: BTreeMap<String, i64> = BTreeMap::new();
+        for session in &history {
+            *store_map.entry(session_store(session)).or_insert(0) += session.duration;
+        }
+        let mut store_totals = store_map.into_iter().collect::<Vec<_>>();
+        store_totals.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+        let previous_anchor = shift_anchor(self.kind, self.anchor, -1);
+        let previous_total = build_period(&all, self.kind, previous_anchor, None).total_seconds;
+        let heatmap_start =
+            today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64 + 7 * 11);
+        let heatmap = daily_totals(&all, heatmap_start, today);
+        let today_seconds = heatmap
+            .iter()
+            .find(|(day, _)| *day == today)
+            .map(|(_, seconds)| *seconds)
+            .unwrap_or(0);
+        let goal_seconds = self.shared.config().daily_goal_minutes as i64 * 60;
+        let mut streak = 0u32;
+        if goal_seconds > 0 {
+            let lookup = heatmap.iter().cloned().collect::<HashMap<NaiveDate, i64>>();
+            let mut day = today;
+            while lookup.get(&day).copied().unwrap_or(0) >= goal_seconds {
+                streak += 1;
+                day -= chrono::Duration::days(1);
+            }
+        }
         self.cache = DataCache {
             revision: self.shared.revision(),
             date: today,
@@ -146,6 +185,11 @@ impl GameHoursApp {
             all,
             week,
             week_sessions,
+            heatmap,
+            store_totals,
+            previous_total,
+            today_seconds,
+            streak,
         };
     }
 
@@ -498,6 +542,8 @@ impl GameHoursApp {
                     draw_hours_chart(ui, &period);
                 });
                 ui.add_space(12.0);
+                self.stats_card(ui);
+                ui.add_space(12.0);
 
                 let history = &self.cache.history;
                 let mut open_sessions = false;
@@ -539,6 +585,102 @@ impl GameHoursApp {
                 );
                 ui.add_space(18.0);
             });
+    }
+
+    fn stats_card(&mut self, ui: &mut Ui) {
+        let goal_minutes = self.shared.config().daily_goal_minutes;
+        let heatmap = self.cache.heatmap.clone();
+        let stores = self.cache.store_totals.clone();
+        let streak = self.cache.streak;
+        let today_seconds = self.cache.today_seconds;
+        let previous_total = self.cache.previous_total;
+        let period_total = self.cache.period.total_seconds;
+        card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                section(ui, "Last 12 weeks");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if quiet_button(ui, "Copy summary").clicked() {
+                        let summary = format!(
+                            "Game Hours · {}\n{} played · {} sessions\nTop store: {}",
+                            self.cache.period.label,
+                            fmt_duration(period_total, false),
+                            self.cache.history.len(),
+                            stores.first().map(|(name, _)| name.as_str()).unwrap_or("—"),
+                        );
+                        ui.ctx().copy_text(summary);
+                        self.status_message = "Summary copied to clipboard".into();
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            draw_heatmap(ui, &heatmap);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width((ui.available_width() - 220.0).max(160.0));
+                    section(ui, "By store");
+                    ui.add_space(4.0);
+                    if stores.is_empty() {
+                        ui.label(mono_label("NO SESSIONS", 8.0));
+                    } else {
+                        for (store, seconds) in stores.iter().take(4) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · {}",
+                                    store,
+                                    fmt_duration(*seconds, false)
+                                ))
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                            );
+                        }
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.vertical(|ui| {
+                        section(ui, "Goal & streak");
+                        ui.add_space(4.0);
+                        if goal_minutes > 0 {
+                            let goal_seconds = goal_minutes as i64 * 60;
+                            let fraction =
+                                (today_seconds as f32 / goal_seconds as f32).clamp(0.0, 1.0);
+                            ui.add(egui::ProgressBar::new(fraction).desired_width(160.0).text(
+                                format!(
+                                    "{} / {}m",
+                                    fmt_duration(today_seconds, false),
+                                    goal_minutes
+                                ),
+                            ));
+                            ui.label(
+                                RichText::new(format!("{streak} day streak"))
+                                    .font(mono(8.5))
+                                    .color(muted_color()),
+                            );
+                        } else {
+                            ui.label(mono_label("SET A DAILY GOAL IN SETTINGS", 7.5));
+                        }
+                        ui.add_space(4.0);
+                        if previous_total > 0 {
+                            let delta = (period_total - previous_total) as f64
+                                / previous_total as f64
+                                * 100.0;
+                            ui.label(
+                                RichText::new(format!(
+                                    "{delta:+.0}% vs previous {}",
+                                    self.kind.label().to_lowercase()
+                                ))
+                                .font(mono(8.5))
+                                .color(if delta >= 0.0 {
+                                    accent()
+                                } else {
+                                    muted_color()
+                                }),
+                            );
+                        }
+                    });
+                });
+            });
+        });
     }
 
     fn live_card(&self, ui: &mut Ui, live: &[LiveSession]) {
@@ -696,7 +838,7 @@ impl GameHoursApp {
                 if primary_button(ui, "+ Add game").clicked() {
                     self.dialog = Some(Dialog::Track(TrackProcess::new()));
                 }
-                ui.add_sized(
+                let response = ui.add_sized(
                     [232.0, 30.0],
                     egui::TextEdit::singleline(&mut self.search)
                         .hint_text("Search games or stores…")
@@ -704,6 +846,10 @@ impl GameHoursApp {
                         .text_color(text_color())
                         .margin(Margin::symmetric(10, 6)),
                 );
+                if self.focus_search {
+                    response.request_focus();
+                    self.focus_search = false;
+                }
             });
         });
     }
@@ -812,6 +958,8 @@ impl GameHoursApp {
                 });
                 ui.add_space(12.0);
                 self.data_card(ui);
+                ui.add_space(12.0);
+                self.updates_card(ui);
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(
@@ -901,7 +1049,12 @@ impl GameHoursApp {
                 self.status_message = if !changed {
                     "Start with Windows could not be changed".into()
                 } else if startup {
-                    "Start with Windows is on".into()
+                    if crate::autostart::temporary_location() {
+                        "Start with Windows is on — move the exe to a permanent folder, this path is temporary"
+                            .into()
+                    } else {
+                        "Start with Windows is on".into()
+                    }
                 } else {
                     "Start with Windows is off".into()
                 };
@@ -936,6 +1089,23 @@ impl GameHoursApp {
                     "Session notifications are on".into()
                 } else {
                     "Session notifications are off".into()
+                };
+            }
+            ui.add_space(4.0);
+            let mut goal = config.daily_goal_minutes > 0;
+            if toggle_row(
+                ui,
+                "Daily playtime goal",
+                "Track a 2-hour daily goal in the Stats card.",
+                &mut goal,
+            ) {
+                self.shared.update_config(|config| {
+                    config.daily_goal_minutes = if goal { 120 } else { 0 }
+                });
+                self.status_message = if goal {
+                    "Daily goal is 2 hours".into()
+                } else {
+                    "Daily goal is off".into()
                 };
             }
         });
@@ -990,6 +1160,39 @@ impl GameHoursApp {
                     "Aggressive detection is on".into()
                 } else {
                     "Aggressive detection is off".into()
+                };
+            }
+            ui.add_space(4.0);
+            let mut focus_only = config.count_only_focused;
+            if toggle_row(
+                ui,
+                "Focus-only tracking",
+                "Count a session only while the game is the foreground window.",
+                &mut focus_only,
+            ) {
+                self.shared
+                    .update_config(|config| config.count_only_focused = focus_only);
+                self.status_message = if focus_only {
+                    "Focus-only tracking is on".into()
+                } else {
+                    "Focus-only tracking is off".into()
+                };
+            }
+            ui.add_space(4.0);
+            let mut idle_pause = config.idle_pause_seconds > 0;
+            if toggle_row(
+                ui,
+                "Pause when idle",
+                "Stop counting after 5 minutes without keyboard or mouse input.",
+                &mut idle_pause,
+            ) {
+                self.shared.update_config(|config| {
+                    config.idle_pause_seconds = if idle_pause { 300 } else { 0 }
+                });
+                self.status_message = if idle_pause {
+                    "Idle pause is on".into()
+                } else {
+                    "Idle pause is off".into()
                 };
             }
         });
@@ -1065,11 +1268,79 @@ impl GameHoursApp {
                 });
             });
             ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let root = self.shared.paths.root.clone();
+                let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+                if quiet_button(ui, "Export JSON").clicked() {
+                    let path = root.join(format!("sessions-export-{stamp}.json"));
+                    self.status_message = match self.shared.sessions.export_json(&path) {
+                        Ok(()) => format!("Exported to {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                }
+                if quiet_button(ui, "Export CSV").clicked() {
+                    let path = root.join(format!("sessions-export-{stamp}.csv"));
+                    self.status_message = match self.shared.sessions.export_csv(&path) {
+                        Ok(()) => format!("Exported to {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                }
+                if quiet_button(ui, "Import JSON").clicked() {
+                    let source = root.join("import.json");
+                    if !source.exists() {
+                        self.status_message = "Put an import.json in the data folder first".into();
+                    } else {
+                        match self.shared.sessions.import_json(&source) {
+                            Ok(count) => {
+                                let done = root.join(format!("import.done-{stamp}.json"));
+                                let _ = std::fs::rename(&source, &done);
+                                self.shared.bump();
+                                self.rebuild();
+                                self.shared.sync.request_push();
+                                self.status_message =
+                                    format!("Imported {count} session(s) from import.json");
+                            }
+                            Err(err) => self.status_message = format!("Import failed: {err}"),
+                        }
+                    }
+                }
+            });
+            ui.add_space(8.0);
             ui.label(
                 RichText::new("sessions.json  ·  games.json  ·  config.json")
                     .font(mono(8.0))
                     .color(faint_color()),
             );
+        });
+    }
+
+    fn updates_card(&mut self, ui: &mut Ui) {
+        let status = self.shared.update_status();
+        let info = self.shared.update_info();
+        card_frame().show(ui, |ui| {
+            card_heading(ui, "Updates", Some("GitHub"));
+            ui.label(
+                RichText::new(status)
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if quiet_button(ui, "Check now").clicked() {
+                    self.shared.check_updates();
+                }
+                if let Some(info) = &info {
+                    if primary_button(ui, format!("Install {}", info.version)).clicked() {
+                        match self.shared.install_update() {
+                            Ok(()) => {
+                                self.shared.shutdown(Duration::from_millis(500));
+                                std::process::exit(0);
+                            }
+                            Err(err) => self.status_message = err,
+                        }
+                    }
+                }
+            });
         });
     }
 
@@ -1141,6 +1412,41 @@ impl eframe::App for GameHoursApp {
         }
         if tray_clicked {
             self.open_dashboard(ctx);
+        }
+        let shortcuts = ctx.input(|input| {
+            (
+                input.modifiers.ctrl,
+                input.key_pressed(egui::Key::Q),
+                input.key_pressed(egui::Key::R),
+                input.key_pressed(egui::Key::F),
+                input.key_pressed(egui::Key::D),
+                input.key_pressed(egui::Key::S),
+            )
+        });
+        if shortcuts.0 {
+            if shortcuts.1 {
+                self.quit = true;
+                self.shared
+                    .stop
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            if shortcuts.2 {
+                self.shared.reload_local();
+                self.rebuild();
+                self.status_message = "Reloaded from local data".into();
+            }
+            if shortcuts.3 {
+                self.screen = Screen::Sessions;
+                self.focus_search = true;
+            }
+            if shortcuts.4 {
+                self.screen = Screen::Dashboard;
+            }
+            if shortcuts.5 {
+                self.screen = Screen::Settings;
+            }
         }
         self.ensure_fresh();
         self.shell(ctx);
@@ -1281,6 +1587,54 @@ fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
             with_alpha(accent(), if crate::ui_theme::is_light() { 110 } else { 80 })
         };
         painter.rect_filled(bar, 2.0, color);
+    }
+}
+
+fn draw_heatmap(ui: &mut Ui, days: &[(NaiveDate, i64)]) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 100.0), Sense::hover());
+    if days.is_empty() {
+        return;
+    }
+    let max = days
+        .iter()
+        .map(|(_, seconds)| *seconds)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let cols = 12usize;
+    let rows = 7usize;
+    let gap = 3.0;
+    let cell = ((rect.width() - gap * (cols as f32 - 1.0)) / cols as f32).clamp(4.0, 18.0);
+    let total_width = cols as f32 * cell + gap * (cols as f32 - 1.0);
+    let total_height = rows as f32 * cell + gap * (rows as f32 - 1.0);
+    let start = egui::pos2(
+        rect.left() + (rect.width() - total_width) / 2.0,
+        rect.top() + (rect.height() - total_height) / 2.0,
+    );
+    let today = local_date(utcnow());
+    for (index, (day, seconds)) in days.iter().enumerate() {
+        let column = index / rows;
+        let row = index % rows;
+        let min = egui::pos2(
+            start.x + column as f32 * (cell + gap),
+            start.y + row as f32 * (cell + gap),
+        );
+        let cell_rect = Rect::from_min_size(min, Vec2::splat(cell));
+        let color = if *seconds <= 0 {
+            with_alpha(line(), 90)
+        } else {
+            let intensity = (*seconds as f32 / max as f32).clamp(0.0, 1.0);
+            with_alpha(accent(), (50.0 + intensity * 200.0) as u8)
+        };
+        ui.painter().rect_filled(cell_rect, 2.0, color);
+        if *day == today {
+            ui.painter().rect_stroke(
+                cell_rect,
+                2.0,
+                Stroke::new(1.0_f32, accent()),
+                StrokeKind::Inside,
+            );
+        }
     }
 }
 

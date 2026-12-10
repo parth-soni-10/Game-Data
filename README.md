@@ -24,6 +24,13 @@ data next to the exe when that folder is writable, otherwise in
 `%APPDATA%\GameHours`. The only system change it can make is the optional
 "Start with Windows" entry under `HKCU\...\CurrentVersion\Run`.
 
+For a per-user install (copy to `%LOCALAPPDATA%\GameHours`, Start Menu and
+Desktop shortcuts, optional autostart), use `installer\install.ps1`:
+
+```powershell
+.\installer\install.ps1 -StartWithWindows
+```
+
 > **Vendored dependency:** `vendor/tray-icon` is tray-icon 0.20.1 with a small
 > Windows patch. Upstream drops all tray click events when `Shell_NotifyIconGetRect`
 > does not return `S_OK` (common for icons kept in the notification-area
@@ -35,6 +42,9 @@ data next to the exe when that folder is writable, otherwise in
 - **Tray-first:** starts hidden in the tray by default, closes/minimizes to the
   tray, and opens the dashboard on a left click (or double-click). Right-click
   the icon for the menu; Quit is in the tray menu.
+- **Notifications:** on first run a Start Menu shortcut is created with the
+  `GameHours` app id, so toasts are attributed to Game Hours. If the shortcut
+  cannot be created, notifications fall back to the PowerShell app id.
 - **Local dashboard:** open it from the tray's **Open dashboard** item, by
   double-clicking the tray icon, or by launching the app again. It re-reads
   `sessions.json` and `games.json` from disk every time it opens, and the
@@ -55,12 +65,21 @@ data next to the exe when that folder is writable, otherwise in
   stores are not tracked and are omitted from charts.
 - **Sessions:** 5-second polling by default, 60-second grace for relaunches,
   crash recovery via `active_sessions.json`, and end time taken from the last
-  sighting.
+  sighting. Focus-only and idle-pause modes stop counting while a game is in the
+  background or the machine is idle.
+- **Stats & goals:** a 12-week heatmap, store breakdown, week-over-week delta,
+  optional daily goal with streak, and a copyable text summary.
 - **Optional sync:** `local` by default (no network worker is started). Set
-  `sync_mode` to `github` or `cloud` only if you want it.
+  `sync_mode` to `github`, `cloud`, or `folder` only if you want it. Tokens are
+  encrypted with Windows DPAPI in `config.json`. `folder` syncs `sessions.json`
+  to a shared folder (e.g. a OneDrive/Dropbox path) via `sync_folder`.
+- **Updates:** a background check against GitHub Releases, SHA-256 verification,
+  and a one-click **Install** button in Settings → Updates.
 - **Settings:** start with Windows, start minimized, notifications, universal
-  detection, Steam scan, aggressive detection, store switches, open the data
-  folder, and Dark/Light/System theme.
+  detection, Steam scan, aggressive detection, focus-only tracking, idle pause,
+  daily goal, store switches, open the data folder, and Dark/Light/System theme.
+- **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
+  search, `Ctrl+R` refresh, `Ctrl+Q` quit.
 - **Single instance:** launching the exe again focuses the existing dashboard
   instead of starting a second tracker.
 
@@ -76,7 +95,10 @@ force a folder. Debug builds use `data/` in the project folder.
 | `games.json` | manual process name → display name |
 | `sessions.json` | session ledger |
 | `active_sessions.json` | open sessions for crash recovery |
-| `logs/gamehours.log` | debug log |
+| `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
+| `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
+| `sessions-export-*.json` / `*.csv` | exports from Settings → Data |
+| `import.json` | drop a file here and use Settings → Data → Import JSON |
 
 Writes are atomic. No cover cache, export folder or auxiliary database is
 created.
@@ -88,12 +110,16 @@ created.
 ```json
 {
   "sync_mode": "local",
+  "sync_folder": "",
   "notifications": true,
   "poll_seconds": 5,
   "grace_seconds": 60,
   "detect_steam": true,
   "detect_all_games": true,
   "aggressive_detection": true,
+  "count_only_focused": false,
+  "idle_pause_seconds": 300,
+  "daily_goal_minutes": 0,
   "disabled_stores": [],
   "theme_mode": "system",
   "start_minimized": true,

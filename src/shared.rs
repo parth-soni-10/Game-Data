@@ -16,6 +16,7 @@ use crate::steam;
 use crate::store::{Session, SessionStore};
 use crate::sync::SyncHandle;
 use crate::timeutil::{format_iso, utcnow};
+use crate::updater::{self, UpdateInfo};
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
@@ -34,6 +35,8 @@ pub struct Shared {
     pub revision: AtomicU64,
     pub stop: AtomicBool,
     pub steam_dirty: AtomicBool,
+    pub update: Arc<Mutex<Option<UpdateInfo>>>,
+    pub update_status: Arc<Mutex<String>>,
 }
 
 impl Shared {
@@ -56,6 +59,8 @@ impl Shared {
             revision: AtomicU64::new(1),
             stop: AtomicBool::new(false),
             steam_dirty: AtomicBool::new(false),
+            update: Arc::new(Mutex::new(None)),
+            update_status: Arc::new(Mutex::new("Not checked".into())),
         })
     }
 
@@ -218,6 +223,50 @@ impl Shared {
         self.sync.status()
     }
 
+    pub fn check_updates(&self) {
+        if let Ok(mut status) = self.update_status.lock() {
+            *status = "Checking for updates…".into();
+        }
+        let update = self.update.clone();
+        let status = self.update_status.clone();
+        let _ = thread::Builder::new()
+            .name("update-check".into())
+            .spawn(move || {
+                let message = match updater::check() {
+                    Ok(Some(info)) => {
+                        let version = info.version.clone();
+                        if let Ok(mut slot) = update.lock() {
+                            *slot = Some(info);
+                        }
+                        format!("Update {version} available")
+                    }
+                    Ok(None) => "Game Hours is up to date".into(),
+                    Err(err) => err,
+                };
+                if let Ok(mut guard) = status.lock() {
+                    *guard = message;
+                }
+            });
+    }
+
+    pub fn update_info(&self) -> Option<UpdateInfo> {
+        self.update.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn update_status(&self) -> String {
+        self.update_status
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| "Update status unavailable".into())
+    }
+
+    pub fn install_update(&self) -> Result<(), String> {
+        let info = self
+            .update_info()
+            .ok_or_else(|| "No update available".to_string())?;
+        let downloaded = updater::download(&info)?;
+        updater::install_and_restart(&downloaded)
+    }
     pub fn open_data_folder(&self) {
         let _ = open::that(&self.paths.root);
     }
@@ -232,19 +281,60 @@ impl Shared {
         }
     }
 
+    /// Stop the tracker and sync worker, giving them a moment to flush.
+    pub fn shutdown(&self, wait: Duration) {
+        self.stop.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + wait;
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.sync.flush(Duration::from_secs(2));
+    }
+
     pub fn spawn_tracker(self: &Arc<Self>) -> JoinHandle<()> {
         let shared = self.clone();
         thread::Builder::new()
             .name("tracker".into())
-            .spawn(move || tracker_loop(shared))
+            .spawn(move || supervisor_loop(shared))
             .expect("tracker thread")
     }
+}
+
+fn supervisor_loop(shared: Arc<Shared>) {
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let run = shared.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tracker_loop(run)));
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        match result {
+            Ok(()) => break,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".into());
+                log::error!("tracker panicked: {message}; restarting in 5s");
+                thread::sleep(Duration::from_secs(5));
+            }
+        }
+    }
+    log::info!("tracker supervisor stopped");
 }
 
 fn tracker_loop(shared: Arc<Shared>) {
     info!("tracker thread started");
     let config = shared.config();
-    let mut engine = DetectionEngine::new(shared.paths.active_file(), config.grace_seconds as i64);
+    let mut engine = DetectionEngine::new(
+        shared.paths.active_file(),
+        config.grace_seconds as i64,
+        config.count_only_focused,
+        config.idle_pause_seconds as i64,
+    );
     let recovered = engine.recover();
     for session in recovered {
         finish_session(&shared, session);

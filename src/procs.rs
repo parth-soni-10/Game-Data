@@ -17,6 +17,14 @@ pub struct Snapshot {
     pub by_name: HashMap<String, HashSet<u32>>,
     pub paths: Vec<String>,
     pub entries: Vec<ProcEntry>,
+    pub foreground: Option<Foreground>,
+    pub idle_seconds: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Foreground {
+    pub name: String,
+    pub exe: String,
 }
 
 pub fn scan(system: &mut System) -> Snapshot {
@@ -53,7 +61,62 @@ pub fn scan(system: &mut System) -> Snapshot {
             start_time: process.start_time(),
         });
     }
+    snapshot.idle_seconds = system_idle_seconds();
+    if let Some(pid) = foreground_pid() {
+        if let Some(entry) = snapshot.entries.iter().find(|entry| entry.pid == pid) {
+            snapshot.foreground = Some(Foreground {
+                name: entry.name.clone(),
+                exe: entry.exe.clone(),
+            });
+        }
+    }
     snapshot
+}
+
+#[cfg(windows)]
+fn foreground_pid() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            None
+        } else {
+            Some(pid)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn foreground_pid() -> Option<u32> {
+    None
+}
+
+#[cfg(windows)]
+fn system_idle_seconds() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    unsafe {
+        let mut info = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut info) == 0 {
+            return 0;
+        }
+        (GetTickCount().wrapping_sub(info.dwTime) / 1000) as u64
+    }
+}
+
+#[cfg(not(windows))]
+fn system_idle_seconds() -> u64 {
+    0
 }
 
 pub fn current_snapshot() -> Snapshot {

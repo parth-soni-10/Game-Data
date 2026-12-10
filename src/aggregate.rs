@@ -164,6 +164,33 @@ fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
     chunks
 }
 
+pub fn daily_totals(
+    records: &[Session],
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Vec<(NaiveDate, i64)> {
+    let mut totals: HashMap<NaiveDate, i64> = HashMap::new();
+    let mut days = Vec::new();
+    let mut cursor = start;
+    while cursor <= end {
+        days.push(cursor);
+        cursor += chrono::Duration::days(1);
+    }
+    for record in records {
+        if record.deleted {
+            continue;
+        }
+        for (day, seconds) in day_chunks(&record.start, &record.end) {
+            if day >= start && day <= end {
+                *totals.entry(day).or_insert(0) += seconds;
+            }
+        }
+    }
+    days.into_iter()
+        .map(|day| (day, totals.get(&day).copied().unwrap_or(0)))
+        .collect()
+}
+
 pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
     let Some(period_start) = local_midnight(start) else {
         return Vec::new();
@@ -322,6 +349,38 @@ mod tests {
             .expect("second day");
         assert_eq!(first.seconds, 3600);
         assert_eq!(second.seconds, 3600);
+    }
+
+    #[test]
+    fn month_and_year_bounds_are_correct() {
+        let leap = chrono::NaiveDate::from_ymd_opt(2028, 2, 10).expect("date");
+        let (start, end) = period_bounds(PeriodKind::Monthly, leap);
+        assert_eq!(start.day(), 1);
+        assert_eq!(end.day(), 29);
+        let (year_start, year_end) = period_bounds(PeriodKind::Yearly, leap);
+        assert_eq!(
+            year_start,
+            chrono::NaiveDate::from_ymd_opt(2028, 1, 1).expect("date")
+        );
+        assert_eq!(
+            year_end,
+            chrono::NaiveDate::from_ymd_opt(2028, 12, 31).expect("date")
+        );
+    }
+
+    #[test]
+    fn daily_totals_cover_every_day() {
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("date");
+        let end = start + chrono::Duration::days(2);
+        let record = session(
+            local_midnight(start).expect("midnight") + chrono::Duration::hours(25),
+            local_midnight(start).expect("midnight") + chrono::Duration::hours(26),
+        );
+        let totals = daily_totals(&[record], start, end);
+        assert_eq!(totals.len(), 3);
+        assert_eq!(totals[0].1, 0);
+        assert_eq!(totals[1].1, 3600);
+        assert_eq!(totals[2].1, 0);
     }
 
     #[test]

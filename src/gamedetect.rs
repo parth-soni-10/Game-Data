@@ -558,6 +558,7 @@ const EMULATORS: &[&str] = &[
 
 const SCORE_THRESHOLD: i32 = 8;
 const MODULE_TTL: Duration = Duration::from_secs(90);
+const FILE_CACHE_TTL: Duration = Duration::from_secs(600);
 const RECENT_SECONDS: Duration = Duration::from_secs(900);
 
 #[derive(Clone, Debug)]
@@ -590,10 +591,10 @@ struct WindowInfo {
 pub struct AutoDetector {
     recent: HashMap<String, Recent>,
     modules: HashMap<(u32, u64), (Instant, HashSet<String>)>,
-    versions: HashMap<PathBuf, HashMap<String, String>>,
-    game_files: HashMap<PathBuf, bool>,
-    chromium: HashMap<PathBuf, bool>,
-    windows_games: HashMap<PathBuf, bool>,
+    versions: HashMap<PathBuf, (Instant, HashMap<String, String>)>,
+    game_files: HashMap<PathBuf, (Instant, bool)>,
+    chromium: HashMap<PathBuf, (Instant, bool)>,
+    windows_games: HashMap<PathBuf, (Instant, bool)>,
     last_prune: Instant,
 }
 
@@ -994,6 +995,14 @@ impl AutoDetector {
             .retain(|_, recent| now.duration_since(recent.last_seen) <= RECENT_SECONDS);
         self.modules
             .retain(|_, (seen, _)| now.duration_since(*seen) <= MODULE_TTL * 2);
+        self.versions
+            .retain(|_, (seen, _)| now.duration_since(*seen) <= FILE_CACHE_TTL * 2);
+        self.game_files
+            .retain(|_, (seen, _)| now.duration_since(*seen) <= FILE_CACHE_TTL * 2);
+        self.chromium
+            .retain(|_, (seen, _)| now.duration_since(*seen) <= FILE_CACHE_TTL * 2);
+        self.windows_games
+            .retain(|_, (seen, _)| now.duration_since(*seen) <= FILE_CACHE_TTL * 2);
     }
 
     fn loaded_modules(&mut self, proc: &ProcEntry) -> HashSet<String> {
@@ -1010,41 +1019,49 @@ impl AutoDetector {
 
     fn version_info(&mut self, path: &str) -> HashMap<String, String> {
         let key = PathBuf::from(path);
-        if let Some(cached) = self.versions.get(&key) {
-            return cached.clone();
+        if let Some((seen, cached)) = self.versions.get(&key) {
+            if seen.elapsed() < FILE_CACHE_TTL {
+                return cached.clone();
+            }
         }
         let info = try_file_version(path);
-        self.versions.insert(key, info.clone());
+        self.versions.insert(key, (Instant::now(), info.clone()));
         info
     }
 
     fn has_game_files(&mut self, path: &str) -> bool {
         let key = PathBuf::from(path);
-        if let Some(cached) = self.game_files.get(&key) {
-            return *cached;
+        if let Some((seen, cached)) = self.game_files.get(&key) {
+            if seen.elapsed() < FILE_CACHE_TTL {
+                return *cached;
+            }
         }
         let value = game_files_hint(path);
-        self.game_files.insert(key, value);
+        self.game_files.insert(key, (Instant::now(), value));
         value
     }
 
     fn is_chromium(&mut self, path: &str) -> bool {
         let key = PathBuf::from(path);
-        if let Some(cached) = self.chromium.get(&key) {
-            return *cached;
+        if let Some((seen, cached)) = self.chromium.get(&key) {
+            if seen.elapsed() < FILE_CACHE_TTL {
+                return *cached;
+            }
         }
         let value = chromium_app(path);
-        self.chromium.insert(key, value);
+        self.chromium.insert(key, (Instant::now(), value));
         value
     }
 
     fn windows_game(&mut self, path: &str) -> bool {
         let key = PathBuf::from(path);
-        if let Some(cached) = self.windows_games.get(&key) {
-            return *cached;
+        if let Some((seen, cached)) = self.windows_games.get(&key) {
+            if seen.elapsed() < FILE_CACHE_TTL {
+                return *cached;
+            }
         }
         let value = windows_game_package(path);
-        self.windows_games.insert(key, value);
+        self.windows_games.insert(key, (Instant::now(), value));
         value
     }
 }
@@ -1577,5 +1594,21 @@ mod tests {
         ));
         assert!(crack_hint(r"D:\FitGirl Repacks\Setup.exe"));
         assert!(!path_hint(r"C:\Program Files\Google\Chrome\chrome.exe"));
+    }
+
+    #[test]
+    fn non_game_names_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for name in NON_GAME_NAMES {
+            assert!(seen.insert(*name), "duplicate non-game name: {name}");
+        }
+    }
+
+    #[test]
+    fn generic_names_are_scoped_to_system_apps() {
+        assert!(!is_non_game_name("settings"));
+        assert!(!is_non_game_name("arc"));
+        assert!(is_generic_non_game_name("settings"));
+        assert!(is_generic_non_game_name("arc"));
     }
 }

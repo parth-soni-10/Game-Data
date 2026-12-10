@@ -37,10 +37,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
                 let _ = menu_tx.send(event);
             }
             "quit" => {
-                menu_shared
-                    .stop
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
-                let _ = menu_shared.sync.flush(std::time::Duration::from_secs(2));
+                menu_shared.shutdown(std::time::Duration::from_millis(800));
                 std::process::exit(0);
             }
             "data" => menu_shared.open_data_folder(),

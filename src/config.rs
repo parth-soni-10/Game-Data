@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+#[cfg(windows)]
+use base64::engine::general_purpose::STANDARD as BASE64;
+#[cfg(windows)]
+use base64::Engine;
+
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     pub root: PathBuf,
@@ -100,6 +105,100 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(tmp, path)
 }
 
+#[cfg(windows)]
+fn protect(value: &str) -> String {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    if value.trim().is_empty() || value.starts_with("dpapi:") {
+        return value.to_string();
+    }
+    let bytes = value.as_bytes();
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len() as u32,
+        pbData: bytes.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptProtectData(
+            &input,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        )
+    };
+    if ok == 0 {
+        return value.to_string();
+    }
+    let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
+    let encoded = BASE64.encode(slice);
+    unsafe {
+        LocalFree(output.pbData as *mut _);
+    }
+    format!("dpapi:{encoded}")
+}
+
+#[cfg(windows)]
+fn unprotect(value: &str) -> String {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let Some(encoded) = value.strip_prefix("dpapi:") else {
+        return value.to_string();
+    };
+    let Ok(data) = BASE64.decode(encoded) else {
+        return value.to_string();
+    };
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &input,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        )
+    };
+    if ok == 0 {
+        return value.to_string();
+    }
+    let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
+    let text = String::from_utf8_lossy(slice).to_string();
+    unsafe {
+        LocalFree(output.pbData as *mut _);
+    }
+    text
+}
+
+#[cfg(not(windows))]
+fn protect(value: &str) -> String {
+    value.to_string()
+}
+
+#[cfg(not(windows))]
+fn unprotect(value: &str) -> String {
+    value.to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GithubConfig {
@@ -162,12 +261,16 @@ pub struct Config {
     pub github: GithubConfig,
     pub sync_mode: String,
     pub cloud: CloudConfig,
+    pub sync_folder: String,
     pub notifications: bool,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
     pub detect_all_games: bool,
     pub aggressive_detection: bool,
     pub detect_steam: bool,
+    pub count_only_focused: bool,
+    pub idle_pause_seconds: u64,
+    pub daily_goal_minutes: u64,
     pub start_minimized: bool,
     pub theme_mode: String,
     pub disabled_stores: Vec<String>,
@@ -185,12 +288,16 @@ impl Default for Config {
             github: GithubConfig::default(),
             sync_mode: "local".into(),
             cloud: CloudConfig::default(),
+            sync_folder: String::new(),
             notifications: true,
             poll_seconds: 5,
             grace_seconds: 60,
             detect_all_games: true,
             aggressive_detection: true,
             detect_steam: true,
+            count_only_focused: false,
+            idle_pause_seconds: 300,
+            daily_goal_minutes: 0,
             start_minimized: true,
             theme_mode: "system".into(),
             disabled_stores: Vec::new(),
@@ -212,7 +319,11 @@ impl Config {
         }
         match fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
-                Ok(config) => config,
+                Ok(mut config) => {
+                    config.github.token = unprotect(&config.github.token);
+                    config.cloud.token = unprotect(&config.cloud.token);
+                    config
+                }
                 Err(err) => {
                     log::error!("config.json unreadable: {err}");
                     Self::default()
@@ -223,7 +334,10 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into()) + "\n";
+        let mut copy = self.clone();
+        copy.github.token = protect(&self.github.token);
+        copy.cloud.token = protect(&self.cloud.token);
+        let text = serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()) + "\n";
         write_atomic(path, &text)
     }
 
@@ -246,6 +360,8 @@ impl Config {
             self.cloud.configured()
         } else if self.sync_mode.eq_ignore_ascii_case("github") {
             self.github.configured()
+        } else if self.sync_mode.eq_ignore_ascii_case("folder") {
+            !self.sync_folder.trim().is_empty()
         } else {
             false
         }
@@ -335,11 +451,42 @@ mod tests {
     }
 
     #[test]
+    fn folder_sync_requires_a_path() {
+        let mut config = Config {
+            sync_mode: "folder".into(),
+            ..Config::default()
+        };
+        assert!(!config.sync_enabled());
+        config.sync_folder = "C:\\Users\\Parth\\OneDrive\\GameHours".into();
+        assert!(config.sync_enabled());
+    }
+
+    #[test]
     fn missing_fields_keep_defaults() {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert_eq!(config.sync_mode, "local");
         assert_eq!(config.theme_mode, "system");
         assert!(config.detect_steam);
+    }
+
+    #[test]
+    fn unknown_fields_are_preserved_in_extra() {
+        let config: Config = serde_json::from_str(r#"{"future_option": 42}"#).expect("config");
+        assert_eq!(
+            config.extra.get("future_option").and_then(Value::as_i64),
+            Some(42)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn token_encryption_round_trip() {
+        let secret = "ghp_test_token";
+        let protected = protect(secret);
+        assert!(protected.starts_with("dpapi:"));
+        assert_ne!(protected, secret);
+        assert_eq!(unprotect(&protected), secret);
+        assert_eq!(unprotect("plain"), "plain");
     }
 
     #[test]

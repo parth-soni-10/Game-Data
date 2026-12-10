@@ -317,6 +317,62 @@ impl SessionStore {
         }
         changed
     }
+
+    pub fn export_json(&self, path: &Path) -> std::io::Result<()> {
+        let text =
+            serde_json::to_string_pretty(&self.records()).unwrap_or_else(|_| "[]".into()) + "\n";
+        write_atomic(path, &text)
+    }
+
+    pub fn export_csv(&self, path: &Path) -> std::io::Result<()> {
+        let mut out = String::from("id,game,start,end,duration_seconds,deleted,store\n");
+        for record in self.records() {
+            let store = record
+                .extra
+                .get("store")
+                .and_then(Value::as_str)
+                .unwrap_or("Other");
+            out.push_str(&format!(
+                "{},{},{},{},{},{},{}\n",
+                csv_escape(&record.id),
+                csv_escape(&record.game),
+                csv_escape(&record.start),
+                csv_escape(&record.end),
+                record.duration,
+                record.deleted,
+                csv_escape(store),
+            ));
+        }
+        write_atomic(path, &out)
+    }
+
+    pub fn import_json(&self, path: &Path) -> Result<usize, String> {
+        let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
+        let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        let items = if let Some(items) = value.as_array() {
+            items.clone()
+        } else if let Some(items) = value.get("sessions").and_then(Value::as_array) {
+            items.clone()
+        } else {
+            return Err("expected a JSON array or {\"sessions\": [...]}".into());
+        };
+        let total = items.len();
+        let sessions = items
+            .into_iter()
+            .filter_map(|item| serde_json::from_value::<Session>(item).ok())
+            .filter_map(Session::normalize)
+            .collect::<Vec<_>>();
+        let imported = sessions.len();
+        self.merge(sessions);
+        if imported < total {
+            log::warn!("imported {imported} of {total} session(s)");
+        }
+        Ok(imported)
+    }
+}
+
+fn csv_escape(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
 }
 
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {

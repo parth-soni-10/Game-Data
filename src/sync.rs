@@ -41,6 +41,11 @@ impl SyncHandle {
                 .lock()
                 .map(|guard| guard.github.configured())
                 .unwrap_or(false)
+        } else if mode.eq_ignore_ascii_case("folder") {
+            config
+                .lock()
+                .map(|guard| !guard.sync_folder.trim().is_empty())
+                .unwrap_or(false)
         } else {
             false
         };
@@ -123,6 +128,8 @@ impl Worker {
         let config = self.config();
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
             config.cloud.configured()
+        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
+            !config.sync_folder.trim().is_empty()
         } else {
             config.github.configured()
         }
@@ -142,6 +149,8 @@ impl Worker {
         let config = self.config();
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud_pull(&config)
+        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
+            self.folder_pull(&config)
         } else {
             self.github_pull_sessions(&config)
         }
@@ -155,6 +164,8 @@ impl Worker {
         }
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud_push(&config)
+        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
+            self.folder_push(&config)
         } else {
             self.github_push_sessions(&config)
         }
@@ -447,6 +458,45 @@ impl Worker {
             Err(err) => {
                 self.set_status("Offline — will retry");
                 warn!("cloud push failed: {err}");
+                false
+            }
+        }
+    }
+
+    fn folder_path(&self, config: &Config) -> std::path::PathBuf {
+        std::path::PathBuf::from(config.sync_folder.trim()).join("sessions.json")
+    }
+
+    fn folder_pull(&self, config: &Config) -> bool {
+        let path = self.folder_path(config);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if self.sessions.merge(parse_sessions(&value)) {
+            info!("pulled folder sessions");
+        }
+        self.synced();
+        true
+    }
+
+    fn folder_push(&self, config: &Config) -> bool {
+        let path = self.folder_path(config);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        // Merge first so two devices do not clobber each other.
+        let _ = self.folder_pull(config);
+        let local = self.sessions.records();
+        let value = serde_json::to_value(&local).unwrap_or(Value::Null);
+        let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "[]".into()) + "\n";
+        match crate::store::write_atomic(&path, &text) {
+            Ok(()) => {
+                self.synced();
+                true
+            }
+            Err(err) => {
+                self.set_status(format!("Folder sync failed: {err}"));
                 false
             }
         }

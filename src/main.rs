@@ -10,6 +10,7 @@ mod gamedetect;
 mod notify;
 mod procs;
 mod shared;
+mod shortcut;
 mod steam;
 mod store;
 mod stores;
@@ -18,8 +19,10 @@ mod timeutil;
 mod tray;
 mod ui;
 mod ui_theme;
+mod updater;
 
 use std::fs;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -30,7 +33,12 @@ use crate::config::{AppPaths, Config, GameList};
 use crate::store::SessionStore;
 
 fn main() {
-    let probe = std::env::args().any(|arg| arg == "--probe");
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        println!("Game Hours {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    let probe = args.iter().any(|arg| arg == "--probe");
     let paths = AppPaths::default();
     if let Err(err) = fs::create_dir_all(&paths.root) {
         eprintln!("could not create {}: {err}", paths.root.display());
@@ -50,6 +58,11 @@ fn main() {
         paths.root.display()
     );
     let config = Config::load(&paths.config_file());
+    if autostart::is_enabled() {
+        let _ = autostart::ensure_current_exe();
+    }
+    shortcut::ensure_ready();
+    backup_sessions(&paths);
     let games = GameList::load(paths.games_file());
     let sessions = SessionStore::load(paths.sessions_file());
 
@@ -60,6 +73,7 @@ fn main() {
     }
 
     let shared = shared::Shared::new(paths, config, games, sessions);
+    shared.check_updates();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
     let start_minimized = shared.config().start_minimized;
@@ -164,7 +178,69 @@ fn setup_logging(paths: &AppPaths) {
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(file) = fs::File::create(&log_path) {
+    rotate_log(&log_path);
+    if let Ok(file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
         let _ = WriteLogger::init(LevelFilter::Info, LogConfig::default(), file);
+    }
+    std::panic::set_hook(Box::new(|info| {
+        let message = format!("panic: {info}");
+        log::error!("{message}");
+        eprintln!("{message}");
+    }));
+}
+
+fn rotate_log(path: &Path) {
+    const LIMIT: u64 = 2 * 1024 * 1024;
+    let size = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    if size < LIMIT {
+        return;
+    }
+    let _ = fs::remove_file(path.with_extension("log.3"));
+    for index in (1..=2).rev() {
+        let from = path.with_extension(format!("log.{index}"));
+        let to = path.with_extension(format!("log.{}", index + 1));
+        let _ = fs::rename(from, to);
+    }
+    let _ = fs::rename(path, path.with_extension("log.1"));
+}
+
+fn backup_sessions(paths: &AppPaths) {
+    let source = paths.sessions_file();
+    if !source.exists() {
+        return;
+    }
+    let dir = paths.root.join("backups");
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let stamp = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let target = dir.join(format!("sessions-{stamp}.json"));
+    if !target.exists() {
+        let _ = fs::copy(&source, &target);
+    }
+    // Keep the newest 30 daily backups.
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    let mut backups = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .map(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with("sessions-") && name.ends_with(".json")
+                })
+                .unwrap_or(false)
+        })
+        .collect::<Vec<_>>();
+    backups.sort();
+    let excess = backups.len().saturating_sub(30);
+    for old in backups.into_iter().take(excess) {
+        let _ = fs::remove_file(old);
     }
 }

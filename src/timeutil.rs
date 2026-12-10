@@ -53,3 +53,28 @@ pub fn next_local_midnight(date: NaiveDate) -> Option<DateTime<Utc>> {
     let next = date.succ_opt()?;
     local_midnight(next)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_iso_formats() {
+        assert!(parse_iso("2026-01-01T00:00:00Z").is_some());
+        assert!(parse_iso("2026-01-01T00:00:00+00:00").is_some());
+        assert!(parse_iso("2026-01-01T00:00:00").is_some());
+        assert!(parse_iso("2026-01-01 00:00:00").is_some());
+        assert!(parse_iso("not a date").is_none());
+        assert!(parse_iso("").is_none());
+    }
+
+    #[test]
+    fn local_midnights_are_ordered() {
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).expect("date");
+        let start = local_midnight(date).expect("midnight");
+        let next = next_local_midnight(date).expect("next midnight");
+        assert!(next > start);
+        assert!((next - start).num_hours() >= 23);
+        assert!((next - start).num_hours() <= 25);
+    }
+}
