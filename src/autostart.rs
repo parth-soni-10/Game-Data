@@ -176,11 +176,23 @@ pub fn temporary_location() -> bool {
 pub fn set_enabled(enabled: bool) -> bool {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
     use winreg::RegKey;
-    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
-        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-        KEY_SET_VALUE | KEY_QUERY_VALUE,
-    ) else {
-        return false;
+    // The Run key may not exist yet on a fresh profile: create it when
+    // enabling, and treat a missing key as "already off" when disabling.
+    let opened = if enabled {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey_with_flags(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                KEY_SET_VALUE | KEY_QUERY_VALUE,
+            )
+            .map(|(key, _)| key)
+    } else {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            KEY_SET_VALUE | KEY_QUERY_VALUE,
+        )
+    };
+    let Ok(key) = opened else {
+        return !enabled;
     };
     if enabled {
         let exe = std::env::current_exe().unwrap_or_default();
@@ -209,7 +221,7 @@ mod tests {
 
     impl Drop for Restore {
         fn drop(&mut self) {
-            if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+            if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(
                 "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                 KEY_SET_VALUE | KEY_QUERY_VALUE,
             ) {
@@ -230,8 +242,8 @@ mod tests {
 
     #[test]
     fn autostart_round_trip_restores_previous_value() {
-        let key = RegKey::predef(HKEY_CURRENT_USER)
-            .open_subkey_with_flags(
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey_with_flags(
                 "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                 KEY_SET_VALUE | KEY_QUERY_VALUE,
             )
