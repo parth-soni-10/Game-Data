@@ -93,7 +93,34 @@ fn foreground_pid() -> Option<u32> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn foreground_pid() -> Option<u32> {
+    let output = std::process::Command::new("xdotool")
+        .args(["getactivewindow", "getwindowpid"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u32>()
+        .ok()
+}
+
+#[cfg(target_os = "macos")]
+fn foreground_pid() -> Option<u32> {
+    let output = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            "tell application \"System Events\" to get unix id of first process whose frontmost is true",
+        ])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u32>()
+        .ok()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn foreground_pid() -> Option<u32> {
     None
 }
@@ -114,7 +141,39 @@ fn system_idle_seconds() -> u64 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn system_idle_seconds() -> u64 {
+    let Ok(output) = std::process::Command::new("xprintidle").output() else {
+        return 0;
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u64>()
+        .map(|millis| millis / 1000)
+        .unwrap_or(0)
+}
+
+#[cfg(target_os = "macos")]
+fn system_idle_seconds() -> u64 {
+    let Ok(output) = std::process::Command::new("ioreg")
+        .args(["-c", "IOHIDSystem"])
+        .output()
+    else {
+        return 0;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some((_, value)) = line.split_once("HIDIdleTime") {
+            let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
+            if let Ok(nanos) = digits.parse::<u64>() {
+                return nanos / 1_000_000_000;
+            }
+        }
+    }
+    0
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_idle_seconds() -> u64 {
     0
 }

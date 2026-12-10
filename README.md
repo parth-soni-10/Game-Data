@@ -72,7 +72,18 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 - **Optional sync:** `local` by default (no network worker is started). Set
   `sync_mode` to `github`, `cloud`, or `folder` only if you want it. Tokens are
   encrypted with Windows DPAPI in `config.json`. `folder` syncs `sessions.json`
-  to a shared folder (e.g. a OneDrive/Dropbox path) via `sync_folder`.
+  to a shared folder (e.g. a OneDrive/Dropbox path) via `sync_folder`. If the
+  same session was edited differently on two devices, sync pauses and asks you
+  in Settings → Sync conflicts which version to keep.
+- **Freebuff is not a game:** it is excluded from detection by name and window
+  title, and any already-recorded Freebuff sessions are tombstoned on load.
+- **Game covers:** Steam games show cached cover art in the session lists
+  (downloaded from the Steam CDN in the background to `covers/`).
+- **Platforms:** Windows is fully supported. macOS/Linux builds share the
+  tracker, dashboard and sync; autostart (LaunchAgent/XDG), notifications, and
+  foreground/idle detection are best-effort there, and universal window/module
+  scoring degrades gracefully (manual, SteamLibrary and folder games still
+  track).
 - **Updates:** a background check against GitHub Releases, SHA-256 verification,
   and a one-click **Install** button in Settings → Updates.
 - **Settings:** start with Windows, start minimized, notifications, universal
@@ -91,17 +102,20 @@ force a folder. Debug builds use `data/` in the project folder.
 
 | File | Purpose |
 |---|---|
-| `config.json` | local settings |
+| `config.json` | local settings (tokens DPAPI-encrypted) |
 | `games.json` | manual process name → display name |
-| `sessions.json` | session ledger |
+| `sessions.db` | session ledger (SQLite, primary store) |
+| `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
 | `active_sessions.json` | open sessions for crash recovery |
+| `covers/<appid>.jpg` | Steam cover art cache |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
 | `sessions-export-*.json` / `*.csv` | exports from Settings → Data |
 | `import.json` | drop a file here and use Settings → Data → Import JSON |
 
-Writes are atomic. No cover cache, export folder or auxiliary database is
-created.
+Writes are atomic. The SQLite database is the source of truth on disk;
+`sessions.json` is rewritten alongside it as a snapshot, and a legacy
+`sessions.json` is migrated into the database on first load.
 
 ## Configuration
 
@@ -145,6 +159,9 @@ Use the game's own executable, not its launcher.
 tracked games, and universal detection candidates to `probe.txt` in the data
 folder (debug builds also print it to stdout). It does not start the tray or
 tracker.
+
+`gamehours.exe --version` prints the version. `--check-update` checks GitHub
+Releases for a newer build.
 
 ## Tests
 

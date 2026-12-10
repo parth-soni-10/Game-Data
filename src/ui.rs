@@ -73,6 +73,12 @@ enum RowAction {
     Delete(Session),
 }
 
+#[derive(Default)]
+struct CoverCache {
+    textures: HashMap<String, Option<egui::TextureHandle>>,
+    by_name: HashMap<String, String>,
+}
+
 pub struct GameHoursApp {
     shared: std::sync::Arc<Shared>,
     kind: PeriodKind,
@@ -88,6 +94,7 @@ pub struct GameHoursApp {
     search: String,
     focus_search: bool,
     window_visible: bool,
+    covers: CoverCache,
 }
 
 impl GameHoursApp {
@@ -123,6 +130,7 @@ impl GameHoursApp {
             search: String::new(),
             focus_search: false,
             window_visible,
+            covers: CoverCache::default(),
         };
         app.rebuild();
         app.shared.sync.request_sync();
@@ -175,6 +183,18 @@ impl GameHoursApp {
             while lookup.get(&day).copied().unwrap_or(0) >= goal_seconds {
                 streak += 1;
                 day -= chrono::Duration::days(1);
+            }
+        }
+        let steam_by_name = self.shared.snapshot().steam_appids;
+        self.covers.by_name = steam_by_name.clone();
+        {
+            let mut seen = std::collections::HashSet::new();
+            for session in &all {
+                if let Some(appid) = crate::covers::appid_for_record(session, &steam_by_name) {
+                    if seen.insert(appid.clone()) {
+                        self.shared.ensure_cover(&appid);
+                    }
+                }
             }
         }
         self.cache = DataCache {
@@ -431,8 +451,10 @@ impl GameHoursApp {
                 }
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    if icon_button_sized(ui, "‹", 24.0, 14.0).clicked() {
-                        self.anchor = shift_anchor(self.kind, self.anchor, -1);
+                    // The header uses a right-to-left layout, so the first
+                    // button added renders on the RIGHT of the label.
+                    if icon_button_sized(ui, "›", 24.0, 14.0).clicked() {
+                        self.anchor = shift_anchor(self.kind, self.anchor, 1);
                         self.rebuild();
                     }
                     ui.allocate_ui_with_layout(
@@ -449,8 +471,8 @@ impl GameHoursApp {
                             );
                         },
                     );
-                    if icon_button_sized(ui, "›", 24.0, 14.0).clicked() {
-                        self.anchor = shift_anchor(self.kind, self.anchor, 1);
+                    if icon_button_sized(ui, "‹", 24.0, 14.0).clicked() {
+                        self.anchor = shift_anchor(self.kind, self.anchor, -1);
                         self.rebuild();
                     }
                 });
@@ -507,6 +529,7 @@ impl GameHoursApp {
         egui::ScrollArea::vertical()
             .id_salt("dashboard-scroll")
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let live = self.shared.snapshot().live;
@@ -566,7 +589,13 @@ impl GameHoursApp {
                         );
                     } else {
                         table_header(ui);
-                        action = session_rows(ui, history.iter(), 6);
+                        action = session_rows(
+                            ui,
+                            history.iter(),
+                            6,
+                            &mut self.covers,
+                            &self.shared.paths.root.clone(),
+                        );
                     }
                 });
                 if open_sessions {
@@ -876,6 +905,7 @@ impl GameHoursApp {
         egui::ScrollArea::vertical()
             .id_salt("sessions-scroll")
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 card_frame().show(ui, |ui| {
@@ -902,7 +932,13 @@ impl GameHoursApp {
                         empty_state(ui, "No sessions found", note);
                     } else {
                         table_header(ui);
-                        action = session_rows(ui, filtered.iter().copied(), 400);
+                        action = session_rows(
+                            ui,
+                            filtered.iter().copied(),
+                            400,
+                            &mut self.covers,
+                            &self.shared.paths.root.clone(),
+                        );
                         if filtered.len() > 400 {
                             ui.add_space(8.0);
                             ui.label(mono_label(
@@ -946,6 +982,7 @@ impl GameHoursApp {
         egui::ScrollArea::vertical()
             .id_salt("settings-scroll")
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.columns(2, |columns| {
@@ -959,11 +996,13 @@ impl GameHoursApp {
                 ui.add_space(12.0);
                 self.data_card(ui);
                 ui.add_space(12.0);
+                self.conflicts_card(ui);
+                ui.add_space(12.0);
                 self.updates_card(ui);
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(
-                        "Game Hours keeps sessions.json, games.json and config.json in the folder above. No account, no cloud, no telemetry.",
+                        "Game Hours keeps its session database, games.json and config.json in the folder above. No account, no cloud, no telemetry.",
                     )
                     .font(FontId::proportional(10.5))
                     .color(faint_color()),
@@ -1314,6 +1353,92 @@ impl GameHoursApp {
         });
     }
 
+    fn conflicts_card(&mut self, ui: &mut Ui) {
+        let conflicts = self.shared.conflicts();
+        if conflicts.is_empty() {
+            return;
+        }
+        let mut action: Option<(String, bool)> = None;
+        let mut resolve_all: Option<bool> = None;
+        card_frame().show(ui, |ui| {
+            card_heading(
+                ui,
+                "Sync conflicts",
+                Some(&format!("{} pending", conflicts.len())),
+            );
+            ui.label(
+                RichText::new(
+                    "This session was edited differently on two devices. Nothing was pushed yet — pick a version to resume sync.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(8.0);
+            for conflict in &conflicts {
+                soft_frame().show(ui, |ui| {
+                    ui.label(
+                        RichText::new(&conflict.local.game)
+                            .font(display_font(13.0))
+                            .color(text_color()),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "Mine: {} · {} · {}",
+                            session_range(&conflict.local),
+                            fmt_duration(conflict.local.duration, false),
+                            if conflict.local.deleted { "deleted" } else { "kept" }
+                        ))
+                        .font(mono(9.0))
+                        .color(muted_color()),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "Theirs: {} · {} · {}",
+                            session_range(&conflict.remote),
+                            fmt_duration(conflict.remote.duration, false),
+                            if conflict.remote.deleted { "deleted" } else { "kept" }
+                        ))
+                        .font(mono(9.0))
+                        .color(muted_color()),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if quiet_button(ui, "Keep mine").clicked() {
+                            action = Some((conflict.id.clone(), false));
+                        }
+                        if primary_button(ui, "Use theirs").clicked() {
+                            action = Some((conflict.id.clone(), true));
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            ui.horizontal(|ui| {
+                if quiet_button(ui, "Keep all mine").clicked() {
+                    resolve_all = Some(false);
+                }
+                if primary_button(ui, "Use all theirs").clicked() {
+                    resolve_all = Some(true);
+                }
+            });
+        });
+        if let Some((id, use_remote)) = action {
+            if self.shared.resolve_conflict(&id, use_remote) {
+                self.status_message = if use_remote {
+                    "Kept the other device's version".into()
+                } else {
+                    "Kept this device's version".into()
+                };
+            }
+        }
+        if let Some(use_remote) = resolve_all {
+            let count = self.shared.resolve_all_conflicts(use_remote);
+            if count > 0 {
+                self.status_message = format!("Resolved {count} conflict(s)");
+            }
+        }
+    }
+
     fn updates_card(&mut self, ui: &mut Ui) {
         let status = self.shared.update_status();
         let info = self.shared.update_info();
@@ -1479,7 +1604,10 @@ fn paint_grid(ui: &Ui) {
     let color = crate::ui_theme::grid_line();
     let step = 64.0;
     let painter = ui.painter();
-    let mut x = rect.left();
+    // Snap lines to physical pixels so they don't shimmer between repaints.
+    let ppp = ui.ctx().pixels_per_point().max(1.0);
+    let snap = |value: f32| (value * ppp).round() / ppp;
+    let mut x = snap(rect.left());
     while x <= rect.right() {
         painter.line_segment(
             [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
@@ -1487,7 +1615,7 @@ fn paint_grid(ui: &Ui) {
         );
         x += step;
     }
-    let mut y = rect.top();
+    let mut y = snap(rect.top());
     while y <= rect.bottom() {
         painter.line_segment(
             [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
@@ -1743,10 +1871,54 @@ fn header_cell(ui: &mut Ui, width: f32, label: &str, right: bool) {
     );
 }
 
+fn cover_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
+    appid: &str,
+) -> Option<egui::TextureHandle> {
+    if let Some(texture) = covers.textures.get(appid) {
+        return texture.clone();
+    }
+    let path = crate::covers::cache_path(root, appid);
+    if !path.exists() {
+        return None;
+    }
+    let loaded = (|| -> Option<egui::TextureHandle> {
+        let bytes = std::fs::read(&path).ok()?;
+        let image = image::load_from_memory(&bytes).ok()?;
+        let rgba = image.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [width as usize, height as usize],
+            rgba.as_raw(),
+        );
+        Some(ctx.load_texture(
+            format!("cover-{appid}"),
+            color,
+            egui::TextureOptions::LINEAR,
+        ))
+    })();
+    covers.textures.insert(appid.to_string(), loaded.clone());
+    loaded
+}
+
+fn session_range(session: &Session) -> String {
+    let start = parse_iso(&session.start)
+        .map(|moment| local_naive(moment).format("%b %d %H:%M").to_string())
+        .unwrap_or_default();
+    let end = parse_iso(&session.end)
+        .map(|moment| local_naive(moment).format("%H:%M").to_string())
+        .unwrap_or_default();
+    format!("{start}–{end}")
+}
+
 fn session_rows<'a>(
     ui: &mut Ui,
     sessions: impl IntoIterator<Item = &'a Session>,
     limit: usize,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
 ) -> Option<RowAction> {
     let [game, store, date, played, actions] = table_widths(ui.available_width());
     let mut action = None;
@@ -1763,6 +1935,29 @@ fn session_rows<'a>(
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.set_min_size(Vec2::new(game, 32.0));
+                    if let Some(appid) = crate::covers::appid_for_record(session, &covers.by_name) {
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::new(48.0, 24.0), Sense::hover());
+                        if ui.is_rect_visible(rect) {
+                            match cover_texture(ui.ctx(), covers, root, &appid) {
+                                Some(texture) => {
+                                    ui.painter().image(
+                                        texture.id(),
+                                        rect,
+                                        Rect::from_min_max(
+                                            egui::Pos2::ZERO,
+                                            egui::Pos2::new(1.0, 1.0),
+                                        ),
+                                        Color32::WHITE,
+                                    );
+                                }
+                                None => {
+                                    ui.painter().rect_filled(rect, 3.0, panel_soft());
+                                }
+                            }
+                        }
+                        ui.add_space(2.0);
+                    }
                     ui.add(
                         egui::Label::new(
                             RichText::new(&session.game)
@@ -2007,5 +2202,28 @@ fn draw_hours_chart(ui: &mut Ui, period: &PeriodData) {
             mono(7.0),
             muted_color(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cover_texture_loads_cached_jpeg() {
+        let dir = std::env::temp_dir().join(format!("gh-covers-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("covers")).expect("temp dir");
+        let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([200, 30, 30, 255]));
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut bytes);
+            encoder.encode_image(&img).expect("encode jpeg");
+        }
+        std::fs::write(dir.join("covers/730.jpg"), &bytes).expect("write cover");
+        let ctx = egui::Context::default();
+        let mut covers = CoverCache::default();
+        let texture = cover_texture(&ctx, &mut covers, &dir, "730");
+        assert!(texture.is_some());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

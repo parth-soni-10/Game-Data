@@ -203,9 +203,16 @@ impl TrayState {
         if self.status.text() != status {
             self.status.set_text(status);
         }
-        self.startup.set_checked(crate::autostart::is_enabled());
-        self.notifications
-            .set_checked(shared.config().notifications);
+        // Only touch the menu items when the value actually changes; calling
+        // set_checked every frame makes the tray menu flicker on hover.
+        let startup = crate::autostart::is_enabled();
+        if self.startup.is_checked() != startup {
+            self.startup.set_checked(startup);
+        }
+        let notifications = shared.config().notifications;
+        if self.notifications.is_checked() != notifications {
+            self.notifications.set_checked(notifications);
+        }
     }
 }
 

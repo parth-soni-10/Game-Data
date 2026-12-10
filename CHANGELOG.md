@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.2.0
+
+- Complete sync hardening: DPAPI token encryption, GitHub blob reads for
+  files over 1 MB, and a Settings conflict-resolution UI that pauses pushing
+  until you choose a version per session.
+- Code signing in the release workflow (set `WINDOWS_CERT_PFX` /
+  `WINDOWS_CERT_PASSWORD` secrets; the signature is verified after signing).
+- SQLite session storage (`sessions.db`) with automatic migration from the
+  legacy `sessions.json`, which is kept as a snapshot.
+- Steam cover art: background download from the Steam CDN, local cache in
+  `covers/`, thumbnails in the session lists.
+- Cross-platform groundwork: target-gated Windows crates, macOS LaunchAgent
+  and Linux XDG autostart, macOS/Linux notifications and foreground/idle
+  detection, a Unix single-instance lock, portable data dirs, and a CI
+  compile check on Ubuntu and macOS.
+- Freebuff is excluded from detection and any recorded Freebuff sessions are
+  tombstoned.
+- Fix hover flicker: no widget animations, a static live dot, pixel-snapped
+  grid lines, hidden scrollbars, and tray menu updates only on change.
+- Add tests for focus/idle gating, export/import, DPAPI file round-trip,
+  folder sync, autostart, SQLite migration, and conflict resolution.
+
 ## 2.1.0
 
 - Fix tray clicks when the icon is in the Windows overflow area, and wake the

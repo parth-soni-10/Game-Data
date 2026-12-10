@@ -12,6 +12,12 @@
 .\uninstall.ps1
 ```
 
-A compiled MSI/MSIX installer is not produced yet. Code signing is wired
-into the release workflow when the repository secrets `WINDOWS_CERT_PFX` and
-`WINDOWS_CERT_PASSWORD` are configured.
+A compiled MSI/MSIX installer is not produced yet.
+
+## Code signing
+
+Maintainers can sign releases by setting the repository secrets
+`WINDOWS_CERT_PFX` (base64-encoded .pfx) and `WINDOWS_CERT_PASSWORD`. The
+release workflow then signs `gamehours.exe` with SHA-256 + RFC 3161
+timestamp and verifies the signature. Without the secrets, builds remain
+unsigned (SmartScreen may warn).

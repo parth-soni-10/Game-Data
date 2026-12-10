@@ -41,6 +41,10 @@ jobs:
           [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:CERT_PFX))
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
           & $signtool.FullName sign /f $cert /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 target/release/gamehours.exe
+          if ($LASTEXITCODE -ne 0) { throw "code signing failed" }
+          & $signtool.FullName verify /pa /v target/release/gamehours.exe
+          if ($LASTEXITCODE -ne 0) { throw "signature verification failed" }
+          Remove-Item -Force $cert
 
       - name: Package release
         shell: pwsh

@@ -88,6 +88,30 @@ fn appdata_dir() -> Option<PathBuf> {
             return Some(path);
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = env::var_os("HOME") {
+        let path = PathBuf::from(home)
+            .join("Library/Application Support")
+            .join("GameHours");
+        if is_writable(&path) {
+            return Some(path);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(base) = env::var_os("XDG_DATA_HOME") {
+            let path = PathBuf::from(base).join("GameHours");
+            if is_writable(&path) {
+                return Some(path);
+            }
+        }
+        if let Some(home) = env::var_os("HOME") {
+            let path = PathBuf::from(home).join(".local/share/GameHours");
+            if is_writable(&path) {
+                return Some(path);
+            }
+        }
+    }
     None
 }
 
@@ -487,6 +511,22 @@ mod tests {
         assert_ne!(protected, secret);
         assert_eq!(unprotect(&protected), secret);
         assert_eq!(unprotect("plain"), "plain");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saved_tokens_are_not_plaintext() {
+        let dir = std::env::temp_dir().join(format!("gh-config-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        let mut config = Config::default();
+        config.github.token = "ghp_secret".into();
+        config.save(&path).expect("save");
+        let raw = fs::read_to_string(&path).expect("read");
+        assert!(!raw.contains("ghp_secret"));
+        let loaded = Config::load(&path);
+        assert_eq!(loaded.github.token, "ghp_secret");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

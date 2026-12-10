@@ -273,6 +273,7 @@ const NON_GAME_NAMES: &[&str] = &[
     "pythonw",
     "py",
     "gamehours",
+    "freebuff",
 ];
 
 /// Names that are only non-games when they come from a system/Windows app path.
@@ -281,6 +282,7 @@ const GENERIC_NON_GAME_NAMES: &[&str] =
     &["arc", "zen", "store", "word", "excel", "xbox", "settings"];
 
 const NON_GAME_SUBSTRINGS: &[&str] = &[
+    "freebuff",
     "crashhandler",
     "crashreport",
     "crashpad",
@@ -688,6 +690,12 @@ impl AutoDetector {
         }
 
         let window = windows.get(&proc.pid);
+        if window
+            .map(|w| is_freebuff(&proc.name, &w.title))
+            .unwrap_or_else(|| is_non_game_name(&proc.name))
+        {
+            return;
+        }
         let has_window = window.map(|w| w.visible).unwrap_or(false);
         let fullscreen = window.map(|w| w.fullscreen).unwrap_or(false);
         let foreground = window.map(|w| w.foreground).unwrap_or(false);
@@ -1092,6 +1100,11 @@ fn is_non_game_name(name: &str) -> bool {
         return true;
     }
     NON_GAME_SUBSTRINGS.iter().any(|part| stem.contains(part))
+}
+
+fn is_freebuff(name: &str, title: &str) -> bool {
+    let stem = stem(name);
+    stem.contains("freebuff") || title.to_lowercase().contains("freebuff")
 }
 
 fn is_generic_non_game_name(name: &str) -> bool {
@@ -1610,5 +1623,14 @@ mod tests {
         assert!(!is_non_game_name("arc"));
         assert!(is_generic_non_game_name("settings"));
         assert!(is_generic_non_game_name("arc"));
+    }
+
+    #[test]
+    fn freebuff_is_never_a_game() {
+        assert!(is_non_game_name("freebuff.exe"));
+        assert!(is_non_game_name("Freebuff"));
+        assert!(is_freebuff("freebuff.exe", ""));
+        assert!(is_freebuff("electron.exe", "Freebuff — chat"));
+        assert!(!is_freebuff("eldenring.exe", "ELDEN RING"));
     }
 }

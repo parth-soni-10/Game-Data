@@ -351,7 +351,9 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     style.spacing.button_padding = egui::vec2(12.0, 7.0);
     style.spacing.window_margin = Margin::same(16);
     style.spacing.interact_size.y = 28.0;
-    style.animation_time = 0.12;
+    // No widget animations: animating hover/press states repaints constantly
+    // while the pointer moves and makes the window flicker ("hover glitch").
+    style.animation_time = 0.0;
     style.text_styles.insert(
         egui::TextStyle::Heading,
         FontId::new(24.0, FontFamily::Name(FAMILY_DISPLAY.into())),
@@ -446,7 +448,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
         *on = !*on;
         response.mark_changed();
     }
-    let t = ui.ctx().animate_bool_responsive(response.id, *on);
+    let t = ui.ctx().animate_bool(response.id, *on);
     let painter = ui.painter();
     painter.rect_filled(rect, 11.0, if *on { accent_fill() } else { panel_soft() });
     painter.rect_stroke(
@@ -540,16 +542,12 @@ pub fn live_dot(ui: &mut Ui, active: bool) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let time = ui.input(|input| input.time) as f32;
+    // Static dot: a time-based pulse changes colour on every repaint and
+    // flickers while the pointer (and therefore repaints) moves.
     let painter = ui.painter();
     let center = rect.center();
     if active {
-        let pulse = (time * 2.4).sin() * 0.5 + 0.5;
-        painter.circle_filled(
-            center,
-            6.0,
-            with_alpha(accent(), (28.0 + pulse * 34.0) as u8),
-        );
+        painter.circle_filled(center, 6.0, with_alpha(accent(), 48));
         painter.circle_filled(center, 3.4, accent());
     } else {
         painter.circle_stroke(center, 3.4, Stroke::new(1.0_f32, muted_color()));

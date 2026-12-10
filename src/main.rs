@@ -3,6 +3,7 @@
 mod aggregate;
 mod autostart;
 mod config;
+mod covers;
 mod detector;
 mod dialogs;
 mod format;
@@ -34,8 +35,25 @@ use crate::store::SessionStore;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    let cli_mode = args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--version" | "-V" | "--check-update" | "--probe"
+        )
+    });
+    if cli_mode {
+        attach_parent_console();
+    }
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
         println!("Game Hours {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|arg| arg == "--check-update") {
+        match updater::check() {
+            Ok(Some(info)) => println!("Update {} available: {}", info.version, info.url),
+            Ok(None) => println!("Game Hours {} is up to date", env!("CARGO_PKG_VERSION")),
+            Err(err) => eprintln!("{err}"),
+        }
         return;
     }
     let probe = args.iter().any(|arg| arg == "--probe");
@@ -44,7 +62,7 @@ fn main() {
         eprintln!("could not create {}: {err}", paths.root.display());
         return;
     }
-    if !probe && already_running() {
+    if !probe && already_running(&paths.root) {
         // Ask the running instance to open its dashboard and re-read local data.
         let _ = fs::write(paths.root.join("show.request"), b"1");
         focus_running_instance();
@@ -120,7 +138,20 @@ fn main() {
 }
 
 #[cfg(windows)]
-fn already_running() -> bool {
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::AttachConsole;
+    unsafe {
+        // ATTACH_PARENT_PROCESS: makes println!/eprintln! reach the terminal
+        // that launched this GUI-subsystem executable.
+        let _ = AttachConsole(u32::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
+#[cfg(windows)]
+fn already_running(_root: &Path) -> bool {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
@@ -142,8 +173,55 @@ fn already_running() -> bool {
     }
 }
 
-#[cfg(not(windows))]
-fn already_running() -> bool {
+#[cfg(unix)]
+fn already_running(root: &Path) -> bool {
+    use std::io::Write;
+    let lock = root.join("gamehours.lock");
+    let own = std::process::id().to_string();
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock)
+    {
+        Ok(mut file) => {
+            let _ = file.write_all(own.as_bytes());
+            false
+        }
+        Err(_) => {
+            let holder = fs::read_to_string(&lock)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok());
+            let alive = holder
+                .filter(|pid| *pid != std::process::id())
+                .map(|pid| {
+                    std::process::Command::new("kill")
+                        .args(["-0", pid.to_string().as_str()])
+                        .output()
+                        .map(|output| output.status.success())
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if alive {
+                return true;
+            }
+            let _ = fs::remove_file(&lock);
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
+                Ok(mut file) => {
+                    let _ = file.write_all(own.as_bytes());
+                    false
+                }
+                Err(_) => true,
+            }
+        }
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
+fn already_running(_root: &Path) -> bool {
     false
 }
 

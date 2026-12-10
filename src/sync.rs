@@ -147,12 +147,21 @@ impl Worker {
 
     fn pull(&self) -> bool {
         let config = self.config();
-        if config.sync_mode.eq_ignore_ascii_case("cloud") {
+        let ok = if config.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud_pull(&config)
         } else if config.sync_mode.eq_ignore_ascii_case("folder") {
             self.folder_pull(&config)
         } else {
             self.github_pull_sessions(&config)
+        };
+        self.refresh_conflict_status();
+        ok
+    }
+
+    fn refresh_conflict_status(&self) {
+        let pending = self.sessions.conflicts().len();
+        if pending > 0 {
+            self.set_status(format!("{pending} sync conflict(s) — resolve in Settings"));
         }
     }
 
@@ -160,6 +169,10 @@ impl Worker {
         let config = self.config();
         if !self.configured() {
             self.set_status("Not configured");
+            return true;
+        }
+        if !self.sessions.conflicts().is_empty() {
+            self.refresh_conflict_status();
             return true;
         }
         if config.sync_mode.eq_ignore_ascii_case("cloud") {
@@ -370,6 +383,10 @@ impl Worker {
             };
             let remote_sessions = parse_sessions(&remote.value);
             self.sessions.merge(remote_sessions.clone());
+            if !self.sessions.conflicts().is_empty() {
+                self.refresh_conflict_status();
+                return true;
+            }
             let local = self.sessions.records();
             if canonical_records(&local) == canonical_records(&remote_sessions) {
                 self.synced();
@@ -487,6 +504,10 @@ impl Worker {
         }
         // Merge first so two devices do not clobber each other.
         let _ = self.folder_pull(config);
+        if !self.sessions.conflicts().is_empty() {
+            self.refresh_conflict_status();
+            return true;
+        }
         let local = self.sessions.records();
         let value = serde_json::to_value(&local).unwrap_or(Value::Null);
         let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "[]".into()) + "\n";
@@ -575,5 +596,53 @@ fn run_worker(worker: Worker, rx: Receiver<Request>) {
                 Err(_) => break,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::store::SessionStore;
+
+    #[test]
+    fn folder_sync_round_trip() {
+        let dir = std::env::temp_dir().join(format!("gh-folder-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let config = Arc::new(Mutex::new(Config {
+            sync_mode: "folder".into(),
+            sync_folder: dir.to_string_lossy().to_string(),
+            ..Config::default()
+        }));
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        let worker = Worker {
+            sessions: sessions.clone(),
+            config: config.clone(),
+            status: Arc::new(Mutex::new(String::new())),
+            agent: ureq::AgentBuilder::new().build(),
+        };
+        sessions.add_session(Session {
+            id: "s1".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        assert!(worker.folder_push(&worker.config()));
+        assert!(dir.join("sessions.json").exists());
+
+        let other = Arc::new(SessionStore::load(dir.join("other.json")));
+        let worker2 = Worker {
+            sessions: other.clone(),
+            config,
+            status: Arc::new(Mutex::new(String::new())),
+            agent: ureq::AgentBuilder::new().build(),
+        };
+        assert!(worker2.folder_pull(&worker2.config()));
+        assert_eq!(other.records().len(), 1);
+        assert_eq!(other.records()[0].game, "Game");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

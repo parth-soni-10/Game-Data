@@ -56,7 +56,35 @@ pub fn steam_root() -> Option<PathBuf> {
             }
         }
     }
-    for guess in [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] {
+    #[cfg(windows)]
+    let guesses: [&str; 2] = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"];
+    #[cfg(target_os = "linux")]
+    let guesses: Vec<String> = std::env::var_os("HOME")
+        .map(|home| {
+            let home = PathBuf::from(home);
+            [
+                home.join(".steam/steam"),
+                home.join(".local/share/Steam"),
+                home.join(".steam/root"),
+            ]
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+        })
+        .unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let guesses: Vec<String> = std::env::var_os("HOME")
+        .map(|home| {
+            let home = PathBuf::from(home);
+            vec![home
+                .join("Library/Application Support/Steam")
+                .display()
+                .to_string()]
+        })
+        .unwrap_or_default();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let guesses: [&str; 0] = [];
+    for guess in guesses {
         let path = PathBuf::from(guess);
         if path.is_dir() {
             return Some(path);
@@ -147,12 +175,23 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     };
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .to_lowercase()
-            .ends_with(".exe")
-        {
+        let is_exe = {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            #[cfg(windows)]
+            let exe = name.ends_with(".exe");
+            #[cfg(unix)]
+            let exe = {
+                use std::os::unix::fs::PermissionsExt;
+                entry
+                    .metadata()
+                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
+            };
+            #[cfg(not(any(windows, unix)))]
+            let exe = name.ends_with(".exe");
+            exe
+        };
+        if is_exe && entry.file_type().map(|kind| kind.is_file()).unwrap_or(true) {
             return true;
         }
         if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {

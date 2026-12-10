@@ -23,6 +23,7 @@ pub struct Snapshot {
     pub live: Vec<LiveSession>,
     pub tracked: BTreeMap<String, String>,
     pub detected: Vec<AutoGame>,
+    pub steam_appids: HashMap<String, String>,
 }
 
 pub struct Shared {
@@ -37,6 +38,8 @@ pub struct Shared {
     pub steam_dirty: AtomicBool,
     pub update: Arc<Mutex<Option<UpdateInfo>>>,
     pub update_status: Arc<Mutex<String>>,
+    pub cover_failed: Arc<Mutex<HashSet<String>>>,
+    pub cover_inflight: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Shared {
@@ -61,6 +64,8 @@ impl Shared {
             steam_dirty: AtomicBool::new(false),
             update: Arc::new(Mutex::new(None)),
             update_status: Arc::new(Mutex::new("Not checked".into())),
+            cover_failed: Arc::new(Mutex::new(HashSet::new())),
+            cover_inflight: Arc::new(Mutex::new(HashSet::new())),
         })
     }
 
@@ -223,6 +228,28 @@ impl Shared {
         self.sync.status()
     }
 
+    pub fn conflicts(&self) -> Vec<crate::store::Conflict> {
+        self.sessions.conflicts()
+    }
+
+    pub fn resolve_conflict(&self, id: &str, use_remote: bool) -> bool {
+        let result = self.sessions.resolve_conflict(id, use_remote);
+        if result {
+            self.bump();
+            self.sync.request_push();
+        }
+        result
+    }
+
+    pub fn resolve_all_conflicts(&self, use_remote: bool) -> usize {
+        let resolved = self.sessions.resolve_all_conflicts(use_remote);
+        if resolved > 0 {
+            self.bump();
+            self.sync.request_push();
+        }
+        resolved
+    }
+
     pub fn check_updates(&self) {
         if let Ok(mut status) = self.update_status.lock() {
             *status = "Checking for updates…".into();
@@ -269,6 +296,72 @@ impl Shared {
     }
     pub fn open_data_folder(&self) {
         let _ = open::that(&self.paths.root);
+    }
+
+    pub fn cover_path(&self, appid: &str) -> std::path::PathBuf {
+        crate::covers::cache_path(&self.paths.root, appid)
+    }
+
+    pub fn ensure_cover(&self, appid: &str) {
+        let appid = appid.to_string();
+        if self.cover_path(&appid).exists() {
+            return;
+        }
+        {
+            let failed = self.cover_failed.lock();
+            if failed.map(|set| set.contains(&appid)).unwrap_or(false) {
+                return;
+            }
+        }
+        {
+            let mut inflight = match self.cover_inflight.lock() {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+            if !inflight.insert(appid.clone()) {
+                return;
+            }
+        }
+        let root = self.paths.root.clone();
+        let failed = self.cover_failed.clone();
+        let inflight = self.cover_inflight.clone();
+        let _ = thread::Builder::new()
+            .name("cover-fetch".into())
+            .spawn(move || {
+                let result = (|| -> Result<(), String> {
+                    let target = crate::covers::cache_path(&root, &appid);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+                    }
+                    let agent = ureq::AgentBuilder::new()
+                        .timeout(Duration::from_secs(20))
+                        .user_agent("GameHours-Covers")
+                        .build();
+                    let response = agent
+                        .get(&crate::covers::url(&appid))
+                        .call()
+                        .map_err(|err| format!("cover download failed: {err}"))?;
+                    let mut bytes = Vec::new();
+                    std::io::Read::read_to_end(&mut response.into_reader(), &mut bytes)
+                        .map_err(|err| err.to_string())?;
+                    if bytes.is_empty() {
+                        return Err("empty cover download".into());
+                    }
+                    let tmp = target.with_extension("jpg.tmp");
+                    std::fs::write(&tmp, &bytes).map_err(|err| err.to_string())?;
+                    std::fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+                    Ok(())
+                })();
+                if let Err(err) = result {
+                    log::debug!("cover {appid}: {err}");
+                    if let Ok(mut set) = failed.lock() {
+                        set.insert(appid.clone());
+                    }
+                }
+                if let Ok(mut set) = inflight.lock() {
+                    set.remove(&appid);
+                }
+            });
     }
 
     pub fn add_tracked_game(&self, process: &str, display: &str) -> Result<(), String> {
@@ -443,6 +536,13 @@ fn tracker_loop(shared: Arc<Shared>) {
             snapshot.live = engine.live();
             snapshot.tracked = tracked;
             snapshot.detected = auto_games;
+            snapshot.steam_appids = steam_cache
+                .iter()
+                .filter(|game| {
+                    !game.appid.is_empty() && game.appid.chars().all(|ch| ch.is_ascii_digit())
+                })
+                .map(|game| (game.name.to_lowercase(), game.appid.clone()))
+                .collect();
         }
         let elapsed = started.elapsed();
         let poll = Duration::from_secs(config.poll_seconds.max(1));
@@ -503,7 +603,7 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
         };
     }
     say!("app dir: {}", paths.root.display());
-    say!("data: sessions.json, config.json (all local)");
+    say!("data: sessions.db (+ sessions.json snapshot), config.json (all local)");
     say!("log file: {}", paths.log_file().display());
     say!("config: {}", paths.config_file().display());
     say!("games tracked: {}", games.normalized().len());

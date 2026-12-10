@@ -353,6 +353,12 @@ impl DetectionEngine {
             "store".into(),
             serde_json::Value::String(session.store.clone()),
         );
+        extra.insert("exe".into(), serde_json::Value::String(session.exe.clone()));
+        if let Some(appid) = session.exe.strip_prefix("steam:") {
+            if !appid.is_empty() && appid.chars().all(|ch| ch.is_ascii_digit()) {
+                extra.insert("appid".into(), serde_json::Value::String(appid.to_string()));
+            }
+        }
         Session {
             id: session.id.clone(),
             game: session.game.clone(),
@@ -391,6 +397,83 @@ impl DetectionEngine {
 mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
+
+    #[test]
+    fn focus_and_idle_gate_tracking() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-focus-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 300);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let base = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            entries: Vec::new(),
+            foreground: Some(crate::procs::Foreground {
+                name: "other.exe".into(),
+                exe: r"C:\Windows\other.exe".into(),
+            }),
+            idle_seconds: 0,
+        };
+        assert_eq!(
+            engine
+                .tick(&base, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            0
+        );
+        let focused = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            ..base.clone()
+        };
+        assert_eq!(
+            engine
+                .tick(&focused, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        let unfocused = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "other.exe".into(),
+                exe: r"C:\Windows\other.exe".into(),
+            }),
+            ..base.clone()
+        };
+        assert!(engine
+            .tick(
+                &unfocused,
+                &manual,
+                &[],
+                &[],
+                &stores,
+                now + Duration::seconds(120)
+            )
+            .finished
+            .is_empty());
+        assert_eq!(
+            engine
+                .tick(
+                    &unfocused,
+                    &manual,
+                    &[],
+                    &[],
+                    &stores,
+                    now + Duration::seconds(400)
+                )
+                .finished
+                .len(),
+            1
+        );
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn session_lifecycle() {
