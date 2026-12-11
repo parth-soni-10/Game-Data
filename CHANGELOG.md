@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.3
+
+- Add an application icon (dark rounded square with the lime clock-ring
+  mark), embedded in the exe and shown in the taskbar, Alt-Tab, Explorer and
+  shortcuts. Regenerate with `python scripts/gen_icon.py`.
+
 ## 2.3.2
 
 - Remove the decorative SIGNAL/INK/PAPER colour swatches from the
