@@ -1,4 +1,6 @@
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::NaiveDateTime;
 use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
@@ -180,126 +182,130 @@ impl RemoveGames {
 
 // -------------------------------------------------------------------- track
 
-/// Why the Add-game picker leaves a running program out. The shared four-part
-/// rule decides: name and app type, known non-game, publisher and folder. A
-/// game in a normal program folder passes; only a hard refusal hides it.
-fn picker_refusal(entry: &crate::procs::ProcEntry) -> Option<&'static str> {
-    // The publisher only matters inside a program folder, so read it there.
-    let publisher = if crate::nongames::is_program_path(&entry.exe) {
-        crate::gamedetect::file_publisher(std::path::Path::new(&entry.exe))
-    } else {
-        String::new()
-    };
-    crate::nongames::reason_for_install(&entry.name, &publisher, &entry.exe)
-}
-
 pub struct TrackProcess {
-    pub entries: Vec<(String, String)>,
+    pub entries: Vec<crate::picker::PickerEntry>,
     pub search: String,
+    /// The program path of the selected row.
     pub selected: Option<String>,
     pub display: String,
     pub error: String,
     pub hidden: usize,
+    pub loading: bool,
+    loader: Option<Receiver<crate::picker::PickerList>>,
     pub open: bool,
 }
 
 impl TrackProcess {
-    pub fn new() -> Self {
-        let snapshot = crate::procs::current_snapshot();
-        let mut seen = std::collections::HashSet::new();
-        let mut hidden = 0usize;
-        let mut entries = snapshot
-            .entries
-            .into_iter()
-            .filter(|entry| {
-                if entry.exe.is_empty() || entry.name.eq_ignore_ascii_case("gamehours.exe") {
-                    return false;
-                }
-                // Only the shared non-game rule hides a program. A game in
-                // Program Files or AppData is offered; the folder alone is
-                // not a refusal.
-                if let Some(reason) = picker_refusal(entry) {
-                    crate::nongames::note_skipped(&entry.name, reason);
-                    hidden += 1;
-                    return false;
-                }
-                true
-            })
-            .filter(|entry| seen.insert(entry.name.to_lowercase()))
-            .map(|entry| (entry.name, entry.exe))
-            .collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.0.to_lowercase());
+    /// Start the read on a worker thread. The list arrives on a later frame.
+    pub fn new(folders: Vec<String>) -> Self {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(crate::picker::load(&folders));
+        });
         Self {
-            entries,
+            entries: Vec::new(),
             search: String::new(),
             selected: None,
             display: String::new(),
             error: String::new(),
-            hidden,
+            hidden: 0,
+            loading: true,
+            loader: Some(receiver),
             open: true,
         }
     }
 
+    fn poll(&mut self, ctx: &egui::Context) {
+        let Some(receiver) = self.loader.take() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(list) => {
+                self.entries = list.entries;
+                self.hidden = list.hidden;
+                self.loading = false;
+            }
+            Err(TryRecvError::Empty) => {
+                self.loader = Some(receiver);
+                ctx.request_repaint_after(Duration::from_millis(120));
+            }
+            Err(TryRecvError::Disconnected) => self.loading = false,
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        self.poll(ctx);
         let mut keep = self.open;
         let mut window_open = self.open;
         let mut add = false;
         window("Add a game")
             .open(&mut window_open)
             .show(ctx, |ui| {
-                ui.label(muted("Pick the game's own .exe, not a launcher. Universal detection normally finds games by itself; use this only for a game it missed."));
+                ui.label(muted("Pick the game's own .exe, not a launcher. The list shows programs Windows lists as installed, known game folders, and what is running now."));
                 ui.add(
                     TextEdit::singleline(&mut self.search)
-                        .hint_text("Filter running processes…")
+                        .hint_text("Filter installed and running programs…")
                         .desired_width(f32::INFINITY),
                 );
-                if self.hidden > 0 {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} running app(s) are left out — they are not games. Settings → Titles shows why.",
-                            self.hidden
-                        ))
-                        .color(muted_color())
-                        .size(10.0),
-                    );
-                }
-                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    if self.entries.is_empty() {
-                        ui.label(muted(
-                            "No running game is visible. Start the game first, then open this window.",
-                        ));
+                if self.loading {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(muted("Reading installed programs once…"));
+                    });
+                } else {
+                    if self.hidden > 0 {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} installed or running app(s) are left out — they are not games. Settings → Titles shows why.",
+                                self.hidden
+                            ))
+                            .color(muted_color())
+                            .size(10.0),
+                        );
                     }
-                    let needle = self.search.trim().to_lowercase();
-                    for (process, path) in &self.entries {
-                        if !needle.is_empty()
-                            && !process.to_lowercase().contains(&needle)
-                            && !path.to_lowercase().contains(&needle)
-                        {
-                            continue;
+                    ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        if self.entries.is_empty() {
+                            ui.label(muted(
+                                "No installed or running game is visible. Use Library → Scan, or start the game and open this window again.",
+                            ));
                         }
-                        if ui
-                            .selectable_label(
-                                self.selected.as_deref() == Some(process.as_str()),
-                                format!("{process}  ·  {path}"),
-                            )
-                            .clicked()
-                        {
-                            self.selected = Some(process.clone());
-                            if self.display.trim().is_empty() {
-                                self.display = std::path::Path::new(process)
-                                    .file_stem()
-                                    .map(|stem| stem.to_string_lossy().to_string())
-                                    .unwrap_or_else(|| process.clone());
+                        let needle = self.search.trim().to_lowercase();
+                        for entry in &self.entries {
+                            if !needle.is_empty()
+                                && !entry.name.to_lowercase().contains(&needle)
+                                && !entry.path.to_lowercase().contains(&needle)
+                            {
+                                continue;
+                            }
+                            if ui
+                                .selectable_label(
+                                    self.selected.as_deref() == Some(entry.path.as_str()),
+                                    format!("{}  ·  {}", entry.name, entry.path),
+                                )
+                                .clicked()
+                            {
+                                self.selected = Some(entry.path.clone());
+                                if self.display.trim().is_empty() {
+                                    let name = entry.name.trim();
+                                    self.display = if name.to_lowercase().ends_with(".exe") {
+                                        name[..name.len() - 4].to_string()
+                                    } else {
+                                        name.to_string()
+                                    };
+                                }
                             }
                         }
-                    }
-                });
+                    });
+                }
                 field(ui, "Display name", &mut self.display, "e.g. Valorant");
                 if !self.error.is_empty() {
                     invalid(ui, &self.error);
                 }
                 ui.horizontal(|ui| {
-                    if ui.add(accent_button("Track this process")).clicked() {
+                    if ui
+                        .add_enabled(!self.loading, accent_button("Track this process"))
+                        .clicked()
+                    {
                         add = true;
                     }
                     if ui.button("Cancel").clicked() {
@@ -312,13 +318,13 @@ impl TrackProcess {
         }
         if add {
             match self.selected.as_ref() {
-                Some(process) if !self.display.trim().is_empty() => {
-                    match shared.add_tracked_game(process, &self.display) {
+                Some(path) if !self.display.trim().is_empty() => {
+                    match shared.add_tracked_game(path, &self.display) {
                         Ok(()) => keep = false,
                         Err(err) => self.error = err,
                     }
                 }
-                _ => self.error = "Pick a process and give it a display name.".into(),
+                _ => self.error = "Pick a program and give it a display name.".into(),
             }
         }
         self.open = keep;
@@ -379,30 +385,12 @@ impl ConfirmDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn entry(name: &str, exe: &str) -> crate::procs::ProcEntry {
-        crate::procs::ProcEntry {
-            pid: 1,
-            name: name.to_string(),
-            exe: exe.to_string(),
-            memory: 0,
-            cpu: 0.0,
-            start_time: 0,
-        }
-    }
-
     #[test]
     fn a_plain_game_in_a_program_folder_is_offered() {
         let exe = r"C:\Program Files\SomeStudio\SomeGame\SomeGame.exe";
-        assert_eq!(picker_refusal(&entry("SomeGame.exe", exe)), None);
-        // The scan uses the same rule for its folders and installed programs.
+        // The picker and the library scan use the same rule.
         assert_eq!(
-            crate::nongames::reason_for_install(
-                "SomeGame",
-                "Some Studio",
-                r"C:\Program Files\SomeStudio\SomeGame"
-            ),
+            crate::nongames::reason_for_install("SomeGame", "Some Studio", exe),
             None
         );
     }
@@ -421,7 +409,7 @@ mod tests {
             ),
         ] {
             assert!(
-                picker_refusal(&entry(name, exe)).is_some(),
+                crate::nongames::reason_for_install(name, "", exe).is_some(),
                 "{name} must stay out of the picker"
             );
         }

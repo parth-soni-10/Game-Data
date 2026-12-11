@@ -166,7 +166,11 @@ impl GameHoursApp {
         #[cfg(debug_assertions)]
         {
             match std::env::var("GAMEHOURS_DIALOG").as_deref() {
-                Ok("track") => app.dialog = Some(Dialog::Track(TrackProcess::new())),
+                Ok("track") => {
+                    app.dialog = Some(Dialog::Track(TrackProcess::new(
+                        app.shared.config().game_folders,
+                    )))
+                }
                 Ok("remove") => app.dialog = Some(Dialog::Remove(RemoveGames::new())),
                 Ok("edit") => {
                     if let Some(session) = app.cache.all.first() {
@@ -313,7 +317,9 @@ impl GameHoursApp {
                 self.open_dashboard(ctx);
             }
             "track" => {
-                self.dialog = Some(Dialog::Track(TrackProcess::new()));
+                self.dialog = Some(Dialog::Track(TrackProcess::new(
+                    self.shared.config().game_folders,
+                )));
                 self.show_window(ctx);
             }
             "sync" => {
@@ -587,7 +593,9 @@ impl GameHoursApp {
             }
             Screen::Sessions => {
                 if primary_button(ui, "+ Add game").clicked() {
-                    self.dialog = Some(Dialog::Track(TrackProcess::new()));
+                    self.dialog = Some(Dialog::Track(TrackProcess::new(
+                        self.shared.config().game_folders,
+                    )));
                 }
                 ui.add_space(GAP_SM);
                 let response = ui.add_sized(
@@ -619,7 +627,9 @@ impl GameHoursApp {
                 );
                 ui.add_space(GAP_SM);
                 if quiet_button(ui, "Add game").clicked() {
-                    self.dialog = Some(Dialog::Track(TrackProcess::new()));
+                    self.dialog = Some(Dialog::Track(TrackProcess::new(
+                        self.shared.config().game_folders,
+                    )));
                 }
             }
             Screen::Settings => {
@@ -1839,7 +1849,9 @@ impl GameHoursApp {
                     self.dialog = Some(Dialog::Remove(RemoveGames::new()));
                 }
                 if quiet_button(ui, "Add game").clicked() {
-                    self.dialog = Some(Dialog::Track(TrackProcess::new()));
+                    self.dialog = Some(Dialog::Track(TrackProcess::new(
+                        self.shared.config().game_folders,
+                    )));
                 }
             });
             ui.add_space(GAP_SM);

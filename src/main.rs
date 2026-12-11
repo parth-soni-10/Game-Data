@@ -10,6 +10,7 @@ mod format;
 mod gamedetect;
 mod nongames;
 mod notify;
+mod picker;
 mod procs;
 mod scan;
 mod shared;

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.5
+
+- The Add-game picker now lists installed programs from the Windows uninstall
+  keys (64-bit, 32-bit and per-user) and the known game folders. These merge
+  with running programs, so a game does not have to run before it is added.
+  One program path is listed once.
+- The wider list uses the same four game checks. VLC, antivirus and driver
+  tools stay out, and the Titles card keeps the reason for each refusal.
+  The app skips its own program, entries without a program path, and Windows
+  runtime, redistributable, update, SDK and driver packages.
+- The registry and folder read runs on a worker thread when the picker opens.
+  The main window does not wait for it.
+
 ## 2.5.4
 
 - Home and Settings now scroll as one page from the header down. The Titles

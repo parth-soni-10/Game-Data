@@ -1,0 +1,562 @@
+//! The Add-game picker list.
+//!
+//! A game is often not running when a person wants to add it. The list comes
+//! from the programs Windows lists as installed, the game folders the app
+//! already knows, and the programs running now. All three go through the same
+//! non-game rule, and one program path is listed only once.
+//!
+//! The read happens on a worker thread when the picker opens, so the main
+//! window never waits for the registry or for the game folders.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use crate::nongames;
+
+/// One row in the picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickerEntry {
+    pub name: String,
+    pub path: String,
+}
+
+/// The rows and how many programs the game rule refused.
+#[derive(Clone, Debug, Default)]
+pub struct PickerList {
+    pub entries: Vec<PickerEntry>,
+    pub hidden: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Candidate {
+    name: String,
+    path: String,
+    publisher: String,
+    /// Running is 0, a known game folder is 1, an installed program is 2.
+    /// When two sources have the same path, the higher number names the row.
+    priority: u8,
+}
+
+/// Read everything once. Call this from a worker thread, never the UI thread.
+pub fn load(folders: &[String]) -> PickerList {
+    let running = running_candidates();
+    let installed = installed_candidates();
+    let libraries = library_candidates(folders);
+    assemble(running, installed, libraries)
+}
+
+fn running_candidates() -> Vec<Candidate> {
+    let snapshot = crate::procs::current_snapshot();
+    snapshot
+        .entries
+        .into_iter()
+        .filter(|entry| !entry.exe.trim().is_empty())
+        .map(|entry| {
+            // The publisher is only useful inside a program folder.
+            let publisher = if nongames::is_program_path(&entry.exe) {
+                crate::gamedetect::file_publisher(Path::new(&entry.exe))
+            } else {
+                String::new()
+            };
+            Candidate {
+                name: entry.name,
+                path: entry.exe,
+                publisher,
+                priority: 0,
+            }
+        })
+        .collect()
+}
+
+/// The game folders the app already knows (Steam libraries and folders the
+/// user switched on). A missing folder is normal after a disk change.
+fn library_candidates(folders: &[String]) -> Vec<Candidate> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for raw in folders {
+        let dir = Path::new(raw.trim());
+        if !dir.is_dir() || !seen.insert(norm_path(raw)) {
+            continue;
+        }
+        let Some(exe) = main_exe(dir) else {
+            continue;
+        };
+        let name = dir
+            .file_name()
+            .map(|name| crate::gamedetect::clean_name(&name.to_string_lossy()))
+            .unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        let publisher = crate::gamedetect::file_publisher(&exe);
+        found.push(Candidate {
+            name,
+            path: exe.to_string_lossy().to_string(),
+            publisher,
+            priority: 1,
+        });
+    }
+    found
+}
+
+#[cfg(windows)]
+fn installed_candidates() -> Vec<Candidate> {
+    use winreg::enums::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+    };
+    use winreg::RegKey;
+
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    // Both views of the machine key, then the per-user key. Do not use the
+    // WOW6432Node path directly; the 32-bit view is the supported way.
+    let sources = [
+        (true, KEY_READ | KEY_WOW64_64KEY),
+        (true, KEY_READ | KEY_WOW64_32KEY),
+        (false, KEY_READ),
+    ];
+    let mut found = Vec::new();
+    for (machine, flags) in sources {
+        let root = if machine {
+            RegKey::predef(HKEY_LOCAL_MACHINE)
+        } else {
+            RegKey::predef(HKEY_CURRENT_USER)
+        };
+        let Ok(key) = root.open_subkey_with_flags(UNINSTALL, flags) else {
+            continue;
+        };
+        for sub_name in key.enum_keys().flatten() {
+            let Ok(sub) = key.open_subkey(&sub_name) else {
+                continue;
+            };
+            if let Some(candidate) = registry_entry(&sub) {
+                found.push(candidate);
+            }
+        }
+    }
+    found
+}
+
+#[cfg(not(windows))]
+fn installed_candidates() -> Vec<Candidate> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn registry_entry(sub: &winreg::RegKey) -> Option<Candidate> {
+    let name = sub
+        .get_value::<String, _>("DisplayName")
+        .ok()?
+        .trim()
+        .to_string();
+    // A component is often named after its own file. A game has a title.
+    if name.is_empty() || name.to_lowercase().ends_with(".exe") {
+        return None;
+    }
+    // Windows components, updates and patches are not games.
+    let system = sub.get_value::<u32, _>("SystemComponent").unwrap_or(0);
+    let parent = sub
+        .get_value::<String, _>("ParentKeyName")
+        .unwrap_or_default();
+    let release = sub
+        .get_value::<String, _>("ReleaseType")
+        .unwrap_or_default()
+        .to_lowercase();
+    if system == 1
+        || !parent.trim().is_empty()
+        || release.contains("update")
+        || release.contains("hotfix")
+    {
+        return None;
+    }
+    if is_system_package(&name) {
+        return None;
+    }
+    let publisher = sub.get_value::<String, _>("Publisher").unwrap_or_default();
+    let install = sub
+        .get_value::<String, _>("InstallLocation")
+        .unwrap_or_default();
+    let icon = sub
+        .get_value::<String, _>("DisplayIcon")
+        .unwrap_or_default();
+    let uninstall = sub
+        .get_value::<String, _>("UninstallString")
+        .unwrap_or_default();
+    let exe = program_path(&install, &icon, &uninstall)?;
+    let label = crate::gamedetect::clean_name(&name);
+    let label = if label.is_empty() { name } else { label };
+    Some(Candidate {
+        name: label,
+        path: exe.to_string_lossy().to_string(),
+        publisher,
+        priority: 2,
+    })
+}
+
+/// The program to add for one uninstall entry. A real file must exist; an
+/// entry with only an icon resource or an uninstall command is left out.
+#[cfg(windows)]
+fn program_path(install: &str, icon: &str, uninstall: &str) -> Option<std::path::PathBuf> {
+    let install_dir = trimmed_dir(install);
+    let icon_exe = icon_path(icon).filter(|path| is_exe(path));
+    let uninstall_dir = uninstall_dir(uninstall);
+    let dir = install_dir
+        .or_else(|| {
+            icon_exe
+                .as_ref()
+                .and_then(|path| path.parent())
+                .filter(|path| path.is_dir())
+                .map(Path::to_path_buf)
+        })
+        .or(uninstall_dir)?;
+    // The icon is usually the app's own exe. When it is an icon resource or a
+    // helper, use the main exe in the install folder instead.
+    let icon_exe = icon_exe.filter(|path| !is_helper_exe(path));
+    let main = icon_exe.or_else(|| main_exe(&dir));
+    main.filter(|exe| exe.is_file())
+}
+
+#[cfg(windows)]
+fn trimmed_dir(raw: &str) -> Option<std::path::PathBuf> {
+    let text = raw.trim().trim_matches('"');
+    let path = std::path::PathBuf::from(text);
+    path.is_dir().then_some(path)
+}
+
+#[cfg(windows)]
+fn icon_path(raw: &str) -> Option<std::path::PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    // "C:\App\app.exe,0" and "C:\App\app.ico" are both common.
+    let base = match raw.rsplit_once(',') {
+        Some((left, right)) if right.trim().chars().all(|ch| ch.is_ascii_digit()) => left,
+        _ => raw,
+    };
+    let path = std::path::PathBuf::from(base.trim().trim_matches('"').trim_start_matches('@'));
+    path.is_file().then_some(path)
+}
+
+#[cfg(windows)]
+fn is_exe(path: &Path) -> bool {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+        .unwrap_or(false)
+}
+
+/// The game exe, not a console or crash tool that happens to be larger.
+fn main_exe(dir: &Path) -> Option<std::path::PathBuf> {
+    let exe = crate::scan::find_main_exe(dir)?;
+    #[cfg(windows)]
+    if is_helper_exe(&exe) {
+        return sibling_program(&exe).or(Some(exe));
+    }
+    Some(exe)
+}
+
+#[cfg(windows)]
+fn sibling_program(exe: &Path) -> Option<std::path::PathBuf> {
+    let parent = exe.parent()?;
+    std::fs::read_dir(parent)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_exe(path) && !is_helper_exe(path))
+        .max_by_key(|path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0))
+}
+
+#[cfg(windows)]
+fn is_helper_exe(path: &Path) -> bool {
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    const PARTS: &[&str] = &[
+        "console",
+        "server",
+        "editor",
+        "tool",
+        "debug",
+        "crash",
+        "report",
+        "helper",
+        "service",
+        "launcher",
+        "config",
+        "setup",
+        "install",
+        "uninstall",
+        "unins",
+        "update",
+        "updater",
+        "patcher",
+        "redist",
+    ];
+    PARTS.iter().any(|part| stem.contains(part))
+}
+
+#[cfg(windows)]
+fn uninstall_dir(raw: &str) -> Option<std::path::PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let exe = if let Some(rest) = raw.strip_prefix('"') {
+        rest.split('"').next()
+    } else {
+        raw.split_whitespace().next()
+    }?;
+    let lower = exe.to_lowercase();
+    if lower.contains("msiexec") || lower.contains("rundll32") {
+        return None;
+    }
+    let path = std::path::PathBuf::from(exe);
+    let dir = path.parent().filter(|dir| dir.is_dir())?;
+    // A system or tool-folder uninstaller is not the game folder.
+    if nongames::reason_for_path(&dir.to_string_lossy()).is_some() {
+        return None;
+    }
+    Some(dir.to_path_buf())
+}
+
+/// Merge the three sources by program path, then run the game rule on each.
+fn assemble(
+    running: Vec<Candidate>,
+    installed: Vec<Candidate>,
+    libraries: Vec<Candidate>,
+) -> PickerList {
+    let mut best: HashMap<String, Candidate> = HashMap::new();
+    for candidate in running.into_iter().chain(libraries).chain(installed) {
+        let path = candidate.path.trim();
+        if path.is_empty() || is_own_program(&candidate.name, path) {
+            continue;
+        }
+        if is_system_package(&candidate.name) || is_system_path(path) {
+            continue;
+        }
+        let key = norm_path(path);
+        if key.is_empty() {
+            continue;
+        }
+        match best.get(&key) {
+            Some(current) if current.priority >= candidate.priority => {}
+            _ => {
+                best.insert(key, candidate);
+            }
+        }
+    }
+    let mut hidden = 0usize;
+    let mut entries = Vec::new();
+    for candidate in best.into_values() {
+        if let Some(reason) = refusal(&candidate.name, &candidate.publisher, &candidate.path) {
+            // The Titles card lists every program the rule refuses.
+            nongames::note_skipped(&candidate.name, reason);
+            hidden += 1;
+        } else {
+            entries.push(PickerEntry {
+                name: candidate.name,
+                path: display_path(Path::new(&candidate.path)),
+            });
+        }
+    }
+    entries.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    PickerList { entries, hidden }
+}
+
+/// The shared game rule for a picker row. The display name decides first; the
+/// executable name is a second chance, so a mislabelled VLC entry stays out.
+fn refusal(name: &str, publisher: &str, path: &str) -> Option<&'static str> {
+    if let Some(reason) = nongames::reason_for_install(name, publisher, path) {
+        return Some(reason);
+    }
+    let exe = Path::new(path).file_name()?.to_string_lossy();
+    if exe.eq_ignore_ascii_case(name) {
+        return None;
+    }
+    nongames::reason_for_install(&exe, publisher, path)
+}
+
+/// Runtime, redistributable, update, SDK and driver packages are not games.
+/// A real title is never removed by the game rule for matching these words.
+pub fn is_system_package(name: &str) -> bool {
+    let name = nongames::norm(name);
+    if name.is_empty() {
+        return true;
+    }
+    const PARTS: &[&str] = &[
+        "runtime",
+        "openjdk",
+        " jdk",
+        "jdk ",
+        "redistributable",
+        "visual c++",
+        "net runtime",
+        "directx",
+        "update for",
+        "update helper",
+        "security update",
+        "hotfix",
+        "service pack",
+        "language pack",
+        "software development kit",
+        " sdk",
+        "sdk ",
+        "windows sdk",
+        "driver package",
+        "graphics driver",
+        "display driver",
+        "audio driver",
+        "sound driver",
+        "chipset",
+        "driver updater",
+        "driver support",
+        "driver installer",
+        "windows driver",
+        "system software",
+        "support software",
+        "compatibility pack",
+        "windows feature",
+    ];
+    if PARTS.iter().any(|part| name.contains(part)) {
+        return true;
+    }
+    matches!(
+        name.rsplit(' ').next().unwrap_or_default(),
+        "update" | "updater" | "sdk" | "runtime"
+    )
+}
+
+/// A Windows component or a package-cache entry, never a game.
+fn is_system_path(path: &str) -> bool {
+    let path = path.replace('/', "\\").to_lowercase();
+    path.contains("\\windowsapps\\") || path.contains("\\package cache\\")
+}
+
+fn is_own_program(name: &str, path: &str) -> bool {
+    let stem = Path::new(name)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if stem.starts_with("gamehours") || stem.starts_with("game hours") {
+        return true;
+    }
+    std::env::current_exe()
+        .ok()
+        .is_some_and(|own| norm_path(&own.to_string_lossy()) == norm_path(path))
+}
+
+fn norm_path(path: &str) -> String {
+    display_path(Path::new(path))
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn display_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    text.strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
+        .unwrap_or(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(name: &str, path: &str) -> Candidate {
+        Candidate {
+            name: name.into(),
+            path: path.into(),
+            publisher: "Some Studio".into(),
+            priority: 1,
+        }
+    }
+
+    fn installed(name: &str, path: &str) -> Candidate {
+        Candidate {
+            priority: 2,
+            ..candidate(name, path)
+        }
+    }
+
+    #[test]
+    fn an_installed_game_that_is_not_running_is_listed() {
+        let path = r"C:\Program Files\Some Studio\Some Game\SomeGame.exe";
+        let list = assemble(Vec::new(), vec![installed("Some Game", path)], Vec::new());
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].name, "Some Game");
+        assert_eq!(list.hidden, 0);
+    }
+
+    #[test]
+    fn a_game_that_is_running_and_installed_is_listed_once() {
+        let path = r"C:\Program Files\Some Studio\Some Game\SomeGame.exe";
+        let list = assemble(
+            vec![candidate("SomeGame.exe", path)],
+            vec![installed("Some Game", path)],
+            Vec::new(),
+        );
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].name, "Some Game");
+    }
+
+    #[test]
+    fn vlc_and_an_antivirus_entry_are_refused() {
+        let list = assemble(
+            Vec::new(),
+            vec![
+                installed("VLC media player", r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+                installed(
+                    "Avast Free Antivirus",
+                    r"C:\Program Files\Avast Software\Avast\AvastUI.exe",
+                ),
+            ],
+            Vec::new(),
+        );
+        assert!(list.entries.is_empty(), "{:?}", list.entries);
+        assert_eq!(list.hidden, 2);
+    }
+
+    #[test]
+    fn a_redistributable_is_skipped() {
+        let list = assemble(
+            Vec::new(),
+            vec![installed(
+                "Microsoft Visual C++ 2015-2022 Redistributable (x64)",
+                r"C:\Program Files\Microsoft Visual Studio\VC\vc_redist.x64.exe",
+            )],
+            Vec::new(),
+        );
+        assert!(list.entries.is_empty());
+        assert_eq!(list.hidden, 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_console_tool_does_not_hide_the_game_exe() {
+        let dir = std::env::temp_dir().join(format!("gh-picker-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("vconsole2.exe"), vec![0u8; 200]).expect("write");
+        std::fs::write(dir.join("cs2.exe"), vec![0u8; 100]).expect("write");
+        let exe = program_path(&dir.to_string_lossy(), "", "").expect("a program");
+        assert!(
+            exe.file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("cs2.exe")),
+            "{exe:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_game_with_driver_in_its_name_is_not_a_system_package() {
+        assert!(!is_system_package("Driver San Francisco"));
+        assert!(!is_system_package("Need for Speed: Hot Pursuit"));
+        assert!(is_system_package("NVIDIA Graphics Driver 566.36"));
+        assert!(is_system_package("Windows Software Development Kit"));
+    }
+}
