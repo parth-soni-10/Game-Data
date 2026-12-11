@@ -63,15 +63,6 @@ pub fn dir_appid(install_dir: &str) -> String {
     format!("dir:{name}")
 }
 
-fn in_folders(install_dir: &str, config: &Config) -> bool {
-    let dir_norm = normalize_dir(install_dir);
-    !dir_norm.is_empty()
-        && config
-            .game_folders
-            .iter()
-            .any(|folder| normalize_dir(folder) == dir_norm)
-}
-
 pub fn is_tracked(
     game: &ScannedGame,
     config: &Config,
@@ -90,8 +81,10 @@ pub fn is_tracked(
                 .any(|item| item.eq_ignore_ascii_case(appid)),
             None => false,
         },
-        ScanKind::Store => !ignored,
-        ScanKind::Folder | ScanKind::Registry => in_folders(&game.install_dir, config) && !ignored,
+        // Found games are on by default: the scan is meant to cover the whole
+        // PC. A game is off only when it was switched off by hand, which
+        // records it in `steam_ignored`.
+        ScanKind::Store | ScanKind::Folder | ScanKind::Registry => !ignored,
         ScanKind::Running => {
             if !game.exe_path.is_empty() {
                 if let Some(base) = Path::new(&game.exe_path).file_name() {
@@ -1107,12 +1100,17 @@ mod tests {
     }
 
     #[test]
-    fn folder_tracking_follows_game_folders() {
+    fn found_folders_and_apps_are_on_until_switched_off() {
         let manual = BTreeMap::new();
         let mut config = Config::default();
-        config.game_folders.push(r"c:\games\test game".into());
         assert!(is_tracked(
             &game(ScanKind::Folder, None),
+            &config,
+            &manual,
+            &[]
+        ));
+        assert!(is_tracked(
+            &game(ScanKind::Registry, None),
             &config,
             &manual,
             &[]
@@ -1122,6 +1120,12 @@ mod tests {
             .push(crate::scan::dir_appid(r"C:\Games\Test Game"));
         assert!(!is_tracked(
             &game(ScanKind::Folder, None),
+            &config,
+            &manual,
+            &[]
+        ));
+        assert!(!is_tracked(
+            &game(ScanKind::Registry, None),
             &config,
             &manual,
             &[]

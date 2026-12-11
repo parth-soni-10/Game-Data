@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.5.0
+
+- New home screen. Game posters are the main thing: equal 3:4 tiles with the
+  name under each poster and the hours on the poster, so the size of each game
+  is easy to compare. A four-cell strip on top shows today, this week, the
+  selected period and the session count. The right column shows what is
+  running now, the most played games, the week and the last 12 weeks.
+- One layout for the whole app: one spacing scale (4, 8, 12, 16, 24 px), one
+  grid, the same row heights and text baselines, numbers right-aligned in
+  fixed-width figures, and the same height and corner radius for every button,
+  switch and input. The page keeps its right margin in scroll areas, so no
+  screen scrolls sideways at 1280x720 or at 1920x1080.
+- Sessions: a real table with aligned GAME / STORE / STARTED / PLAYED / ACTIONS
+  columns; the hours column is right-aligned.
+- Library: one row per game with its name, store, location and a switch, all on
+  the same lines.
+- Settings: two equal columns of cards; the Titles card shows whole rows.
+- Games found in plain folders and in the programs Windows lists as installed
+  are now tracked by default, because every game on the PC should be found.
+  The tight marker test stays, and each row still shows where it came from, so
+  a wrong find is easy to switch off.
+- A non-game title with a trailing version or bitness tag is now caught:
+  "VLC 3.0.20", "VLC 3.0.20 (64-bit)", "Google Chrome 131.0.6778.86",
+  "... x64" and "... x86" are stripped before the non-game list is checked,
+  for old sessions and for every new one.
+
 ## 2.4.0
 
 - Cover art for every game, including cracked copies. A game that is not in

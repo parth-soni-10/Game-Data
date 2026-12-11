@@ -110,9 +110,20 @@ fn main() {
     let app_shared = shared.clone();
     let start_minimized = shared.config().start_minimized;
     info!("start_minimized={start_minimized}");
+    // Debug-only screenshot hook: GAMEHOURS_SIZE=1280x720
+    #[cfg(debug_assertions)]
+    let size = std::env::var("GAMEHOURS_SIZE")
+        .ok()
+        .and_then(|text| {
+            let (width, height) = text.split_once('x')?;
+            Some([width.parse::<f32>().ok()?, height.parse::<f32>().ok()?])
+        })
+        .unwrap_or([1320.0, 900.0]);
+    #[cfg(not(debug_assertions))]
+    let size = [1320.0, 900.0];
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1320.0, 900.0])
+            .with_inner_size(size)
             .with_min_inner_size([1100.0, 720.0])
             .with_title("Game Hours")
             .with_visible(!start_minimized),

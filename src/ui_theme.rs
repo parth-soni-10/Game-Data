@@ -58,6 +58,17 @@ const LIGHT: Palette = Palette {
     bad: Color32::from_rgb(179, 66, 53),
 };
 
+/// The only gaps the app uses. Every screen reads these.
+pub const GAP_XS: f32 = 4.0;
+pub const GAP_SM: f32 = 8.0;
+pub const GAP_MD: f32 = 12.0;
+pub const GAP_LG: f32 = 16.0;
+pub const GAP_XL: f32 = 24.0;
+/// Every button, input and switch sits in a row this high.
+pub const CONTROL_H: f32 = 32.0;
+/// One corner radius for every control.
+pub const RADIUS: f32 = 8.0;
+
 const FAMILY_DISPLAY: &str = "GameHours-Display";
 const FAMILY_MONO_MEDIUM: &str = "GameHours-MonoMedium";
 const FAMILY_MONO_SEMIBOLD: &str = "GameHours-MonoSemibold";
@@ -347,10 +358,10 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 7.0);
-    style.spacing.window_margin = Margin::same(16);
-    style.spacing.interact_size.y = 28.0;
+    style.spacing.item_spacing = egui::vec2(GAP_SM, GAP_SM);
+    style.spacing.button_padding = egui::vec2(GAP_MD, 6.0);
+    style.spacing.window_margin = Margin::same(GAP_LG as i8);
+    style.spacing.interact_size.y = CONTROL_H;
     // No widget animations: animating hover/press states repaints constantly
     // while the pointer moves and makes the window flicker ("hover glitch").
     style.animation_time = 0.0;
@@ -388,8 +399,8 @@ pub fn soft_frame() -> Frame {
     Frame::NONE
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(9.0_f32)
-        .inner_margin(Margin::symmetric(11, 9))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(GAP_MD as i8, GAP_MD as i8))
 }
 
 pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
@@ -400,8 +411,8 @@ pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     )
     .fill(accent_fill())
     .stroke(Stroke::NONE)
-    .corner_radius(8.0_f32)
-    .min_size(Vec2::new(0.0, 28.0))
+    .corner_radius(RADIUS)
+    .min_size(Vec2::new(0.0, CONTROL_H))
 }
 
 pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
@@ -412,8 +423,8 @@ pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
     )
     .fill(bad())
     .stroke(Stroke::NONE)
-    .corner_radius(8.0_f32)
-    .min_size(Vec2::new(0.0, 28.0))
+    .corner_radius(RADIUS)
+    .min_size(Vec2::new(0.0, CONTROL_H))
 }
 
 pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
@@ -427,31 +438,9 @@ pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
                 .font(mono_medium(8.5))
                 .color(muted_color()),
         )
-        .frame(false),
+        .frame(false)
+        .min_size(Vec2::new(0.0, CONTROL_H)),
     )
-}
-
-pub fn icon_button_sized(ui: &mut Ui, glyph: &str, size: f32, font_size: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
-        let painter = ui.painter();
-        painter.rect_filled(rect, 7.0, if hovered { panel_soft() } else { panel() });
-        painter.rect_stroke(
-            rect,
-            7.0,
-            Stroke::new(1.0_f32, if hovered { accent() } else { line() }),
-            StrokeKind::Inside,
-        );
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            glyph,
-            mono_medium(font_size),
-            if hovered { accent() } else { muted_color() },
-        );
-    }
-    response
 }
 
 pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
@@ -487,7 +476,7 @@ pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
         .size()
         .x;
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new((text_width + 16.0).max(32.0), 19.0),
+        Vec2::new((text_width + 16.0).max(32.0), 20.0),
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
@@ -591,7 +580,7 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                         })
                         .stroke(Stroke::NONE)
                         .corner_radius(6.0_f32)
-                        .min_size(Vec2::new(54.0, 22.0)),
+                        .min_size(Vec2::new(54.0, CONTROL_H - 6.0)),
                     );
                     if response.clicked() {
                         clicked = Some((*value).to_string());

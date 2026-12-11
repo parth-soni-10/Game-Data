@@ -410,12 +410,11 @@ impl Shared {
                 let config = shared.config();
                 let results = crate::scan::scan_system(&config);
                 let by_source = crate::scan::by_source(&results);
-                // Store installs (Epic, GOG, Xbox, Ubisoft, EA) are real games:
-                // follow them without asking, so the scan actually widens what
-                // gets tracked.
+                // Every game the scan finds is followed once, unless it is
+                // switched off later. That is what "scan the whole PC" means.
                 let discovered: Vec<String> = results
                     .iter()
-                    .filter(|game| game.kind == crate::scan::ScanKind::Store)
+                    .filter(|game| game.kind != crate::scan::ScanKind::Running)
                     .map(|game| game.install_dir.clone())
                     .collect();
                 let mut added = 0usize;

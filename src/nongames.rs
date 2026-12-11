@@ -573,17 +573,74 @@ pub fn window_class_is_non_game(class: &str) -> bool {
     WINDOW_CLASSES.contains(&class.trim().to_lowercase().as_str())
 }
 
-/// A saved session title that is exactly a known non-game. This is the only
-/// check that removes history, so it never guesses.
+/// Drop a trailing version, bitness marker or architecture tag, so
+/// "VLC 3.0.20 (64-bit)" and "VLC" compare equal. Only the end is touched:
+/// a word in the middle of a real name stays.
+pub fn strip_version_suffix(text: &str) -> String {
+    // Raw text: the dots and brackets still matter here.
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    while let Some(last) = words.last().copied() {
+        let bare = last.trim_matches(|ch: char| matches!(ch, '(' | ')' | '[' | ']'));
+        let lower = bare.to_lowercase();
+        let version = bare.starts_with('v')
+            && bare[1..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_digit())
+            || bare.matches('.').count() >= 1
+                && bare
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '_');
+        let tag = matches!(
+            lower.as_str(),
+            "64-bit"
+                | "32-bit"
+                | "64bit"
+                | "32bit"
+                | "x64"
+                | "x86"
+                | "x86_64"
+                | "amd64"
+                | "win64"
+                | "win32"
+                | "(64-bit)"
+                | "(32-bit)"
+        );
+        if tag || version {
+            words.pop();
+        } else {
+            break;
+        }
+    }
+    // A lone closing bracket left behind by "(64-bit)" removal.
+    while words
+        .last()
+        .is_some_and(|word| matches!(*word, "(" | ")" | "[" | "]"))
+    {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+/// A saved session title that is exactly a known non-game, with any trailing
+/// version or bitness suffix removed. This is the only check that removes
+/// history, so it never guesses in the middle of a name.
 pub fn is_non_game_title(title: &str) -> bool {
-    let title = norm(title);
-    !title.is_empty() && TITLES.iter().any(|known| norm(known) == title)
+    if norm(title).is_empty() {
+        return false;
+    }
+    let direct = norm(title);
+    let stripped = norm(&strip_version_suffix(title));
+    TITLES.iter().any(|known| {
+        let known = norm(known);
+        known == direct || known == stripped
+    })
 }
 
 /// A saved title that is *near* a known non-game. Used only to report titles
 /// that were kept because the code was not sure.
 pub fn looks_like_non_game(title: &str) -> bool {
-    let title = norm(title);
+    let title = norm(&strip_version_suffix(title));
     !title.is_empty()
         && !is_non_game_title(&title)
         && TITLES
@@ -665,6 +722,39 @@ mod tests {
         ] {
             assert!(!is_non_game_process(name), "{name} should stay a game");
         }
+    }
+
+    #[test]
+    fn version_and_bitness_suffixes_are_stripped() {
+        assert_eq!(strip_version_suffix("vlc 3.0.20"), "vlc");
+        assert_eq!(strip_version_suffix("vlc 3.0.20 64-bit"), "vlc");
+        assert_eq!(strip_version_suffix("vlc 3.0.20 (64-bit)"), "vlc");
+        assert_eq!(
+            strip_version_suffix("google chrome 131.0.6778.86"),
+            "google chrome"
+        );
+        assert_eq!(strip_version_suffix("discord x64"), "discord");
+        assert_eq!(strip_version_suffix("discord x86"), "discord");
+        // A word in the middle of a real name is not a suffix.
+        assert_eq!(strip_version_suffix("fifa 19"), "fifa 19");
+        assert_eq!(strip_version_suffix("hitman 3"), "hitman 3");
+    }
+
+    #[test]
+    fn versioned_non_game_titles_are_caught() {
+        for title in [
+            "VLC 3.0.20",
+            "VLC 3.0.20 (64-bit)",
+            "VLC 3.0.20 (32-bit)",
+            "Google Chrome 131.0.6778.86",
+            "Discord x64",
+            "Steam x86",
+            "Obs Studio 30.1.2 (64-bit)",
+        ] {
+            assert!(is_non_game_title(title), "{title} should be a non-game");
+        }
+        assert!(!is_non_game_title("Euro Truck Simulator 2"));
+        assert!(!is_non_game_title("Hitman 3"));
     }
 
     #[test]
