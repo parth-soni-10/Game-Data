@@ -1055,13 +1055,10 @@ fn game_style_name(name: &str) -> bool {
         "redistributable",
         "utility",
         "viewer",
-        "console",
-        "server",
         "sdk",
         "crash",
         "tool",
         "manager",
-        "editor",
         "client",
         "downloader",
         "converter",
@@ -1072,19 +1069,20 @@ fn game_style_name(name: &str) -> bool {
     if SOFTWARE.iter().any(|word| normalized.contains(word)) {
         return false;
     }
-    normalized.split_whitespace().any(|word| {
-        let mut letters = 0;
-        let mut alnum = 0;
-        for ch in word.chars() {
-            if ch.is_alphabetic() {
-                letters += 1;
-            }
-            if ch.is_alphanumeric() {
-                alnum += 1;
-            }
-        }
-        alnum >= 3 && letters > 0
-    })
+    // A short title is a title. Count the whole name, not one word, so
+    // "Raft", "GTFO" and "R.E.P.O." pass.
+    let letters = normalized.chars().filter(|ch| ch.is_alphabetic()).count();
+    let alnum = normalized.chars().filter(|ch| ch.is_alphanumeric()).count();
+    alnum >= 3 && letters > 0
+}
+
+/// Words that can belong to a tool name, but also to a game title. They only
+/// refuse when a tool publisher or a tool folder is present.
+fn soft_tool_name(name: &str) -> bool {
+    let normalized = norm(name);
+    ["server", "editor", "console"]
+        .iter()
+        .any(|word| normalized.contains(word))
 }
 
 /// Why an installed program is not a game.
@@ -1117,9 +1115,12 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
     let lower = install_dir.replace('/', "\\").to_lowercase();
     let in_library = is_game_library_path(&lower);
     let game_name = game_style_name(name);
-    // The tool folder is weak evidence. A game name or a game library is
-    // stronger, so it does not refuse on its own.
-    if !in_library && !game_name {
+    // "Server", "editor" and "console" need a tool signal. They do not
+    // clear a tool folder, and they do not refuse a title on their own.
+    let strong_game_name = game_name && !soft_tool_name(name);
+    // The tool folder is weak evidence. A strong game name or a game library
+    // is stronger, so it does not refuse on its own.
+    if !in_library && !strong_game_name {
         if let Some(reason) = utility_path_reason(install_dir) {
             return Some(reason);
         }
@@ -1157,6 +1158,13 @@ pub fn looks_like_game(name: &str, publisher: &str, install_dir: &str, trusted: 
         return true;
     }
     if !game_style_name(name) {
+        return false;
+    }
+    // A soft word is not a refusal by itself. It needs a tool publisher or a
+    // tool folder; a game publisher or an empty scan publisher is allowed.
+    if soft_tool_name(name)
+        && (publisher_is_non_game(publisher) || utility_path_reason(install_dir).is_some())
+    {
         return false;
     }
     let publisher = publisher.trim();
@@ -1366,6 +1374,94 @@ mod tests {
             assert!(
                 !looks_like_game(name, publisher, path, false),
                 "{name} must not look like a game"
+            );
+        }
+    }
+
+    #[test]
+    fn every_library_game_name_passes_the_name_test() {
+        for name in [
+            "Counter-Strike 2",
+            "Euro Truck Simulator 2",
+            "Elden Ring",
+            "Hades II",
+            "Cyberpunk 2077",
+            "Red Dead Redemption 2",
+            "Terraria",
+            "Hollow Knight",
+            "Baldur's Gate 3",
+            "Stardew Valley",
+            "Factorio",
+            "DOOM Eternal",
+        ] {
+            assert!(game_style_name(name), "{name} must pass the name test");
+        }
+    }
+
+    #[test]
+    fn short_game_names_are_allowed() {
+        for name in ["Raft", "GTFO", "R.E.P.O.", "Satisfactory"] {
+            assert!(game_style_name(name), "{name} must pass the name test");
+        }
+        assert!(looks_like_game(
+            "Raft",
+            "Redbeet Interactive",
+            r"C:\Program Files\Raft",
+            false
+        ));
+        assert!(looks_like_game(
+            "Satisfactory",
+            "Coffee Stain Studios",
+            r"C:\Program Files\Satisfactory",
+            false
+        ));
+    }
+
+    #[test]
+    fn console_server_and_editor_need_a_tool_signal() {
+        for name in ["Console Wars", "Server Room", "Editor's Story"] {
+            assert!(game_style_name(name), "{name} must pass the name test");
+        }
+        // A game publisher is not a tool signal.
+        assert!(looks_like_game(
+            "Console Wars",
+            "Some Studio",
+            r"C:\Program Files\Console Wars",
+            false
+        ));
+        // A tool publisher or a tool folder is a tool signal.
+        assert!(!looks_like_game(
+            "Console Wars",
+            "Microsoft Corporation",
+            r"C:\Program Files\Console Wars",
+            false
+        ));
+        assert!(!looks_like_game(
+            "Console Wars",
+            "Some Studio",
+            r"C:\Program Files\Adobe\Console Wars",
+            false
+        ));
+    }
+
+    #[test]
+    fn store_folders_override_the_name_test() {
+        for path in [
+            r"D:\SteamLibrary\steamapps\common\Console Wars",
+            r"D:\Epic Games\Console Wars",
+            r"D:\GOG Games\Console Wars",
+            r"D:\Ubisoft Game Launcher\games\Console Wars",
+            r"D:\EA Games\Console Wars",
+            r"D:\XboxGames\Console Wars\Content",
+        ] {
+            assert_eq!(
+                reason_for_install("Console Wars", "Valve Corporation", path),
+                None,
+                "{path} must pass the four checks"
+            );
+            assert!(
+                looks_like_game("Console Wars", "Valve Corporation", path, false),
+                "{path} must pass the name test"
             );
         }
     }

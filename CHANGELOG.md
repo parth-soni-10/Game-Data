@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.9
+
+- The name test is looser. "Server", "editor" and "console" are no longer
+  refused by themselves; they need a tool publisher or a tool folder. Short
+  titles such as Raft, GTFO and R.E.P.O. pass.
+- A Steam, Epic, GOG, Ubisoft, EA or Xbox folder, or a store app id, passes
+  before the name test. The 2.5.8 hard tool list and folders are unchanged;
+  the real picker still offers only CS2 and Euro Truck Simulator 2.
+
 ## 2.5.8
 
 - The Add-game picker and the Library scan now need a positive game signal.

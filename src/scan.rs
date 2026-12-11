@@ -1052,8 +1052,9 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         // can show the entry. A store source or a configured folder is a
         // trusted game signal; the other sources need a game name and
         // publisher.
-        let trusted =
-            matches!(game.kind, ScanKind::Steam | ScanKind::Store) || game.source == "Folder";
+        let trusted = matches!(game.kind, ScanKind::Steam | ScanKind::Store)
+            || game.appid.is_some()
+            || game.source == "Folder";
         let publisher = if game.exe_path.trim().is_empty() {
             String::new()
         } else {
