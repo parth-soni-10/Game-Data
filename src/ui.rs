@@ -114,6 +114,8 @@ pub struct GameHoursApp {
     focus_search: bool,
     window_visible: bool,
     covers: CoverCache,
+    left_out_all: bool,
+    titles_all: bool,
 }
 
 impl GameHoursApp {
@@ -153,6 +155,8 @@ impl GameHoursApp {
             focus_search: false,
             window_visible,
             covers: CoverCache::default(),
+            left_out_all: false,
+            titles_all: false,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -752,7 +756,7 @@ impl GameHoursApp {
                                 "Start a game — it appears here with its poster.",
                             );
                         } else {
-                            self.tile_grid(ui, &games, tile_w, cols);
+                            self.tile_grid(ui, &games, tile_w, cols, fold);
                         }
                         // The weekly bars and the 12-week map are the slower,
                         // older data. They sit under the games in the main
@@ -906,10 +910,24 @@ impl GameHoursApp {
         });
     }
 
-    fn tile_grid(&mut self, ui: &mut Ui, games: &[(String, i64)], tile_w: f32, cols: usize) {
+    fn tile_grid(
+        &mut self,
+        ui: &mut Ui,
+        games: &[(String, i64)],
+        tile_w: f32,
+        cols: usize,
+        fold: f32,
+    ) {
         let gap = GAP_LG;
+        let row_h = poster_height(tile_w) + GAP_SM + TILE_NAME_H;
         let mut index = 0;
+        let mut first = true;
         while index < games.len() {
+            // A row that would cross the first screen starts below it, so no
+            // poster is half visible at the fold.
+            if !first {
+                push_past_fold(ui, fold, row_h);
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for _ in 0..cols {
@@ -921,6 +939,7 @@ impl GameHoursApp {
                 }
             });
             ui.add_space(gap);
+            first = false;
         }
     }
 
@@ -1352,7 +1371,6 @@ impl GameHoursApp {
     // --------------------------------------------------------------- settings
 
     fn settings(&mut self, ui: &mut Ui) {
-        let fold = ui.clip_rect().bottom();
         egui::ScrollArea::vertical()
             .id_salt("settings-scroll")
             .auto_shrink([false, false])
@@ -1368,9 +1386,11 @@ impl GameHoursApp {
                 if ui.available_width() >= 720.0 {
                     self.settings_pair(ui, Self::appearance_card, Self::stores_card);
                     self.settings_pair(ui, Self::system_card, Self::titles_card);
-                    // If the third row would cross the first screen, start it
-                    // below the fold. The page still scrolls as one.
-                    push_past_fold(ui, fold, 200.0);
+                    // The pair leaves extra space below the taller card.
+                    // Pull the next row back so it starts 8 px below it, not
+                    // 39 px. A blank strip at the first screen is worse than a
+                    // row that continues below the fold.
+                    ui.add_space(-31.0);
                     self.settings_pair(ui, Self::detection_card, Self::updates_card);
                 } else {
                     for card in [
@@ -1388,16 +1408,12 @@ impl GameHoursApp {
                     }
                 }
                 ui.add_space(GAP_LG);
-                push_past_fold(ui, fold, 150.0);
                 self.settings_pair(ui, Self::advanced_detection_card, Self::tracking_card);
                 ui.add_space(GAP_LG);
-                push_past_fold(ui, fold, 230.0);
                 self.data_card(ui);
                 ui.add_space(GAP_LG);
-                push_past_fold(ui, fold, 220.0);
                 self.left_out_card(ui);
                 ui.add_space(GAP_LG);
-                push_past_fold(ui, fold, 220.0);
                 self.conflicts_card(ui);
                 ui.add_space(GAP_XL);
             });
@@ -1732,18 +1748,33 @@ impl GameHoursApp {
                 .color(muted_color()),
             );
             ui.add_space(GAP_MD);
+            const PREVIEW: usize = 5;
             if titles.is_empty() {
                 ui.label(mono_label("NO TITLES YET", 8.0));
             } else {
-                // The page scroll is the only scroll. The list grows with the
-                // card instead of hiding rows in its own small viewport.
-                for title in titles.iter().take(60) {
-                    let mut shown = !config.is_hidden_title(title);
-                    if setting_toggle(ui, title, "", &mut shown) {
-                        change = Some((title.clone(), !shown));
+                let shown = if self.titles_all {
+                    total.min(60)
+                } else {
+                    total.min(PREVIEW)
+                };
+                for title in titles.iter().take(shown) {
+                    let mut enabled = !config.is_hidden_title(title);
+                    if setting_toggle(ui, title, "", &mut enabled) {
+                        change = Some((title.clone(), !enabled));
                     }
                 }
-                if total > 60 {
+                if total > PREVIEW {
+                    ui.add_space(GAP_SM);
+                    let label = if self.titles_all {
+                        "Show less".to_string()
+                    } else {
+                        format!("Show all {total}")
+                    };
+                    if quiet_button(ui, &label).clicked() {
+                        self.titles_all = !self.titles_all;
+                    }
+                }
+                if self.titles_all && total > 60 {
                     ui.add_space(GAP_SM);
                     ui.label(mono_label(format!("SHOWING 60 OF {total}"), 7.5));
                 }
@@ -1775,10 +1806,28 @@ impl GameHoursApp {
                 .color(muted_color()),
             );
             ui.add_space(GAP_MD);
+            const PREVIEW: usize = 5;
             if skipped.is_empty() {
                 ui.label(mono_label("NONE SEEN YET", 8.0));
             } else {
-                for item in skipped.iter().rev().take(20) {
+                let total = skipped.len();
+                let shown = if self.left_out_all {
+                    total
+                } else {
+                    total.min(PREVIEW)
+                };
+                if total > PREVIEW {
+                    let label = if self.left_out_all {
+                        "Show less".to_string()
+                    } else {
+                        format!("Show all {total}")
+                    };
+                    if quiet_button(ui, &label).clicked() {
+                        self.left_out_all = !self.left_out_all;
+                    }
+                    ui.add_space(GAP_XS);
+                }
+                for item in skipped.iter().rev().take(shown) {
                     kv_row(
                         ui,
                         22.0,
@@ -1786,13 +1835,9 @@ impl GameHoursApp {
                         FontId::proportional(10.5),
                         muted_color(),
                         item.reason,
-                        mono(7.5),
-                        faint_color(),
+                        FontId::proportional(9.5),
+                        muted_color(),
                     );
-                }
-                if skipped.len() > 20 {
-                    ui.add_space(GAP_SM);
-                    ui.label(mono_label(format!("SHOWING 20 OF {}", skipped.len()), 7.5));
                 }
             }
         });

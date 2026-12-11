@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.7
+
+- Checked with the real 11-game library at 1280x720 and 1100x720. Home keeps
+  the first poster row whole and moves the next row under the fold, so no
+  poster is cut at 720.
+- Settings starts the Detection row on the first screen at 720 and the
+  Advanced row at 900, with no blank strip. The Titles card previews five
+  titles with Show all, so the card ends whole.
+- The Left out card shows the count and five newest programs. Show all
+  expands the full list from the top, Show less collapses it, and the reasons
+  use a readable proportional font.
+
 ## 2.5.6
 
 - The game rule now has hard stops and soft signals. The known non-game list
