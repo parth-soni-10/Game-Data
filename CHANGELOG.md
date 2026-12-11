@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.1
+
+- Keyboard reach for the hand-painted controls: left-bar items, switches,
+  EDIT / DELETE and the poster tiles now take focus with Tab and respond to
+  Enter or Space, like the buttons already did.
+
 ## 2.5.0
 
 - New home screen. Game posters are the main thing: equal 3:4 tiles with the

@@ -443,9 +443,22 @@ pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
     )
 }
 
+/// True when a custom widget is clicked, or has keyboard focus and gets Enter
+/// or Space. Plain egui buttons already do this; hand-painted controls need it.
+pub fn activated(ui: &Ui, response: &egui::Response) -> bool {
+    response.has_focus()
+        && ui.input(|input| {
+            input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space)
+        })
+}
+
 pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), egui::Sense::click());
-    if response.clicked() {
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, "")
+    });
+    if response.clicked() || keyboard {
         *on = !*on;
         response.mark_changed();
     }

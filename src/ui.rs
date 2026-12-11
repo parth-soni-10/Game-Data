@@ -459,7 +459,7 @@ impl GameHoursApp {
             (Screen::Library, "Library"),
             (Screen::Settings, "Settings"),
         ] {
-            if nav_item(ui, label, self.screen == screen).clicked() {
+            if nav_item(ui, label, self.screen == screen) {
                 self.screen = screen;
                 if screen == Screen::Sessions {
                     self.focus_search = false;
@@ -896,7 +896,7 @@ impl GameHoursApp {
                     )
                     .truncate(),
                 );
-                if response.clicked() {
+                if response.clicked() || crate::ui_theme::activated(ui, &response) {
                     self.search = game.to_string();
                     self.screen = Screen::Sessions;
                 }
@@ -2003,9 +2003,10 @@ fn poster_height(width: f32) -> f32 {
     (width * 4.0 / 3.0).round()
 }
 
-fn nav_item(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
+fn nav_item(ui: &mut Ui, label: &str, active: bool) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
+    let pressed = response.clicked() || crate::ui_theme::activated(ui, &response);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if active || response.hovered() {
@@ -2037,7 +2038,7 @@ fn nav_item(ui: &mut Ui, label: &str, active: bool) -> egui::Response {
             if active { text_color() } else { muted_color() },
         );
     }
-    response
+    pressed
 }
 
 fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
@@ -2531,7 +2532,7 @@ fn text_action(ui: &mut Ui, label: &str, color: Color32) -> bool {
             },
         );
     }
-    response.clicked()
+    response.clicked() || crate::ui_theme::activated(ui, &response)
 }
 
 fn library_row(ui: &mut Ui, game: &crate::scan::ScannedGame, tracked: &mut bool) -> bool {
