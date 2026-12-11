@@ -1216,35 +1216,6 @@ impl GameHoursApp {
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                for (name, color) in [
-                    ("SIGNAL", highlight()),
-                    ("INK", sidebar()),
-                    ("PAPER", Color32::from_rgb(248, 248, 243)),
-                ] {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, 4.0, color);
-                    painter.rect_stroke(
-                        rect,
-                        4.0,
-                        Stroke::new(1.0_f32, line()),
-                        StrokeKind::Inside,
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "{name} {:02X}{:02X}{:02X}",
-                            color.r(),
-                            color.g(),
-                            color.b()
-                        ))
-                        .font(mono(7.5))
-                        .color(faint_color()),
-                    );
-                    ui.add_space(4.0);
-                }
-            });
         });
     }
 

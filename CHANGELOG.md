@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.2
+
+- Remove the decorative SIGNAL/INK/PAPER colour swatches from the
+  Appearance card.
+
 ## 2.3.1
 
 - UI polish from a full visual audit: stats heatmap now sits beside the
