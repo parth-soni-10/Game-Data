@@ -404,6 +404,18 @@ pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     .min_size(Vec2::new(0.0, 28.0))
 }
 
+pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(
+        RichText::new(text.into().to_uppercase())
+            .font(mono_semibold(9.0))
+            .color(Color32::WHITE),
+    )
+    .fill(bad())
+    .stroke(Stroke::NONE)
+    .corner_radius(8.0_f32)
+    .min_size(Vec2::new(0.0, 28.0))
+}
+
 pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     ui.add(accent_button(text))
 }

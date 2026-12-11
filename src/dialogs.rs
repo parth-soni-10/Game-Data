@@ -6,7 +6,7 @@ use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
 use crate::shared::Shared;
 use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
-use crate::ui_theme::{accent_button, bad, muted, muted_color};
+use crate::ui_theme::{accent_button, bad, danger_button, muted, muted_color};
 
 pub enum Dialog {
     Session(SessionEditor),
@@ -149,7 +149,11 @@ impl RemoveGames {
             .show(ctx, |ui| {
                 ui.label(muted("Removing stops tracking. Past sessions are kept. A false positive goes into ignored_paths and is never tracked again."));
                 ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                    for (key, name) in shared.tracked_games() {
+                    let games = shared.tracked_games();
+                    if games.is_empty() {
+                        ui.label(muted("No games are being tracked right now. Anything detected while running will appear here."));
+                    }
+                    for (key, name) in games {
                         ui.horizontal(|ui| {
                             ui.label(&name);
                             ui.label(RichText::new(&key).color(muted_color()).size(9.0));
@@ -306,7 +310,7 @@ impl ConfirmDialog {
         window("Confirm").open(&mut window_open).show(ctx, |ui| {
             ui.label(&self.message);
             ui.horizontal(|ui| {
-                if ui.add(accent_button("Delete")).clicked() {
+                if ui.add(danger_button("Delete")).clicked() {
                     confirm = true;
                 }
                 if ui.button("Cancel").clicked() {

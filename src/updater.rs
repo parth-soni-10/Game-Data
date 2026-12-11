@@ -51,11 +51,17 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
         "https://api.github.com/repos/{}/releases/latest",
         repo_slug()
     );
-    let response = agent()
+    let response = match agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|err| format!("update check failed: {err}"))?;
+    {
+        Ok(response) => response,
+        Err(ureq::Error::Status(code, _)) => {
+            return Err(format!("update check failed (HTTP {code})"))
+        }
+        Err(err) => return Err(format!("update check failed: {err}")),
+    };
     let payload = response
         .into_json::<Value>()
         .map_err(|err| format!("bad release JSON: {err}"))?;

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1
+
+- UI polish from a full visual audit: stats heatmap now sits beside the
+  store/goal columns instead of floating in empty space; chart and mini bars
+  use the dark accent in the light theme (lime-on-white was washed out);
+  empty heatmap cells are visible in the light theme; the Delete button is
+  red; the Remove-a-game dialog explains its empty state; the Data card wraps
+  its buttons instead of overflowing at small widths; scrollbars are visible
+  when content overflows again; friendlier update-check errors.
+
 ## 2.3.0
 
 - Add a Library screen that scans this PC for potential games (Steam
