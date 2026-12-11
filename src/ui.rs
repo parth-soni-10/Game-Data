@@ -23,7 +23,8 @@ use crate::ui_theme::{
     accent, accent_fill, badge, bg, card_frame, display_font, faint_color, highlight, line,
     live_dot, mono, mono_label, mono_medium, mono_semibold, muted_color, on_accent, panel_soft,
     primary_button, quiet_button, section, sidebar, soft_frame, store_chip, switch, text_color,
-    truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, RADIUS,
+    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
+    RADIUS,
 };
 
 /// One left bar, one content width, one column rhythm.
@@ -699,13 +700,7 @@ impl GameHoursApp {
     // ------------------------------------------------------------------- home
 
     fn home(&mut self, ui: &mut Ui) {
-        self.page_header(
-            ui,
-            "HOME",
-            "Game Hours",
-            "Your games, in order of play time.",
-        );
-        ui.add_space(GAP_LG);
+        let fold = ui.clip_rect().bottom();
         egui::ScrollArea::vertical()
             .id_salt("home-scroll")
             .auto_shrink([false, false])
@@ -716,6 +711,13 @@ impl GameHoursApp {
                 let content_w =
                     (ui.ctx().screen_rect().width() - SIDEBAR_W - PAGE_PAD * 2.0).max(320.0);
                 ui.set_width(content_w);
+                self.page_header(
+                    ui,
+                    "HOME",
+                    "Game Hours",
+                    "Your games, in order of play time.",
+                );
+                ui.add_space(GAP_LG);
                 self.totals_strip(ui);
                 ui.add_space(GAP_LG);
                 let games = self.cache.game_totals.clone();
@@ -742,15 +744,41 @@ impl GameHoursApp {
                         } else {
                             self.tile_grid(ui, &games, tile_w, cols);
                         }
+                        // The weekly bars and the 12-week map are the slower,
+                        // older data. They sit under the games in the main
+                        // column, so the live side column stays short.
+                        ui.add_space(GAP_MD);
+                        push_past_fold(ui, fold, 260.0);
+                        let more_gap = GAP_LG;
+                        let more_col = ((used - more_gap) / 2.0).max(240.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(more_col, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(more_col);
+                                    self.week_card(ui);
+                                },
+                            );
+                            ui.add_space(more_gap);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(more_col, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(more_col);
+                                    self.heatmap_card(ui);
+                                },
+                            );
+                        });
                     },
                 );
+                let grid_bottom = ui.cursor().min.y;
                 // Side column pinned to the page's right edge, so its cards end
                 // on the same line as the totals strip at every window width.
-                // The page edge comes from the content width, not from the
-                // scroll clip rect, which sits past the right margin.
                 let side_rect = Rect::from_min_size(
                     egui::pos2(page_left + content_w - SIDE_COL, top),
-                    Vec2::new(SIDE_COL, 2400.0),
+                    Vec2::new(SIDE_COL, 640.0),
                 );
                 let mut side = ui.new_child(
                     egui::UiBuilder::new()
@@ -760,16 +788,36 @@ impl GameHoursApp {
                 side.set_width(SIDE_COL);
                 section_meta(&mut side, "Live", "");
                 side.add_space(GAP_MD);
-                self.now_card(&mut side, &live);
-                side.add_space(GAP_MD);
-                self.top_games_card(&mut side, &games);
-                side.add_space(GAP_MD);
-                self.week_card(&mut side);
-                side.add_space(GAP_MD);
-                self.heatmap_card(&mut side);
-                let extra = (side.min_rect().bottom() - ui.cursor().min.y).max(0.0);
-                ui.allocate_space(Vec2::new(0.0, extra));
-                ui.add_space(GAP_XL);
+                // The side column fits the cards that the first screen can hold.
+                // Live is 122 px, the most-played card is 116 px plus 30 px a
+                // row. The rest of the rows stay out instead of being cut.
+                let side_space = (fold - top - 26.0).max(0.0);
+                let side_gap = GAP_SM;
+                let mut show_live = side_space >= 122.0 + side_gap + 116.0;
+                let mut most_space = if show_live {
+                    side_space - 122.0 - side_gap
+                } else {
+                    side_space
+                };
+                let mut most_limit = (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
+                // A live card and a single leaderboard row is a poor trade. At
+                // that size the leaderboard wins and the sidebar shows IDLE.
+                if show_live && most_limit < 2 {
+                    show_live = false;
+                    most_space = side_space;
+                    most_limit = (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
+                }
+                if show_live {
+                    self.now_card(&mut side, &live);
+                    side.add_space(side_gap);
+                }
+                self.top_games_card(&mut side, &games, most_limit);
+                let side_bottom = side.min_rect().bottom();
+                let bottom = grid_bottom.max(side_bottom);
+                if bottom > ui.cursor().min.y {
+                    ui.allocate_space(Vec2::new(0.0, bottom - ui.cursor().min.y));
+                }
+                ui.add_space(GAP_SM);
             });
     }
 
@@ -996,7 +1044,7 @@ impl GameHoursApp {
         });
     }
 
-    fn top_games_card(&self, ui: &mut Ui, games: &[(String, i64)]) {
+    fn top_games_card(&self, ui: &mut Ui, games: &[(String, i64)], limit: usize) {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -1014,7 +1062,7 @@ impl GameHoursApp {
                 return;
             }
             let max = games.first().map(|entry| entry.1).unwrap_or(1).max(1);
-            for (name, seconds) in games.iter().take(6) {
+            for (name, seconds) in games.iter().take(limit) {
                 kv_row(
                     ui,
                     20.0,
@@ -1294,21 +1342,25 @@ impl GameHoursApp {
     // --------------------------------------------------------------- settings
 
     fn settings(&mut self, ui: &mut Ui) {
-        self.page_header(
-            ui,
-            "SETTINGS",
-            "Preferences",
-            "Detection, appearance and data. Nothing leaves this machine.",
-        );
-        ui.add_space(GAP_LG);
+        let fold = ui.clip_rect().bottom();
         egui::ScrollArea::vertical()
             .id_salt("settings-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                self.page_header(
+                    ui,
+                    "SETTINGS",
+                    "Preferences",
+                    "Detection, appearance and data. Nothing leaves this machine.",
+                );
+                ui.add_space(GAP_SM);
                 if ui.available_width() >= 720.0 {
                     self.settings_pair(ui, Self::appearance_card, Self::stores_card);
                     self.settings_pair(ui, Self::system_card, Self::titles_card);
+                    // If the third row would cross the first screen, start it
+                    // below the fold. The page still scrolls as one.
+                    push_past_fold(ui, fold, 200.0);
                     self.settings_pair(ui, Self::detection_card, Self::updates_card);
                 } else {
                     for card in [
@@ -1317,15 +1369,25 @@ impl GameHoursApp {
                         Self::system_card,
                         Self::titles_card,
                         Self::detection_card,
+                        Self::advanced_detection_card,
+                        Self::tracking_card,
                         Self::updates_card,
                     ] {
                         card(self, ui);
                         ui.add_space(GAP_MD);
                     }
                 }
-                ui.add_space(GAP_MD);
+                ui.add_space(GAP_LG);
+                push_past_fold(ui, fold, 150.0);
+                self.settings_pair(ui, Self::advanced_detection_card, Self::tracking_card);
+                ui.add_space(GAP_LG);
+                push_past_fold(ui, fold, 230.0);
                 self.data_card(ui);
-                ui.add_space(GAP_MD);
+                ui.add_space(GAP_LG);
+                push_past_fold(ui, fold, 220.0);
+                self.left_out_card(ui);
+                ui.add_space(GAP_LG);
+                push_past_fold(ui, fold, 220.0);
                 self.conflicts_card(ui);
                 ui.add_space(GAP_XL);
             });
@@ -1361,11 +1423,11 @@ impl GameHoursApp {
                 },
             );
         });
-        ui.add_space(GAP_MD);
+        ui.add_space(GAP_SM);
     }
 
     fn appearance_card(&mut self, ui: &mut Ui) {
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Appearance", Some("Theme"));
             let current = self.shared.config().theme_mode;
@@ -1398,8 +1460,9 @@ impl GameHoursApp {
 
     fn system_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "System & alerts", Some("Windows"));
             let mut startup = crate::autostart::is_enabled();
             if !crate::autostart::supported() {
@@ -1474,8 +1537,9 @@ impl GameHoursApp {
 
     fn detection_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "Detection", Some("Core"));
             let mut all_games = config.detect_all_games;
             if setting_toggle(
@@ -1507,6 +1571,17 @@ impl GameHoursApp {
                     "Steam detection is off".into()
                 };
             }
+        });
+    }
+
+    /// The scan switches. They live in their own card below the first screen,
+    /// so the core settings fit a 720-tall window without a cut card.
+    fn advanced_detection_card(&mut self, ui: &mut Ui) {
+        let config = self.shared.config();
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "Advanced detection", Some("Scan"));
             let mut aggressive = config.aggressive_detection;
             if setting_toggle(
                 ui,
@@ -1537,6 +1612,16 @@ impl GameHoursApp {
                     "Disk scan is off — rescan the library".into()
                 };
             }
+        });
+    }
+
+    /// What counts as playing time. A short pair card next to the scan card.
+    fn tracking_card(&mut self, ui: &mut Ui) {
+        let config = self.shared.config();
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "Tracking", Some("Time"));
             let mut focus_only = config.count_only_focused;
             if setting_toggle(
                 ui,
@@ -1574,7 +1659,7 @@ impl GameHoursApp {
     fn stores_card(&mut self, ui: &mut Ui) {
         let mut disabled = self.shared.config().disabled_stores;
         let mut changed = false;
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Stores", Some("Charts"));
             ui.label(
@@ -1625,9 +1710,8 @@ impl GameHoursApp {
         titles.sort_by_key(|title| !config.is_hidden_title(title));
         titles.retain(|title| !crate::nongames::is_non_game_title(title));
         let total = titles.len();
-        let skipped = crate::nongames::skipped();
         let mut change: Option<(String, bool)> = None;
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Titles", Some("Hide / show"));
             ui.label(
@@ -1641,60 +1725,18 @@ impl GameHoursApp {
             if titles.is_empty() {
                 ui.label(mono_label("NO TITLES YET", 8.0));
             } else {
-                let list_height = (titles.len().min(4) as f32 * 40.0).max(40.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("titles-scroll")
-                    .max_height(list_height)
-                    .min_scrolled_height(list_height)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        for title in titles.iter().take(60) {
-                            let mut shown = !config.is_hidden_title(title);
-                            if setting_toggle(ui, title, "", &mut shown) {
-                                change = Some((title.clone(), !shown));
-                            }
-                        }
-                    });
+                // The page scroll is the only scroll. The list grows with the
+                // card instead of hiding rows in its own small viewport.
+                for title in titles.iter().take(60) {
+                    let mut shown = !config.is_hidden_title(title);
+                    if setting_toggle(ui, title, "", &mut shown) {
+                        change = Some((title.clone(), !shown));
+                    }
+                }
                 if total > 60 {
                     ui.add_space(GAP_SM);
                     ui.label(mono_label(format!("SHOWING 60 OF {total}"), 7.5));
                 }
-            }
-            ui.add_space(GAP_MD);
-            section(ui, "Left out");
-            ui.label(
-                RichText::new(
-                    "These programs are not games, so no list can show them. The reason comes from the rule.",
-                )
-                .font(FontId::proportional(10.5))
-                .color(muted_color()),
-            );
-            ui.add_space(GAP_SM);
-            if skipped.is_empty() {
-                ui.label(mono_label("NONE SEEN YET", 8.0));
-            } else {
-                let left_height = (skipped.len().min(4) as f32 * 22.0).max(22.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("left-out-scroll")
-                    .max_height(left_height)
-                    .min_scrolled_height(left_height)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        for item in skipped.iter().rev().take(20) {
-                            kv_row(
-                                ui,
-                                22.0,
-                                &item.name,
-                                FontId::proportional(10.5),
-                                muted_color(),
-                                item.reason,
-                                mono(7.5),
-                                faint_color(),
-                            );
-                        }
-                    });
             }
         });
         if let Some((title, hidden)) = change {
@@ -1708,8 +1750,46 @@ impl GameHoursApp {
         }
     }
 
+    /// The programs the rule refused, with the reason. This sits below the
+    /// other settings and grows with its content, so the page stays one scroll.
+    fn left_out_card(&mut self, ui: &mut Ui) {
+        let skipped = crate::nongames::skipped();
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "Left out", Some(&format!("{} programs", skipped.len())));
+            ui.label(
+                RichText::new(
+                    "These programs are not games, so no list can show them. The reason comes from the rule.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            if skipped.is_empty() {
+                ui.label(mono_label("NONE SEEN YET", 8.0));
+            } else {
+                for item in skipped.iter().rev().take(20) {
+                    kv_row(
+                        ui,
+                        22.0,
+                        &item.name,
+                        FontId::proportional(10.5),
+                        muted_color(),
+                        item.reason,
+                        mono(7.5),
+                        faint_color(),
+                    );
+                }
+                if skipped.len() > 20 {
+                    ui.add_space(GAP_SM);
+                    ui.label(mono_label(format!("SHOWING 20 OF {}", skipped.len()), 7.5));
+                }
+            }
+        });
+    }
+
     fn data_card(&mut self, ui: &mut Ui) {
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Data & maintenance", Some("Local ledger"));
             ui.horizontal(|ui| {
@@ -1817,7 +1897,7 @@ impl GameHoursApp {
         }
         let mut action: Option<(String, bool)> = None;
         let mut resolve_all: Option<bool> = None;
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(
                 ui,
@@ -1901,7 +1981,7 @@ impl GameHoursApp {
     fn updates_card(&mut self, ui: &mut Ui) {
         let status = self.shared.update_status();
         let info = self.shared.update_info();
-        card_frame().show(ui, |ui| {
+        tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Updates", Some("GitHub"));
             ui.label(
@@ -2388,6 +2468,25 @@ fn draw_heatmap(ui: &mut Ui, days: &[(NaiveDate, i64)]) {
     }
 }
 
+/// How far to move a block so it starts below the fold. Zero when it already
+/// fits or is below the fold already.
+fn fold_shift(y: f32, fold: f32, next_height: f32) -> f32 {
+    if y < fold && y + next_height > fold {
+        fold - y
+    } else {
+        0.0
+    }
+}
+
+/// If the next block would cross the first-screen fold, start it below the
+/// fold. The page still scrolls as one; this only keeps the break in a gap.
+fn push_past_fold(ui: &mut Ui, fold: f32, next_height: f32) {
+    let shift = fold_shift(ui.cursor().min.y, fold, next_height);
+    if shift > 0.0 {
+        ui.add_space(shift);
+    }
+}
+
 fn card_heading(ui: &mut Ui, label: &str, meta: Option<&str>) {
     ui.horizontal(|ui| {
         section(ui, label);
@@ -2401,7 +2500,7 @@ fn card_heading(ui: &mut Ui, label: &str, meta: Option<&str>) {
             }
         });
     });
-    ui.add_space(GAP_MD);
+    ui.add_space(GAP_SM);
 }
 
 /// One settings row: label and note on the left, control on the right, same
@@ -2411,7 +2510,7 @@ fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut bool) -> boo
     ui.horizontal(|ui| {
         let width = ui.available_width();
         ui.allocate_ui_with_layout(
-            Vec2::new((width - 56.0).max(120.0), 40.0),
+            Vec2::new((width - 56.0).max(120.0), 34.0),
             Layout::top_down(Align::Min),
             |ui| {
                 ui.add_space(GAP_XS);
@@ -2905,6 +3004,14 @@ mod tests {
         let texture = cover_texture(&ctx, &mut covers, &dir, "730");
         assert!(texture.is_some());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_card_that_would_cross_the_fold_starts_below_it() {
+        assert_eq!(fold_shift(550.0, 684.0, 200.0), 134.0);
+        assert_eq!(fold_shift(714.0, 944.0, 150.0), 0.0);
+        assert_eq!(fold_shift(700.0, 684.0, 200.0), 0.0);
+        assert_eq!(fold_shift(500.0, 684.0, 150.0), 0.0);
     }
 
     #[test]

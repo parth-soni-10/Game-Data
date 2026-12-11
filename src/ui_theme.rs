@@ -395,6 +395,15 @@ pub fn card_frame() -> Frame {
         .inner_margin(Margin::same(16))
 }
 
+/// The same card with 12 px padding. Used by the dense settings rows.
+pub fn tight_card_frame() -> Frame {
+    Frame::NONE
+        .fill(panel())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(12.0_f32)
+        .inner_margin(Margin::same(12))
+}
+
 pub fn soft_frame() -> Frame {
     Frame::NONE
         .fill(panel_soft())

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.4
+
+- Home and Settings now scroll as one page from the header down. The Titles
+  card no longer has small scroll lists inside it; the refused-program list is
+  its own card below the settings.
+- At 720 tall, no card is cut at the fold. Home keeps the live column to the
+  cards that fit and puts the weekly bars and 12-week map under the games.
+  Settings keeps the core cards on the first screen and moves the scan,
+  tracking and data cards below. A short window can be 600 tall.
+- Smaller gaps and tighter card padding do the work; text sizes are unchanged.
+  The page has no sideways scroll.
+
 ## 2.5.3
 
 - The Add-game picker offers every running program that passes the four
