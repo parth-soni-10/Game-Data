@@ -1218,6 +1218,29 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_game_in_a_program_folder_passes_the_folder_scan() {
+        let dir = std::env::temp_dir().join(format!("gh-scan5-{}", uuid::Uuid::new_v4()));
+        let game_dir = dir.join("SomeGame");
+        fs::create_dir_all(&game_dir).expect("temp dir");
+        fs::write(game_dir.join("SomeGame.exe"), vec![0u8; 10]).expect("write");
+        let found = folder_game(&game_dir, "Disk folder", 9, ScanKind::Folder, String::new());
+        assert!(
+            found.is_some(),
+            "a plain game in a program folder must pass the scan"
+        );
+        // The same rule is the gate for a game under Program Files.
+        assert_eq!(
+            crate::nongames::reason_for_install(
+                "SomeGame",
+                "Some Studio",
+                r"C:\Program Files\SomeStudio\SomeGame"
+            ),
+            None
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn scan_never_lists_the_same_game_twice() {
         let dir = std::env::temp_dir().join(format!("gh-scan4-{}", uuid::Uuid::new_v4()));
         let game_dir = dir.join("Single Game");

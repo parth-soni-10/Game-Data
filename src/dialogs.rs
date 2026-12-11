@@ -179,6 +179,20 @@ impl RemoveGames {
 }
 
 // -------------------------------------------------------------------- track
+
+/// Why the Add-game picker leaves a running program out. The shared four-part
+/// rule decides: name and app type, known non-game, publisher and folder. A
+/// game in a normal program folder passes; only a hard refusal hides it.
+fn picker_refusal(entry: &crate::procs::ProcEntry) -> Option<&'static str> {
+    // The publisher only matters inside a program folder, so read it there.
+    let publisher = if crate::nongames::is_program_path(&entry.exe) {
+        crate::gamedetect::file_publisher(std::path::Path::new(&entry.exe))
+    } else {
+        String::new()
+    };
+    crate::nongames::reason_for_install(&entry.name, &publisher, &entry.exe)
+}
+
 pub struct TrackProcess {
     pub entries: Vec<(String, String)>,
     pub search: String,
@@ -201,16 +215,11 @@ impl TrackProcess {
                 if entry.exe.is_empty() || entry.name.eq_ignore_ascii_case("gamehours.exe") {
                     return false;
                 }
-                if let Some(reason) =
-                    crate::nongames::reason_for_install(&entry.name, "", &entry.exe)
-                {
+                // Only the shared non-game rule hides a program. A game in
+                // Program Files or AppData is offered; the folder alone is
+                // not a refusal.
+                if let Some(reason) = picker_refusal(entry) {
                     crate::nongames::note_skipped(&entry.name, reason);
-                    hidden += 1;
-                    return false;
-                }
-                // A tool outside a game folder is not offered either. The
-                // picker lists games only.
-                if !crate::nongames::looks_like_game_candidate(&entry.exe) {
                     hidden += 1;
                     return false;
                 }
@@ -365,5 +374,56 @@ impl ConfirmDialog {
         }
         self.open = keep;
         keep
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, exe: &str) -> crate::procs::ProcEntry {
+        crate::procs::ProcEntry {
+            pid: 1,
+            name: name.to_string(),
+            exe: exe.to_string(),
+            memory: 0,
+            cpu: 0.0,
+            start_time: 0,
+        }
+    }
+
+    #[test]
+    fn a_plain_game_in_a_program_folder_is_offered() {
+        let exe = r"C:\Program Files\SomeStudio\SomeGame\SomeGame.exe";
+        assert_eq!(picker_refusal(&entry("SomeGame.exe", exe)), None);
+        // The scan uses the same rule for its folders and installed programs.
+        assert_eq!(
+            crate::nongames::reason_for_install(
+                "SomeGame",
+                "Some Studio",
+                r"C:\Program Files\SomeStudio\SomeGame"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_picker_still_refuses_known_non_games() {
+        for (name, exe) in [
+            ("vlc.exe", r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+            (
+                "AvastUI.exe",
+                r"C:\Program Files\Avast Software\Avast\AvastUI.exe",
+            ),
+            (
+                "DriverBooster.exe",
+                r"C:\Program Files\IObit\Driver Booster\DriverBooster.exe",
+            ),
+        ] {
+            assert!(
+                picker_refusal(&entry(name, exe)).is_some(),
+                "{name} must stay out of the picker"
+            );
+        }
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.3
+
+- The Add-game picker offers every running program that passes the four
+  non-game checks. A game installed under Program Files or AppData is offered
+  again; only a hard refusal hides a program. The four checks are unchanged,
+  so a media player, an antivirus and a driver tool stay out. The Titles card
+  still shows each refusal with its reason.
+
 ## 2.5.2
 
 - The top banner fits at every window size. The four totals no longer add

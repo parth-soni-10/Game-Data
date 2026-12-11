@@ -819,32 +819,6 @@ pub fn is_game_library_path(path: &str) -> bool {
     .any(|hint| lower.contains(hint))
 }
 
-/// A running program that could be a game. The Add-game picker uses this so
-/// it cannot offer a browser, a tool or a system app. A game library path
-/// always passes; a program folder always fails; plain folders pass.
-pub fn looks_like_game_candidate(path: &str) -> bool {
-    let lower = path.replace('/', "\\").to_lowercase();
-    if lower.is_empty() {
-        return false;
-    }
-    if is_game_library_path(&lower) {
-        return true;
-    }
-    if is_program_path(&lower) {
-        return false;
-    }
-    [
-        "\\node_modules\\",
-        "\\android-sdk\\",
-        "\\platform-tools\\",
-        "\\resources\\",
-        "\\appdata\\",
-        "\\programdata\\",
-    ]
-    .iter()
-    .all(|dir| !lower.contains(dir))
-}
-
 /// A path that belongs to Windows or to a known tool maker. This is the third
 /// gate, after the name and the publisher, so a game with a plain name and a
 /// plain folder still passes.
@@ -1191,21 +1165,11 @@ mod tests {
     }
 
     #[test]
-    fn the_add_game_picker_can_only_offer_games() {
-        assert!(looks_like_game_candidate(
-            r"D:\Games\Elden Ring\eldenring.exe"
-        ));
-        assert!(looks_like_game_candidate(
-            r"D:\Steam\steamapps\common\Hades II\Hades2.exe"
-        ));
-        assert!(!looks_like_game_candidate(
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-        ));
-        assert!(!looks_like_game_candidate(
-            r"C:\Users\me\AppData\Local\bin\browse.exe"
-        ));
-        assert!(!looks_like_game_candidate(
-            r"C:\Android-sdk\platform-tools\adb.exe"
+    fn a_game_in_a_plain_program_folder_is_allowed() {
+        assert!(!is_non_game_install(
+            "SomeGame",
+            "Some Studio",
+            r"C:\Program Files\SomeStudio\SomeGame"
         ));
     }
 
