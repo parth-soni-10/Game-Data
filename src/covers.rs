@@ -75,6 +75,10 @@ const EDITION: &[&str] = &[
     "cut",
     "special",
     "edition",
+    // Repack folder suffixes. Only removed from the end of a name.
+    "latest",
+    "proper",
+    "rip",
 ];
 
 pub fn appid_for_record(record: &Session, by_name: &HashMap<String, String>) -> Option<String> {
@@ -417,12 +421,19 @@ mod tests {
     }
 
     #[test]
-    fn edition_suffix_still_matches() {
+    fn edition_and_repack_suffixes_still_match() {
         let candidates = vec![("Elden Ring".to_string(), "1245620".to_string())];
         assert_eq!(
             pick_match("Elden Ring Deluxe Edition", &candidates),
             Some("1245620".to_string())
         );
+        let truck = vec![("Euro Truck Simulator 2".to_string(), "227300".to_string())];
+        assert_eq!(
+            pick_match("Euro Truck Simulator 2 Latest", &truck),
+            Some("227300".to_string())
+        );
+        // A real subtitle is not an edition word.
+        assert_eq!(pick_match("Elden Ring Nightreign", &candidates), None);
     }
 
     #[test]
