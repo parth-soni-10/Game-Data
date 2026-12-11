@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.6
+
+- The game rule now has hard stops and soft signals. The known non-game list
+  (VLC, antivirus, browsers, media players, driver tools) and Windows system
+  folders always refuse, even inside a game library.
+- The publisher and tool-folder checks are soft. A game in a known game library
+  with a game-style name is offered even when its publisher also makes tools.
+  The same program in a plain tools folder is still refused, and a game-style
+  name can clear a tool-folder name.
+- The picker, the Library scan and the Titles reasons keep the same behavior
+  for everything else.
+
 ## 2.5.5
 
 - The Add-game picker now lists installed programs from the Windows uninstall

@@ -819,10 +819,9 @@ pub fn is_game_library_path(path: &str) -> bool {
     .any(|hint| lower.contains(hint))
 }
 
-/// A path that belongs to Windows or to a known tool maker. This is the third
-/// gate, after the name and the publisher, so a game with a plain name and a
-/// plain folder still passes.
-pub fn reason_for_path(path: &str) -> Option<&'static str> {
+/// A Windows system folder. This is a hard stop: no game folder or name
+/// overrides it.
+fn system_path_reason(path: &str) -> Option<&'static str> {
     let lower = path.replace('/', "\\").to_lowercase();
     if lower.is_empty() {
         return None;
@@ -830,20 +829,88 @@ pub fn reason_for_path(path: &str) -> Option<&'static str> {
     if SYSTEM_DIRS.iter().any(|dir| lower.starts_with(dir)) {
         return Some("Windows system folder");
     }
+    None
+}
+
+/// A folder that belongs to a tool maker. This is a soft signal.
+fn utility_path_reason(path: &str) -> Option<&'static str> {
+    let lower = path.replace('/', "\\").to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
     if is_program_path(&lower) && NON_GAME_DIRS.iter().any(|dir| lower.contains(dir)) {
         return Some("utility publisher folder");
     }
     None
 }
 
-/// Why an installed program is not a game. The name and the publisher are
-/// checked before the folder, so renaming or moving a known app cannot make it
-/// pass. Returns `None` only when every gate says "maybe a game".
+/// A path that belongs to Windows or to a known tool maker. Used where either
+/// signal is enough to reject a path.
+pub fn reason_for_path(path: &str) -> Option<&'static str> {
+    system_path_reason(path).or_else(|| utility_path_reason(path))
+}
+
+/// A title, not a helper. This is the evidence that can override a soft
+/// publisher or tool-folder signal.
+fn game_style_name(name: &str) -> bool {
+    let name = name.trim();
+    let without_exe = match name.rsplit_once('.') {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case("exe") => stem,
+        _ => name,
+    };
+    let normalized = norm(without_exe);
+    if normalized.is_empty() {
+        return false;
+    }
+    const SOFTWARE: &[&str] = &[
+        "launcher",
+        "installer",
+        "uninstaller",
+        "updater",
+        "patcher",
+        "setup",
+        "helper",
+        "service",
+        "agent",
+        "runtime",
+        "redistributable",
+        "utility",
+        "viewer",
+        "console",
+        "server",
+        "sdk",
+        "crash",
+    ];
+    if SOFTWARE.iter().any(|word| normalized.contains(word)) {
+        return false;
+    }
+    normalized.split_whitespace().any(|word| {
+        let mut letters = 0;
+        let mut alnum = 0;
+        for ch in word.chars() {
+            if ch.is_alphabetic() {
+                letters += 1;
+            }
+            if ch.is_alphanumeric() {
+                alnum += 1;
+            }
+        }
+        alnum >= 3 && letters > 0
+    })
+}
+
+/// Why an installed program is not a game.
+///
+/// The known non-game list and Windows system folders are hard stops. The
+/// publisher and a tool-maker folder are soft signals. A game library plus a
+/// game-style name overrides the publisher; either one overrides a tool
+/// folder. Returns `None` only when the program may be a game.
 pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
         return None;
     }
+    // Hard stops. A known app stays out even inside a game library.
     if name_looks_non_game(name) {
         return Some("app type in its name");
     }
@@ -853,14 +920,23 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
     if is_non_game_process(name) {
         return Some("known non-game program");
     }
-    if let Some(reason) = reason_for_path(install_dir) {
+    if let Some(reason) = system_path_reason(install_dir) {
         return Some(reason);
     }
     let lower = install_dir.replace('/', "\\").to_lowercase();
-    // A utility publisher only counts inside a program folder, and a game
-    // library wins, so a copied Valve game is not lost.
+    let in_library = is_game_library_path(&lower);
+    let game_name = game_style_name(name);
+    // The tool folder is weak evidence. A game name or a game library is
+    // stronger, so it does not refuse on its own.
+    if !in_library && !game_name {
+        if let Some(reason) = utility_path_reason(install_dir) {
+            return Some(reason);
+        }
+    }
+    // A utility publisher needs both a game library and a game-style name.
+    // The same program in a plain tools folder is still refused.
     if publisher_is_non_game(publisher)
-        && !is_game_library_path(&lower)
+        && !(in_library && game_name)
         && (lower.is_empty() || is_program_path(&lower))
     {
         return Some("utility publisher");
@@ -1162,6 +1238,84 @@ mod tests {
             "",
             r"D:\Games\Avast"
         ));
+    }
+
+    #[test]
+    fn a_game_in_a_steam_library_from_a_utility_publisher_is_offered() {
+        assert_eq!(
+            reason_for_install(
+                "Half-Life 2",
+                "Valve Corporation",
+                r"C:\Program Files (x86)\Steam\steamapps\common\Half-Life 2\hl2.exe"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_same_game_in_a_plain_tools_folder_is_refused() {
+        assert_eq!(
+            reason_for_install(
+                "Half-Life 2",
+                "Valve Corporation",
+                r"C:\Program Files\Some Tools\Half-Life 2\hl2.exe"
+            ),
+            Some("utility publisher")
+        );
+    }
+
+    #[test]
+    fn a_known_non_game_stays_refused_inside_a_game_library() {
+        for (name, publisher, path) in [
+            (
+                "VLC media player",
+                "",
+                r"D:\SteamLibrary\steamapps\common\VLC\vlc.exe",
+            ),
+            (
+                "Avast Free Antivirus",
+                "Avast Software",
+                r"D:\SteamLibrary\steamapps\common\Avast\AvastUI.exe",
+            ),
+        ] {
+            assert!(
+                reason_for_install(name, publisher, path).is_some(),
+                "{name} must stay refused inside a game library"
+            );
+        }
+    }
+
+    #[test]
+    fn a_game_in_a_tool_folder_inside_a_steam_library_is_offered() {
+        assert_eq!(
+            reason_for_install(
+                "Half-Life 2",
+                "Valve Corporation",
+                r"C:\Program Files (x86)\Steam\steamapps\common\NVIDIA Corporation\Half-Life 2\hl2.exe"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_game_style_name_beats_a_tool_folder() {
+        assert_eq!(
+            reason_for_install(
+                "Some Game",
+                "Some Studio",
+                r"C:\Program Files\Adobe\Some Game\SomeGame.exe"
+            ),
+            None
+        );
+        // Without a game-style name, the tool folder still refuses.
+        assert_eq!(
+            reason_for_install(
+                "Adobe Helper",
+                "",
+                r"C:\Program Files\Adobe\Helper\helper.exe"
+            ),
+            Some("utility publisher folder")
+        );
     }
 
     #[test]
