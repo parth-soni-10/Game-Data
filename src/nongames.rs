@@ -7,6 +7,8 @@
 //! Rule of thumb: when a title is only *similar* to an entry here, keep it and
 //! report it. A wrong poster or a deleted game is worse than a stray title.
 
+use std::sync::{Mutex, OnceLock};
+
 /// Program names (lowercase, no `.exe`) that are never games.
 pub const KNOWN: &[&str] = &[
     // Browsers
@@ -111,8 +113,24 @@ pub const KNOWN: &[&str] = &[
     // Antivirus and security
     "avastui",
     "avast",
+    "avastsvc",
+    "afwserv",
+    "aswidsagent",
+    "aswtoolssvc",
     "avgui",
     "avg",
+    "avguix",
+    "avgnt",
+    "avgsvc",
+    "avgidsagent",
+    "mcuicnt",
+    "mcods",
+    "nlls",
+    "nortonsecurityui",
+    "bdservicehost",
+    "bdvpn",
+    "egui",
+    "esetsecurity",
     "avp",
     "avpui",
     "kavfs",
@@ -138,6 +156,9 @@ pub const KNOWN: &[&str] = &[
     "riotvanguard",
     // Drivers, hardware and RGB utilities
     "nvcontainer",
+    "nvdisplay.container",
+    "nvtelemetry",
+    "nvtopps",
     "nvidia app",
     "nvsphelper64",
     "geforce experience",
@@ -148,14 +169,26 @@ pub const KNOWN: &[&str] = &[
     "radeonsoftware",
     "amdrsserv",
     "igfxem",
+    "igfxtray",
+    "hkcmd",
+    "igfxpers",
+    "atiesrxx",
     "rtkngui64",
     "rtkuwp",
+    "rtkauduservice64",
     "nahimic3",
     "nahimicservice",
     "rtss",
     "rivatuner",
     "msiafterburner",
     "msi afterburner",
+    "driverbooster",
+    "driverboosterupdate",
+    "dbupdate",
+    "ccleaner",
+    "ccleaner64",
+    "ccupdate",
+    "advancedsystemcare",
     "asusframework",
     "armourycrate",
     "lightingservice",
@@ -228,6 +261,22 @@ pub const KNOWN: &[&str] = &[
     "python",
     "pythonw",
     "py",
+    "node",
+    "npm",
+    "npx",
+    "bun",
+    "bash",
+    "git",
+    "adb",
+    "fastboot",
+    "esbuild",
+    "pwsh",
+    "powershell",
+    "wsl",
+    "wslhost",
+    "browse",
+    "hxtsr",
+    "coretelemetryplugin",
     // Windows shell and system
     "explorer",
     "taskmgr",
@@ -390,6 +439,19 @@ pub const PUBLISHERS: &[&str] = &[
     "eset, spol. s r.o.",
     "bitdefender",
     "kaspersky lab",
+    "mcafee",
+    "nortonlifelock",
+    "norton",
+    "gen digital",
+    "avira",
+    "iobit",
+    "piriform",
+    "nvidia",
+    "intel corporation",
+    "acer",
+    "hp inc.",
+    "dell technologies",
+    "lenovo",
 ];
 
 /// Loaded DLL names that show a Chromium/Electron shell, not a game.
@@ -510,6 +572,103 @@ pub const TITLES: &[&str] = &[
     "game hours",
     "gamehours",
     "freebuff",
+    "avast antivirus",
+    "avg internet security",
+    "mcafee livesafe",
+    "mcafee total protection",
+    "norton 360",
+    "norton antivirus",
+    "norton security",
+    "kaspersky security cloud",
+    "kaspersky total security",
+    "bitdefender total security",
+    "bitdefender antivirus plus",
+    "eset internet security",
+    "eset nod32 antivirus",
+    "realtek audio console",
+    "realtek high definition audio driver",
+    "nvidia graphics driver",
+    "intel driver support assistant",
+    "intel graphics driver",
+    "driver booster",
+    "ccleaner",
+    "advanced systemcare",
+    "iobit uninstaller",
+    "msi center",
+    "asus armoury crate",
+    "armoury crate",
+    "razer cortex",
+];
+
+/// Words in a display name that mark an app by its type, never a game. A real
+/// game can be called "Driver", so every part is a full phrase.
+pub const NON_GAME_NAME_PARTS: &[&str] = &[
+    "antivirus",
+    "anti virus",
+    "internet security",
+    "total security",
+    "security suite",
+    "security cloud",
+    "endpoint protection",
+    "media player",
+    "video player",
+    "music player",
+    "codec pack",
+    "driver updater",
+    "driver booster",
+    "driver support",
+    "graphics driver",
+    "display driver",
+    "audio driver",
+    "sound driver",
+    "audio console",
+    "system optimizer",
+    "registry cleaner",
+    "pc cleaner",
+    "uninstaller",
+    "rgb controller",
+    "rgb software",
+];
+
+/// Install folders of companies that ship tools, not games. They only count
+/// inside a program folder, so a game copied to `D:\Games` never matches.
+pub const NON_GAME_DIRS: &[&str] = &[
+    "\\videolan\\",
+    "\\vlc\\",
+    "\\avast software\\",
+    "\\avg\\",
+    "\\mcafee\\",
+    "\\norton\\",
+    "\\nortonlifelock\\",
+    "\\kaspersky lab\\",
+    "\\bitdefender\\",
+    "\\eset\\",
+    "\\avira\\",
+    "\\sophos\\",
+    "\\trend micro\\",
+    "\\malwarebytes\\",
+    "\\nvidia corporation\\",
+    "\\amd\\",
+    "\\realtek\\",
+    "\\intel\\",
+    "\\razer\\",
+    "\\logitech\\",
+    "\\corsair\\",
+    "\\iobit\\",
+    "\\piriform\\",
+    "\\driverbooster\\",
+    "\\adobe\\",
+    "\\docker\\",
+    "\\ollama\\",
+    "\\unity hub\\",
+];
+
+/// Windows folders that only hold system software.
+const SYSTEM_DIRS: &[&str] = &[
+    "c:\\windows\\",
+    "c:\\programdata\\microsoft\\windows defender\\",
+    "c:\\programdata\\package cache\\",
+    "c:\\program files\\common files\\",
 ];
 
 /// Lowercase, no `.exe`, no trademark marks, single spaces.
@@ -571,6 +730,168 @@ pub fn module_is_non_game(module: &str) -> bool {
 
 pub fn window_class_is_non_game(class: &str) -> bool {
     WINDOW_CLASSES.contains(&class.trim().to_lowercase().as_str())
+}
+
+/// One program the rule refused, with the reason. The Titles card shows this
+/// list, so the rule is visible and can be checked.
+#[derive(Clone, Debug)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: &'static str,
+}
+
+static SKIPPED: OnceLock<Mutex<Vec<Skipped>>> = OnceLock::new();
+
+/// Remember one refused program. The first reason for a name is kept.
+pub fn note_skipped(name: &str, reason: &'static str) {
+    let name = name.trim();
+    if name.is_empty() {
+        return;
+    }
+    let store = SKIPPED.get_or_init(|| Mutex::new(Vec::new()));
+    let Ok(mut list) = store.lock() else {
+        return;
+    };
+    if list.iter().any(|item| item.name.eq_ignore_ascii_case(name)) {
+        return;
+    }
+    list.push(Skipped {
+        name: name.to_string(),
+        reason,
+    });
+    if list.len() > 80 {
+        list.remove(0);
+    }
+}
+
+/// The refused programs seen so far, newest last.
+pub fn skipped() -> Vec<Skipped> {
+    SKIPPED
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .map(|list| list.clone())
+        .unwrap_or_default()
+}
+
+/// A display name that is an app by its type: "... Antivirus", "... Media
+/// Player", "... Graphics Driver".
+fn name_looks_non_game(name: &str) -> bool {
+    let name = norm(name);
+    !name.is_empty() && NON_GAME_NAME_PARTS.iter().any(|part| name.contains(part))
+}
+
+/// A folder under Program Files, ProgramData, Windows or AppData.
+pub fn is_program_path(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_lowercase();
+    lower.contains("\\program files")
+        || lower.contains("\\programdata\\")
+        || lower.contains("\\windows\\")
+        || lower.contains("\\appdata\\local\\")
+        || lower.contains("\\appdata\\roaming\\")
+}
+
+/// A folder that is a game library or a games folder.
+pub fn is_game_library_path(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_lowercase();
+    [
+        "\\steamapps\\",
+        "\\steam\\",
+        "\\epic games\\",
+        "\\gog games\\",
+        "\\gog galaxy\\games\\",
+        "\\xboxgames\\",
+        "\\riot games\\",
+        "\\ubisoft game launcher\\games\\",
+        "\\ubisoft\\",
+        "\\ea games\\",
+        "\\origin games\\",
+        "\\battle.net\\",
+        "\\rockstar games\\",
+        "\\amazon games\\",
+        "\\itch.io\\",
+        "\\my games\\",
+        "\\gamelibrary\\",
+        "\\game library\\",
+        "\\games\\",
+        "\\game\\",
+    ]
+    .iter()
+    .any(|hint| lower.contains(hint))
+}
+
+/// A running program that could be a game. The Add-game picker uses this so
+/// it cannot offer a browser, a tool or a system app. A game library path
+/// always passes; a program folder always fails; plain folders pass.
+pub fn looks_like_game_candidate(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    if is_game_library_path(&lower) {
+        return true;
+    }
+    if is_program_path(&lower) {
+        return false;
+    }
+    [
+        "\\node_modules\\",
+        "\\android-sdk\\",
+        "\\platform-tools\\",
+        "\\resources\\",
+        "\\appdata\\",
+        "\\programdata\\",
+    ]
+    .iter()
+    .all(|dir| !lower.contains(dir))
+}
+
+/// A path that belongs to Windows or to a known tool maker. This is the third
+/// gate, after the name and the publisher, so a game with a plain name and a
+/// plain folder still passes.
+pub fn reason_for_path(path: &str) -> Option<&'static str> {
+    let lower = path.replace('/', "\\").to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if SYSTEM_DIRS.iter().any(|dir| lower.starts_with(dir)) {
+        return Some("Windows system folder");
+    }
+    if is_program_path(&lower) && NON_GAME_DIRS.iter().any(|dir| lower.contains(dir)) {
+        return Some("utility publisher folder");
+    }
+    None
+}
+
+/// Why an installed program is not a game. The name and the publisher are
+/// checked before the folder, so renaming or moving a known app cannot make it
+/// pass. Returns `None` only when every gate says "maybe a game".
+pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    if name_looks_non_game(name) {
+        return Some("app type in its name");
+    }
+    if is_non_game_title(name) {
+        return Some("known non-game title");
+    }
+    if is_non_game_process(name) {
+        return Some("known non-game program");
+    }
+    if let Some(reason) = reason_for_path(install_dir) {
+        return Some(reason);
+    }
+    let lower = install_dir.replace('/', "\\").to_lowercase();
+    // A utility publisher only counts inside a program folder, and a game
+    // library wins, so a copied Valve game is not lost.
+    if publisher_is_non_game(publisher)
+        && !is_game_library_path(&lower)
+        && (lower.is_empty() || is_program_path(&lower))
+    {
+        return Some("utility publisher");
+    }
+    None
 }
 
 /// Drop a trailing version, bitness marker or architecture tag, so
@@ -650,30 +971,9 @@ pub fn looks_like_non_game(title: &str) -> bool {
 
 /// An installed program that is not a game, from its display name, publisher
 /// and install folder. Used by the library scan.
+#[cfg(test)]
 pub fn is_non_game_install(name: &str, publisher: &str, install_dir: &str) -> bool {
-    if is_non_game_title(name) || is_non_game_process(name) {
-        return true;
-    }
-    let lower = install_dir.replace('/', "\\").to_lowercase();
-    let system_path = lower.starts_with("c:\\windows\\")
-        || lower.starts_with("c:\\programdata\\microsoft\\")
-        || lower.starts_with("c:\\programdata\\package cache\\")
-        || lower.starts_with("c:\\program files\\common files\\");
-    if is_generic_process(name) && system_path {
-        return true;
-    }
-    // A publisher of utilities is a non-game unless the folder is a game
-    // library. Valve publishes both, so the path decides.
-    if publisher_is_non_game(publisher) {
-        let game_path = lower.contains("\\steamapps\\common\\")
-            || lower.contains("\\xboxgames\\")
-            || lower.contains("\\gog games\\")
-            || lower.contains("\\epic games\\");
-        if !game_path {
-            return true;
-        }
-    }
-    false
+    reason_for_install(name, publisher, install_dir).is_some()
 }
 
 #[cfg(test)]
@@ -687,7 +987,15 @@ mod tests {
 
     #[test]
     fn every_list_is_sorted_and_unique() {
-        for list in [KNOWN, GENERIC, SUBSTRINGS, PUBLISHERS, TITLES] {
+        for list in [
+            KNOWN,
+            GENERIC,
+            SUBSTRINGS,
+            PUBLISHERS,
+            TITLES,
+            NON_GAME_NAME_PARTS,
+            NON_GAME_DIRS,
+        ] {
             assert!(unique(list), "a list holds a duplicate entry");
         }
     }
@@ -779,5 +1087,139 @@ mod tests {
             "Valve Corporation",
             r"D:\Steam\steamapps\common\Half-Life 2"
         ));
+    }
+
+    #[test]
+    fn media_players_are_never_games() {
+        for (name, publisher, dir) in [
+            (
+                "VLC media player",
+                "VideoLAN",
+                r"C:\Program Files\VideoLAN\VLC",
+            ),
+            ("VLC", "", r"D:\Games\VLC"),
+            (
+                "Spotify",
+                "Spotify AB",
+                r"C:\Users\me\AppData\Roaming\Spotify",
+            ),
+        ] {
+            assert!(
+                is_non_game_install(name, publisher, dir),
+                "{name} in {dir} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn antivirus_is_never_a_game() {
+        for (name, publisher, dir) in [
+            (
+                "Avast Free Antivirus",
+                "Avast Software",
+                r"C:\Program Files\Avast Software\Avast",
+            ),
+            ("Avast Antivirus", "", r"D:\Games\Avast"),
+            ("McAfee LiveSafe", "McAfee, LLC", r"C:\Program Files\McAfee"),
+            (
+                "Norton 360",
+                "NortonLifeLock Inc.",
+                r"C:\Program Files\Norton Security",
+            ),
+        ] {
+            assert!(
+                is_non_game_install(name, publisher, dir),
+                "{name} in {dir} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn driver_tools_are_never_games() {
+        for (name, publisher, dir) in [
+            (
+                "NVIDIA Graphics Driver",
+                "NVIDIA Corporation",
+                r"C:\Program Files\NVIDIA Corporation\Installer2",
+            ),
+            (
+                "Realtek Audio Console",
+                "Realtek Semiconductor Corp.",
+                r"C:\Program Files\Realtek\Audio",
+            ),
+            (
+                "Driver Booster 11",
+                "IObit",
+                r"C:\Program Files\IObit\Driver Booster",
+            ),
+        ] {
+            assert!(
+                is_non_game_install(name, publisher, dir),
+                "{name} in {dir} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_real_game_with_a_plain_name_still_enters() {
+        assert!(!is_non_game_install(
+            "Elden Ring",
+            "FromSoftware, Inc.",
+            r"D:\Games\Elden Ring"
+        ));
+        assert!(!is_non_game_install(
+            "Euro Truck Simulator 2",
+            "SCS Software",
+            r"C:\My_data\Games\Euro Truck Simulator 2 Latest"
+        ));
+        assert!(!is_non_game_install(
+            "Driver San Francisco",
+            "Ubisoft",
+            r"D:\Games\Driver San Francisco"
+        ));
+    }
+
+    #[test]
+    fn the_rule_does_not_only_look_at_the_folder() {
+        // A known app moved into a games folder is still refused by name.
+        assert!(is_non_game_install("VLC media player", "", r"D:\Games\VLC"));
+        assert!(is_non_game_install(
+            "Avast Antivirus",
+            "",
+            r"D:\Games\Avast"
+        ));
+    }
+
+    #[test]
+    fn the_add_game_picker_can_only_offer_games() {
+        assert!(looks_like_game_candidate(
+            r"D:\Games\Elden Ring\eldenring.exe"
+        ));
+        assert!(looks_like_game_candidate(
+            r"D:\Steam\steamapps\common\Hades II\Hades2.exe"
+        ));
+        assert!(!looks_like_game_candidate(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+        ));
+        assert!(!looks_like_game_candidate(
+            r"C:\Users\me\AppData\Local\bin\browse.exe"
+        ));
+        assert!(!looks_like_game_candidate(
+            r"C:\Android-sdk\platform-tools\adb.exe"
+        ));
+    }
+
+    #[test]
+    fn refused_programs_keep_one_reason_per_name() {
+        note_skipped("VLC media player", "known non-game title");
+        note_skipped("vlc media player", "app type in its name");
+        let listed = skipped();
+        assert_eq!(
+            listed
+                .iter()
+                .filter(|item| item.name.eq_ignore_ascii_case("vlc media player"))
+                .count(),
+            1
+        );
     }
 }

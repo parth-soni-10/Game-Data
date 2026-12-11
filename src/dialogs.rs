@@ -185,6 +185,7 @@ pub struct TrackProcess {
     pub selected: Option<String>,
     pub display: String,
     pub error: String,
+    pub hidden: usize,
     pub open: bool,
 }
 
@@ -192,11 +193,28 @@ impl TrackProcess {
     pub fn new() -> Self {
         let snapshot = crate::procs::current_snapshot();
         let mut seen = std::collections::HashSet::new();
+        let mut hidden = 0usize;
         let mut entries = snapshot
             .entries
             .into_iter()
             .filter(|entry| {
-                !entry.exe.is_empty() && !entry.name.eq_ignore_ascii_case("gamehours.exe")
+                if entry.exe.is_empty() || entry.name.eq_ignore_ascii_case("gamehours.exe") {
+                    return false;
+                }
+                if let Some(reason) =
+                    crate::nongames::reason_for_install(&entry.name, "", &entry.exe)
+                {
+                    crate::nongames::note_skipped(&entry.name, reason);
+                    hidden += 1;
+                    return false;
+                }
+                // A tool outside a game folder is not offered either. The
+                // picker lists games only.
+                if !crate::nongames::looks_like_game_candidate(&entry.exe) {
+                    hidden += 1;
+                    return false;
+                }
+                true
             })
             .filter(|entry| seen.insert(entry.name.to_lowercase()))
             .map(|entry| (entry.name, entry.exe))
@@ -208,6 +226,7 @@ impl TrackProcess {
             selected: None,
             display: String::new(),
             error: String::new(),
+            hidden,
             open: true,
         }
     }
@@ -225,7 +244,22 @@ impl TrackProcess {
                         .hint_text("Filter running processes…")
                         .desired_width(f32::INFINITY),
                 );
+                if self.hidden > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} running app(s) are left out — they are not games. Settings → Titles shows why.",
+                            self.hidden
+                        ))
+                        .color(muted_color())
+                        .size(10.0),
+                    );
+                }
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    if self.entries.is_empty() {
+                        ui.label(muted(
+                            "No running game is visible. Start the game first, then open this window.",
+                        ));
+                    }
                     let needle = self.search.trim().to_lowercase();
                     for (process, path) in &self.entries {
                         if !needle.is_empty()

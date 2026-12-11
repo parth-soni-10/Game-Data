@@ -329,7 +329,10 @@ impl AutoDetector {
         if !norm.is_empty() && ignored_paths.iter().any(|prefix| norm.starts_with(prefix)) {
             return;
         }
-        if is_non_game_name(&proc.name) {
+        // Name, app type and known vendor folder all decide here. A known
+        // non-game cannot reach the score, whatever the folder or window says.
+        if let Some(reason) = crate::nongames::reason_for_install(&proc.name, "", &path) {
+            crate::nongames::note_skipped(&proc.name, reason);
             return;
         }
         if !path.is_empty() && is_system_path(&path) {

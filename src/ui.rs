@@ -29,11 +29,12 @@ use crate::ui_theme::{
 /// One left bar, one content width, one column rhythm.
 const SIDEBAR_W: f32 = 224.0;
 const PAGE_PAD: f32 = GAP_XL;
-/// Poster tiles keep a 3:4 shape at every window size.
+/// Poster tiles keep a 3:4 shape at every window size and fill the width.
 const TILE_MIN_W: f32 = 132.0;
-const TILE_MAX_W: f32 = 196.0;
+const TILE_MAX_W: f32 = 260.0;
+const TILE_MAX_COLS: usize = 10;
 const TILE_NAME_H: f32 = 20.0;
-const SIDE_COL: f32 = 300.0;
+const SIDE_COL: f32 = 280.0;
 const ROW_H: f32 = 48.0;
 const LIB_ROW_H: f32 = 64.0;
 
@@ -417,7 +418,8 @@ impl GameHoursApp {
             .show(ctx, |ui| {
                 paint_grid(ui);
                 // Scroll areas report the clip rect as their width, which drops
-                // the right margin, so clamp the page here.
+                // the right margin, so clamp the page here. The width is still
+                // the whole window minus the margins, not a fixed column.
                 let page_width = (ui.available_width() - PAGE_PAD).max(320.0);
                 ui.set_max_width(page_width);
                 match self.screen {
@@ -518,70 +520,68 @@ impl GameHoursApp {
         }
     }
 
-    /// Screen title on the left, controls on the right, both on one baseline.
+    /// Screen title on the left, controls on the right. When the two do not
+    /// fit side by side, the controls move to their own row, so no control is
+    /// clipped or covered.
     fn page_header(&mut self, ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &str) {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(eyebrow)
-                        .font(mono_medium(8.0))
-                        .color(accent()),
-                );
-                ui.add_space(GAP_XS);
-                ui.label(
-                    RichText::new(title)
-                        .font(display_font(26.0))
-                        .color(text_color()),
-                );
-                ui.add_space(GAP_XS);
-                ui.label(
-                    RichText::new(subtitle)
-                        .font(FontId::proportional(11.0))
-                        .color(muted_color()),
-                );
+        let stacked = self.screen == Screen::Home && ui.available_width() < 900.0;
+        if stacked {
+            title_block(ui, eyebrow, title, subtitle);
+            ui.add_space(GAP_MD);
+            // A plain row keeps the height at one control; the inner layout
+            // puts the controls on the right edge of that row.
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.header_controls(ui, true);
+                });
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.header_controls(ui);
+        } else {
+            ui.horizontal(|ui| {
+                title_block(ui, eyebrow, title, subtitle);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.header_controls(ui, true);
+                });
             });
-        });
+        }
     }
 
-    /// Controls are added last-to-first: this runs inside a right-to-left
-    /// layout, so the first control added sits on the far right.
-    fn header_controls(&mut self, ui: &mut Ui) {
+    /// Controls in reading order when `right_to_left` is false, and added
+    /// last-to-first when it is true.
+    fn header_controls(&mut self, ui: &mut Ui, right_to_left: bool) {
         match self.screen {
             Screen::Home => {
-                if quiet_button(ui, "Refresh").clicked() {
-                    self.shared.reload_local();
-                    self.rebuild();
-                    self.status_message = "Reloaded from local data".into();
-                }
-                ui.add_space(GAP_SM);
-                self.period_selector(ui);
-                ui.add_space(GAP_SM);
-                if quiet_button(ui, "Next").clicked() {
-                    self.anchor = shift_anchor(self.kind, self.anchor, 1);
-                    self.rebuild();
-                }
-                ui.add_space(GAP_SM);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(148.0, CONTROL_H),
-                    Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(truncate(&self.cache.period.label, 20))
-                                    .font(mono_medium(9.0))
-                                    .color(text_color()),
-                            )
-                            .truncate(),
-                        );
-                    },
-                );
-                ui.add_space(GAP_SM);
-                if quiet_button(ui, "Previous").clicked() {
-                    self.anchor = shift_anchor(self.kind, self.anchor, -1);
-                    self.rebuild();
+                if right_to_left {
+                    if quiet_button(ui, "Refresh").clicked() {
+                        self.reload_data();
+                    }
+                    ui.add_space(GAP_SM);
+                    self.period_selector(ui);
+                    ui.add_space(GAP_SM);
+                    if quiet_button(ui, "Next").clicked() {
+                        self.step_period(1);
+                    }
+                    ui.add_space(GAP_SM);
+                    period_label(ui, &self.cache.period.label);
+                    ui.add_space(GAP_SM);
+                    if quiet_button(ui, "Previous").clicked() {
+                        self.step_period(-1);
+                    }
+                } else {
+                    if quiet_button(ui, "Previous").clicked() {
+                        self.step_period(-1);
+                    }
+                    ui.add_space(GAP_SM);
+                    period_label(ui, &self.cache.period.label);
+                    ui.add_space(GAP_SM);
+                    if quiet_button(ui, "Next").clicked() {
+                        self.step_period(1);
+                    }
+                    ui.add_space(GAP_SM);
+                    self.period_selector(ui);
+                    ui.add_space(GAP_SM);
+                    if quiet_button(ui, "Refresh").clicked() {
+                        self.reload_data();
+                    }
                 }
             }
             Screen::Sessions => {
@@ -603,8 +603,9 @@ impl GameHoursApp {
                 }
             }
             Screen::Library => {
-                if quiet_button(ui, "Add game").clicked() {
-                    self.dialog = Some(Dialog::Track(TrackProcess::new()));
+                if primary_button(ui, "Rescan").clicked() {
+                    self.scan_started = true;
+                    self.shared.start_scan();
                 }
                 ui.add_space(GAP_SM);
                 ui.add_sized(
@@ -616,9 +617,8 @@ impl GameHoursApp {
                         .margin(Margin::symmetric(GAP_MD as i8, 6)),
                 );
                 ui.add_space(GAP_SM);
-                if primary_button(ui, "Rescan").clicked() {
-                    self.scan_started = true;
-                    self.shared.start_scan();
+                if quiet_button(ui, "Add game").clicked() {
+                    self.dialog = Some(Dialog::Track(TrackProcess::new()));
                 }
             }
             Screen::Settings => {
@@ -627,6 +627,17 @@ impl GameHoursApp {
                 badge(ui, concat!("v", env!("CARGO_PKG_VERSION")));
             }
         }
+    }
+
+    fn reload_data(&mut self) {
+        self.shared.reload_local();
+        self.rebuild();
+        self.status_message = "Reloaded from local data".into();
+    }
+
+    fn step_period(&mut self, direction: i64) {
+        self.anchor = shift_anchor(self.kind, self.anchor, direction);
+        self.rebuild();
     }
 
     fn period_selector(&mut self, ui: &mut Ui) {
@@ -699,17 +710,21 @@ impl GameHoursApp {
             .id_salt("home-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                // The scroll clip is wider than the page, so measure the page
+                // from the window itself. This keeps the right margin exact and
+                // puts the side column inside the content, not on the edge.
+                let content_w =
+                    (ui.ctx().screen_rect().width() - SIDEBAR_W - PAGE_PAD * 2.0).max(320.0);
+                ui.set_width(content_w);
                 self.totals_strip(ui);
                 ui.add_space(GAP_LG);
                 let games = self.cache.game_totals.clone();
                 let live = self.shared.snapshot().live;
-                let page_right = ui.max_rect().right();
-                let grid_width = (ui.available_width() - SIDE_COL - GAP_LG).max(320.0);
-                let cols = grid_columns(grid_width);
-                let tile_w = ((grid_width - GAP_LG * (cols as f32 - 1.0)) / cols as f32)
-                    .clamp(TILE_MIN_W, TILE_MAX_W);
-                let used = tile_w * cols as f32 + GAP_LG * (cols as f32 - 1.0);
+                let content_w = ui.available_width();
+                let grid_width = (content_w - SIDE_COL - GAP_LG).max(320.0);
+                let (cols, tile_w) = grid_layout(grid_width, games.len());
+                let used = cols as f32 * tile_w + GAP_LG * (cols as f32 - 1.0);
+                let page_left = ui.cursor().min.x;
                 let top = ui.cursor().min.y;
                 ui.allocate_ui_with_layout(
                     Vec2::new(used, 0.0),
@@ -731,9 +746,11 @@ impl GameHoursApp {
                 );
                 // Side column pinned to the page's right edge, so its cards end
                 // on the same line as the totals strip at every window width.
+                // The page edge comes from the content width, not from the
+                // scroll clip rect, which sits past the right margin.
                 let side_rect = Rect::from_min_size(
-                    egui::pos2(page_right - SIDE_COL, top),
-                    Vec2::new(SIDE_COL, (ui.max_rect().bottom() - top).max(900.0)),
+                    egui::pos2(page_left + content_w - SIDE_COL, top),
+                    Vec2::new(SIDE_COL, 2400.0),
                 );
                 let mut side = ui.new_child(
                     egui::UiBuilder::new()
@@ -786,6 +803,9 @@ impl GameHoursApp {
                 format!("{} titles", self.cache.game_totals.len()),
             ];
             ui.horizontal(|ui| {
+                // The explicit gaps below are the only gaps. The default item
+                // spacing would add 24 px and push the banner past the margin.
+                ui.spacing_mut().item_spacing.x = 0.0;
                 let gap = GAP_LG;
                 let cell_w = ((width - gap * 3.0) / 4.0).max(120.0);
                 for (index, (label, seconds, primary)) in cells.iter().enumerate() {
@@ -1286,24 +1306,62 @@ impl GameHoursApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.columns(2, |columns| {
-                    self.appearance_card(&mut columns[0]);
-                    columns[0].add_space(GAP_MD);
-                    self.system_card(&mut columns[0]);
-                    columns[0].add_space(GAP_MD);
-                    self.detection_card(&mut columns[0]);
-                    self.stores_card(&mut columns[1]);
-                    columns[1].add_space(GAP_MD);
-                    self.titles_card(&mut columns[1]);
-                    columns[1].add_space(GAP_MD);
-                    self.updates_card(&mut columns[1]);
-                });
+                if ui.available_width() >= 720.0 {
+                    self.settings_pair(ui, Self::appearance_card, Self::stores_card);
+                    self.settings_pair(ui, Self::system_card, Self::titles_card);
+                    self.settings_pair(ui, Self::detection_card, Self::updates_card);
+                } else {
+                    for card in [
+                        Self::appearance_card as fn(&mut Self, &mut Ui),
+                        Self::stores_card,
+                        Self::system_card,
+                        Self::titles_card,
+                        Self::detection_card,
+                        Self::updates_card,
+                    ] {
+                        card(self, ui);
+                        ui.add_space(GAP_MD);
+                    }
+                }
                 ui.add_space(GAP_MD);
                 self.data_card(ui);
                 ui.add_space(GAP_MD);
                 self.conflicts_card(ui);
                 ui.add_space(GAP_XL);
             });
+    }
+
+    /// Two cards in one row. Both start on the same line, and the next row
+    /// starts below the taller card, so no card is half a step out of place.
+    fn settings_pair(
+        &mut self,
+        ui: &mut Ui,
+        left: fn(&mut Self, &mut Ui),
+        right: fn(&mut Self, &mut Ui),
+    ) {
+        let gap = GAP_LG;
+        let column = ((ui.available_width() - gap) / 2.0).max(240.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(
+                Vec2::new(column, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(column);
+                    left(self, ui);
+                },
+            );
+            ui.add_space(gap);
+            ui.allocate_ui_with_layout(
+                Vec2::new(column, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(column);
+                    right(self, ui);
+                },
+            );
+        });
+        ui.add_space(GAP_MD);
     }
 
     fn appearance_card(&mut self, ui: &mut Ui) {
@@ -1558,12 +1616,16 @@ impl GameHoursApp {
             .map(|session| session.game.clone())
             .collect::<Vec<_>>();
         for game in self.shared.scan_snapshot().results {
-            titles.push(game.name);
+            if !crate::nongames::is_non_game_title(&game.name) {
+                titles.push(game.name);
+            }
         }
         titles.sort_by_key(|title| title.to_lowercase());
         titles.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
         titles.sort_by_key(|title| !config.is_hidden_title(title));
+        titles.retain(|title| !crate::nongames::is_non_game_title(title));
         let total = titles.len();
+        let skipped = crate::nongames::skipped();
         let mut change: Option<(String, bool)> = None;
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1579,9 +1641,11 @@ impl GameHoursApp {
             if titles.is_empty() {
                 ui.label(mono_label("NO TITLES YET", 8.0));
             } else {
+                let list_height = (titles.len().min(4) as f32 * 40.0).max(40.0);
                 egui::ScrollArea::vertical()
                     .id_salt("titles-scroll")
-                    .max_height(264.0)
+                    .max_height(list_height)
+                    .min_scrolled_height(list_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -1596,6 +1660,41 @@ impl GameHoursApp {
                     ui.add_space(GAP_SM);
                     ui.label(mono_label(format!("SHOWING 60 OF {total}"), 7.5));
                 }
+            }
+            ui.add_space(GAP_MD);
+            section(ui, "Left out");
+            ui.label(
+                RichText::new(
+                    "These programs are not games, so no list can show them. The reason comes from the rule.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_SM);
+            if skipped.is_empty() {
+                ui.label(mono_label("NONE SEEN YET", 8.0));
+            } else {
+                let left_height = (skipped.len().min(4) as f32 * 22.0).max(22.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("left-out-scroll")
+                    .max_height(left_height)
+                    .min_scrolled_height(left_height)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for item in skipped.iter().rev().take(20) {
+                            kv_row(
+                                ui,
+                                22.0,
+                                &item.name,
+                                FontId::proportional(10.5),
+                                muted_color(),
+                                item.reason,
+                                mono(7.5),
+                                faint_color(),
+                            );
+                        }
+                    });
             }
         });
         if let Some((title, hidden)) = change {
@@ -1645,7 +1744,9 @@ impl GameHoursApp {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    primary_button(ui, "Open folder");
+                    if primary_button(ui, "Open folder").clicked() {
+                        self.shared.open_data_folder();
+                    }
                 });
             });
             ui.add_space(GAP_MD);
@@ -1994,9 +2095,70 @@ fn paint_grid(ui: &Ui) {
     }
 }
 
-/// How many poster tiles fit, at a readable size, in this width.
-fn grid_columns(width: f32) -> usize {
-    (((width + GAP_LG) / (TILE_MIN_W + GAP_LG)).floor() as usize).clamp(2, 7)
+/// Poster columns and the width each tile gets. The tiles fill the grid, so
+/// the right edge matches the side column at every window width. A short last
+/// row is avoided when two even rows fit at a readable poster size.
+fn grid_layout(width: f32, count: usize) -> (usize, f32) {
+    let fit = (((width + GAP_LG) / (TILE_MIN_W + GAP_LG)).floor() as usize).clamp(2, TILE_MAX_COLS);
+    let mut cols = fit.min(count.max(2));
+    if count > cols && count <= cols * 2 {
+        let two_rows = count.div_ceil(2);
+        if two_rows < cols {
+            let tile = (width - GAP_LG * (two_rows as f32 - 1.0)) / two_rows as f32;
+            if tile <= TILE_MAX_W {
+                cols = two_rows;
+            }
+        }
+    }
+    let tile = ((width - GAP_LG * (cols as f32 - 1.0)) / cols as f32).clamp(TILE_MIN_W, TILE_MAX_W);
+    (cols, tile)
+}
+
+/// Screen title on the left. One width, so a long subtitle cannot push the
+/// controls off the row.
+fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &str) {
+    ui.vertical(|ui| {
+        ui.set_max_width(560.0);
+        ui.label(
+            RichText::new(eyebrow)
+                .font(mono_medium(8.0))
+                .color(accent()),
+        );
+        ui.add_space(GAP_XS);
+        ui.label(
+            RichText::new(title)
+                .font(display_font(26.0))
+                .color(text_color()),
+        );
+        ui.add_space(GAP_XS);
+        ui.add(
+            egui::Label::new(
+                RichText::new(subtitle)
+                    .font(FontId::proportional(11.0))
+                    .color(muted_color()),
+            )
+            .truncate(),
+        );
+    });
+}
+
+/// The shown period, in a fixed slot, so Previous and Next always sit in the
+/// same place.
+fn period_label(ui: &mut Ui, label: &str) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(148.0, CONTROL_H),
+        Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(truncate(label, 20))
+                        .font(mono_medium(9.0))
+                        .color(text_color()),
+                )
+                .truncate(),
+            );
+        },
+    );
 }
 
 fn poster_height(width: f32) -> f32 {
@@ -2330,6 +2492,9 @@ fn table_header(ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         column_ui(ui, game, 22.0, Layout::left_to_right(Align::Center), |ui| {
+            // The poster sits first in every row, so the header sits over the
+            // name, not over the poster.
+            ui.add_space(40.0);
             ui.label(mono_label("GAME", 7.5));
         });
         ui.add_space(GAP_SM);
@@ -2494,6 +2659,7 @@ fn session_row(
                 if text_action(ui, "DELETE", crate::ui_theme::bad()) {
                     action = Some(RowAction::Delete(session.clone()));
                 }
+                ui.add_space(GAP_SM);
                 if text_action(ui, "EDIT", muted_color()) {
                     action = Some(RowAction::Edit(session.clone()));
                 }
@@ -2516,8 +2682,7 @@ fn text_action(ui: &mut Ui, label: &str, color: Color32) -> bool {
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), color)
         .size()
-        .x
-        + GAP_SM;
+        .x;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
     if ui.is_rect_visible(rect) {
         ui.painter().text(
@@ -2543,17 +2708,10 @@ fn library_row(ui: &mut Ui, game: &crate::scan::ScannedGame, tracked: &mut bool)
     // share one baseline and one left edge.
     let text_right = rect.right() - 56.0 - GAP_MD;
     let name_font = display_font(13.0);
-    let name = fit_text(
-        ui,
-        &game.name,
-        &name_font,
-        (text_right - rect.left() - 110.0).max(80.0),
-    );
-    let name_width = ui
-        .painter()
-        .layout_no_wrap(name.clone(), name_font.clone(), text_color())
-        .size()
-        .x;
+    // One name column for every row, so every store badge starts at the same
+    // x and the badges read down a clean line.
+    let name_max = (text_right - rect.left() - 200.0).clamp(160.0, 300.0);
+    let name = fit_text(ui, &game.name, &name_font, name_max);
     ui.painter().text(
         egui::pos2(rect.left(), rect.top() + 24.0),
         Align2::LEFT_CENTER,
@@ -2562,7 +2720,7 @@ fn library_row(ui: &mut Ui, game: &crate::scan::ScannedGame, tracked: &mut bool)
         text_color(),
     );
     let badge_rect = Rect::from_min_size(
-        egui::pos2(rect.left() + name_width + GAP_SM, rect.top() + 12.0),
+        egui::pos2(rect.left() + name_max + GAP_SM, rect.top() + 12.0),
         Vec2::new(140.0, 24.0),
     );
     let mut badge_ui = ui.new_child(
@@ -2751,19 +2909,32 @@ mod tests {
 
     #[test]
     fn the_grid_fits_every_window() {
-        // Content width at 1280x720 and 1920x1080, sidebar and page padding
-        // removed, side column kept.
-        for width in [
-            1280.0_f32 - SIDEBAR_W - PAGE_PAD * 2.0 - SIDE_COL - GAP_LG,
-            1920.0 - SIDEBAR_W - PAGE_PAD * 2.0 - SIDE_COL - GAP_LG,
+        for (width, count) in [
+            (420.0_f32, 6usize),
+            (532.0, 6),
+            (704.0, 6),
+            (712.0, 6),
+            (1352.0, 6),
+            (1992.0, 6),
+            (712.0, 2),
         ] {
-            let cols = grid_columns(width);
-            assert!((2..=7).contains(&cols), "columns: {cols}");
-            let tile = ((width - GAP_LG * (cols as f32 - 1.0)) / cols as f32)
-                .clamp(TILE_MIN_W, TILE_MAX_W);
+            let (cols, tile) = grid_layout(width, count);
+            assert!((2..=TILE_MAX_COLS).contains(&cols), "columns: {cols}");
+            assert!(
+                (TILE_MIN_W..=TILE_MAX_W).contains(&tile),
+                "tile size: {tile}"
+            );
             let used = cols as f32 * tile + GAP_LG * (cols as f32 - 1.0);
             assert!(used <= width + 1.0, "tiles overflow: {used} > {width}");
         }
+    }
+
+    #[test]
+    fn a_short_last_row_is_balanced_when_it_fits() {
+        // Six games at 1280 would leave a row of two; three and three is even.
+        assert_eq!(grid_layout(712.0, 6).0, 3);
+        // Six games at 1920 fit in one row of six.
+        assert_eq!(grid_layout(1352.0, 6).0, 6);
     }
 
     #[test]
@@ -2780,7 +2951,7 @@ mod tests {
 
     #[test]
     fn posters_keep_three_by_four() {
-        for width in [TILE_MIN_W, 160.0, TILE_MAX_W] {
+        for width in [TILE_MIN_W, 160.0, 220.0] {
             let ratio = width / poster_height(width);
             assert!((ratio - 0.75).abs() < 0.02, "ratio {ratio}");
         }

@@ -332,7 +332,16 @@ fn folder_game(
 ) -> Option<Found> {
     let exe = find_main_exe(dir);
     let name = title_for(dir, exe.as_deref());
-    if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+    if name.is_empty() {
+        return None;
+    }
+    let publisher = exe
+        .as_deref()
+        .map(crate::gamedetect::file_publisher)
+        .unwrap_or_default();
+    if let Some(reason) = crate::nongames::reason_for_install(&name, &publisher, &display_path(dir))
+    {
+        crate::nongames::note_skipped(&name, reason);
         return None;
     }
     Some(Found {
@@ -716,7 +725,11 @@ fn installed_programs() -> Vec<Found> {
                 continue;
             };
             let name = name.trim().to_string();
-            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+            if name.is_empty() {
+                continue;
+            }
+            if crate::nongames::is_non_game_title(&name) {
+                crate::nongames::note_skipped(&name, "known non-game title");
                 continue;
             }
             let publisher = sub.get_value::<String, _>("Publisher").unwrap_or_default();
@@ -745,7 +758,8 @@ fn installed_programs() -> Vec<Found> {
                 continue;
             }
             let dir = PathBuf::from(&install);
-            if crate::nongames::is_non_game_install(&name, &publisher, &install) {
+            if let Some(reason) = crate::nongames::reason_for_install(&name, &publisher, &install) {
+                crate::nongames::note_skipped(&name, reason);
                 continue;
             }
             let lower = normalize_dir(&install);
@@ -925,7 +939,9 @@ fn plausible_folder(dir: &Path, seen: &mut HashSet<String>) -> Option<Found> {
         return None;
     }
     let publisher = crate::gamedetect::file_publisher(&exe);
-    if crate::nongames::publisher_is_non_game(&publisher) {
+    if let Some(reason) = crate::nongames::reason_for_install(&name, &publisher, &display_path(dir))
+    {
+        crate::nongames::note_skipped(&name, reason);
         return None;
     }
     let mut found = folder_game(
@@ -1024,6 +1040,13 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         }
         if !exe.is_empty() {
             exes.insert(exe);
+        }
+        // Last gate: every source passes the same strict rule before a list
+        // can show the entry.
+        if let Some(reason) = crate::nongames::reason_for_install(&game.name, "", &game.install_dir)
+        {
+            crate::nongames::note_skipped(&game.name, reason);
+            continue;
         }
         found.push(game);
     }

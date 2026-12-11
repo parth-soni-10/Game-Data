@@ -151,7 +151,14 @@ impl Shared {
     }
 
     pub fn tracked_games(&self) -> BTreeMap<String, String> {
-        self.snapshot().tracked
+        self.snapshot()
+            .tracked
+            .into_iter()
+            .filter(|(_, name)| {
+                !crate::nongames::is_non_game_title(name)
+                    && !crate::nongames::is_non_game_process(name)
+            })
+            .collect()
     }
 
     pub fn reload_local(&self) {
@@ -173,6 +180,7 @@ impl Shared {
             .collect::<HashSet<_>>();
         records
             .into_iter()
+            .filter(|record| !crate::nongames::is_non_game_title(&record.game))
             .filter(|record| !config.is_hidden_title(&record.game))
             .filter(|record| !disabled.contains(&session_store(record)))
             .collect()
@@ -181,7 +189,7 @@ impl Shared {
     /// Remove saved sessions for known non-games. Runs once, keeps everything
     /// it is not sure about, and writes a report next to the data.
     pub fn run_non_game_purge(&self) -> Option<PurgeReport> {
-        if self.config().non_game_purge_version >= 1 {
+        if self.config().non_game_purge_version >= 2 {
             return None;
         }
         let mut report = PurgeReport::default();
@@ -212,7 +220,7 @@ impl Shared {
         report.removed_titles.sort();
         report.kept.sort();
         let _ = std::fs::write(self.paths.root.join("non-games-removed.txt"), report.text());
-        self.update_config(|config| config.non_game_purge_version = 1);
+        self.update_config(|config| config.non_game_purge_version = 2);
         if report.removed > 0 {
             self.sync.request_push();
             log::info!(
@@ -959,6 +967,7 @@ fn finish_session(shared: &Shared, session: Session) {
     // A known non-game never reaches the ledger, whatever the detector thought.
     if crate::nongames::is_non_game_title(&session.game)
         || crate::nongames::is_non_game_process(&session.game)
+        || crate::nongames::reason_for_install(&session.game, "", "").is_some()
     {
         log::info!("not saving non-game session: {}", session.game);
         return;

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.2
+
+- The top banner fits at every window size. The four totals no longer add
+  hidden spacing that pushed the card past the right margin, and the home
+  controls move to their own row when the title and the controls do not fit
+  side by side. No control is clipped or covered.
+- The home grid uses the full page width: more poster columns on a wide
+  screen, a balanced last row when two even rows fit, and a side column that
+  ends on the same right edge as the totals card. The page keeps its right
+  margin, so no card is cut at the window edge.
+- Settings cards are paired in rows, so both cards in a row start on the same
+  line. The Titles card lists the programs the rule left out, with the reason
+  for each one.
+- The session table aligns GAME over the game names, PLAYED over the hours and
+  ACTIONS over the buttons. Library store badges share one column. The Data
+  card's Open folder button now opens the folder.
+- Only games can appear in any list. The non-game rule checks the name, the
+  app type (media player, antivirus, driver tool), the publisher and the
+  install folder before a program can enter the library, the session ledger,
+  the home screen or a picker. A known non-game cannot pass by moving to a
+  game folder. The Add-game picker lists game-like programs only, and the
+  Titles card shows every refused program with its reason.
+
 ## 2.5.1
 
 - Keyboard reach for the hand-painted controls: left-bar items, switches,
