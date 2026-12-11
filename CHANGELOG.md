@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.8
+
+- The Add-game picker and the Library scan now need a positive game signal.
+  A program is offered only when it is in a known game library or store, or
+  when its name and publisher look like a game.
+- Tools are refused by name and by folder: FFmpeg, GitHub Desktop, MySQL,
+  PostgreSQL, qBittorrent, download clients, VPNs, editors, package managers,
+  SDKs and similar. The known names, publishers and folders are in one list
+  in `nongames.rs`.
+- CS2, Euro Truck Simulator 2 and the ten library games stay offered. The
+  refused programs keep a short reason in the Left out card.
+
 ## 2.5.7
 
 - Checked with the real 11-game library at 1280x720 and 1100x720. Home keeps

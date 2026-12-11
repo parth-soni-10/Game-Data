@@ -348,7 +348,13 @@ fn assemble(
     let mut hidden = 0usize;
     let mut entries = Vec::new();
     for candidate in best.into_values() {
-        if let Some(reason) = refusal(&candidate.name, &candidate.publisher, &candidate.path) {
+        let trusted = candidate.priority == 1;
+        if let Some(reason) = refusal(
+            &candidate.name,
+            &candidate.publisher,
+            &candidate.path,
+            trusted,
+        ) {
             // The Titles card lists every program the rule refuses.
             nongames::note_skipped(&candidate.name, reason);
             hidden += 1;
@@ -368,17 +374,30 @@ fn assemble(
     PickerList { entries, hidden }
 }
 
-/// The shared game rule for a picker row. The display name decides first; the
+/// The shared game rule for a picker row. The four negative checks run first;
+/// then the positive game signal. The display name decides first; the
 /// executable name is a second chance, so a mislabelled VLC entry stays out.
-fn refusal(name: &str, publisher: &str, path: &str) -> Option<&'static str> {
+fn refusal(name: &str, publisher: &str, path: &str, trusted: bool) -> Option<&'static str> {
     if let Some(reason) = nongames::reason_for_install(name, publisher, path) {
         return Some(reason);
     }
-    let exe = Path::new(path).file_name()?.to_string_lossy();
-    if exe.eq_ignore_ascii_case(name) {
+    if nongames::looks_like_game(name, publisher, path, trusted) {
         return None;
     }
-    nongames::reason_for_install(&exe, publisher, path)
+    let exe = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy());
+    if let Some(exe) = exe {
+        if !exe.eq_ignore_ascii_case(name) {
+            if let Some(reason) = nongames::reason_for_install(&exe, publisher, path) {
+                return Some(reason);
+            }
+            if nongames::looks_like_game(&exe, publisher, path, trusted) {
+                return None;
+            }
+        }
+    }
+    Some("not a game")
 }
 
 /// Runtime, redistributable, update, SDK and driver packages are not games.
@@ -482,6 +501,165 @@ mod tests {
             priority: 2,
             ..candidate(name, path)
         }
+    }
+
+    fn installed_by(name: &str, publisher: &str, path: &str) -> Candidate {
+        Candidate {
+            name: name.into(),
+            path: path.into(),
+            publisher: publisher.into(),
+            priority: 2,
+        }
+    }
+
+    #[test]
+    fn the_real_tools_are_not_offered() {
+        let tools = vec![
+            installed_by(
+                "cargo.exe",
+                "Rust Foundation",
+                r"C:\Users\Parth\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe",
+            ),
+            installed_by(
+                "DeepAI Code 0.3.58",
+                "DeepAI",
+                r"C:\Users\Parth\AppData\Local\Programs\deepai-code-desktop\DeepAI Code.exe",
+            ),
+            installed_by(
+                "FFmpeg",
+                "Gyan",
+                r"C:\Users\Parth\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin\ffmpeg.exe",
+            ),
+            installed_by(
+                "Free Download Manager",
+                "Softdeluxe",
+                r"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe",
+            ),
+            installed_by(
+                "GitHub Desktop",
+                "GitHub, Inc.",
+                r"C:\Users\Parth\AppData\Local\GitHubDesktop\app-3.7.1\GitHubDesktop.exe",
+            ),
+            installed_by(
+                "MessagingPlugin.exe",
+                "Lenovo",
+                r"C:\ProgramData\Lenovo\Udc\Hosts\x64\MessagingPlugin.exe",
+            ),
+            installed_by("MSYS2", "MSYS2", r"C:\msys64\ucrt64\bin\gdb-multiarch.exe"),
+            installed_by(
+                "MySQL Server 9.6",
+                "Oracle Corporation",
+                r"C:\Program Files\MySQL\MySQL Server 9.6\bin\mysql.exe",
+            ),
+            installed_by(
+                "nahimicNotifSys.exe",
+                "Nahimic",
+                r"C:\Users\Parth\AppData\Local\NhNotifSys\nahimic\nahimicNotifSys.exe",
+            ),
+            installed_by(
+                "netsimd.exe",
+                "Google LLC",
+                r"C:\android-sdk\emulator\netsimd.exe",
+            ),
+            installed_by(
+                "OpenCode 2.5.1",
+                "OpenCode",
+                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop\OpenCode.exe",
+            ),
+            installed_by(
+                "PostgreSQL 18",
+                "PostgreSQL Global Development Group",
+                r"C:\Program Files\PostgreSQL\18\pgAdmin 4\runtime\pgAdmin4.exe",
+            ),
+            installed_by(
+                "qBittorrent",
+                "The qBittorrent project",
+                r"C:\Program Files\qBittorrent\qbittorrent.exe",
+            ),
+            installed_by(
+                "rustup.exe",
+                "Rust Foundation",
+                r"C:\Users\Parth\.cargo\bin\rustup.exe",
+            ),
+            installed_by(
+                "tail.exe",
+                "Freebuff",
+                r"C:\Users\Parth\AppData\Local\Programs\@codebufffreebuff-desktop\resources\git\usr\bin\tail.exe",
+            ),
+            installed_by(
+                "UrbanVPN",
+                "Urban VPN",
+                r"C:\Program Files\UrbanVPN\bin\urban-vpn-app.exe",
+            ),
+            installed_by(
+                "Wireless Battery",
+                "Lenovo",
+                r"C:\Users\Parth\AppData\Local\Programs\Wireless Battery\WirelessBattery.exe",
+            ),
+            installed_by(
+                "workerd.exe",
+                "Cloudflare",
+                r"C:\Users\Parth\AppData\Roaming\npm\node_modules\wrangler\node_modules\@cloudflare\workerd-windows-64\bin\workerd.exe",
+            ),
+        ];
+        let list = assemble(Vec::new(), tools, Vec::new());
+        assert!(list.entries.is_empty(), "{:?}", list.entries);
+        assert_eq!(list.hidden, 18);
+    }
+
+    #[test]
+    fn the_real_games_are_still_offered() {
+        let list = assemble(
+            Vec::new(),
+            vec![
+                installed_by(
+                    "Counter-Strike 2",
+                    "Valve Corporation",
+                    r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe",
+                ),
+                installed_by(
+                    "Euro Truck Simulator 2",
+                    "SCS Software",
+                    r"C:\My_data\Games\Euro Truck Simulator 2 Latest\bin\win_x64\eurotrucks2.exe",
+                ),
+            ],
+            Vec::new(),
+        );
+        let names = list
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["Counter-Strike 2", "Euro Truck Simulator 2"]);
+        assert_eq!(list.hidden, 0);
+    }
+
+    #[test]
+    fn the_games_in_the_library_are_still_offered() {
+        let games = [
+            ("Elden Ring", "FromSoftware"),
+            ("Cyberpunk 2077", "CD Projekt Red"),
+            ("Hades II", "Supergiant Games"),
+            ("Terraria", "Re-Logic"),
+            ("Red Dead Redemption 2", "Rockstar Games"),
+            ("Hollow Knight", "Team Cherry"),
+            ("Baldur's Gate 3", "Larian Studios"),
+            ("Stardew Valley", "ConcernedApe"),
+            ("DOOM Eternal", "Bethesda Softworks"),
+            ("Factorio", "Wube Software"),
+        ];
+        let candidates = games
+            .iter()
+            .map(|(name, publisher)| {
+                installed_by(
+                    name,
+                    publisher,
+                    &format!(r"D:\SteamLibrary\steamapps\common\{name}\{name}.exe"),
+                )
+            })
+            .collect();
+        let list = assemble(Vec::new(), candidates, Vec::new());
+        assert_eq!(list.entries.len(), 10, "{:?}", list.entries);
     }
 
     #[test]

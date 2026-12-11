@@ -344,6 +344,13 @@ fn folder_game(
         crate::nongames::note_skipped(&name, reason);
         return None;
     }
+    // A folder the user added is a known game folder. A disk folder must be
+    // in a game library or have a game name and publisher.
+    let trusted = source == "Folder";
+    if !crate::nongames::looks_like_game(&name, &publisher, &display_path(dir), trusted) {
+        crate::nongames::note_skipped(&name, "not a game");
+        return None;
+    }
     Some(Found {
         rank,
         game: ScannedGame {
@@ -1042,10 +1049,24 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
             exes.insert(exe);
         }
         // Last gate: every source passes the same strict rule before a list
-        // can show the entry.
-        if let Some(reason) = crate::nongames::reason_for_install(&game.name, "", &game.install_dir)
+        // can show the entry. A store source or a configured folder is a
+        // trusted game signal; the other sources need a game name and
+        // publisher.
+        let trusted =
+            matches!(game.kind, ScanKind::Steam | ScanKind::Store) || game.source == "Folder";
+        let publisher = if game.exe_path.trim().is_empty() {
+            String::new()
+        } else {
+            crate::gamedetect::file_publisher(Path::new(&game.exe_path))
+        };
+        if let Some(reason) =
+            crate::nongames::reason_for_install(&game.name, &publisher, &game.install_dir)
         {
             crate::nongames::note_skipped(&game.name, reason);
+            continue;
+        }
+        if !crate::nongames::looks_like_game(&game.name, &publisher, &game.install_dir, trusted) {
+            crate::nongames::note_skipped(&game.name, "not a game");
             continue;
         }
         found.push(game);

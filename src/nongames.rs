@@ -277,6 +277,35 @@ pub const KNOWN: &[&str] = &[
     "browse",
     "hxtsr",
     "coretelemetryplugin",
+    // Tools, servers and package managers
+    "cargo",
+    "rustup",
+    "tail",
+    "workerd",
+    "ffmpeg",
+    "ffplay",
+    "ffprobe",
+    "githubdesktop",
+    "mysql",
+    "mysqld",
+    "mysqlworkbench",
+    "pgadmin4",
+    "postgres",
+    "postgresql",
+    "qbittorrent",
+    "fdm",
+    "urbanvpn",
+    "urban-vpn-app",
+    "wirelessbattery",
+    "msys2",
+    "gdb-multiarch",
+    "deepai code",
+    "opencode",
+    "nahimicnotifsys",
+    "nahimic",
+    "messagingplugin",
+    "netsimd",
+    "steamvr",
     // Windows shell and system
     "explorer",
     "taskmgr",
@@ -452,6 +481,53 @@ pub const PUBLISHERS: &[&str] = &[
     "hp inc.",
     "dell technologies",
     "lenovo",
+    "github",
+    "oracle",
+    "postgresql",
+    "qbittorrent",
+    "softdeluxe",
+    "urban vpn",
+    "urbanvpn",
+    "gyan",
+    "deepai",
+    "opencode",
+    "msys2",
+    "cloudflare",
+    "nahimic",
+    "freebuff",
+    "rust foundation",
+];
+
+/// Publishers whose software is a game. A game-style name by one of these
+/// publishers can clear the soft publisher check even outside a store folder.
+const GAME_PUBLISHERS: &[&str] = &[
+    "2k games",
+    "activision",
+    "annapurna interactive",
+    "bandai namco",
+    "bethesda",
+    "blizzard",
+    "capcom",
+    "cd projekt",
+    "concernedape",
+    "devolver",
+    "electronic arts",
+    "fromsoftware",
+    "hello games",
+    "larian",
+    "mojang",
+    "paradox interactive",
+    "playdead",
+    "re-logic",
+    "rockstar",
+    "scs software",
+    "sega",
+    "square enix",
+    "supergiant",
+    "team cherry",
+    "ubisoft",
+    "valve",
+    "wube software",
 ];
 
 /// Loaded DLL names that show a Chromium/Electron shell, not a game.
@@ -579,6 +655,21 @@ pub const TITLES: &[&str] = &[
     "norton 360",
     "norton antivirus",
     "norton security",
+    "ffmpeg",
+    "github desktop",
+    "mysql server",
+    "mysql installer",
+    "mysql workbench",
+    "postgresql",
+    "pgadmin 4",
+    "qbittorrent",
+    "free download manager",
+    "urbanvpn",
+    "wireless battery",
+    "msys2",
+    "deepai code",
+    "opencode",
+    "steamvr",
     "kaspersky security cloud",
     "kaspersky total security",
     "bitdefender total security",
@@ -628,6 +719,63 @@ pub const NON_GAME_NAME_PARTS: &[&str] = &[
     "uninstaller",
     "rgb controller",
     "rgb software",
+    "download manager",
+    "download client",
+    "torrent client",
+    "vpn client",
+    "remote desktop",
+    "database server",
+    "sql server",
+    "package manager",
+    "code editor",
+    "video converter",
+    "media encoder",
+    "screen recorder",
+    "backup software",
+];
+
+/// Tool, SDK and package-manager folders. These are hard stops: a tool in one
+/// of these folders is not a game, even if the folder sits under a game disk.
+const TOOL_DIRS: &[&str] = &[
+    "\\.cargo\\",
+    "\\.rustup\\",
+    "\\msys64\\",
+    "\\android-sdk\\",
+    "\\node_modules\\",
+    "\\wrangler\\",
+    "\\program files\\mysql\\",
+    "\\program files (x86)\\mysql\\",
+    "\\program files\\postgresql\\",
+    "\\program files\\qbittorrent\\",
+    "\\program files\\urbanvpn\\",
+    "\\program files\\softdeluxe\\",
+    "\\program files\\git\\",
+    "\\program files\\notepad++\\",
+    "\\program files\\microsoft vs code\\",
+    "\\program files\\python\\",
+    "\\program files\\nodejs\\",
+    "\\program files\\docker\\",
+    "\\program files\\unity\\",
+    "\\program files\\android\\",
+    "\\program files\\jetbrains\\",
+    "\\program files\\teamviewer\\",
+    "\\program files\\anydesk\\",
+    "\\program files\\rustdesk\\",
+    "\\program files\\nordvpn\\",
+    "\\program files\\expressvpn\\",
+    "\\program files\\surfshark\\",
+    "\\program files\\acronis\\",
+    "\\program files\\macrium\\",
+    "\\program files\\backblaze\\",
+    "\\appdata\\local\\githubdesktop\\",
+    "\\appdata\\local\\programs\\deepai",
+    "\\appdata\\local\\programs\\@opencode",
+    "\\appdata\\local\\programs\\wireless battery\\",
+    "\\appdata\\local\\nhnotifsys\\",
+    "\\programdata\\lenovo\\udc\\",
+    "\\appdata\\local\\programs\\@codebufffreebuff-desktop\\resources\\git\\",
+    "\\program files\\ffmpeg\\",
+    "\\gyan.ffmpeg",
 ];
 
 /// Install folders of companies that ship tools, not games. They only count
@@ -722,6 +870,25 @@ pub fn is_generic_process(name: &str) -> bool {
 pub fn publisher_is_non_game(publisher: &str) -> bool {
     let publisher = publisher.trim().to_lowercase();
     !publisher.is_empty() && PUBLISHERS.iter().any(|item| publisher.contains(item))
+}
+
+/// A publisher name that says games, not tools. Used by the positive check
+/// and to let a game-style name clear the soft publisher signal.
+fn publisher_looks_like_game(publisher: &str) -> bool {
+    let publisher = publisher.trim().to_lowercase();
+    if publisher.is_empty() {
+        return false;
+    }
+    GAME_PUBLISHERS.iter().any(|item| publisher.contains(item))
+        || [
+            " games",
+            " interactive",
+            " entertainment",
+            " studios",
+            " studio",
+        ]
+        .iter()
+        .any(|word| publisher.contains(word))
 }
 
 pub fn module_is_non_game(module: &str) -> bool {
@@ -850,6 +1017,18 @@ pub fn reason_for_path(path: &str) -> Option<&'static str> {
     system_path_reason(path).or_else(|| utility_path_reason(path))
 }
 
+/// A tool, SDK or package-manager folder. This is a hard stop.
+fn tool_path_reason(path: &str) -> Option<&'static str> {
+    let lower = path.replace('/', "\\").to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if TOOL_DIRS.iter().any(|dir| lower.contains(dir)) {
+        return Some("tool folder");
+    }
+    None
+}
+
 /// A title, not a helper. This is the evidence that can override a soft
 /// publisher or tool-folder signal.
 fn game_style_name(name: &str) -> bool {
@@ -880,6 +1059,15 @@ fn game_style_name(name: &str) -> bool {
         "server",
         "sdk",
         "crash",
+        "tool",
+        "manager",
+        "editor",
+        "client",
+        "downloader",
+        "converter",
+        "backup",
+        "vpn",
+        "plugin",
     ];
     if SOFTWARE.iter().any(|word| normalized.contains(word)) {
         return false;
@@ -923,6 +1111,9 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
     if let Some(reason) = system_path_reason(install_dir) {
         return Some(reason);
     }
+    if let Some(reason) = tool_path_reason(install_dir) {
+        return Some(reason);
+    }
     let lower = install_dir.replace('/', "\\").to_lowercase();
     let in_library = is_game_library_path(&lower);
     let game_name = game_style_name(name);
@@ -942,6 +1133,39 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
         return Some("utility publisher");
     }
     None
+}
+
+/// The positive picker/scan gate. A program is offered only with one of three
+/// game signals:
+///
+/// - it is in a known game library or comes from a known game store (`trusted`);
+/// - its folder is a known game library or store folder;
+/// - its name is a title and its publisher looks like a game publisher.
+///
+/// The four negative checks run before this gate. The hard name and tool-folder
+/// checks are repeated here, so a tool cannot win with a library path.
+pub fn looks_like_game(name: &str, publisher: &str, install_dir: &str, trusted: bool) -> bool {
+    if name_looks_non_game(name)
+        || is_non_game_title(name)
+        || is_non_game_process(name)
+        || tool_path_reason(install_dir).is_some()
+    {
+        return false;
+    }
+    let lower = install_dir.replace('/', "\\").to_lowercase();
+    if trusted || is_game_library_path(&lower) {
+        return true;
+    }
+    if !game_style_name(name) {
+        return false;
+    }
+    let publisher = publisher.trim();
+    if publisher.is_empty() {
+        // The scan can read a folder before it has a publisher. A title with
+        // no tool signal is kept; the hard lists above still refuse tools.
+        return true;
+    }
+    publisher_looks_like_game(publisher)
 }
 
 /// Drop a trailing version, bitness marker or architecture tag, so
@@ -1045,9 +1269,193 @@ mod tests {
             TITLES,
             NON_GAME_NAME_PARTS,
             NON_GAME_DIRS,
+            GAME_PUBLISHERS,
+            TOOL_DIRS,
         ] {
             assert!(unique(list), "a list holds a duplicate entry");
         }
+    }
+
+    #[test]
+    fn installed_tools_do_not_look_like_games() {
+        // Names and folders copied from the real picker on this PC.
+        for (name, publisher, path) in [
+            (
+                "cargo.exe",
+                "Rust Foundation",
+                r"C:\Users\Parth\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin",
+            ),
+            (
+                "DeepAI Code 0.3.58",
+                "DeepAI",
+                r"C:\Users\Parth\AppData\Local\Programs\deepai-code-desktop",
+            ),
+            (
+                "FFmpeg",
+                "Gyan",
+                r"C:\Users\Parth\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin",
+            ),
+            (
+                "Free Download Manager",
+                "Softdeluxe",
+                r"C:\Program Files\Softdeluxe\Free Download Manager",
+            ),
+            (
+                "GitHub Desktop",
+                "GitHub, Inc.",
+                r"C:\Users\Parth\AppData\Local\GitHubDesktop\app-3.7.1",
+            ),
+            (
+                "MessagingPlugin.exe",
+                "Lenovo",
+                r"C:\ProgramData\Lenovo\Udc\Hosts\x64",
+            ),
+            ("MSYS2", "MSYS2", r"C:\msys64\ucrt64\bin"),
+            (
+                "MySQL Server 9.6",
+                "Oracle Corporation",
+                r"C:\Program Files\MySQL\MySQL Server 9.6\bin",
+            ),
+            (
+                "nahimicNotifSys.exe",
+                "Nahimic",
+                r"C:\Users\Parth\AppData\Local\NhNotifSys\nahimic",
+            ),
+            ("netsimd.exe", "Google LLC", r"C:\android-sdk\emulator"),
+            (
+                "OpenCode 2.5.1",
+                "OpenCode",
+                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop",
+            ),
+            (
+                "PostgreSQL 18",
+                "PostgreSQL Global Development Group",
+                r"C:\Program Files\PostgreSQL\18\pgAdmin 4\runtime",
+            ),
+            (
+                "qBittorrent",
+                "The qBittorrent project",
+                r"C:\Program Files\qBittorrent",
+            ),
+            (
+                "rustup.exe",
+                "Rust Foundation",
+                r"C:\Users\Parth\.cargo\bin",
+            ),
+            (
+                "tail.exe",
+                "Freebuff",
+                r"C:\Users\Parth\AppData\Local\Programs\@codebufffreebuff-desktop\resources\git\usr\bin",
+            ),
+            ("UrbanVPN", "Urban VPN", r"C:\Program Files\UrbanVPN\bin"),
+            (
+                "Wireless Battery",
+                "Lenovo",
+                r"C:\Users\Parth\AppData\Local\Programs\Wireless Battery",
+            ),
+            (
+                "workerd.exe",
+                "Cloudflare",
+                r"C:\Users\Parth\AppData\Roaming\npm\node_modules\wrangler\node_modules\@cloudflare\workerd-windows-64\bin",
+            ),
+        ] {
+            assert!(
+                reason_for_install(name, publisher, path).is_some(),
+                "{name} must be refused before the positive gate"
+            );
+            assert!(
+                !looks_like_game(name, publisher, path, false),
+                "{name} must not look like a game"
+            );
+        }
+    }
+
+    #[test]
+    fn installed_games_still_look_like_games() {
+        // The two games the real scan finds, and the ten games in the library.
+        for (name, publisher, path) in [
+            (
+                "Counter-Strike 2",
+                "Valve Corporation",
+                r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64",
+            ),
+            (
+                "Euro Truck Simulator 2",
+                "SCS Software",
+                r"C:\Program Files\Euro Truck Simulator 2",
+            ),
+            (
+                "Elden Ring",
+                "FromSoftware",
+                r"C:\Program Files\ELDEN RING\Game",
+            ),
+            (
+                "Cyberpunk 2077",
+                "CD Projekt Red",
+                r"C:\Program Files\Cyberpunk 2077",
+            ),
+            ("Hades II", "Supergiant Games", r"C:\Program Files\Hades II"),
+            ("Terraria", "Re-Logic", r"C:\Program Files\Terraria"),
+            (
+                "Red Dead Redemption 2",
+                "Rockstar Games",
+                r"C:\Program Files\Red Dead Redemption 2",
+            ),
+            (
+                "Hollow Knight",
+                "Team Cherry",
+                r"C:\Program Files\Hollow Knight",
+            ),
+            (
+                "Baldur's Gate 3",
+                "Larian Studios",
+                r"C:\Program Files\Baldurs Gate 3",
+            ),
+            (
+                "Stardew Valley",
+                "ConcernedApe",
+                r"C:\Program Files\Stardew Valley",
+            ),
+            (
+                "DOOM Eternal",
+                "Bethesda Softworks",
+                r"C:\Program Files\DOOM Eternal",
+            ),
+            ("Factorio", "Wube Software", r"C:\Program Files\Factorio"),
+        ] {
+            assert_eq!(
+                reason_for_install(name, publisher, path),
+                None,
+                "{name} must pass the four checks"
+            );
+            assert!(
+                looks_like_game(name, publisher, path, false),
+                "{name} must pass the positive gate"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hard_tool_does_not_win_with_a_game_library_path() {
+        assert!(!looks_like_game(
+            "VLC media player",
+            "VideoLAN",
+            r"D:\Games\VLC",
+            true
+        ));
+        assert!(!looks_like_game(
+            "qBittorrent",
+            "qBittorrent",
+            r"D:\SteamLibrary\steamapps\common\qBittorrent",
+            true
+        ));
+        // A game-looking publisher does not make a tool name a game.
+        assert!(!looks_like_game(
+            "Some Tool",
+            "Some Studio",
+            r"C:\Program Files\Some Tool",
+            false
+        ));
     }
 
     #[test]
