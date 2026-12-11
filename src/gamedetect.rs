@@ -9,333 +9,12 @@ use sha1::{Digest, Sha1};
 use crate::procs::{ProcEntry, Snapshot};
 
 // ---------------------------------------------------------------- exclusions
-const NON_GAME_NAMES: &[&str] = &[
-    "chrome",
-    "msedge",
-    "firefox",
-    "brave",
-    "opera",
-    "opera_gx",
-    "vivaldi",
-    "iexplore",
-    "chromium",
-    "thorium",
-    "waterfox",
-    "librewolf",
-    "floorp",
-    "discord",
-    "discordcanary",
-    "discordptb",
-    "slack",
-    "teams",
-    "ms-teams",
-    "zoom",
-    "skype",
-    "telegram",
-    "whatsapp",
-    "signal",
-    "element",
-    "messenger",
-    "guilded",
-    "mumble",
-    "ts3client_win64",
-    "ts3client_win32",
-    "spotify",
-    "vlc",
-    "mpv",
-    "potplayermini64",
-    "potplayermini",
-    "wmplayer",
-    "itunes",
-    "musicbee",
-    "foobar2000",
-    "plex",
-    "plexmediaplayer",
-    "obs64",
-    "obs32",
-    "obs-browser-page",
-    "streamlabs obs",
-    "handbrake",
-    "resolve",
-    "photoshop",
-    "illustrator",
-    "aftereffects",
-    "audition",
-    "lightroom",
-    "code",
-    "cursor",
-    "windsurf",
-    "sublime_text",
-    "notepad++",
-    "idea64",
-    "pycharm64",
-    "webstorm64",
-    "rider64",
-    "clion64",
-    "studio64",
-    "devenv",
-    "eclipse",
-    "androidstudio64",
-    "postman",
-    "insomnia",
-    "winword",
-    "powerpoint",
-    "outlook",
-    "onenote",
-    "msaccess",
-    "mspub",
-    "visio",
-    "acrobat",
-    "acrord32",
-    "foxitreader",
-    "notepad",
-    "wordpad",
-    "explorer",
-    "taskmgr",
-    "regedit",
-    "mmc",
-    "systemsettings",
-    "steam",
-    "steamwebhelper",
-    "steamservice",
-    "steamerrorreporter",
-    "epicgameslauncher",
-    "epicwebhelper",
-    "riotclientservices",
-    "riotclientux",
-    "riotclientcrashhandler",
-    "battle.net",
-    "battle.net helper",
-    "agent",
-    "origin",
-    "eaapp",
-    "eadesktop",
-    "ubisoftconnect",
-    "upc",
-    "uplay",
-    "galaxyclient",
-    "galaxyclienthelper",
-    "goggalaxy",
-    "itch",
-    "rockstarlauncher",
-    "socialclub",
-    "playnite",
-    "amazon games",
-    "bethesdanetlauncher",
-    "rundll32",
-    "dllhost",
-    "sihost",
-    "conhost",
-    "gamebar",
-    "gamebarftserver",
-    "nvidia share",
-    "nvcontainer",
-    "amdow",
-    "radeonsoftware",
-    "rtkngui64",
-    "igfxem",
-    "ctfmon",
-    "lockapp",
-    "logonui",
-    "dwm",
-    "securityhealthsystray",
-    "wallpaper32",
-    "wallpaper64",
-    "rainmeter",
-    "lightshot",
-    "sharex",
-    "everything",
-    "7zfm",
-    "winrar",
-    "searchhost",
-    "gamingservices",
-    "gamingservicesnet",
-    "crossdeviceservice",
-    "widgetservice",
-    "microsoftstartfeedprovider",
-    "snippingtool",
-    "quickassist",
-    "todo",
-    "rtkuwp",
-    "nahimic3",
-    "nahimicservice",
-    "applicationframehost",
-    "nvidia app",
-    "nvsphelper64",
-    "geforce experience",
-    "nvidia broadcast",
-    "amdrsserv",
-    "rtss",
-    "rivatuner",
-    "msiafterburner",
-    "msi afterburner",
-    "asusframework",
-    "armourycrate",
-    "lightingservice",
-    "logioptionsplus",
-    "lghub",
-    "logitechg",
-    "synapse",
-    "razer synapse",
-    "icue",
-    "corsair",
-    "signalrgb",
-    "wallpaper engine",
-    "voicemod",
-    "elgato",
-    "wave link",
-    "overwolf",
-    "medal",
-    "outplayed",
-    "obs",
-    "streamlabs",
-    "elgato studio",
-    "calculator",
-    "calculatorapp",
-    "photos",
-    "photosapp",
-    "microsoft.photos",
-    "video.ui",
-    "movies",
-    "netflix",
-    "hulu",
-    "disney",
-    "primevideo",
-    "todos",
-    "screensketch",
-    "yourphone",
-    "phoneexperiencehost",
-    "msteams",
-    "winstore",
-    "xboxapp",
-    "xboxpcapp",
-    "gamingapp",
-    "gamepass",
-    "mail",
-    "calendar",
-    "people",
-    "camera",
-    "soundrecorder",
-    "mediaplayer",
-    "stickynotes",
-    "paint",
-    "clock",
-    "alarms",
-    "maps",
-    "weather",
-    "news",
-    "feedbackhub",
-    "gethelp",
-    "officehub",
-    "microsoftstore",
-    "microsoftstart",
-    "unity",
-    "unityhub",
-    "unrealeditor",
-    "ue4editor",
-    "ue5editor",
-    "godot",
-    "gamemaker",
-    "gms2",
-    "rpgmaker",
-    "blender",
-    "krita",
-    "aseprite",
-    "vortex",
-    "modorganizer",
-    "mo2",
-    "easyanticheat",
-    "easyanticheat_eos",
-    "easyanticheat_setup",
-    "beservice",
-    "battleye",
-    "vgc",
-    "vgk",
-    "vgtray",
-    "riotvanguard",
-    "anticheatexpert",
-    "crashpad_handler",
-    "crashreporter",
-    "werfault",
-    "dxsetup",
-    "vcredist_x64",
-    "vcredist_x86",
-    "msiexec",
-    "unins000",
-    "uninstall",
-    "setup",
-    "installer",
-    "update",
-    "updater",
-    "patcher",
-    "launcher_installer",
-    "python",
-    "pythonw",
-    "py",
-    "gamehours",
-    "freebuff",
-];
 
-/// Names that are only non-games when they come from a system/Windows app path.
-/// A real game can legitimately be called "Settings", "Store", "Arc", etc.
-const GENERIC_NON_GAME_NAMES: &[&str] =
-    &["arc", "zen", "store", "word", "excel", "xbox", "settings"];
-
-const NON_GAME_SUBSTRINGS: &[&str] = &[
-    "freebuff",
-    "crashhandler",
-    "crashreport",
-    "crashpad",
-    "bugreport",
-    "unins",
-    "installer",
-    "updater",
-    "patcher",
-    "redist",
-    "dxsetup",
-    "vcredist",
-    "dotnet",
-    "webview",
-    "gamebar",
-    "overlay",
-    "cef",
-    "easyanticheat",
-    "battleye",
-    "vgc",
-    "vgk",
-    "headless",
-    "service",
-];
-
-const NON_GAME_COMPANIES: &[&str] = &[
-    "google llc",
-    "google inc.",
-    "mozilla corporation",
-    "adobe inc.",
-    "adobe systems",
-    "slack technologies",
-    "discord inc.",
-    "zoom video communications, inc.",
-    "microsoft corporation",
-    "apple inc.",
-    "valence media",
-    "netflix, inc.",
-    "spotify ab",
-    "obs project",
-    "valve corporation",
-    "nvidia corporation",
-    "advanced micro devices, inc.",
-    "razer inc.",
-    "logitech",
-    "corsair memory, inc.",
-    "realtek semiconductor corp.",
-    "micro-star international",
-    "asustek computer inc.",
-    "signalrgb",
-    "overwolf ltd.",
-    "elgato",
-    "logitech europe s.a.",
-];
+// The one list of known non-games lives in `nongames`. These aliases keep the
+// detector readable; nothing else may hold a second copy.
+const NON_GAME_COMPANIES: &[&str] = crate::nongames::PUBLISHERS;
+#[cfg(test)]
+const NON_GAME_NAMES: &[&str] = crate::nongames::KNOWN;
 
 const GAME_PATH_HINTS: &[&str] = &[
     "\\steamapps\\common\\",
@@ -405,17 +84,6 @@ const GAME_WINDOW_CLASSES: &[&str] = &[
     "bwengine",
 ];
 
-const NON_GAME_WINDOW_CLASSES: &[&str] = &[
-    "chrome_widgetwin_1",
-    "mozillawindowclass",
-    "notepad",
-    "cabinetwclass",
-    "cascadia_hosting_window_class",
-    "mintty",
-    "applicationframehost",
-    "winuidesktopwin32windowclass",
-];
-
 const THREE_D_MODULES: &[&str] = &[
     "d3d9.dll",
     "d3d10.dll",
@@ -459,15 +127,6 @@ const ANTICHEAT_MODULES: &[&str] = &[
     "nprotect",
     "anticheat",
 ];
-const NON_GAME_MODULES: &[&str] = &[
-    "libcef.dll",
-    "chrome_elf.dll",
-    "electron",
-    "node.dll",
-    "qt5core",
-    "qt6core",
-];
-
 const SYSTEM_PATH_PREFIXES: &[&str] = &[
     "c:\\windows\\",
     "c:\\programdata\\microsoft\\windows defender\\",
@@ -716,6 +375,7 @@ impl AutoDetector {
             .map(|w| {
                 !w.title.trim().is_empty()
                     || GAME_WINDOW_CLASSES.contains(&w.class_name.to_lowercase().as_str())
+                    || crate::nongames::window_class_is_non_game(&w.class_name)
             })
             .unwrap_or(false);
         let game_class = window
@@ -747,11 +407,10 @@ impl AutoDetector {
         } else {
             HashSet::new()
         };
-        if modules.iter().any(|module| {
-            NON_GAME_MODULES
-                .iter()
-                .any(|marker| module.contains(marker))
-        }) && !(path_hint || crack_hint)
+        if modules
+            .iter()
+            .any(|module| crate::nongames::module_is_non_game(module))
+            && !(path_hint || crack_hint)
         {
             return;
         }
@@ -785,7 +444,7 @@ impl AutoDetector {
                 score += 3;
                 reasons.push("game window".to_string());
             }
-            if NON_GAME_WINDOW_CLASSES.contains(&class.as_str())
+            if crate::nongames::window_class_is_non_game(&class)
                 && !(path_hint || crack_hint || fullscreen)
             {
                 return;
@@ -883,9 +542,7 @@ impl AutoDetector {
         };
         let strong_pass = score >= threshold || (score >= 6 && strong);
         let bad_class = window
-            .map(|window| {
-                NON_GAME_WINDOW_CLASSES.contains(&window.class_name.to_lowercase().as_str())
-            })
+            .map(|window| crate::nongames::window_class_is_non_game(&window.class_name))
             .unwrap_or(false);
         let age_seconds = chrono::Utc::now()
             .timestamp()
@@ -1095,11 +752,7 @@ fn short_hash(text: &str) -> String {
 }
 
 fn is_non_game_name(name: &str) -> bool {
-    let stem = stem(name);
-    if stem.is_empty() || NON_GAME_NAMES.contains(&stem.as_str()) {
-        return true;
-    }
-    NON_GAME_SUBSTRINGS.iter().any(|part| stem.contains(part))
+    crate::nongames::is_non_game_process(name)
 }
 
 fn is_freebuff(name: &str, title: &str) -> bool {
@@ -1108,7 +761,7 @@ fn is_freebuff(name: &str, title: &str) -> bool {
 }
 
 fn is_generic_non_game_name(name: &str) -> bool {
-    GENERIC_NON_GAME_NAMES.contains(&stem(name).as_str())
+    crate::nongames::is_generic_process(name)
 }
 
 fn is_system_path(path: &str) -> bool {
@@ -1118,7 +771,7 @@ fn is_system_path(path: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
-fn clean_name(text: &str) -> String {
+pub fn clean_name(text: &str) -> String {
     static TRADEMARK: OnceLock<regex::Regex> = OnceLock::new();
     static VERSION: OnceLock<regex::Regex> = OnceLock::new();
     static SUFFIX: OnceLock<regex::Regex> = OnceLock::new();
@@ -1180,7 +833,7 @@ fn folder_name(path: &str) -> String {
     String::new()
 }
 
-fn meaningful(text: &str) -> bool {
+pub fn meaningful(text: &str) -> bool {
     let lower = text.to_lowercase();
     let length = text.chars().count();
     if !(2..=90).contains(&length) {
@@ -1238,6 +891,34 @@ fn display_name(path: &str, title: &str, version: &HashMap<String, String>) -> S
         regex::Regex::new(r"(?i)\s+(?:win64|win32|x64|x86|shipping|client)$").expect("regex")
     });
     clean_name(&tail.replace(&raw, ""))
+}
+
+/// The publisher written into an executable's version metadata.
+pub fn file_publisher(path: &Path) -> String {
+    try_file_version(&path.to_string_lossy())
+        .get("CompanyName")
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// A name from version metadata is only a title when it reads like one.
+pub fn meaningful_name(text: &str) -> bool {
+    meaningful(text)
+}
+
+/// The title of an installed game, read from its executable metadata first and
+/// its folder second. Store entries are not needed.
+pub fn title_for_install(dir: &Path, exe: Option<&Path>) -> String {
+    let probe = match exe {
+        Some(path) => path.to_path_buf(),
+        None => dir.join("game.exe"),
+    };
+    let version = try_file_version(&probe.to_string_lossy());
+    let name = display_name(&probe.to_string_lossy(), "", &version);
+    if crate::nongames::is_non_game_title(&name) {
+        return String::new();
+    }
+    name
 }
 
 fn path_hint(path: &str) -> bool {

@@ -8,6 +8,7 @@ mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
+mod nongames;
 mod notify;
 mod procs;
 mod scan;
@@ -92,6 +93,18 @@ fn main() {
     }
 
     let shared = shared::Shared::new(paths, config, games, sessions);
+    // One-time cleanup of utilities that older versions recorded as games.
+    if let Some(report) = shared.run_non_game_purge() {
+        if report.removed > 0 && shared.config().notifications {
+            crate::notify::notify(
+                "Game Hours",
+                &format!(
+                    "{} non-game session(s) removed — see non-games-removed.txt",
+                    report.removed
+                ),
+            );
+        }
+    }
     shared.check_updates();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();

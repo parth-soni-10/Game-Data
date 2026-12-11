@@ -302,6 +302,13 @@ pub struct Config {
     pub ignored_paths: Vec<String>,
     pub game_folders: Vec<String>,
     pub steam_ignored: Vec<String>,
+    /// Titles the user hid. They stop tracking and leave the charts, but the
+    /// sessions stay in the ledger and can be shown again at any time.
+    pub hidden_titles: Vec<String>,
+    /// 0 until the non-game history cleanup has run once.
+    pub non_game_purge_version: u32,
+    /// Look at every fixed disk for plain game folders, not only Known ones.
+    pub scan_all_disks: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -329,6 +336,9 @@ impl Default for Config {
             ignored_paths: Vec::new(),
             game_folders: Vec::new(),
             steam_ignored: Vec::new(),
+            hidden_titles: Vec::new(),
+            non_game_purge_version: 0,
+            scan_all_disks: true,
             extra: Map::new(),
         }
     }
@@ -371,6 +381,27 @@ impl Config {
             let prefix = item.replace('/', "\\").to_lowercase();
             !prefix.is_empty() && (lower == prefix || lower.starts_with(&prefix))
         })
+    }
+
+    pub fn is_hidden_title(&self, title: &str) -> bool {
+        let title = crate::nongames::norm(title);
+        !title.is_empty()
+            && self
+                .hidden_titles
+                .iter()
+                .any(|item| crate::nongames::norm(item) == title)
+    }
+
+    pub fn set_title_hidden(&mut self, title: &str, hidden: bool) {
+        let title = title.trim();
+        if title.is_empty() {
+            return;
+        }
+        self.hidden_titles
+            .retain(|item| !item.eq_ignore_ascii_case(title));
+        if hidden {
+            self.hidden_titles.push(title.to_string());
+        }
     }
 
     pub fn is_ignored_process(&self, name: &str) -> bool {
@@ -527,6 +558,26 @@ mod tests {
         let loaded = Config::load(&path);
         assert_eq!(loaded.github.token, "ghp_secret");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hidden_titles_can_be_hidden_and_restored() {
+        let mut config = Config::default();
+        assert!(!config.is_hidden_title("Elden Ring"));
+        config.set_title_hidden("Elden Ring", true);
+        assert!(config.is_hidden_title("elden  ring"));
+        config.set_title_hidden("ELDEN RING", true);
+        assert_eq!(config.hidden_titles.len(), 1);
+        config.set_title_hidden("Elden Ring", false);
+        assert!(!config.is_hidden_title("Elden Ring"));
+    }
+
+    #[test]
+    fn new_settings_have_safe_defaults() {
+        let config: Config = serde_json::from_str("{}").expect("config");
+        assert!(config.hidden_titles.is_empty());
+        assert_eq!(config.non_game_purge_version, 0);
+        assert!(config.scan_all_disks);
     }
 
     #[test]

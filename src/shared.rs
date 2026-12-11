@@ -19,6 +19,39 @@ use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
 
 #[derive(Clone, Debug, Default)]
+pub struct PurgeReport {
+    pub removed: usize,
+    pub removed_titles: Vec<String>,
+    /// Titles that look like a non-game but were kept, because the code was
+    /// not sure. They are listed here so nothing disappears by accident.
+    pub kept: Vec<String>,
+}
+
+impl PurgeReport {
+    pub fn text(&self) -> String {
+        let mut lines = vec![
+            format!("Non-game sessions removed: {}", self.removed),
+            format!(
+                "Titles kept because the match was not exact: {}",
+                self.kept.len()
+            ),
+            String::new(),
+        ];
+        if !self.removed_titles.is_empty() {
+            lines.push("Removed:".into());
+            lines.extend(self.removed_titles.iter().map(|title| format!("- {title}")));
+            lines.push(String::new());
+        }
+        if !self.kept.is_empty() {
+            lines.push("Kept (not removed):".into());
+            lines.extend(self.kept.iter().map(|title| format!("- {title}")));
+            lines.push(String::new());
+        }
+        lines.join("\n")
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub live: Vec<LiveSession>,
     pub tracked: BTreeMap<String, String>,
@@ -40,6 +73,9 @@ pub struct Shared {
     pub update_status: Arc<Mutex<String>>,
     pub cover_failed: Arc<Mutex<HashSet<String>>>,
     pub cover_inflight: Arc<Mutex<HashSet<String>>>,
+    /// Normalised title -> Steam app id. An empty value means "looked up, no
+    /// match", so a missing game is not searched again and again.
+    pub cover_titles: Arc<Mutex<HashMap<String, String>>>,
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
 }
 
@@ -53,6 +89,7 @@ impl Shared {
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
         let sync = SyncHandle::start(sessions.clone(), config.clone());
+        let cover_titles = Arc::new(Mutex::new(crate::covers::load_index(&paths.root)));
         Arc::new(Self {
             paths,
             config,
@@ -67,10 +104,12 @@ impl Shared {
             update_status: Arc::new(Mutex::new("Not checked".into())),
             cover_failed: Arc::new(Mutex::new(HashSet::new())),
             cover_inflight: Arc::new(Mutex::new(HashSet::new())),
+            cover_titles,
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),
                 results: Vec::new(),
+                by_source: Vec::new(),
             })),
         })
     }
@@ -126,19 +165,63 @@ impl Shared {
 
     pub fn included_sessions(&self) -> Vec<Session> {
         let records = self.sessions.records();
-        let disabled = self
-            .config()
+        let config = self.config();
+        let disabled = config
             .disabled_stores
             .iter()
             .map(|store| crate::stores::normalize(store))
             .collect::<HashSet<_>>();
-        if disabled.is_empty() {
-            return records;
-        }
         records
             .into_iter()
+            .filter(|record| !config.is_hidden_title(&record.game))
             .filter(|record| !disabled.contains(&session_store(record)))
             .collect()
+    }
+
+    /// Remove saved sessions for known non-games. Runs once, keeps everything
+    /// it is not sure about, and writes a report next to the data.
+    pub fn run_non_game_purge(&self) -> Option<PurgeReport> {
+        if self.config().non_game_purge_version >= 1 {
+            return None;
+        }
+        let mut report = PurgeReport::default();
+        for record in self.sessions.records() {
+            if record.deleted {
+                continue;
+            }
+            if crate::nongames::is_non_game_title(&record.game) {
+                if self.sessions.delete_session(&record.id) {
+                    report.removed += 1;
+                    if !report
+                        .removed_titles
+                        .iter()
+                        .any(|title| title.eq_ignore_ascii_case(&record.game))
+                    {
+                        report.removed_titles.push(record.game.clone());
+                    }
+                }
+            } else if crate::nongames::looks_like_non_game(&record.game)
+                && !report
+                    .kept
+                    .iter()
+                    .any(|title| title.eq_ignore_ascii_case(&record.game))
+            {
+                report.kept.push(record.game.clone());
+            }
+        }
+        report.removed_titles.sort();
+        report.kept.sort();
+        let _ = std::fs::write(self.paths.root.join("non-games-removed.txt"), report.text());
+        self.update_config(|config| config.non_game_purge_version = 1);
+        if report.removed > 0 {
+            self.sync.request_push();
+            log::info!(
+                "removed {} non-game session(s); kept {} near match(es)",
+                report.removed,
+                report.kept.len()
+            );
+        }
+        Some(report)
     }
 
     pub fn edit_session(&self, id: &str, game: &str, start: &str, end: &str) -> bool {
@@ -326,6 +409,35 @@ impl Shared {
             .spawn(move || {
                 let config = shared.config();
                 let results = crate::scan::scan_system(&config);
+                let by_source = crate::scan::by_source(&results);
+                // Store installs (Epic, GOG, Xbox, Ubisoft, EA) are real games:
+                // follow them without asking, so the scan actually widens what
+                // gets tracked.
+                let discovered: Vec<String> = results
+                    .iter()
+                    .filter(|game| game.kind == crate::scan::ScanKind::Store)
+                    .map(|game| game.install_dir.clone())
+                    .collect();
+                let mut added = 0usize;
+                shared.update_config(|config| {
+                    for dir in &discovered {
+                        let norm = crate::scan::normalize_dir(dir);
+                        if dir.trim().is_empty()
+                            || config
+                                .game_folders
+                                .iter()
+                                .any(|folder| crate::scan::normalize_dir(folder) == norm)
+                        {
+                            continue;
+                        }
+                        config.game_folders.push(dir.clone());
+                        added += 1;
+                    }
+                });
+                if added > 0 {
+                    shared.steam_dirty.store(true, Ordering::SeqCst);
+                }
+                let config = shared.config();
                 let manual = shared
                     .games
                     .lock()
@@ -336,8 +448,22 @@ impl Shared {
                     .iter()
                     .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
                     .count();
+                let breakdown = by_source
+                    .iter()
+                    .map(|(source, count)| format!("{source} {count}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let status = if breakdown.is_empty() {
+                    format!("Found {} game(s) · {tracked} tracked", results.len())
+                } else {
+                    format!(
+                        "Found {} game(s) · {tracked} tracked · {breakdown}",
+                        results.len()
+                    )
+                };
                 if let Ok(mut guard) = shared.scan.lock() {
-                    guard.status = format!("Found {} game(s) · {tracked} tracked", results.len());
+                    guard.status = status;
+                    guard.by_source = by_source;
                     guard.results = results;
                     guard.scanning = false;
                 }
@@ -378,7 +504,7 @@ impl Shared {
                 });
                 self.steam_dirty.store(true, Ordering::SeqCst);
             }
-            ScanKind::Folder | ScanKind::Registry => {
+            ScanKind::Store | ScanKind::Folder | ScanKind::Registry => {
                 let dir = game.install_dir.clone();
                 if dir.trim().is_empty() {
                     return;
@@ -526,6 +652,98 @@ impl Shared {
             });
     }
 
+    /// Cover art for a game that is not in the Steam library: look the title up
+    /// once, keep the app id, then download the largest poster and cache it.
+    pub fn ensure_cover_for_title(&self, title: &str) {
+        let key = crate::covers::normalize_title(title);
+        if key.is_empty() {
+            return;
+        }
+        let target = crate::covers::name_cache_path(&self.paths.root, &key);
+        if target.exists() {
+            return;
+        }
+        let marker = format!("title:{key}");
+        if self
+            .cover_failed
+            .lock()
+            .map(|set| set.contains(&marker))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        if let Some(appid) = self
+            .cover_titles
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&key).cloned())
+        {
+            if appid.is_empty() {
+                return;
+            }
+            self.queue_cover(&marker, &target, Some(appid));
+            return;
+        }
+        self.queue_cover(&marker, &target, None);
+    }
+
+    fn queue_cover(&self, marker: &str, target: &std::path::Path, appid: Option<String>) {
+        {
+            let mut inflight = match self.cover_inflight.lock() {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+            if !inflight.insert(marker.to_string()) {
+                return;
+            }
+        }
+        let root = self.paths.root.clone();
+        let failed = self.cover_failed.clone();
+        let inflight = self.cover_inflight.clone();
+        let titles = self.cover_titles.clone();
+        let marker = marker.to_string();
+        let target = target.to_path_buf();
+        let _ = thread::Builder::new()
+            .name("cover-title".into())
+            .spawn(move || {
+                let agent = ureq::AgentBuilder::new()
+                    .timeout(Duration::from_secs(20))
+                    .user_agent("GameHours-Covers")
+                    .build();
+                let resolved = match appid {
+                    Some(appid) => Some(appid),
+                    None => {
+                        let title = marker.trim_start_matches("title:").to_string();
+                        let found = crate::covers::fetch_appid(&agent, &title);
+                        if let Ok(mut map) = titles.lock() {
+                            map.insert(title, found.clone().unwrap_or_default());
+                            let _ = crate::covers::save_index(&root, &map);
+                        }
+                        found
+                    }
+                };
+                let Some(appid) = resolved else {
+                    if let Ok(mut set) = failed.lock() {
+                        set.insert(marker.clone());
+                    }
+                    if let Ok(mut set) = inflight.lock() {
+                        set.remove(&marker);
+                    }
+                    return;
+                };
+                let saved = crate::covers::fetch_poster(&agent, &appid, &target);
+                if saved.is_err() {
+                    log::debug!("cover {marker}: {saved:?}");
+                    if let Ok(mut set) = failed.lock() {
+                        set.insert(marker.clone());
+                    }
+                }
+                if let Ok(mut set) = inflight.lock() {
+                    set.remove(&marker);
+                }
+            });
+    }
+
     pub fn add_tracked_game(&self, process: &str, display: &str) -> Result<(), String> {
         if let Ok(mut games) = self.games.lock() {
             games.add(process, display)?;
@@ -616,6 +834,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             .unwrap_or_default()
             .into_iter()
             .filter(|_| !disabled_stores.contains("Manual"))
+            .filter(|(_, name)| !config.is_hidden_title(name))
             .collect::<BTreeMap<_, _>>();
         let steam_timer_due = steam_loaded.elapsed() >= Duration::from_secs(300);
         let steam_dirty = shared.steam_dirty.swap(false, Ordering::SeqCst);
@@ -628,6 +847,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             games.retain(|game| {
                 !config.steam_ignored.contains(&game.appid)
                     && !disabled_stores.contains(&game.store)
+                    && !config.is_hidden_title(&game.name)
             });
             steam_cache = games;
             steam_loaded = Instant::now();
@@ -645,6 +865,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         };
         auto_games.retain(|game| {
             !disabled_stores.contains(&game.store)
+                && !config.is_hidden_title(&game.name)
                 && !config.is_ignored_path(&game.exe_path)
                 && !config.is_ignored_process(
                     std::path::Path::new(&game.exe_path)
@@ -736,6 +957,17 @@ pub fn session_store(record: &Session) -> String {
 }
 
 fn finish_session(shared: &Shared, session: Session) {
+    // A known non-game never reaches the ledger, whatever the detector thought.
+    if crate::nongames::is_non_game_title(&session.game)
+        || crate::nongames::is_non_game_process(&session.game)
+    {
+        log::info!("not saving non-game session: {}", session.game);
+        return;
+    }
+    if shared.config().is_hidden_title(&session.game) {
+        log::info!("not saving hidden title: {}", session.game);
+        return;
+    }
     let name = session.game.clone();
     let duration = session.duration;
     match shared.sessions.add_session(session) {
@@ -857,15 +1089,45 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
     let records = store.records();
     let scanned = crate::scan::scan_system(config);
     say!("scan: {} potential game(s) found on this PC", scanned.len());
+    for (source, count) in crate::scan::by_source(&scanned) {
+        say!("  scan source: {source} = {count}");
+    }
     for game in scanned.iter().take(25) {
         say!(
-            "  scan game: {} [{}] ({}) tracked={}",
+            "  scan game: {} [{}] via {} at {} tracked={}",
             game.name,
             game.store,
             game.source,
+            game.install_dir,
             crate::scan::is_tracked(game, config, &manual, &auto)
         );
     }
+    let known = records
+        .iter()
+        .filter(|session| !session.deleted && crate::nongames::is_non_game_title(&session.game))
+        .count();
+    let near = records
+        .iter()
+        .filter(|session| {
+            !session.deleted
+                && !crate::nongames::is_non_game_title(&session.game)
+                && crate::nongames::looks_like_non_game(&session.game)
+        })
+        .map(|session| session.game.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    say!("non-game sessions in history: {known}");
+    say!(
+        "titles kept because the match was not exact: {}",
+        if near.is_empty() {
+            "none".into()
+        } else {
+            near.into_iter().collect::<Vec<_>>().join(", ")
+        }
+    );
+    say!(
+        "covers cached: {}",
+        crate::covers::cached_count(&paths.root)
+    );
     say!(
         "sessions: {} live / {} total (tombstones included)",
         records.iter().filter(|session| !session.deleted).count(),

@@ -232,6 +232,22 @@ impl GameHoursApp {
                 }
             }
         }
+        // Games outside the Steam library get art from the store catalogue,
+        // matched on the title only. A few per refresh keeps it quiet.
+        let mut missing = 0usize;
+        for session in &all {
+            if missing >= 48 {
+                break;
+            }
+            if crate::covers::appid_for_record(session, &steam_by_name).is_some() {
+                continue;
+            }
+            let path = crate::covers::name_cache_path(&self.shared.paths.root, &session.game);
+            if !path.exists() {
+                self.shared.ensure_cover_for_title(&session.game);
+                missing += 1;
+            }
+        }
         self.cache = DataCache {
             revision: self.shared.revision(),
             date: today,
@@ -1177,6 +1193,8 @@ impl GameHoursApp {
                 ui.add_space(12.0);
                 self.conflicts_card(ui);
                 ui.add_space(12.0);
+                self.titles_card(ui);
+                ui.add_space(12.0);
                 self.updates_card(ui);
                 ui.add_space(10.0);
                 ui.label(
@@ -1352,6 +1370,22 @@ impl GameHoursApp {
                 };
             }
             ui.add_space(4.0);
+            let mut all_disks = config.scan_all_disks;
+            if toggle_row(
+                ui,
+                "Scan every disk",
+                "Look for plain game folders on each fixed disk during a library scan.",
+                &mut all_disks,
+            ) {
+                self.shared
+                    .update_config(|config| config.scan_all_disks = all_disks);
+                self.status_message = if all_disks {
+                    "Disk scan is on — rescan the library".into()
+                } else {
+                    "Disk scan is off — rescan the library".into()
+                };
+            }
+            ui.add_space(4.0);
             let mut focus_only = config.count_only_focused;
             if toggle_row(
                 ui,
@@ -1422,6 +1456,61 @@ impl GameHoursApp {
         }
     }
 
+    fn titles_card(&mut self, ui: &mut Ui) {
+        let config = self.shared.config();
+        let mut titles = self
+            .cache
+            .all
+            .iter()
+            .map(|session| session.game.clone())
+            .collect::<Vec<_>>();
+        for game in self.shared.scan_snapshot().results {
+            titles.push(game.name);
+        }
+        titles.sort_by_key(|title| title.to_lowercase());
+        titles.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        // Hidden titles first, so bringing one back is easy to find.
+        titles.sort_by_key(|title| !config.is_hidden_title(title));
+        let total = titles.len();
+        let mut change: Option<(String, bool)> = None;
+        card_frame().show(ui, |ui| {
+            card_heading(ui, "Titles", Some("Hide / show"));
+            ui.label(
+                RichText::new(
+                    "Switch a title off to hide it from the charts and stop tracking it. Its sessions are kept.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(9.0);
+            if titles.is_empty() {
+                ui.label(mono_label("NO TITLES YET", 8.0));
+            } else {
+                for title in titles.iter().take(40) {
+                    let mut shown = !config.is_hidden_title(title);
+                    if toggle_row(ui, title, "", &mut shown) {
+                        change = Some((title.clone(), !shown));
+                    }
+                }
+                if total > 40 {
+                    ui.label(mono_label(
+                        format!("SHOWING 40 OF {total} TITLES"),
+                        7.5,
+                    ));
+                }
+            }
+        });
+        if let Some((title, hidden)) = change {
+            self.shared
+                .update_config(|config| config.set_title_hidden(&title, hidden));
+            self.status_message = format!(
+                "{} is now {}",
+                title,
+                if hidden { "hidden" } else { "shown" }
+            );
+        }
+    }
+
     fn data_card(&mut self, ui: &mut Ui) {
         card_frame().show(ui, |ui| {
             card_heading(ui, "Data & maintenance", Some("Local ledger"));
@@ -1441,6 +1530,17 @@ impl GameHoursApp {
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
                 );
+                if let Ok(text) =
+                    std::fs::read_to_string(self.shared.paths.root.join("non-games-removed.txt"))
+                {
+                    if let Some(first) = text.lines().next() {
+                        ui.label(
+                            RichText::new(first)
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        );
+                    }
+                }
             });
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
@@ -2033,15 +2133,35 @@ fn cover_texture(
     root: &std::path::Path,
     appid: &str,
 ) -> Option<egui::TextureHandle> {
-    if let Some(texture) = covers.textures.get(appid) {
+    let path = crate::covers::cache_path(root, appid);
+    file_texture(ctx, covers, appid, &path)
+}
+
+fn title_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
+    title: &str,
+) -> Option<egui::TextureHandle> {
+    let path = crate::covers::name_cache_path(root, title);
+    let key = format!("title-{}", crate::covers::title_key(title));
+    file_texture(ctx, covers, &key, &path)
+}
+
+fn file_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    key: &str,
+    path: &std::path::Path,
+) -> Option<egui::TextureHandle> {
+    if let Some(texture) = covers.textures.get(key) {
         return texture.clone();
     }
-    let path = crate::covers::cache_path(root, appid);
     if !path.exists() {
         return None;
     }
     let loaded = (|| -> Option<egui::TextureHandle> {
-        let bytes = std::fs::read(&path).ok()?;
+        let bytes = std::fs::read(path).ok()?;
         let image = image::load_from_memory(&bytes).ok()?;
         let rgba = image.to_rgba8();
         let (width, height) = rgba.dimensions();
@@ -2049,14 +2169,42 @@ fn cover_texture(
             [width as usize, height as usize],
             rgba.as_raw(),
         );
-        Some(ctx.load_texture(
-            format!("cover-{appid}"),
-            color,
-            egui::TextureOptions::LINEAR,
-        ))
+        Some(ctx.load_texture(format!("cover-{key}"), color, egui::TextureOptions::LINEAR))
     })();
-    covers.textures.insert(appid.to_string(), loaded.clone());
+    covers.textures.insert(key.to_string(), loaded.clone());
     loaded
+}
+
+/// Fill a fixed slot without stretching the art: take the middle crop.
+fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
+    let size = texture.size_vec2();
+    let full = Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0));
+    if size.x <= 0.0 || size.y <= 0.0 || slot_aspect <= 0.0 {
+        return full;
+    }
+    let art_aspect = size.x / size.y;
+    if art_aspect > slot_aspect {
+        let width = (slot_aspect / art_aspect).clamp(0.0, 1.0);
+        let left = (1.0 - width) / 2.0;
+        Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + width, 1.0))
+    } else {
+        let height = (art_aspect / slot_aspect).clamp(0.0, 1.0);
+        let top = (1.0 - height) / 2.0;
+        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + height))
+    }
+}
+
+fn initials(name: &str) -> String {
+    let text: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect();
+    if text.is_empty() {
+        "?".into()
+    } else {
+        text.to_uppercase()
+    }
 }
 
 fn session_range(session: &Session) -> String {
@@ -2091,29 +2239,32 @@ fn session_rows<'a>(
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.set_min_size(Vec2::new(game, 32.0));
-                    if let Some(appid) = crate::covers::appid_for_record(session, &covers.by_name) {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(48.0, 24.0), Sense::hover());
-                        if ui.is_rect_visible(rect) {
-                            match cover_texture(ui.ctx(), covers, root, &appid) {
-                                Some(texture) => {
-                                    ui.painter().image(
-                                        texture.id(),
-                                        rect,
-                                        Rect::from_min_max(
-                                            egui::Pos2::ZERO,
-                                            egui::Pos2::new(1.0, 1.0),
-                                        ),
-                                        Color32::WHITE,
-                                    );
-                                }
-                                None => {
-                                    ui.painter().rect_filled(rect, 3.0, panel_soft());
-                                }
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(48.0, 24.0), Sense::hover());
+                    if ui.is_rect_visible(rect) {
+                        let texture =
+                            match crate::covers::appid_for_record(session, &covers.by_name) {
+                                Some(appid) => cover_texture(ui.ctx(), covers, root, &appid),
+                                None => title_texture(ui.ctx(), covers, root, &session.game),
+                            };
+                        match texture {
+                            Some(texture) => {
+                                let uv = crop_uv(&texture, rect.width() / rect.height());
+                                ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+                            }
+                            None => {
+                                // No match: a plain box with the game's own initials.
+                                ui.painter().rect_filled(rect, 3.0, panel_soft());
+                                ui.painter().text(
+                                    rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    initials(&session.game),
+                                    mono(7.0),
+                                    faint_color(),
+                                );
                             }
                         }
-                        ui.add_space(2.0);
                     }
+                    ui.add_space(2.0);
                     ui.add(
                         egui::Label::new(
                             RichText::new(&session.game)

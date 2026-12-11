@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.4.0
+
+- Cover art for every game, including cracked copies. A game that is not in
+  the Steam library is matched on its own title against the Steam store
+  catalogue, and the largest poster Steam offers (1200x1800) is cached in
+  `covers/` for offline use. The match is strict: a title must be the same
+  after edition and version words are removed, so a sequel or DLC never
+  borrows another game's art. A game that cannot be matched shows a plain
+  box with its initials. Lookups are remembered in `covers/titles.json`.
+- Stop tracking programs that are not games. One list now lives in
+  `nongames.rs` (browsers, players such as VLC, chat, launchers, antivirus,
+  drivers and helpers), used by the detector, the library scan and the
+  history cleanup. Utilities already in the ledger are soft-deleted once on
+  first launch, and `non-games-removed.txt` lists what was removed and what
+  was kept because the match was not exact.
+- New **Titles** card in Settings: switch any title off to hide it from the
+  charts and stop tracking it, and switch it back on at any time. Sessions
+  are never deleted by hiding.
+- The library scan now covers Epic, GOG, Xbox, Ubisoft and EA installs, the
+  programs Windows lists as installed, and plain game folders one or two
+  levels deep on every fixed disk. A game's name is read from its executable
+  metadata and its folder, so a copy with no store entry is still found.
+  Each result shows where it came from, the same game is only listed once,
+  and Epic/GOG/Xbox/Ubisoft/EA installs are followed automatically.
+- `--probe` reports the scan count per source, non-game sessions in the
+  history, titles kept as unsure, and how many covers are cached.
+
 ## 2.3.3
 
 - Add an application icon (dark rounded square with the lime clock-ring

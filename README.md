@@ -74,10 +74,25 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   background or the machine is idle.
 - **Stats & goals:** a 12-week heatmap, store breakdown, week-over-week delta,
   optional daily goal with streak, and a copyable text summary.
-- **Library scan:** open **Library** (or Ctrl+L) to scan this PC for potential
-  games — Steam libraries, configured folders, Windows registry installs,
-  common `Games` folders, and games detected running now — then toggle
-  tracking per game. Results are also listed by `--probe`.
+- **Library scan:** open **Library** (or Ctrl+L) to scan this PC for installed
+  games — Steam, Epic, GOG, Xbox, Ubisoft and EA libraries, the programs
+  Windows lists as installed, configured folders, plain game folders one or
+  two levels deep on every fixed disk, and games running now. Each row shows
+  the source, the install folder and the main exe. The same game is never
+  listed twice, and Epic/GOG/Xbox/Ubisoft/EA installs are followed
+  automatically. A game's title is read from its executable metadata and its
+  folder, so a copied game with no store entry is still found. Results are
+  also listed by `--probe`, with a count per source.
+- **Not games:** browsers, media players (including VLC), chat, launchers
+  (Steam, Epic, GOG, Xbox, Ubisoft, EA), Discord, OBS, antivirus, drivers and
+  helpers are never tracked. One list holds them (`src/nongames.rs`) and the
+  detector, the scan and the history cleanup all use it. On first launch the
+  saved sessions of known non-games are removed once; `non-games-removed.txt`
+  reports what was removed, and any title that only looked like a non-game is
+  listed as kept.
+- **Hide any title:** Settings → **Titles** switches a title off, which hides
+  it from the charts and stops tracking. Switch it back on at any time; no
+  session is deleted.
 - **Optional sync:** `local` by default (no network worker is started). Set
   `sync_mode` to `github`, `cloud`, or `folder` only if you want it. Tokens are
   encrypted with Windows DPAPI in `config.json`. `folder` syncs `sessions.json`
@@ -86,8 +101,14 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   in Settings → Sync conflicts which version to keep.
 - **Freebuff is not a game:** it is excluded from detection by name and window
   title, and any already-recorded Freebuff sessions are tombstoned on load.
-- **Game covers:** Steam games show cached cover art in the session lists
-  (downloaded from the Steam CDN in the background to `covers/`).
+- **Game covers:** session lists show cached cover art in `covers/`. Steam
+  games use their app id. Any other game — including a cracked copy with no
+  store entry — is matched on its own title against the Steam store catalogue
+  and gets the largest poster Steam offers (1200x1800). The match is strict:
+  the title must be the same after edition and version words are removed, so
+  a sequel or a DLC never shows another game's art. An unmatched game shows a
+  plain box with its initials. Lookups and misses are remembered in
+  `covers/titles.json`.
 - **Platforms:** Windows is fully supported. macOS/Linux builds share the
   tracker, dashboard and sync; autostart (LaunchAgent/XDG), notifications, and
   foreground/idle detection are best-effort there, and universal window/module
@@ -117,6 +138,9 @@ force a folder. Debug builds use `data/` in the project folder.
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
 | `active_sessions.json` | open sessions for crash recovery |
 | `covers/<appid>.jpg` | Steam cover art cache |
+| `covers/title-<hash>.jpg` | poster for a game matched by title |
+| `covers/titles.json` | title -> Steam app id, including "no match" |
+| `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
 | `sessions-export-*.json` / `*.csv` | exports from Settings → Data |
@@ -147,7 +171,10 @@ Writes are atomic. The SQLite database is the source of truth on disk;
   "theme_mode": "system",
   "start_minimized": true,
   "game_folders": [],
-  "steam_ignored": []
+  "steam_ignored": [],
+  "hidden_titles": [],
+  "scan_all_disks": true,
+  "non_game_purge_version": 1
 }
 ```
 
