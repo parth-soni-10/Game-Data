@@ -1,9 +1,14 @@
+<p align="center">
+  <img src="assets/icon-256.png" width="96" alt="Game Hours icon">
+</p>
+
 # Game Hours
 
 A lightweight native Windows tray app that works out how long you played, without
 any start/stop buttons. Every few seconds it looks at running processes and
 starts a session when a game appears; when the process is gone, the session ends
-at the last sighting. Sessions are stored in a local `sessions.json`.
+at the last sighting. Sessions are stored locally in a SQLite database
+(`sessions.db`).
 
 No account, social feed, store search, Python runtime, database, webview or cloud
 connection is required.
