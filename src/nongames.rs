@@ -973,8 +973,8 @@ pub fn window_class_is_non_game(class: &str) -> bool {
     WINDOW_CLASSES.contains(&class.trim().to_lowercase().as_str())
 }
 
-/// One program the rule refused, with the reason. The Titles card shows this
-/// list, so the rule is visible and can be checked.
+/// One program the rule refused, with the reason. The Left out card shows
+/// this list, so the rule is visible and can be checked.
 #[derive(Clone, Debug)]
 pub struct Skipped {
     pub name: String,
@@ -983,7 +983,77 @@ pub struct Skipped {
 
 static SKIPPED: OnceLock<Mutex<Vec<Skipped>>> = OnceLock::new();
 
-/// Remember one refused program. The first reason for a name is kept.
+/// The five reasons a refused program can be grouped under, in display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipGroup {
+    Tool,
+    Folder,
+    Publisher,
+    NoStoreRecord,
+    Other,
+}
+
+impl SkipGroup {
+    pub const ALL: [Self; 5] = [
+        Self::Tool,
+        Self::Folder,
+        Self::Publisher,
+        Self::NoStoreRecord,
+        Self::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tool => "Tool",
+            Self::Folder => "Folder",
+            Self::Publisher => "Publisher",
+            Self::NoStoreRecord => "No store record",
+            Self::Other => "Other",
+        }
+    }
+}
+
+/// The display group for one rule reason. Folder is checked before publisher
+/// so "utility publisher folder" stays a folder reason.
+pub fn skip_group(reason: &str) -> SkipGroup {
+    let reason = reason.to_ascii_lowercase();
+    if reason.contains("folder") {
+        SkipGroup::Folder
+    } else if reason.contains("publisher") {
+        SkipGroup::Publisher
+    } else if reason.contains("not a game") || reason.contains("store") {
+        SkipGroup::NoStoreRecord
+    } else if reason.contains("tool")
+        || reason.contains("name")
+        || reason.contains("known")
+        || reason.contains("app")
+        || reason.contains("helper")
+    {
+        SkipGroup::Tool
+    } else {
+        SkipGroup::Other
+    }
+}
+
+/// Group the refused programs by rule reason, in display order. Every item is
+/// kept here; the card decides how much of a long list to open at once.
+pub fn grouped_skipped(list: &[Skipped]) -> Vec<(SkipGroup, Vec<Skipped>)> {
+    let mut groups: Vec<(SkipGroup, Vec<Skipped>)> = SkipGroup::ALL
+        .iter()
+        .map(|group| (*group, Vec::new()))
+        .collect();
+    for item in list {
+        let group = skip_group(item.reason);
+        if let Some((_, rows)) = groups.iter_mut().find(|(kind, _)| *kind == group) {
+            rows.push(item.clone());
+        }
+    }
+    groups.retain(|(_, rows)| !rows.is_empty());
+    groups
+}
+
+/// Remember one refused program. The first reason for a name is kept. The
+/// list is not capped: a card that says "left out" must show every entry.
 pub fn note_skipped(name: &str, reason: &'static str) {
     let name = name.trim();
     if name.is_empty() {
@@ -1000,9 +1070,6 @@ pub fn note_skipped(name: &str, reason: &'static str) {
         name: name.to_string(),
         reason,
     });
-    if list.len() > 80 {
-        list.remove(0);
-    }
 }
 
 /// The refused programs seen so far, newest last.
@@ -1910,6 +1977,83 @@ mod tests {
                 .filter(|item| item.name.eq_ignore_ascii_case("vlc media player"))
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn all_eighty_eight_refused_programs_are_grouped_and_reachable() {
+        let reasons = [
+            "known non-game program",
+            "tool folder",
+            "utility publisher",
+            "not a game",
+            "a reason outside the rule",
+        ];
+        let prefix = "left-out-88-test-";
+        for index in 0..88 {
+            note_skipped(
+                &format!("{prefix}{index:02}"),
+                reasons[index % reasons.len()],
+            );
+        }
+        let listed: Vec<Skipped> = skipped()
+            .into_iter()
+            .filter(|item| item.name.starts_with(prefix))
+            .collect();
+        let heading = listed.len();
+        assert_eq!(heading, 88, "the eighty-eight entries must not be capped");
+
+        let groups = grouped_skipped(&listed);
+        let labels: Vec<_> = groups.iter().map(|(group, _)| group.label()).collect();
+        assert_eq!(
+            labels,
+            vec!["Tool", "Folder", "Publisher", "No store record", "Other"]
+        );
+        let rows: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
+        assert_eq!(rows, heading, "the heading count and the rows must match");
+        let names: std::collections::HashSet<_> = groups
+            .iter()
+            .flat_map(|(_, rows)| rows.iter())
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(names.len(), 88, "every refused program must be reachable");
+    }
+
+    #[test]
+    fn group_rows_match_the_heading_count() {
+        let reasons = [
+            "app type in its name",
+            "Windows system folder",
+            "utility publisher",
+            "not a game",
+            "something else",
+        ];
+        let heading = 88;
+        let list: Vec<Skipped> = (0..heading)
+            .map(|index| Skipped {
+                name: format!("Program {index:02}"),
+                reason: reasons[index % reasons.len()],
+            })
+            .collect();
+        let groups = grouped_skipped(&list);
+        let rows: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
+        assert_eq!(
+            rows, heading,
+            "a shorter row list would hide refused programs"
+        );
+    }
+
+    #[test]
+    fn reason_groups_are_ordered_and_mapped() {
+        assert_eq!(skip_group("known non-game title"), SkipGroup::Tool);
+        assert_eq!(skip_group("tool folder"), SkipGroup::Folder);
+        assert_eq!(skip_group("utility publisher folder"), SkipGroup::Folder);
+        assert_eq!(skip_group("utility publisher"), SkipGroup::Publisher);
+        assert_eq!(skip_group("not a game"), SkipGroup::NoStoreRecord);
+        assert_eq!(skip_group("a new reason"), SkipGroup::Other);
+        assert_eq!(
+            SkipGroup::ALL.map(SkipGroup::label),
+            ["Tool", "Folder", "Publisher", "No store record", "Other"]
         );
     }
 }

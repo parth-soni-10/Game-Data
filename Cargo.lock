@@ -1334,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "gamehours"
-version = "2.6.3"
+version = "2.6.4"
 dependencies = [
  "base64",
  "chrono",

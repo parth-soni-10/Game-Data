@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.4
+
+- The **Left out** card keeps every refused program, not only the newest 80.
+  Rows are grouped by reason (tool, folder, publisher, no store record, other)
+  with a count on every group. The first group opens by default; the other
+  groups open on click. A list over 200 rows says how many are shown and adds
+  **Show all**.
+
 ## 2.6.3
 
 - **Add a game…** now has a **Choose folder…** button and a folder path field.
