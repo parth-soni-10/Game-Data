@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.5
+
+- **windows** 0.101 is now used. The Start Menu shortcut code reads
+  `PROPVARIANT` from its new `System::Com::StructuredStorage` location and
+  enables the `Win32_System_Variant` / `StructuredStorage` features that
+  `IPropertyStore::SetValue` needs. No app behavior change.
+
 ## 2.6.4
 
 - The **Left out** card keeps every refused program, not only the newest 80.

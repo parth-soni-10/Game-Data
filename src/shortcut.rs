@@ -34,8 +34,9 @@ pub fn app_id() -> &'static str {
 fn ensure_shortcut() -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
 
-    use windows::core::{Interface, PCWSTR, PROPVARIANT};
+    use windows::core::{Interface, PCWSTR};
     use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
         COINIT_APARTMENTTHREADED,
