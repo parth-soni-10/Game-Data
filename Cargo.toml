@@ -19,7 +19,7 @@ sysinfo = "0.33"
 ureq = { version = "2.12", features = ["json", "tls"] }
 base64 = "0.22"
 sha1 = "0.11"
-sha2 = "0.10"
+sha2 = "0.11"
 regex = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
