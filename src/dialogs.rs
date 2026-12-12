@@ -8,7 +8,7 @@ use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
 use crate::shared::Shared;
 use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
-use crate::ui_theme::{accent_button, bad, danger_button, muted, muted_color};
+use crate::ui_theme::{accent_button, bad, danger_button, mono, muted, muted_color, truncate};
 
 pub enum Dialog {
     Session(SessionEditor),
@@ -188,6 +188,8 @@ pub struct TrackProcess {
     /// The program path of the selected row.
     pub selected: Option<String>,
     pub display: String,
+    pub folder_path: String,
+    pub folder_note: String,
     pub error: String,
     pub hidden: usize,
     pub loading: bool,
@@ -207,6 +209,8 @@ impl TrackProcess {
             search: String::new(),
             selected: None,
             display: String::new(),
+            folder_path: String::new(),
+            folder_note: String::new(),
             error: String::new(),
             hidden: 0,
             loading: true,
@@ -238,10 +242,50 @@ impl TrackProcess {
         let mut keep = self.open;
         let mut window_open = self.open;
         let mut add = false;
+        let mut add_folder = false;
+        let mut choose_folder = false;
         window("Add a game")
+            .default_width(560.0)
+            .max_width(560.0)
             .open(&mut window_open)
             .show(ctx, |ui| {
-                ui.label(muted("Pick the game's own .exe, not a launcher. The list shows installed programs, store libraries, known game folders, and what is running now."));
+                ui.label(muted("Pick the game's own .exe, not a launcher. If the scan missed it, add its folder below."));
+                ui.add_space(8.0);
+                ui.label(RichText::new("Game folder").color(muted_color()).size(11.0));
+                ui.horizontal(|ui| {
+                    if ui.button("Choose folder…").clicked() {
+                        choose_folder = true;
+                    }
+                    ui.add(
+                        TextEdit::singleline(&mut self.folder_path)
+                            .hint_text("Or paste a folder path")
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                if !self.folder_path.trim().is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(truncate(self.folder_path.trim(), 64))
+                                .font(mono(9.0))
+                                .color(muted_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Add folder").clicked() {
+                        add_folder = true;
+                    }
+                });
+                if !self.folder_note.is_empty() {
+                    ui.label(
+                        RichText::new(&self.folder_note)
+                            .color(muted_color())
+                            .size(10.0),
+                    );
+                }
+                ui.separator();
+                ui.label(muted("Or pick a program below."));
                 ui.add(
                     TextEdit::singleline(&mut self.search)
                         .hint_text("Filter installed and running programs…")
@@ -266,7 +310,7 @@ impl TrackProcess {
                     ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                         if self.entries.is_empty() {
                             ui.label(muted(
-                                "No installed or running game is visible. Use Library → Scan, or start the game and open this window again.",
+                                "No installed or running game is visible. Add its folder above, use Library → Scan, or start the game and open this window again.",
                             ));
                         }
                         let needle = self.search.trim().to_lowercase();
@@ -315,6 +359,29 @@ impl TrackProcess {
             });
         if !window_open {
             keep = false;
+        }
+        if choose_folder {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Choose the game folder")
+                .pick_folder()
+            {
+                self.folder_path = path.to_string_lossy().to_string();
+                self.folder_note.clear();
+                self.error.clear();
+            }
+        }
+        if add_folder {
+            match shared.add_game_folder(&self.folder_path) {
+                Ok(added) => {
+                    self.folder_path = added.path.clone();
+                    self.folder_note = added.message();
+                    self.error.clear();
+                }
+                Err(err) => {
+                    self.folder_note.clear();
+                    self.error = err;
+                }
+            }
         }
         if add {
             match self.selected.as_ref() {

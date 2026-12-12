@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.3
+
+- **Add a game…** now has a **Choose folder…** button and a folder path field.
+  A chosen or typed folder goes through the scan's game rule. A missing
+  folder is refused; a folder with no game record is still added from its
+  name. Long paths stay on one truncated line.
+
 ## 2.6.2
 
 - Hash text is now formatted from the digest bytes. The sha1 0.11 and

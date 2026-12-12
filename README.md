@@ -54,11 +54,11 @@ A program is a game when a store owns it or its folder contains a store
 manifest or app id. The name and publisher are the last fallback for a copied
 game.
 
-If the scan misses a game, start the game and open **Add a game…**. Pick the
-running `.exe` and give it a display name. If the game is not running, add its
-install folder to the `game_folders` list in `config.json`, then open
-**Library → Scan**. The next scan reads that folder. A folder with a store
-manifest or `steam_appid.txt` is recognized as a store game.
+If the scan misses a game, open **Add a game…**. Pick the running `.exe`, or use
+**Choose folder…** to add its install folder. The folder picker uses the same
+game rule as the scan; if the folder has no game record, it is added from its
+name. Then open **Library → Scan**. The next scan reads that folder. A folder
+with a store manifest or `steam_appid.txt` is recognized as a store game.
 
 ## What it does
 

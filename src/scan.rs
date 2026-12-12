@@ -403,6 +403,20 @@ fn steam_games() -> Vec<Found> {
         .collect()
 }
 
+/// Run the same game rule the scan uses for one folder. A folder with no
+/// record still stays on the game-folder list; the caller only uses this to
+/// explain what the scan found.
+pub fn folder_record_name(dir: &Path) -> Option<String> {
+    folder_game(
+        dir,
+        "Folder",
+        8,
+        ScanKind::Folder,
+        crate::stores::from_path(&dir.to_string_lossy()),
+    )
+    .map(|found| found.game.name)
+}
+
 fn configured_folders(config: &Config) -> Vec<Found> {
     crate::steam::folder_games(&config.game_folders)
         .into_iter()

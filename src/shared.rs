@@ -51,6 +51,23 @@ impl PurgeReport {
     }
 }
 
+pub const NO_GAME_RECORD_NOTE: &str = "No game record found. It is added from its name.";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderAdd {
+    pub path: String,
+    pub name: Option<String>,
+}
+
+impl FolderAdd {
+    pub fn message(&self) -> String {
+        match &self.name {
+            Some(name) => format!("Game record found: {name}. Folder added."),
+            None => NO_GAME_RECORD_NOTE.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub live: Vec<LiveSession>,
@@ -751,6 +768,36 @@ impl Shared {
             });
     }
 
+    /// Add one game folder for both a typed path and a path chosen from the
+    /// folder picker. The scan's game rule runs first, but a folder with no
+    /// record is still added so the folder-name fallback can track it.
+    pub fn add_game_folder(&self, raw: &str) -> Result<FolderAdd, String> {
+        let path = raw.trim().trim_matches('"').trim();
+        if path.is_empty() {
+            return Err("Choose a folder or paste its path.".into());
+        }
+        let dir = std::path::Path::new(path);
+        if !dir.is_dir() {
+            return Err("That folder does not exist. Check the path and try again.".into());
+        }
+        let name = crate::scan::folder_record_name(dir);
+        let normalized = crate::scan::normalize_dir(path);
+        self.update_config(|config| {
+            if !config
+                .game_folders
+                .iter()
+                .any(|folder| crate::scan::normalize_dir(folder) == normalized)
+            {
+                config.game_folders.push(path.to_string());
+            }
+        });
+        self.steam_dirty.store(true, Ordering::SeqCst);
+        Ok(FolderAdd {
+            path: path.to_string(),
+            name,
+        })
+    }
+
     pub fn add_tracked_game(&self, process: &str, display: &str) -> Result<(), String> {
         if let Ok(mut games) = self.games.lock() {
             games.add(process, display)?;
@@ -1190,6 +1237,62 @@ mod tests {
             kind,
             running: false,
         }
+    }
+
+    #[test]
+    fn a_chosen_game_folder_goes_into_game_folders() {
+        let root = std::env::temp_dir().join(format!("gh-folder-add-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("Picked Game");
+        std::fs::create_dir_all(&folder).expect("game folder");
+        std::fs::write(folder.join("pickedgame.exe"), vec![0u8; 10]).expect("exe");
+        std::fs::write(folder.join("steam_appid.txt"), "900001").expect("appid");
+        let shared = test_shared(root.clone());
+
+        let added = shared
+            .add_game_folder(&folder.to_string_lossy())
+            .expect("game folder");
+        assert_eq!(added.name.as_deref(), Some("Picked Game"));
+        assert!(shared
+            .config()
+            .game_folders
+            .iter()
+            .any(|path| path == &folder.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_game_folder_is_refused() {
+        let root = std::env::temp_dir().join(format!("gh-folder-miss-{}", uuid::Uuid::new_v4()));
+        let shared = test_shared(root.clone());
+        let missing = root.join("missing folder");
+
+        let error = shared
+            .add_game_folder(&missing.to_string_lossy())
+            .expect_err("missing folder must fail");
+        assert!(error.contains("does not exist"), "{error}");
+        assert!(shared.config().game_folders.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_folder_without_a_game_record_is_added_with_the_name_note() {
+        let root = std::env::temp_dir().join(format!("gh-folder-name-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("VLC");
+        std::fs::create_dir_all(&folder).expect("empty folder");
+        std::fs::write(folder.join("readme.txt"), "no game record here").expect("readme");
+        let shared = test_shared(root.clone());
+
+        let added = shared
+            .add_game_folder(&folder.to_string_lossy())
+            .expect("folder-name fallback");
+        assert!(added.name.is_none());
+        assert_eq!(added.message(), NO_GAME_RECORD_NOTE);
+        assert!(shared
+            .config()
+            .game_folders
+            .iter()
+            .any(|path| path == &folder.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

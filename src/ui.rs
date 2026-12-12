@@ -191,6 +191,12 @@ impl GameHoursApp {
                 }
                 _ => {}
             }
+            // Debug-only screenshot hook: GAMEHOURS_FOLDER=<path>
+            if let (Ok(folder), Some(Dialog::Track(track))) =
+                (std::env::var("GAMEHOURS_FOLDER"), app.dialog.as_mut())
+            {
+                track.folder_path = folder;
+            }
         }
         app.shared.sync.request_sync();
         if tray_missing {

@@ -1,6 +1,6 @@
 [package]
 name = "gamehours"
-version = "2.6.2"
+version = "2.6.3"
 edition = "2021"
 rust-version = "1.81"
 description = "Lightweight automatic gaming hours tracker"
@@ -26,6 +26,7 @@ tray-icon = "0.20"
 open = "5"
 log = "0.4"
 simplelog = "0.12"
+rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
