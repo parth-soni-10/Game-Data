@@ -236,3 +236,7 @@ Windows release, then publishes a GitHub Release with:
 
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so every update to `main` gets its own downloadable release.
+
+## Credits
+
+This app began as a Python project by [Aarson13 (Aaradhya)](https://github.com/Aarson13). The Rust version is built and kept by Parth Soni (parth-soni-10).

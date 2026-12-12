@@ -82,5 +82,5 @@ jobs:
               dist/install.ps1 `
               dist/uninstall.ps1 `
               --title "Game Hours $env:TAG" `
-              --notes "Automated Windows build from main at commit ${{ github.sha }}."
+              --notes "Automated Windows build from main at commit ${{ github.sha }}. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10)."
           }
