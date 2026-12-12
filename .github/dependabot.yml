@@ -6,7 +6,7 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: "eframe"
-        versions: ["0.38.x"]
+        versions: [">=0.32.0"]
 
   - package-ecosystem: github-actions
     directory: "/"

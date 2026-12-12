@@ -44,10 +44,11 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
-> **Pinned dependency:** `eframe` stays on 0.31.1. The 0.38 update removes
-> `SidePanel` and `TopBottomPanel`, changes `App::update` to `App::ui`, and
-> moves context style and screen APIs. Moving to 0.38 would need a UI-wide
-> migration, so Dependabot ignores that major until the work is planned.
+> **Pinned dependency:** `eframe` stays on 0.31.1. The 0.32 and later updates
+> remove `SidePanel` and `TopBottomPanel`, change `App::update` to `App::ui`,
+> and move context style and screen APIs. Moving to them would need a UI-wide
+> migration, so Dependabot ignores every version above 0.31.1 until that work
+> is planned.
 
 ## Any Windows PC
 
