@@ -13,6 +13,8 @@ at the last sighting. Sessions are stored locally in a SQLite database
 No account, social feed, store search, Python runtime, database, webview or cloud
 connection is required.
 
+Changes to `main` go through a pull request, and the `check` CI job must pass before merge.
+
 ## Build
 
 ```powershell
