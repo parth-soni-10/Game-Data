@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.8
+
+- The **Add a game** list uses the store app id as the merge key. A game that
+  Windows lists and the store also lists now shows one row, not two, and the
+  game's own exe wins over a console helper. A program in the same folder as a
+  store row reads the same app id the scan reads.
+- A Git command-line folder is a tool folder. A running `tail.exe` or another
+  Git tool is no longer offered as a game.
+
 ## 2.6.7
 
 - The app is general and not tied to one PC. The system-folder rule and the
