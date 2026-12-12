@@ -38,6 +38,7 @@ const TILE_NAME_H: f32 = 20.0;
 const SIDE_COL: f32 = 280.0;
 const ROW_H: f32 = 48.0;
 const LIB_ROW_H: f32 = 64.0;
+const LEFT_OUT_LIMIT: usize = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -115,6 +116,8 @@ pub struct GameHoursApp {
     window_visible: bool,
     covers: CoverCache,
     left_out_all: bool,
+    left_out_open: [bool; 5],
+    left_out_seeded: bool,
     titles_all: bool,
 }
 
@@ -156,6 +159,8 @@ impl GameHoursApp {
             window_visible,
             covers: CoverCache::default(),
             left_out_all: false,
+            left_out_open: [false; 5],
+            left_out_seeded: false,
             titles_all: false,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
@@ -1882,50 +1887,92 @@ impl GameHoursApp {
     /// other settings and grows with its content, so the page stays one scroll.
     fn left_out_card(&mut self, ui: &mut Ui) {
         let skipped = crate::nongames::skipped();
+        let groups = crate::nongames::grouped_skipped(&skipped);
+        if !self.left_out_seeded && !skipped.is_empty() {
+            if let Some((index, _)) = groups
+                .iter()
+                .enumerate()
+                .find(|(_, (_, rows))| !rows.is_empty())
+            {
+                self.left_out_open[index] = true;
+            }
+            self.left_out_seeded = true;
+        }
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "Left out", Some(&format!("{} programs", skipped.len())));
             ui.label(
                 RichText::new(
-                    "These programs are not games, so no list can show them. The reason comes from the rule.",
+                    "These programs are not games, so no list can show them. Each group is one rule reason; open a group to read its rows.",
                 )
                 .font(FontId::proportional(10.5))
                 .color(muted_color()),
             );
             ui.add_space(GAP_MD);
-            const PREVIEW: usize = 5;
             if skipped.is_empty() {
                 ui.label(mono_label("NONE SEEN YET", 8.0));
-            } else {
-                let total = skipped.len();
-                let shown = if self.left_out_all {
-                    total
-                } else {
-                    total.min(PREVIEW)
-                };
-                if total > PREVIEW {
-                    let label = if self.left_out_all {
-                        "Show less".to_string()
+                return;
+            }
+
+            let total = skipped.len();
+            if total > LEFT_OUT_LIMIT {
+                ui.horizontal(|ui| {
+                    if self.left_out_all {
+                        ui.label(mono_label(format!("SHOWING ALL {total}"), 7.5));
+                        if quiet_button(ui, "Show less").clicked() {
+                            self.left_out_all = false;
+                        }
                     } else {
-                        format!("Show all {total}")
-                    };
-                    if quiet_button(ui, &label).clicked() {
-                        self.left_out_all = !self.left_out_all;
+                        ui.label(mono_label(
+                            format!("SHOWING THE FIRST {LEFT_OUT_LIMIT} OF {total}"),
+                            7.5,
+                        ));
+                        if quiet_button(ui, "Show all").clicked() {
+                            self.left_out_all = true;
+                            self.left_out_open = [true; 5];
+                        }
                     }
-                    ui.add_space(GAP_XS);
+                });
+                ui.add_space(GAP_XS);
+            }
+
+            let mut remaining = if self.left_out_all {
+                usize::MAX
+            } else {
+                LEFT_OUT_LIMIT
+            };
+            for (index, (group, rows)) in groups.iter().enumerate() {
+                let open = self.left_out_open[index];
+                let marker = if open { "-" } else { "+" };
+                let header = format!("{marker}  {}  ·  {}", group.label(), rows.len());
+                if ui.selectable_label(open, header).clicked() {
+                    self.left_out_open[index] = !open;
                 }
-                for item in skipped.iter().rev().take(shown) {
-                    kv_row(
-                        ui,
-                        22.0,
-                        &item.name,
-                        FontId::proportional(10.5),
-                        muted_color(),
-                        item.reason,
-                        FontId::proportional(9.5),
-                        muted_color(),
-                    );
+                if open {
+                    let take = rows.len().min(remaining);
+                    for item in rows.iter().rev().take(take) {
+                        kv_row(
+                            ui,
+                            22.0,
+                            &item.name,
+                            FontId::proportional(10.5),
+                            muted_color(),
+                            item.reason,
+                            FontId::proportional(9.5),
+                            muted_color(),
+                        );
+                    }
+                    remaining = remaining.saturating_sub(take);
+                    if take < rows.len() {
+                        let note = if take == 0 {
+                            format!("NOT SHOWN: THE {LEFT_OUT_LIMIT}-ROW LIMIT IS REACHED")
+                        } else {
+                            format!("SHOWING {take} OF {} IN THIS GROUP", rows.len())
+                        };
+                        ui.label(mono_label(note, 7.5));
+                    }
                 }
+                ui.add_space(GAP_XS);
             }
         });
     }
