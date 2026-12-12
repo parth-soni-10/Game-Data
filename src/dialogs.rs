@@ -241,7 +241,7 @@ impl TrackProcess {
         window("Add a game")
             .open(&mut window_open)
             .show(ctx, |ui| {
-                ui.label(muted("Pick the game's own .exe, not a launcher. The list shows programs Windows lists as installed, known game folders, and what is running now."));
+                ui.label(muted("Pick the game's own .exe, not a launcher. The list shows installed programs, store libraries, known game folders, and what is running now."));
                 ui.add(
                     TextEdit::singleline(&mut self.search)
                         .hint_text("Filter installed and running programs…")

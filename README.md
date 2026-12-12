@@ -42,6 +42,22 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
+## Any Windows PC
+
+Game Hours does not use a fixed list from the developer's PC. It reads what
+Windows and the stores record: Windows uninstall keys, Steam
+`steamapps/libraryfolders.vdf` and app manifests, Epic `.item`
+manifests, GOG, Ubisoft and EA records, and Xbox `MicrosoftGame.config` files.
+A program is a game when a store owns it or its folder contains a store
+manifest or app id. The name and publisher are the last fallback for a copied
+game.
+
+If the scan misses a game, start the game and open **Add a game…**. Pick the
+running `.exe` and give it a display name. If the game is not running, add its
+install folder to the `game_folders` list in `config.json`, then open
+**Library → Scan**. The next scan reads that folder. A folder with a store
+manifest or `steam_appid.txt` is recognized as a store game.
+
 ## What it does
 
 - **Tray-first:** starts hidden in the tray by default, closes/minimizes to the
@@ -58,6 +74,7 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   offline.
 - **Detection:**
   - Steam libraries from `steamapps/libraryfolders.vdf` and app manifests.
+  - Store install records and app ids: Epic, GOG, Ubisoft, EA and Xbox.
   - Configured non-Steam game folders.
   - Manual process tracking via **Add a game…**.
   - Universal detection for Epic, GOG, Game Pass, emulators, repacks and cracked
@@ -74,18 +91,21 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
   background or the machine is idle.
 - **Stats & goals:** a 12-week heatmap, store breakdown, week-over-week delta,
   optional daily goal with streak, and a copyable text summary.
-- **Library scan:** open **Library** (or Ctrl+L) to scan this PC for installed
+- **Library scan:** open **Library** (or Ctrl+L) to scan the PC for installed
   games — Steam, Epic, GOG, Xbox, Ubisoft and EA libraries, the programs
   Windows lists as installed, configured folders, plain game folders one or
   two levels deep on every fixed disk, and games running now. Each row shows
   the source, the install folder and the main exe. The same game is never
   listed twice, and Epic/GOG/Xbox/Ubisoft/EA installs are followed
-  automatically. A game's title is read from its executable metadata and its
-  folder, so a copied game with no store entry is still found. Results are
-  also listed by `--probe`, with a count per source.
+  automatically. Store app ids and folder manifests are checked before the
+  name. A copied game with no store entry is still found when its name and
+  publisher look like a game. Results are also listed by `--probe`, with a
+  count per source.
 - **Not games:** browsers, media players (including VLC), chat, launchers
   (Steam, Epic, GOG, Xbox, Ubisoft, EA), Discord, OBS, antivirus, drivers and
-  helpers are never tracked. One list holds them (`src/nongames.rs`) and the
+  helpers are never tracked. The one list in `src/nongames.rs` also holds
+  common media and codec tools, databases, torrent clients, VPNs, git clients
+  and editors. It is not built from one PC. The
   detector, the scan and the history cleanup all use it. On first launch the
   saved sessions of known non-games are removed once; `non-games-removed.txt`
   reports what was removed, and any title that only looked like a non-game is

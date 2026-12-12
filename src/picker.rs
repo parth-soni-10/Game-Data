@@ -1,9 +1,10 @@
 //! The Add-game picker list.
 //!
 //! A game is often not running when a person wants to add it. The list comes
-//! from the programs Windows lists as installed, the game folders the app
-//! already knows, and the programs running now. All three go through the same
-//! non-game rule, and one program path is listed only once.
+//! from the programs Windows lists as installed, the stores' own install
+//! lists, the game folders the app already knows, and the programs running
+//! now. All four go through the same non-game rule, and one program path is
+//! listed only once. Store rows carry their app id.
 //!
 //! The read happens on a worker thread when the picker opens, so the main
 //! window never waits for the registry or for the game folders.
@@ -18,6 +19,7 @@ use crate::nongames;
 pub struct PickerEntry {
     pub name: String,
     pub path: String,
+    pub appid: Option<String>,
 }
 
 /// The rows and how many programs the game rule refused.
@@ -32,7 +34,9 @@ struct Candidate {
     name: String,
     path: String,
     publisher: String,
-    /// Running is 0, a known game folder is 1, an installed program is 2.
+    /// A store app id makes the candidate a game without a name test.
+    appid: Option<String>,
+    /// Running is 0, a store or library row is 1, an installed program is 2.
     /// When two sources have the same path, the higher number names the row.
     priority: u8,
 }
@@ -62,17 +66,34 @@ fn running_candidates() -> Vec<Candidate> {
                 name: entry.name,
                 path: entry.exe,
                 publisher,
+                appid: None,
                 priority: 0,
             }
         })
         .collect()
 }
 
-/// The game folders the app already knows (Steam libraries and folders the
-/// user switched on). A missing folder is normal after a disk change.
+/// Store install rows and the game folders the app already knows. A missing
+/// folder is normal after a disk change.
 fn library_candidates(folders: &[String]) -> Vec<Candidate> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
+    // The stores' own install lists. The scan already reads these; the picker
+    // now carries the same app ids, so its rule does not need a name guess.
+    for game in crate::scan::store_installs() {
+        let path = game.exe_path.trim();
+        if path.is_empty() {
+            continue;
+        }
+        let appid = game.appid.filter(|id| crate::stores::is_store_appid(id));
+        found.push(Candidate {
+            name: game.name,
+            path: path.to_string(),
+            publisher: crate::gamedetect::file_publisher(Path::new(path)),
+            appid,
+            priority: 1,
+        });
+    }
     for raw in folders {
         let dir = Path::new(raw.trim());
         if !dir.is_dir() || !seen.insert(norm_path(raw)) {
@@ -93,6 +114,7 @@ fn library_candidates(folders: &[String]) -> Vec<Candidate> {
             name,
             path: exe.to_string_lossy().to_string(),
             publisher,
+            appid: crate::stores::appid_from_dir(dir),
             priority: 1,
         });
     }
@@ -182,12 +204,19 @@ fn registry_entry(sub: &winreg::RegKey) -> Option<Candidate> {
         .get_value::<String, _>("UninstallString")
         .unwrap_or_default();
     let exe = program_path(&install, &icon, &uninstall)?;
+    let appid = sub
+        .get_value::<String, _>("Steam AppId")
+        .ok()
+        .map(|id| id.trim().to_string())
+        .filter(|id| crate::stores::is_store_appid(id))
+        .or_else(|| exe.parent().and_then(crate::stores::appid_from_dir));
     let label = crate::gamedetect::clean_name(&name);
     let label = if label.is_empty() { name } else { label };
     Some(Candidate {
         name: label,
         path: exe.to_string_lossy().to_string(),
         publisher,
+        appid,
         priority: 2,
     })
 }
@@ -348,12 +377,17 @@ fn assemble(
     let mut hidden = 0usize;
     let mut entries = Vec::new();
     for candidate in best.into_values() {
-        let trusted = candidate.priority == 1;
+        let trusted = candidate
+            .appid
+            .as_deref()
+            .is_some_and(crate::stores::is_store_appid)
+            || crate::stores::has_store_manifest(Path::new(&candidate.path));
         if let Some(reason) = refusal(
             &candidate.name,
             &candidate.publisher,
             &candidate.path,
             trusted,
+            candidate.appid.as_deref(),
         ) {
             // The Titles card lists every program the rule refuses.
             nongames::note_skipped(&candidate.name, reason);
@@ -362,6 +396,7 @@ fn assemble(
             entries.push(PickerEntry {
                 name: candidate.name,
                 path: display_path(Path::new(&candidate.path)),
+                appid: candidate.appid,
             });
         }
     }
@@ -377,11 +412,17 @@ fn assemble(
 /// The shared game rule for a picker row. The four negative checks run first;
 /// then the positive game signal. The display name decides first; the
 /// executable name is a second chance, so a mislabelled VLC entry stays out.
-fn refusal(name: &str, publisher: &str, path: &str, trusted: bool) -> Option<&'static str> {
+fn refusal(
+    name: &str,
+    publisher: &str,
+    path: &str,
+    trusted: bool,
+    appid: Option<&str>,
+) -> Option<&'static str> {
     if let Some(reason) = nongames::reason_for_install(name, publisher, path) {
         return Some(reason);
     }
-    if nongames::looks_like_game(name, publisher, path, trusted) {
+    if nongames::looks_like_game_with_id(name, publisher, path, trusted, appid) {
         return None;
     }
     let exe = Path::new(path)
@@ -392,7 +433,7 @@ fn refusal(name: &str, publisher: &str, path: &str, trusted: bool) -> Option<&'s
             if let Some(reason) = nongames::reason_for_install(&exe, publisher, path) {
                 return Some(reason);
             }
-            if nongames::looks_like_game(&exe, publisher, path, trusted) {
+            if nongames::looks_like_game_with_id(&exe, publisher, path, trusted, appid) {
                 return None;
             }
         }
@@ -492,6 +533,7 @@ mod tests {
             name: name.into(),
             path: path.into(),
             publisher: "Some Studio".into(),
+            appid: None,
             priority: 1,
         }
     }
@@ -508,68 +550,34 @@ mod tests {
             name: name.into(),
             path: path.into(),
             publisher: publisher.into(),
+            appid: None,
             priority: 2,
         }
     }
 
+    fn store_candidate(name: &str, path: &str, appid: &str) -> Candidate {
+        Candidate {
+            name: name.into(),
+            path: path.into(),
+            publisher: "Some Studio".into(),
+            appid: Some(appid.into()),
+            priority: 1,
+        }
+    }
+
     #[test]
-    fn the_real_tools_are_not_offered() {
+    fn general_tools_are_not_offered() {
         let tools = vec![
-            installed_by(
-                "cargo.exe",
-                "Rust Foundation",
-                r"C:\Users\Parth\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe",
-            ),
-            installed_by(
-                "DeepAI Code 0.3.58",
-                "DeepAI",
-                r"C:\Users\Parth\AppData\Local\Programs\deepai-code-desktop\DeepAI Code.exe",
-            ),
-            installed_by(
-                "FFmpeg",
-                "Gyan",
-                r"C:\Users\Parth\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin\ffmpeg.exe",
-            ),
-            installed_by(
-                "Free Download Manager",
-                "Softdeluxe",
-                r"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe",
-            ),
+            installed_by("FFmpeg", "Gyan", r"D:\Tools\ffmpeg\bin\ffmpeg.exe"),
             installed_by(
                 "GitHub Desktop",
                 "GitHub, Inc.",
-                r"C:\Users\Parth\AppData\Local\GitHubDesktop\app-3.7.1\GitHubDesktop.exe",
+                r"C:\Users\Example\AppData\Local\GitHubDesktop\GitHubDesktop.exe",
             ),
             installed_by(
-                "MessagingPlugin.exe",
-                "Lenovo",
-                r"C:\ProgramData\Lenovo\Udc\Hosts\x64\MessagingPlugin.exe",
-            ),
-            installed_by("MSYS2", "MSYS2", r"C:\msys64\ucrt64\bin\gdb-multiarch.exe"),
-            installed_by(
-                "MySQL Server 9.6",
+                "MySQL Server 8.0",
                 "Oracle Corporation",
-                r"C:\Program Files\MySQL\MySQL Server 9.6\bin\mysql.exe",
-            ),
-            installed_by(
-                "nahimicNotifSys.exe",
-                "Nahimic",
-                r"C:\Users\Parth\AppData\Local\NhNotifSys\nahimic\nahimicNotifSys.exe",
-            ),
-            installed_by(
-                "netsimd.exe",
-                "Google LLC",
-                r"C:\android-sdk\emulator\netsimd.exe",
-            ),
-            installed_by(
-                "OpenCode 2.5.1",
-                "OpenCode",
-                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop\OpenCode.exe",
-            ),
-            installed_by(
-                "PostgreSQL 18",
-                "PostgreSQL Global Development Group",
-                r"C:\Program Files\PostgreSQL\18\pgAdmin 4\runtime\pgAdmin4.exe",
+                r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe",
             ),
             installed_by(
                 "qBittorrent",
@@ -577,34 +585,94 @@ mod tests {
                 r"C:\Program Files\qBittorrent\qbittorrent.exe",
             ),
             installed_by(
-                "rustup.exe",
-                "Rust Foundation",
-                r"C:\Users\Parth\.cargo\bin\rustup.exe",
-            ),
-            installed_by(
-                "tail.exe",
-                "Freebuff",
-                r"C:\Users\Parth\AppData\Local\Programs\@codebufffreebuff-desktop\resources\git\usr\bin\tail.exe",
-            ),
-            installed_by(
-                "UrbanVPN",
-                "Urban VPN",
-                r"C:\Program Files\UrbanVPN\bin\urban-vpn-app.exe",
-            ),
-            installed_by(
-                "Wireless Battery",
-                "Lenovo",
-                r"C:\Users\Parth\AppData\Local\Programs\Wireless Battery\WirelessBattery.exe",
-            ),
-            installed_by(
-                "workerd.exe",
-                "Cloudflare",
-                r"C:\Users\Parth\AppData\Roaming\npm\node_modules\wrangler\node_modules\@cloudflare\workerd-windows-64\bin\workerd.exe",
+                "VLC media player",
+                "VideoLAN",
+                r"C:\Program Files\VideoLAN\VLC\vlc.exe",
             ),
         ];
         let list = assemble(Vec::new(), tools, Vec::new());
         assert!(list.entries.is_empty(), "{:?}", list.entries);
-        assert_eq!(list.hidden, 18);
+        assert_eq!(list.hidden, 5);
+    }
+
+    #[test]
+    fn a_store_appid_can_admit_a_plain_folder_game() {
+        let list = assemble(
+            Vec::new(),
+            Vec::new(),
+            vec![store_candidate(
+                "Console Wars",
+                r"D:\Plain Games\Console Wars\ConsoleWars.exe",
+                "fixture-appid-42",
+            )],
+        );
+        assert_eq!(list.entries.len(), 1, "{:?}", list.entries);
+        assert_eq!(list.entries[0].appid.as_deref(), Some("fixture-appid-42"));
+    }
+
+    #[test]
+    fn second_pc_fixture_keeps_store_games_and_refuses_tools() {
+        let root = std::env::temp_dir().join(format!("gh-picker-pc2-{}", uuid::Uuid::new_v4()));
+        let paths = make_second_pc_fixture(&root);
+        let games = vec![
+            store_candidate("Fixture Quest", &paths[0], "900001"),
+            store_candidate("Epic Fixture", &paths[1], "EpicFixtureApp"),
+            store_candidate("GOG Fixture", &paths[2], "1207658924"),
+            candidate("Copied Game", &paths[3]),
+            candidate("Copied Game", &paths[4]),
+        ];
+        let tools = vec![
+            installed_by("FFmpeg", "Gyan", &paths[5]),
+            installed_by("GitHub Desktop", "GitHub, Inc.", &paths[6]),
+            installed_by("MySQL Server 8.0", "Oracle Corporation", &paths[7]),
+            installed_by("qBittorrent", "The qBittorrent project", &paths[8]),
+            installed_by("VLC media player", "VideoLAN", &paths[9]),
+        ];
+        let list = assemble(Vec::new(), tools, games);
+        let names = list
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"Fixture Quest"));
+        assert!(names.contains(&"Epic Fixture"));
+        assert!(names.contains(&"GOG Fixture"));
+        assert_eq!(
+            names.iter().filter(|name| **name == "Copied Game").count(),
+            2
+        );
+        assert_eq!(list.hidden, 5, "{:?}", list.entries);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A second person's machine, built only from temporary folders. No path
+    /// or name comes from the developer's PC.
+    fn make_second_pc_fixture(root: &Path) -> Vec<String> {
+        let files = [
+            (
+                "SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe",
+                "steam",
+            ),
+            ("Epic Games/EpicFixture/EpicFixture.exe", "epic"),
+            ("GOG Games/GOGFixture/GOGFixture.exe", "gog"),
+            ("Plain Games/Copy A/CopiedGame.exe", "plain"),
+            ("Plain Games/Copy B/CopiedGame.exe", "plain"),
+            ("Tools/ffmpeg/ffmpeg.exe", "tool"),
+            ("Tools/GitHubDesktop/GitHubDesktop.exe", "tool"),
+            ("Tools/MySQL/mysql.exe", "tool"),
+            ("Tools/qBittorrent/qbittorrent.exe", "tool"),
+            ("Tools/VLC/vlc.exe", "tool"),
+        ];
+        let mut paths = Vec::new();
+        for (relative, _) in files {
+            let path = root.join(relative.replace('/', "\\"));
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).expect("fixture folder");
+            }
+            std::fs::write(&path, vec![0u8; 32]).expect("fixture file");
+            paths.push(path.to_string_lossy().to_string());
+        }
+        paths
     }
 
     #[test]
@@ -620,7 +688,7 @@ mod tests {
                 installed_by(
                     "Euro Truck Simulator 2",
                     "SCS Software",
-                    r"C:\My_data\Games\Euro Truck Simulator 2 Latest\bin\win_x64\eurotrucks2.exe",
+                    r"D:\Games\Euro Truck Simulator 2 Latest\bin\win_x64\eurotrucks2.exe",
                 ),
             ],
             Vec::new(),

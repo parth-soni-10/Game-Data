@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.6.1
+
+- The add-game picker and Library scan no longer depend on one person's
+  paths, drive letters or installed programs. They read Windows uninstall
+  records and each store's own manifests and folders: Steam library folders
+  and app ids, Epic items, GOG, Ubisoft, EA and Xbox records.
+- A program is a game when a store owns it or its folder holds a store
+  manifest or app id. The name and publisher are the last fallback for a
+  copied game. The picker now carries the same store app ids as the scan.
+- The tool list is general: media and codec tools, databases, torrent clients,
+  VPNs, git clients and editors share one list. The second-PC fixture shows
+  store games come in and five tools stay out.
+
 ## 2.6.0
 
 - Home fills the first screen at 900 tall. Poster rows flow without a fold

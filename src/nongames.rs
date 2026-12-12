@@ -277,11 +277,25 @@ pub const KNOWN: &[&str] = &[
     "browse",
     "hxtsr",
     "coretelemetryplugin",
+    // Media and codecs
+    "mpc-hc",
+    "mpc-hc64",
+    "potplayer",
+    "smplayer",
+    "klitecodecpack",
+    "lavfilters",
+    "ffdshow",
+    // Git and editors
+    "gitkraken",
+    "sourcetree",
+    "tortoisegit",
+    "gitextensions",
+    "vim",
+    "nvim",
+    "emacs",
     // Tools, servers and package managers
     "cargo",
     "rustup",
-    "tail",
-    "workerd",
     "ffmpeg",
     "ffplay",
     "ffprobe",
@@ -289,22 +303,37 @@ pub const KNOWN: &[&str] = &[
     "mysql",
     "mysqld",
     "mysqlworkbench",
+    "mariadbd",
+    "sqlservr",
+    "mongod",
+    "redis-server",
+    "dbeaver",
+    "heidisql",
     "pgadmin4",
     "postgres",
     "postgresql",
     "qbittorrent",
+    "qbittorrent-nox",
+    "transmission",
+    "transmission-qt",
+    "deluge",
+    "utorrent",
+    "bittorrent",
+    "tixati",
     "fdm",
+    "nordvpn",
+    "nordvpn-service",
+    "expressvpn",
+    "surfshark",
+    "protonvpn",
+    "openvpn",
+    "wireguard",
+    "tailscale",
     "urbanvpn",
     "urban-vpn-app",
-    "wirelessbattery",
     "msys2",
     "gdb-multiarch",
-    "deepai code",
-    "opencode",
-    "nahimicnotifsys",
     "nahimic",
-    "messagingplugin",
-    "netsimd",
     "steamvr",
     // Windows shell and system
     "explorer",
@@ -489,8 +518,6 @@ pub const PUBLISHERS: &[&str] = &[
     "urban vpn",
     "urbanvpn",
     "gyan",
-    "deepai",
-    "opencode",
     "msys2",
     "cloudflare",
     "nahimic",
@@ -664,11 +691,42 @@ pub const TITLES: &[&str] = &[
     "pgadmin 4",
     "qbittorrent",
     "free download manager",
+    "handbrake",
+    "media player classic",
+    "mpc-hc",
+    "potplayer",
+    "smplayer",
+    "klite codec pack",
+    "k-lite codec pack",
+    "lav filters",
+    "ffdshow",
+    "gitkraken",
+    "sourcetree",
+    "tortoisegit",
+    "git extensions",
+    "vim",
+    "neovim",
+    "emacs",
+    "mariadb",
+    "sql server",
+    "mongodb",
+    "redis",
+    "dbeaver",
+    "heidisql",
+    "transmission",
+    "deluge",
+    "utorrent",
+    "bittorrent",
+    "tixati",
+    "nordvpn",
+    "expressvpn",
+    "surfshark",
+    "protonvpn",
+    "openvpn",
+    "wireguard",
+    "tailscale",
     "urbanvpn",
-    "wireless battery",
     "msys2",
-    "deepai code",
-    "opencode",
     "steamvr",
     "kaspersky security cloud",
     "kaspersky total security",
@@ -745,13 +803,35 @@ const TOOL_DIRS: &[&str] = &[
     "\\wrangler\\",
     "\\program files\\mysql\\",
     "\\program files (x86)\\mysql\\",
+    "\\program files\\mariadb\\",
     "\\program files\\postgresql\\",
+    "\\program files\\microsoft sql server\\",
+    "\\program files\\mongodb\\",
+    "\\program files\\redis\\",
+    "\\program files\\dbeaver\\",
+    "\\program files\\heidisql\\",
     "\\program files\\qbittorrent\\",
+    "\\program files\\transmission\\",
+    "\\program files\\deluge\\",
+    "\\program files\\utorrent\\",
+    "\\program files\\bittorrent\\",
     "\\program files\\urbanvpn\\",
+    "\\program files\\nordvpn\\",
+    "\\program files\\expressvpn\\",
+    "\\program files\\surfshark\\",
+    "\\program files\\protonvpn\\",
+    "\\program files\\openvpn\\",
+    "\\program files\\wireguard\\",
+    "\\program files\\tailscale\\",
     "\\program files\\softdeluxe\\",
     "\\program files\\git\\",
+    "\\program files\\gitkraken\\",
+    "\\program files\\tortoisegit\\",
+    "\\appdata\\local\\programs\\gitkraken\\",
     "\\program files\\notepad++\\",
+    "\\program files\\sublime text\\",
     "\\program files\\microsoft vs code\\",
+    "\\appdata\\local\\programs\\microsoft vs code\\",
     "\\program files\\python\\",
     "\\program files\\nodejs\\",
     "\\program files\\docker\\",
@@ -761,21 +841,15 @@ const TOOL_DIRS: &[&str] = &[
     "\\program files\\teamviewer\\",
     "\\program files\\anydesk\\",
     "\\program files\\rustdesk\\",
-    "\\program files\\nordvpn\\",
-    "\\program files\\expressvpn\\",
-    "\\program files\\surfshark\\",
     "\\program files\\acronis\\",
     "\\program files\\macrium\\",
     "\\program files\\backblaze\\",
-    "\\appdata\\local\\githubdesktop\\",
-    "\\appdata\\local\\programs\\deepai",
-    "\\appdata\\local\\programs\\@opencode",
-    "\\appdata\\local\\programs\\wireless battery\\",
-    "\\appdata\\local\\nhnotifsys\\",
-    "\\programdata\\lenovo\\udc\\",
-    "\\appdata\\local\\programs\\@codebufffreebuff-desktop\\resources\\git\\",
+    "\\program files\\handbrake\\",
+    "\\program files\\obs studio\\",
+    "\\program files\\klite codec pack\\",
+    "\\program files\\lav filters\\",
     "\\program files\\ffmpeg\\",
-    "\\gyan.ffmpeg",
+    "\\appdata\\local\\programs\\ffmpeg\\",
 ];
 
 /// Install folders of companies that ship tools, not games. They only count
@@ -1176,6 +1250,22 @@ pub fn looks_like_game(name: &str, publisher: &str, install_dir: &str, trusted: 
     publisher_looks_like_game(publisher)
 }
 
+/// The same positive gate, plus the store evidence both the picker and the
+/// scan now carry: a real store app id or a store manifest in the folder.
+/// The name test only runs when that evidence is absent.
+pub fn looks_like_game_with_id(
+    name: &str,
+    publisher: &str,
+    install_dir: &str,
+    trusted: bool,
+    appid: Option<&str>,
+) -> bool {
+    let store_owned = trusted
+        || appid.is_some_and(crate::stores::is_store_appid)
+        || crate::stores::has_store_manifest(std::path::Path::new(install_dir));
+    looks_like_game(name, publisher, install_dir, store_owned)
+}
+
 /// Drop a trailing version, bitness marker or architecture tag, so
 /// "VLC 3.0.20 (64-bit)" and "VLC" compare equal. Only the end is touched:
 /// a word in the middle of a real name stays.
@@ -1286,59 +1376,18 @@ mod tests {
 
     #[test]
     fn installed_tools_do_not_look_like_games() {
-        // Names and folders copied from the real picker on this PC.
+        // A general tool list, not the programs from one person's PC.
         for (name, publisher, path) in [
-            (
-                "cargo.exe",
-                "Rust Foundation",
-                r"C:\Users\Parth\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin",
-            ),
-            (
-                "DeepAI Code 0.3.58",
-                "DeepAI",
-                r"C:\Users\Parth\AppData\Local\Programs\deepai-code-desktop",
-            ),
-            (
-                "FFmpeg",
-                "Gyan",
-                r"C:\Users\Parth\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin",
-            ),
-            (
-                "Free Download Manager",
-                "Softdeluxe",
-                r"C:\Program Files\Softdeluxe\Free Download Manager",
-            ),
+            ("FFmpeg", "Gyan", r"D:\Tools\ffmpeg\bin"),
             (
                 "GitHub Desktop",
                 "GitHub, Inc.",
-                r"C:\Users\Parth\AppData\Local\GitHubDesktop\app-3.7.1",
+                r"C:\Users\Example\AppData\Local\GitHubDesktop",
             ),
             (
-                "MessagingPlugin.exe",
-                "Lenovo",
-                r"C:\ProgramData\Lenovo\Udc\Hosts\x64",
-            ),
-            ("MSYS2", "MSYS2", r"C:\msys64\ucrt64\bin"),
-            (
-                "MySQL Server 9.6",
+                "MySQL Server 8.0",
                 "Oracle Corporation",
-                r"C:\Program Files\MySQL\MySQL Server 9.6\bin",
-            ),
-            (
-                "nahimicNotifSys.exe",
-                "Nahimic",
-                r"C:\Users\Parth\AppData\Local\NhNotifSys\nahimic",
-            ),
-            ("netsimd.exe", "Google LLC", r"C:\android-sdk\emulator"),
-            (
-                "OpenCode 2.5.1",
-                "OpenCode",
-                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop",
-            ),
-            (
-                "PostgreSQL 18",
-                "PostgreSQL Global Development Group",
-                r"C:\Program Files\PostgreSQL\18\pgAdmin 4\runtime",
+                r"C:\Program Files\MySQL\MySQL Server 8.0\bin",
             ),
             (
                 "qBittorrent",
@@ -1346,26 +1395,27 @@ mod tests {
                 r"C:\Program Files\qBittorrent",
             ),
             (
-                "rustup.exe",
-                "Rust Foundation",
-                r"C:\Users\Parth\.cargo\bin",
+                "VLC media player",
+                "VideoLAN",
+                r"C:\Program Files\VideoLAN\VLC",
             ),
             (
-                "tail.exe",
-                "Freebuff",
-                r"C:\Users\Parth\AppData\Local\Programs\@codebufffreebuff-desktop\resources\git\usr\bin",
-            ),
-            ("UrbanVPN", "Urban VPN", r"C:\Program Files\UrbanVPN\bin"),
-            (
-                "Wireless Battery",
-                "Lenovo",
-                r"C:\Users\Parth\AppData\Local\Programs\Wireless Battery",
+                "K-Lite Codec Pack",
+                "Codec Guide",
+                r"C:\Program Files\K-Lite Codec Pack",
             ),
             (
-                "workerd.exe",
-                "Cloudflare",
-                r"C:\Users\Parth\AppData\Roaming\npm\node_modules\wrangler\node_modules\@cloudflare\workerd-windows-64\bin",
+                "Transmission",
+                "Transmission Project",
+                r"C:\Program Files\Transmission",
             ),
+            ("NordVPN", "NordVPN", r"C:\Program Files\NordVPN"),
+            (
+                "GitKraken",
+                "Axosoft",
+                r"C:\Users\Example\AppData\Local\GitKraken",
+            ),
+            ("Notepad++", "Notepad++", r"C:\Program Files\Notepad++"),
         ] {
             assert!(
                 reason_for_install(name, publisher, path).is_some(),
@@ -1464,6 +1514,24 @@ mod tests {
                 "{path} must pass the name test"
             );
         }
+    }
+
+    #[test]
+    fn a_store_appid_is_game_evidence_but_not_for_a_tool() {
+        assert!(looks_like_game_with_id(
+            "Console Wars",
+            "Valve Corporation",
+            r"D:\Plain Games\Console Wars",
+            false,
+            Some("fixture-appid-42")
+        ));
+        assert!(!looks_like_game_with_id(
+            "VLC media player",
+            "VideoLAN",
+            r"D:\Plain Games\VLC",
+            false,
+            Some("fixture-appid-42")
+        ));
     }
 
     #[test]
@@ -1724,7 +1792,7 @@ mod tests {
         assert!(!is_non_game_install(
             "Euro Truck Simulator 2",
             "SCS Software",
-            r"C:\My_data\Games\Euro Truck Simulator 2 Latest"
+            r"D:\Games\Euro Truck Simulator 2 Latest"
         ));
         assert!(!is_non_game_install(
             "Driver San Francisco",

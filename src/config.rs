@@ -512,7 +512,7 @@ mod tests {
             ..Config::default()
         };
         assert!(!config.sync_enabled());
-        config.sync_folder = "C:\\Users\\Parth\\OneDrive\\GameHours".into();
+        config.sync_folder = "C:\\Users\\Example\\OneDrive\\GameHours".into();
         assert!(config.sync_enabled());
     }
 

@@ -45,19 +45,50 @@ impl SteamGame {
 pub fn steam_root() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY};
         use winreg::RegKey;
-        if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
-            if let Ok(value) = key.get_value::<String, _>("SteamPath") {
-                let path = PathBuf::from(value);
-                if path.is_dir() {
-                    return Some(path);
+        // The user key first, then the machine key. These are Steam's own
+        // install records, not a drive or folder chosen by this PC.
+        let sources = [
+            (
+                HKEY_CURRENT_USER,
+                "Software\\Valve\\Steam",
+                "SteamPath",
+                KEY_READ,
+            ),
+            (
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\Valve\\Steam",
+                "InstallPath",
+                KEY_READ | KEY_WOW64_32KEY,
+            ),
+            (
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\Valve\\Steam",
+                "InstallPath",
+                KEY_READ,
+            ),
+        ];
+        for (root, key_path, value, flags) in sources {
+            if let Ok(key) = RegKey::predef(root).open_subkey_with_flags(key_path, flags) {
+                if let Ok(value) = key.get_value::<String, _>(value) {
+                    let path = PathBuf::from(value);
+                    if path.is_dir() {
+                        return Some(path);
+                    }
                 }
             }
         }
     }
     #[cfg(windows)]
-    let guesses: [&str; 2] = [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"];
+    let guesses: [String; 2] = [
+        std::env::var("ProgramFiles(x86)")
+            .map(|base| format!("{base}\\Steam"))
+            .unwrap_or_default(),
+        std::env::var("ProgramFiles")
+            .map(|base| format!("{base}\\Steam"))
+            .unwrap_or_default(),
+    ];
     #[cfg(target_os = "linux")]
     let guesses: Vec<String> = std::env::var_os("HOME")
         .map(|home| {
@@ -327,6 +358,38 @@ pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_pc_steam_library_reads_its_own_folder_list_and_app_id() {
+        let root = std::env::temp_dir().join(format!("gh-steam-pc2-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let library = root.join("SteamLibrary");
+        let common = library
+            .join("steamapps")
+            .join("common")
+            .join("Fixture Quest");
+        fs::create_dir_all(&common).expect("fixture folder");
+        fs::write(common.join("FixtureQuest.exe"), vec![0u8; 64]).expect("fixture exe");
+        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
+        let library_text = library.to_string_lossy().replace('\\', "/");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
+            ),
+        )
+        .expect("library file");
+        fs::write(
+            library.join("steamapps").join("appmanifest_900001.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900001\"\n  \"name\" \"Fixture Quest\"\n  \"installdir\" \"Fixture Quest\"\n}\n",
+        )
+        .expect("manifest");
+        let games = games(Some(&steam));
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Fixture Quest");
+        assert_eq!(games[0].appid, "900001");
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn reads_flat_manifest_pairs() {
