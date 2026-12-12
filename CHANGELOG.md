@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.6
+
+- **sysinfo** 0.40 is now used. `System::new()` returns a `Result` in this
+  version, so a process list that cannot be created is logged and the tracker
+  stops, instead of a panic. No game rule or layout change.
+- The minimum Rust version is now 1.95, because sysinfo 0.40 uses edition 2024
+  and declares that `rust-version`.
+
 ## 2.6.5
 
 - **windows** 0.101 is now used. The Start Menu shortcut code reads

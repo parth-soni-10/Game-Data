@@ -1,8 +1,8 @@
 [package]
 name = "gamehours"
-version = "2.6.5"
+version = "2.6.6"
 edition = "2021"
-rust-version = "1.81"
+rust-version = "1.95"
 description = "Lightweight automatic gaming hours tracker"
 license = "MIT"
 repository = "https://github.com/parth-soni-10/Game-Data"

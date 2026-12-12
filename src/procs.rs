@@ -179,6 +179,9 @@ fn system_idle_seconds() -> u64 {
 }
 
 pub fn current_snapshot() -> Snapshot {
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        log::warn!("could not create the process list");
+        return Snapshot::default();
+    };
     scan(&mut system)
 }

@@ -17,6 +17,8 @@ Changes to `main` go through a pull request, and the `check` CI job must pass be
 
 ## Build
 
+The build needs Rust 1.95 or newer.
+
 ```powershell
 cargo build --release
 .\target\release\gamehours.exe
