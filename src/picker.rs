@@ -420,9 +420,38 @@ fn assemble(
             }
         }
     }
+    // One store id is one game. A program in the same folder as a store row
+    // carries the same id, because the scan reads the folder the same way.
+    let folder_ids = folder_appids(&best);
+    let mut merged: HashMap<String, Candidate> = HashMap::new();
+    for mut candidate in best.into_values() {
+        let has_id = candidate
+            .appid
+            .as_deref()
+            .is_some_and(crate::stores::is_store_appid);
+        if !has_id {
+            if let Some(id) =
+                norm_parent(&candidate.path).and_then(|folder| folder_ids.get(&folder).cloned())
+            {
+                candidate.appid = Some(id);
+            }
+        }
+        let key = candidate
+            .appid
+            .as_deref()
+            .filter(|id| crate::stores::is_store_appid(id))
+            .map(|id| format!("id:{id}"))
+            .unwrap_or_else(|| format!("path:{}", norm_path(&candidate.path)));
+        match merged.get(&key) {
+            Some(current) if !better_row(&candidate, current) => {}
+            _ => {
+                merged.insert(key, candidate);
+            }
+        }
+    }
     let mut hidden = 0usize;
     let mut entries = Vec::new();
-    for candidate in best.into_values() {
+    for candidate in merged.into_values() {
         let trusted = candidate
             .appid
             .as_deref()
@@ -453,6 +482,59 @@ fn assemble(
             .then_with(|| a.path.cmp(&b.path))
     });
     PickerList { entries, hidden }
+}
+
+/// The folder that holds a program, lowercased.
+fn norm_parent(path: &str) -> Option<String> {
+    let path = norm_path(path);
+    path.rsplit_once('\\').map(|(folder, _)| folder.to_string())
+}
+
+/// The store ids that the rows already carry, by program folder.
+fn folder_appids(candidates: &HashMap<String, Candidate>) -> HashMap<String, String> {
+    let mut ids = HashMap::new();
+    for candidate in candidates.values() {
+        let Some(appid) = candidate
+            .appid
+            .as_deref()
+            .filter(|id| crate::stores::is_store_appid(id))
+        else {
+            continue;
+        };
+        if let Some(folder) = norm_parent(&candidate.path) {
+            ids.entry(folder).or_insert_with(|| appid.to_string());
+        }
+    }
+    ids
+}
+
+fn helper_rank(path: &str) -> u8 {
+    #[cfg(windows)]
+    {
+        u8::from(is_helper_exe(Path::new(path)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        0
+    }
+}
+
+/// Pick the row to keep for one game. The game's own exe beats a console or
+/// crash helper, then the source with the higher priority wins, then the
+/// shorter path and its text, so the result never depends on map order.
+fn better_row(new: &Candidate, current: &Candidate) -> bool {
+    match helper_rank(&new.path).cmp(&helper_rank(&current.path)) {
+        std::cmp::Ordering::Less => return true,
+        std::cmp::Ordering::Greater => return false,
+        std::cmp::Ordering::Equal => {}
+    }
+    if new.priority != current.priority {
+        return new.priority > current.priority;
+    }
+    let new_path = norm_path(&new.path);
+    let current_path = norm_path(&current.path);
+    (new_path.len(), new_path.as_str()) < (current_path.len(), current_path.as_str())
 }
 
 /// The shared game rule for a picker row. The four negative checks run first;
@@ -743,6 +825,44 @@ mod tests {
         assert_eq!(list.entries[0].appid.as_deref(), Some("900123"));
         assert_eq!(list.hidden, 1);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_game_found_by_two_routes_merges_on_its_store_id() {
+        // The same install, listed by Windows and by Steam. The paths differ
+        // only in case and in the helper exe, and only the store row knows id
+        // 730. The picker must show one row, with the game's own exe.
+        let installed = installed_by(
+            "Counter-Strike 2",
+            "Valve Corporation",
+            r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe",
+        );
+        let store = store_candidate(
+            "Counter-Strike 2",
+            r"c:\program files (x86)\steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\console2.exe",
+            "730",
+        );
+        let list = assemble(Vec::new(), vec![installed], vec![store]);
+        assert_eq!(list.entries.len(), 1, "{:?}", list.entries);
+        assert_eq!(list.entries[0].appid.as_deref(), Some("730"));
+        assert!(
+            list.entries[0].path.to_lowercase().ends_with("cs2.exe"),
+            "{:?}",
+            list.entries
+        );
+        assert_eq!(list.hidden, 0);
+    }
+
+    #[test]
+    fn a_git_command_tool_is_not_offered() {
+        let tool = installed_by(
+            "tail",
+            "",
+            r"C:\Users\Example\AppData\Local\Programs\ExampleApp\resources\git\usr\bin\tail.exe",
+        );
+        let list = assemble(Vec::new(), vec![tool], Vec::new());
+        assert!(list.entries.is_empty(), "{:?}", list.entries);
+        assert_eq!(list.hidden, 1);
     }
 
     #[cfg(windows)]
