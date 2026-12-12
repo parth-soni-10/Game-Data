@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "eframe"
+        versions: ["0.38.x"]
 
   - package-ecosystem: github-actions
     directory: "/"
