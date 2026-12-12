@@ -26,7 +26,7 @@ tray-icon = "0.20"
 open = "5"
 log = "0.4"
 simplelog = "0.12"
-rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal"] }
+rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
