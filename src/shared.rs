@@ -867,7 +867,10 @@ fn tracker_loop(shared: Arc<Shared>) {
         finish_session(&shared, session);
     }
     let mut detector = AutoDetector::new();
-    let mut system = sysinfo::System::new();
+    let Ok(mut system) = sysinfo::System::new() else {
+        warn!("could not create the process list; the tracker stops");
+        return;
+    };
     let mut steam_cache: Vec<steam::SteamGame> = Vec::new();
     let mut steam_loaded = Instant::now() - Duration::from_secs(1000);
     loop {
