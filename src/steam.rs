@@ -136,21 +136,30 @@ fn flat_pairs(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn library_folders(root: &Path) -> Vec<PathBuf> {
+/// The library paths a `libraryfolders.vdf` body names, with the Steam root
+/// first. The text is read as written, so a path on another drive keeps its
+/// letter even when that drive is not mounted on this PC.
+fn parsed_library_folders(text: &str, root: &Path) -> Vec<PathBuf> {
     let mut folders = vec![root.to_path_buf()];
-    let vdf = root.join("steamapps").join("libraryfolders.vdf");
-    if let Ok(text) = fs::read_to_string(vdf) {
-        for (key, value) in flat_pairs(&text) {
-            if key != "path" || value.is_empty() {
-                continue;
-            }
-            let candidate = PathBuf::from(value);
-            if candidate.is_dir() && !folders.contains(&candidate) {
-                folders.push(candidate);
-            }
+    for (key, value) in flat_pairs(text) {
+        if key != "path" || value.is_empty() {
+            continue;
+        }
+        let candidate = PathBuf::from(value);
+        if !folders.contains(&candidate) {
+            folders.push(candidate);
         }
     }
     folders
+}
+
+pub fn library_folders(root: &Path) -> Vec<PathBuf> {
+    let vdf = root.join("steamapps").join("libraryfolders.vdf");
+    let text = fs::read_to_string(vdf).unwrap_or_default();
+    parsed_library_folders(&text, root)
+        .into_iter()
+        .filter(|path| path == root || path.is_dir())
+        .collect()
 }
 
 fn read_manifest(path: &Path) -> Option<SteamGame> {
@@ -389,6 +398,22 @@ mod tests {
         assert_eq!(games[0].name, "Fixture Quest");
         assert_eq!(games[0].appid, "900001");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_library_on_another_drive_keeps_its_letter() {
+        let text = "\"libraryfolders\"\n{\n  \"0\"\n  {\n    \"path\" \"D:\\\\Steam\"\n  }\n  \"1\"\n  {\n    \"path\" \"E:\\\\SteamLibrary\"\n  }\n}\n";
+        let folders = parsed_library_folders(text, Path::new(r"D:\Steam"));
+        assert!(
+            folders
+                .iter()
+                .any(|path| path == Path::new(r"E:\SteamLibrary")),
+            "{folders:?}"
+        );
+        assert!(
+            folders.iter().any(|path| path == Path::new(r"D:\Steam")),
+            "the Steam root is always first"
+        );
     }
 
     #[test]

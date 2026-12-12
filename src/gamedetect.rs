@@ -127,13 +127,6 @@ const ANTICHEAT_MODULES: &[&str] = &[
     "nprotect",
     "anticheat",
 ];
-const SYSTEM_PATH_PREFIXES: &[&str] = &[
-    "c:\\windows\\",
-    "c:\\programdata\\microsoft\\windows defender\\",
-    "c:\\programdata\\package cache\\",
-    "c:\\program files\\common files\\",
-];
-
 const GENERIC_FOLDERS: &[&str] = &[
     "bin",
     "binaries",
@@ -505,7 +498,7 @@ impl AutoDetector {
         }
         if foreground && !path_hint && !crack_hint && !fullscreen {
             score += 2;
-            if !path_lower.starts_with("c:\\program files") {
+            if !in_program_files(&path_lower) {
                 score += 2;
             }
             reasons.push("foreground app".to_string());
@@ -519,9 +512,7 @@ impl AutoDetector {
                     score += 1;
                 }
             }
-            if !path_lower.starts_with("c:\\program files")
-                && !path_lower.starts_with("c:\\program files (x86)")
-            {
+            if !in_program_files(&path_lower) {
                 score += 1;
             }
         }
@@ -773,10 +764,22 @@ fn is_generic_non_game_name(name: &str) -> bool {
 }
 
 fn is_system_path(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    SYSTEM_PATH_PREFIXES
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    // One rule for the detector, the picker and the scan. It ignores the
+    // drive letter, which belongs to one PC.
+    crate::nongames::is_system_path(path)
+}
+
+/// A program under Program Files on any drive. The Windows drive is not
+/// always `C:`, so the letter must not decide the score.
+fn in_program_files(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_lowercase();
+    let bytes = lower.as_bytes();
+    let rooted = if bytes.len() >= 2 && bytes[1] == b':' {
+        &lower[2..]
+    } else {
+        lower.as_str()
+    };
+    rooted.starts_with("\\program files\\") || rooted.starts_with("\\program files (x86)\\")
 }
 
 pub fn clean_name(text: &str) -> String {
@@ -1319,6 +1322,16 @@ mod tests {
         assert!(!is_non_game_name("arc"));
         assert!(is_generic_non_game_name("settings"));
         assert!(is_generic_non_game_name("arc"));
+    }
+
+    #[test]
+    fn system_and_program_files_folders_do_not_depend_on_the_drive() {
+        assert!(is_system_path(r"D:\Windows\System32\app.exe"));
+        assert!(is_system_path(r"E:\ProgramData\Package Cache\setup.exe"));
+        assert!(!is_system_path(r"D:\Games\Windows\app.exe"));
+        assert!(in_program_files(r"C:\Program Files\Fixture\app.exe"));
+        assert!(in_program_files(r"E:\Program Files (x86)\Fixture\app.exe"));
+        assert!(!in_program_files(r"D:\Games\Program Files\Fixture\app.exe"));
     }
 
     #[test]
