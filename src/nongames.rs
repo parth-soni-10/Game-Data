@@ -885,13 +885,33 @@ pub const NON_GAME_DIRS: &[&str] = &[
     "\\unity hub\\",
 ];
 
-/// Windows folders that only hold system software.
+/// Windows folders that only hold system software. Each entry starts at the
+/// drive root, so the rule holds when Windows is not on `C:`.
 const SYSTEM_DIRS: &[&str] = &[
-    "c:\\windows\\",
-    "c:\\programdata\\microsoft\\windows defender\\",
-    "c:\\programdata\\package cache\\",
-    "c:\\program files\\common files\\",
+    "\\windows\\",
+    "\\programdata\\microsoft\\windows defender\\",
+    "\\programdata\\package cache\\",
+    "\\program files\\common files\\",
 ];
+
+/// The part of a path below its drive: `D:\Windows\x` becomes `\windows\x`.
+/// A drive letter is a fact of one PC, so no rule may start with one.
+fn below_drive(path: &str) -> String {
+    let lower = path.replace('/', "\\").to_lowercase();
+    let lower = lower.strip_prefix(r"\\?\").unwrap_or(&lower);
+    let bytes = lower.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        lower[2..].to_string()
+    } else {
+        lower.to_string()
+    }
+}
+
+/// A path inside Windows or a Windows system folder, on any drive letter.
+pub fn is_system_path(path: &str) -> bool {
+    let rooted = below_drive(path);
+    !rooted.is_empty() && SYSTEM_DIRS.iter().any(|dir| rooted.starts_with(dir))
+}
 
 /// Lowercase, no `.exe`, no trademark marks, single spaces.
 pub fn norm(text: &str) -> String {
@@ -1130,14 +1150,7 @@ pub fn is_game_library_path(path: &str) -> bool {
 /// A Windows system folder. This is a hard stop: no game folder or name
 /// overrides it.
 fn system_path_reason(path: &str) -> Option<&'static str> {
-    let lower = path.replace('/', "\\").to_lowercase();
-    if lower.is_empty() {
-        return None;
-    }
-    if SYSTEM_DIRS.iter().any(|dir| lower.starts_with(dir)) {
-        return Some("Windows system folder");
-    }
-    None
+    is_system_path(path).then_some("Windows system folder")
 }
 
 /// A folder that belongs to a tool maker. This is a soft signal.
@@ -2041,6 +2054,27 @@ mod tests {
             rows, heading,
             "a shorter row list would hide refused programs"
         );
+    }
+
+    #[test]
+    fn a_system_folder_is_the_same_on_any_drive_letter() {
+        for path in [
+            r"C:\Windows\System32\notepad.exe",
+            r"D:\Windows\System32\notepad.exe",
+            r"E:\ProgramData\Microsoft\Windows Defender\MsMpEng.exe",
+            r"F:\Program Files\Common Files\Fixture\helper.exe",
+            r"c:/windows/system32/notepad.exe",
+        ] {
+            assert!(is_system_path(path), "{path} is a system path");
+        }
+        // A game folder that only has a system-like name is not a system path.
+        for path in [
+            r"D:\Games\Windows\Fixture\game.exe",
+            r"D:\Games\Program Files\Fixture\game.exe",
+            r"E:\SteamLibrary\steamapps\common\Fixture\game.exe",
+        ] {
+            assert!(!is_system_path(path), "{path} is not a system path");
+        }
     }
 
     #[test]

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.6.7
+
+- The app is general and not tied to one PC. The system-folder rule and the
+  detector score no longer start with `C:`, so a Windows drive on another
+  letter works the same. Steam libraries on any drive keep their own letter.
+- The picker reads a store app id from a program folder the same way the
+  Library scan does, so one rule matches both sources.
+- New tests build a made-up second PC: a fake home folder, a fake registry
+  list, a Steam library on a different drive letter and a user name that is
+  not the developer's. The non-game rule still keeps VLC, antivirus and tools
+  out.
+
 ## 2.6.6
 
 - **sysinfo** 0.40 is now used. `System::new()` returns a `Result` in this

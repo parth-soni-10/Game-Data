@@ -136,7 +136,7 @@ fn installed_candidates() -> Vec<Candidate> {
         (true, KEY_READ | KEY_WOW64_32KEY),
         (false, KEY_READ),
     ];
-    let mut found = Vec::new();
+    let mut rows = Vec::new();
     for (machine, flags) in sources {
         let root = if machine {
             RegKey::predef(HKEY_LOCAL_MACHINE)
@@ -150,12 +150,12 @@ fn installed_candidates() -> Vec<Candidate> {
             let Ok(sub) = key.open_subkey(&sub_name) else {
                 continue;
             };
-            if let Some(candidate) = registry_entry(&sub) {
-                found.push(candidate);
+            if let Some(row) = registry_row(&sub) {
+                rows.push(row);
             }
         }
     }
-    found
+    registry_candidates(rows)
 }
 
 #[cfg(not(windows))]
@@ -163,59 +163,95 @@ fn installed_candidates() -> Vec<Candidate> {
     Vec::new()
 }
 
+/// One uninstall entry, as Windows records it. Keeping the values in one
+/// plain struct lets a test build a second PC's registry list with no real
+/// registry on this machine.
 #[cfg(windows)]
-fn registry_entry(sub: &winreg::RegKey) -> Option<Candidate> {
-    let name = sub
-        .get_value::<String, _>("DisplayName")
-        .ok()?
-        .trim()
-        .to_string();
+#[derive(Clone, Debug, Default)]
+struct RegistryRow {
+    name: String,
+    publisher: String,
+    install: String,
+    icon: String,
+    uninstall: String,
+    steam_appid: String,
+    system_component: u32,
+    parent_key: String,
+    release_type: String,
+}
+
+#[cfg(windows)]
+fn registry_row(sub: &winreg::RegKey) -> Option<RegistryRow> {
+    let name = sub.get_value::<String, _>("DisplayName").ok()?;
+    Some(RegistryRow {
+        name,
+        publisher: sub.get_value::<String, _>("Publisher").unwrap_or_default(),
+        install: sub
+            .get_value::<String, _>("InstallLocation")
+            .unwrap_or_default(),
+        icon: sub
+            .get_value::<String, _>("DisplayIcon")
+            .unwrap_or_default(),
+        uninstall: sub
+            .get_value::<String, _>("UninstallString")
+            .unwrap_or_default(),
+        steam_appid: sub
+            .get_value::<String, _>("Steam AppId")
+            .unwrap_or_default(),
+        system_component: sub.get_value::<u32, _>("SystemComponent").unwrap_or(0),
+        parent_key: sub
+            .get_value::<String, _>("ParentKeyName")
+            .unwrap_or_default(),
+        release_type: sub
+            .get_value::<String, _>("ReleaseType")
+            .unwrap_or_default(),
+    })
+}
+
+#[cfg(windows)]
+fn registry_candidates(rows: Vec<RegistryRow>) -> Vec<Candidate> {
+    let mut found = Vec::new();
+    for row in rows {
+        if let Some(candidate) = registry_candidate(row) {
+            found.push(candidate);
+        }
+    }
+    found
+}
+
+#[cfg(windows)]
+fn registry_candidate(row: RegistryRow) -> Option<Candidate> {
+    let name = row.name.trim();
     // A component is often named after its own file. A game has a title.
     if name.is_empty() || name.to_lowercase().ends_with(".exe") {
         return None;
     }
     // Windows components, updates and patches are not games.
-    let system = sub.get_value::<u32, _>("SystemComponent").unwrap_or(0);
-    let parent = sub
-        .get_value::<String, _>("ParentKeyName")
-        .unwrap_or_default();
-    let release = sub
-        .get_value::<String, _>("ReleaseType")
-        .unwrap_or_default()
-        .to_lowercase();
-    if system == 1
-        || !parent.trim().is_empty()
+    let release = row.release_type.to_lowercase();
+    if row.system_component == 1
+        || !row.parent_key.trim().is_empty()
         || release.contains("update")
         || release.contains("hotfix")
     {
         return None;
     }
-    if is_system_package(&name) {
+    if is_system_package(name) {
         return None;
     }
-    let publisher = sub.get_value::<String, _>("Publisher").unwrap_or_default();
-    let install = sub
-        .get_value::<String, _>("InstallLocation")
-        .unwrap_or_default();
-    let icon = sub
-        .get_value::<String, _>("DisplayIcon")
-        .unwrap_or_default();
-    let uninstall = sub
-        .get_value::<String, _>("UninstallString")
-        .unwrap_or_default();
-    let exe = program_path(&install, &icon, &uninstall)?;
-    let appid = sub
-        .get_value::<String, _>("Steam AppId")
-        .ok()
-        .map(|id| id.trim().to_string())
+    let exe = program_path(&row.install, &row.icon, &row.uninstall)?;
+    let appid = Some(row.steam_appid.trim().to_string())
         .filter(|id| crate::stores::is_store_appid(id))
         .or_else(|| exe.parent().and_then(crate::stores::appid_from_dir));
-    let label = crate::gamedetect::clean_name(&name);
-    let label = if label.is_empty() { name } else { label };
+    let label = crate::gamedetect::clean_name(name);
+    let label = if label.is_empty() {
+        name.to_string()
+    } else {
+        label
+    };
     Some(Candidate {
         name: label,
         path: exe.to_string_lossy().to_string(),
-        publisher,
+        publisher: row.publisher,
         appid,
         priority: 2,
     })
@@ -366,6 +402,16 @@ fn assemble(
         let key = norm_path(path);
         if key.is_empty() {
             continue;
+        }
+        // The scan reads a store id from the program folder. Read the same id
+        // here, so the picker and the scan use one app id check.
+        let mut candidate = candidate;
+        if !candidate
+            .appid
+            .as_deref()
+            .is_some_and(crate::stores::is_store_appid)
+        {
+            candidate.appid = crate::stores::appid_from_dir(Path::new(&candidate.path));
         }
         match best.get(&key) {
             Some(current) if current.priority >= candidate.priority => {}
@@ -673,6 +719,103 @@ mod tests {
             paths.push(path.to_string_lossy().to_string());
         }
         paths
+    }
+
+    #[test]
+    fn a_picker_candidate_reads_the_same_store_id_as_the_scan() {
+        let root = std::env::temp_dir().join(format!("gh-picker-appid-{}", uuid::Uuid::new_v4()));
+        let with_id = root.join("WithId");
+        let without = root.join("WithoutId");
+        for dir in [&with_id, &without] {
+            std::fs::create_dir_all(dir).expect("fixture folder");
+            std::fs::write(dir.join("Flux.exe"), vec![0u8; 64]).expect("fixture exe");
+        }
+        std::fs::write(with_id.join("steam_appid.txt"), "900123").expect("appid");
+        let game = |dir: &Path| Candidate {
+            name: "Flux".into(),
+            path: dir.join("Flux.exe").to_string_lossy().to_string(),
+            publisher: "Fixture Devices".into(),
+            appid: None,
+            priority: 0,
+        };
+        let list = assemble(vec![game(&with_id), game(&without)], Vec::new(), Vec::new());
+        assert_eq!(list.entries.len(), 1, "{:?}", list.entries);
+        assert_eq!(list.entries[0].appid.as_deref(), Some("900123"));
+        assert_eq!(list.hidden, 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_pc_registry_list_keeps_games_and_refuses_tools() {
+        let root = std::env::temp_dir().join(format!("gh-picker-pc2-reg-{}", uuid::Uuid::new_v4()));
+        let home = root.join("Users").join("FixturePerson");
+        let game_dir = home
+            .join("AppData")
+            .join("Local")
+            .join("Programs")
+            .join("Fixture Quest");
+        let vlc_dir = home.join("AppData").join("Local").join("VLC");
+        let driver_dir = home
+            .join("AppData")
+            .join("Local")
+            .join("Fixture Devices")
+            .join("Display");
+        for dir in [&game_dir, &vlc_dir, &driver_dir] {
+            std::fs::create_dir_all(dir).expect("fixture folder");
+        }
+        let game_exe = game_dir.join("FixtureQuest.exe");
+        let vlc_exe = vlc_dir.join("vlc.exe");
+        let driver_exe = driver_dir.join("FixtureDisplay.exe");
+        for exe in [&game_exe, &vlc_exe, &driver_exe] {
+            std::fs::write(exe, vec![0u8; 64]).expect("fixture exe");
+        }
+        let rows = vec![
+            RegistryRow {
+                name: "Fixture Quest".into(),
+                publisher: "Fixture Studio".into(),
+                install: game_dir.to_string_lossy().to_string(),
+                icon: game_exe.to_string_lossy().to_string(),
+                ..RegistryRow::default()
+            },
+            RegistryRow {
+                name: "VLC media player".into(),
+                publisher: "VideoLAN".into(),
+                install: vlc_dir.to_string_lossy().to_string(),
+                icon: vlc_exe.to_string_lossy().to_string(),
+                ..RegistryRow::default()
+            },
+            RegistryRow {
+                name: "Fixture Graphics Driver".into(),
+                publisher: "Fixture Devices".into(),
+                install: driver_dir.to_string_lossy().to_string(),
+                icon: driver_exe.to_string_lossy().to_string(),
+                ..RegistryRow::default()
+            },
+            RegistryRow {
+                name: "Fixture Quest Update".into(),
+                publisher: "Fixture Studio".into(),
+                install: game_dir.to_string_lossy().to_string(),
+                icon: game_exe.to_string_lossy().to_string(),
+                release_type: "Update".into(),
+                ..RegistryRow::default()
+            },
+        ];
+        let candidates = registry_candidates(rows);
+        assert_eq!(
+            candidates.len(),
+            2,
+            "the update and the driver are dropped as system packages"
+        );
+        let list = assemble(Vec::new(), candidates, Vec::new());
+        let names = list
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["Fixture Quest"], "{:?}", list.entries);
+        assert_eq!(list.hidden, 1, "VLC stays out of the picker");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
