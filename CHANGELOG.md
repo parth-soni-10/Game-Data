@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.0
+
+- Home fills the first screen at 900 tall. Poster rows flow without a fold
+  gap, and the weekly cards start at the grid bottom at 1920.
+- The Home header wraps at 1100 and 1280, and the 640 layout stacks the
+  totals, side cards, week cards and header controls. Refresh keeps its full
+  label.
+- Poster titles shrink to fit. Settings puts Titles in view at 640 and in a
+  short window, Sessions uses compact rows at 640, and Library and Settings
+  text wraps. No page scrolls sideways. The window can now be 640 wide.
+
 ## 2.5.9
 
 - The name test is looser. "Server", "editor" and "console" are no longer

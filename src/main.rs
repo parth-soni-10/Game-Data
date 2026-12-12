@@ -125,7 +125,7 @@ fn main() {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size(size)
-            .with_min_inner_size([1100.0, 600.0])
+            .with_min_inner_size([640.0, 600.0])
             .with_title("Game Hours")
             .with_visible(!start_minimized),
         ..Default::default()
