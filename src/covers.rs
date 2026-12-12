@@ -113,7 +113,12 @@ pub fn cache_path(root: &Path, appid: &str) -> PathBuf {
 pub fn title_key(title: &str) -> String {
     let mut hasher = Sha1::new();
     hasher.update(normalize_title(title).as_bytes());
-    format!("{:x}", hasher.finalize())[..16].to_string()
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub fn name_cache_path(root: &Path, title: &str) -> PathBuf {

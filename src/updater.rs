@@ -133,7 +133,11 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
             .to_string();
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
-        let actual = format!("{:x}", hasher.finalize());
+        let actual = hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         if !expected.is_empty() && !expected.eq_ignore_ascii_case(&actual) {
             return Err(format!(
                 "checksum mismatch (expected {expected}, got {actual})"

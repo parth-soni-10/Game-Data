@@ -751,7 +751,12 @@ fn stem(name: &str) -> String {
 fn short_hash(text: &str) -> String {
     let mut hasher = Sha1::new();
     hasher.update(text.as_bytes());
-    format!("{:x}", hasher.finalize())[..16].to_string()
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn is_non_game_name(name: &str) -> bool {
@@ -1276,6 +1281,13 @@ fn wide_string(text: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_hash_is_16_hex_characters() {
+        let hash = short_hash("fixture path");
+        assert_eq!(hash.len(), 16);
+        assert!(hash.chars().all(|ch| ch.is_ascii_hexdigit()));
+    }
 
     #[test]
     fn ratings_and_names() {

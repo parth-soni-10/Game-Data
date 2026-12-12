@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.2
+
+- Hash text is now formatted from the digest bytes. The sha1 0.11 and
+  sha2 0.11 bumps compile and pass Clippy on Windows and on the portable
+  targets. No game rule or layout change.
+
 ## 2.6.1
 
 - The add-game picker and Library scan no longer depend on one person's
