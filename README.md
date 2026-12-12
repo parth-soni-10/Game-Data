@@ -44,6 +44,11 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
+> **Pinned dependency:** `eframe` stays on 0.31.1. The 0.38 update removes
+> `SidePanel` and `TopBottomPanel`, changes `App::update` to `App::ui`, and
+> moves context style and screen APIs. Moving to 0.38 would need a UI-wide
+> migration, so Dependabot ignores that major until the work is planned.
+
 ## Any Windows PC
 
 Game Hours does not use a fixed list from the developer's PC. It reads what
