@@ -1950,7 +1950,7 @@ impl GameHoursApp {
                 }
                 if open {
                     let take = rows.len().min(remaining);
-                    for item in rows.iter().rev().take(take) {
+                    for item in crate::nongames::rows_newest_first(rows).take(take) {
                         kv_row(
                             ui,
                             22.0,

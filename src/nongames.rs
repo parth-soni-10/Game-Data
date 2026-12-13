@@ -1075,6 +1075,12 @@ pub fn grouped_skipped(list: &[Skipped]) -> Vec<(SkipGroup, Vec<Skipped>)> {
     groups
 }
 
+/// The display order inside a group: the newest refusal first. The card uses
+/// this, and a test holds the order, so dropping the reversal fails the test.
+pub fn rows_newest_first(rows: &[Skipped]) -> impl Iterator<Item = &Skipped> {
+    rows.iter().rev()
+}
+
 /// Remember one refused program. The first reason for a name is kept. The
 /// list is not capped: a card that says "left out" must show every entry.
 pub fn note_skipped(name: &str, reason: &'static str) {
@@ -2033,6 +2039,30 @@ mod tests {
             .map(|item| item.name.as_str())
             .collect();
         assert_eq!(names.len(), 88, "every refused program must be reachable");
+    }
+
+    #[test]
+    fn the_first_row_of_a_group_is_the_newest_refusal() {
+        let list = vec![
+            Skipped {
+                name: "first seen".into(),
+                reason: "not a game",
+            },
+            Skipped {
+                name: "second seen".into(),
+                reason: "not a game",
+            },
+            Skipped {
+                name: "newest seen".into(),
+                reason: "not a game",
+            },
+        ];
+        let groups = grouped_skipped(&list);
+        assert_eq!(groups.len(), 1);
+        let shown: Vec<&str> = rows_newest_first(&groups[0].1)
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(shown, ["newest seen", "second seen", "first seen"]);
     }
 
     #[test]
