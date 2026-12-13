@@ -15,6 +15,16 @@ connection is required.
 
 Changes to `main` go through a pull request, and the `check` CI job must pass before merge.
 
+## Authors
+
+Game Hours is a two-person project.
+
+- **Aarson13 (Aaradhya)** is a co-author. He worked on the project with Parth
+  Soni, he wrote the original Python version of the app, and he keeps write
+  access to this repository.
+- **Parth Soni** ([parth-soni-10](https://github.com/parth-soni-10)) is a
+  co-author. He built and keeps the Rust version.
+
 ## Build
 
 The build needs Rust 1.95 or newer.
