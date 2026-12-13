@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.10
+
+- **Add a game** now has a **Browse…** button next to the folder path field. It
+  opens the native Windows folder dialog and puts the chosen folder in the
+  field. A cancelled dialog changes nothing, and a typed path still works the
+  same way.
+- A folder with no `.exe` is refused with a clear message. Before, such a folder
+  was added and could never track a game. A folder with an `.exe` but no store
+  record is still added from its name.
+
 ## 2.6.9
 
 - **SQLite** now comes from rusqlite 0.41 and bundles SQLite 3.54.1. SQLite

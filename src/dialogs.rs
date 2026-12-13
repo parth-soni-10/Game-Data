@@ -253,14 +253,16 @@ impl TrackProcess {
                 ui.add_space(8.0);
                 ui.label(RichText::new("Game folder").color(muted_color()).size(11.0));
                 ui.horizontal(|ui| {
-                    if ui.button("Choose folder…").clicked() {
-                        choose_folder = true;
-                    }
+                    // Leave room for the button so the field and the button stay
+                    // on one line at the 560 px window width.
                     ui.add(
                         TextEdit::singleline(&mut self.folder_path)
-                            .hint_text("Or paste a folder path")
-                            .desired_width(f32::INFINITY),
+                            .hint_text("Paste a folder path, or browse")
+                            .desired_width((ui.available_width() - 88.0).max(140.0)),
                     );
+                    if ui.button("Browse…").clicked() {
+                        choose_folder = true;
+                    }
                 });
                 if !self.folder_path.trim().is_empty() {
                     ui.add(
@@ -361,6 +363,12 @@ impl TrackProcess {
             keep = false;
         }
         if choose_folder {
+            // rfd shows the native folder dialog. It must run on the thread that
+            // owns the window (macOS requires this), so it is called here, after
+            // the window is painted, and not on a worker thread. The call blocks
+            // the paint loop while the dialog is open; that is the normal way to
+            // show a modal dialog in eframe. Cancel returns None, so the typed
+            // path, the note and the error stay as they were.
             if let Some(path) = rfd::FileDialog::new()
                 .set_title("Choose the game folder")
                 .pick_folder()
@@ -368,6 +376,7 @@ impl TrackProcess {
                 self.folder_path = path.to_string_lossy().to_string();
                 self.folder_note.clear();
                 self.error.clear();
+                ctx.request_repaint();
             }
         }
         if add_folder {
