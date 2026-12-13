@@ -932,7 +932,7 @@ pub fn norm(text: &str) -> String {
 }
 
 /// The file stem, without the extension and in lowercase.
-fn stem(name: &str) -> String {
+pub(crate) fn stem(name: &str) -> String {
     std::path::Path::new(name)
         .file_stem()
         .map(|s| s.to_string_lossy().to_lowercase())
