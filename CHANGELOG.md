@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.6.11
+
+- **The window runs on egui and eframe 0.38.** The move changes how the app
+  builds its frame, not what it shows: the same sidebar, status bar, screens,
+  dialogs and keyboard shortcuts at every window size. The panel API and the
+  app entry point moved (`SidePanel`/`TopBottomPanel` to `Panel`, `App::update`
+  to `App::ui`), and the page width now reads the context content rectangle.
+- **The two quick-xml advisories are closed.** eframe 0.38 brings
+  accesskit_winit 0.34, atspi 0.29, zbus 5 and quick-xml 0.41, so
+  RUSTSEC-2026-0194 and RUSTSEC-2026-0195 no longer apply. The ignore list in
+  `.cargo/audit.toml` is empty, and Dependabot tracks eframe again.
+
 ## 2.6.10
 
 - **Add a game** now has a **Browse…** button next to the folder path field. It

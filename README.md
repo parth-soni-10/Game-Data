@@ -56,12 +56,6 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
-> **Pinned dependency:** `eframe` stays on 0.31.1. The 0.32 and later updates
-> remove `SidePanel` and `TopBottomPanel`, change `App::update` to `App::ui`,
-> and move context style and screen APIs. Moving to them would need a UI-wide
-> migration, so Dependabot ignores every version above 0.31.1 until that work
-> is planned.
-
 ## Security
 
 `cargo audit` runs in the `check` job on every pull request and on `main`. The
@@ -71,8 +65,8 @@ with a date and a reason, so the next advisory cannot pass unseen.
 
 The audit also lists warnings. A warning is not a vulnerability and does not
 fail the job. The current warnings are `chrono` (unmaintained; we only format
-and parse our own ISO timestamps), crates inside the egui/GTK tree (`paste`,
-`proc-macro-error`, `ttf-parser`, yanked `owned_ttf_parser`, `zbus_names`,
+and parse our own ISO timestamps), crates inside the egui/GTK tree
+(`proc-macro-error`, `ttf-parser`, yanked `owned_ttf_parser`, `zbus_names`,
 `zvariant`, `zvariant_derive`, and the unsound `glib` iterator), and `windows`
 0.24 behind the toast API (`winrt-notification`), which lacks a `Send` bound on
 its delegates. They need an egui or toast-crate update, not a patch today.
@@ -89,22 +83,13 @@ then into an export. The chain was `gamehours -> rusqlite 0.31 ->
 libsqlite3-sys 0.28`; rusqlite 0.41 bundles SQLite 3.54.1. The writer needed
 write access to the data folder, so the reach was small, but one bump closes it.
 
-### Open, with a reason
+### Fixed in 2.6.11
 
-`quick-xml` 0.30.0 stays on the ignore list. No code of ours calls it. It comes
-in only on Linux and the BSDs, through the accessibility bridge:
-`eframe 0.31.1 -> egui-winit -> accesskit_winit -> accesskit_unix -> atspi ->
-zbus_xml -> quick-xml`. The Windows build does not contain it.
-
-- RUSTSEC-2026-0194: quadratic run time on duplicate attribute names (7.5 high).
-- RUSTSEC-2026-0195: unbounded namespace allocation (7.5 high).
-
-Both are denial of service while zbus_xml reads D-Bus introspection XML. A
-hostile peer on the same session bus could make a Linux build slow or use
-memory. It cannot read or change session data. quick-xml 0.41 cannot replace
-0.30 because zbus_xml 4 needs `^0.30`, and a newer zbus_xml needs a newer
-atspi, which needs eframe newer than 0.31.1. That is the pinned UI migration.
-Review the entry by 2027-03-31, or remove it when eframe is updated.
+`quick-xml` 0.30.0 is gone. It came in only on Linux and the BSDs, through the
+accessibility bridge. eframe 0.38 moves that bridge to accesskit_winit 0.34,
+atspi 0.29, zbus 5 and quick-xml 0.41, so RUSTSEC-2026-0194 (quadratic run time
+on duplicate attribute names) and RUSTSEC-2026-0195 (unbounded namespace
+allocation) no longer apply. The ignore list in `.cargo/audit.toml` is empty.
 
 ## Any Windows PC
 

@@ -383,9 +383,9 @@ impl GameHoursApp {
 
     // ------------------------------------------------------------------ shell
 
-    fn shell(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("sidebar")
-            .exact_width(SIDEBAR_W)
+    fn shell(&mut self, ui: &mut Ui) {
+        egui::Panel::left("sidebar")
+            .exact_size(SIDEBAR_W)
             .resizable(false)
             .frame(Frame::NONE.fill(sidebar()).inner_margin(Margin {
                 left: GAP_LG as i8,
@@ -393,16 +393,16 @@ impl GameHoursApp {
                 top: GAP_LG as i8,
                 bottom: GAP_MD as i8,
             }))
-            .show(ctx, |ui| self.sidebar(ui));
+            .show(ui, |ui| self.sidebar(ui));
 
-        egui::TopBottomPanel::bottom("status")
-            .exact_height(CONTROL_H + GAP_XS)
+        egui::Panel::bottom("status")
+            .exact_size(CONTROL_H + GAP_XS)
             .frame(
                 Frame::NONE
                     .fill(bg())
                     .inner_margin(Margin::symmetric(PAGE_PAD as i8, 0)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     if self.status_message.is_empty() {
                         ui.label(mono_label(
@@ -437,12 +437,12 @@ impl GameHoursApp {
                     .fill(bg())
                     .inner_margin(Margin::symmetric(PAGE_PAD as i8, GAP_LG as i8)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 paint_grid(ui);
                 // Scroll areas report the clip rect as their width, which drops
                 // the right margin, so clamp the page here. The width is still
                 // the whole window minus the margins, not a fixed column.
-                let page_width = page_content_width(ui.ctx().screen_rect().width());
+                let page_width = page_content_width(ui.ctx().content_rect().width());
                 ui.set_max_width(page_width);
                 match self.screen {
                     Screen::Home => self.home(ui),
@@ -546,7 +546,7 @@ impl GameHoursApp {
     /// fit side by side, the controls move to their own row, so no control is
     /// clipped or covered.
     fn page_header(&mut self, ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &str) {
-        let width = page_content_width(ui.ctx().screen_rect().width());
+        let width = page_content_width(ui.ctx().content_rect().width());
         // The scroll clip is wider than the page. Build the header inside an
         // exact-width child so its right edge is the page margin, not the
         // window edge. This is what keeps Refresh whole at 1100 and 1280.
@@ -782,7 +782,7 @@ impl GameHoursApp {
                 // The scroll clip is wider than the page, so measure the page
                 // from the window itself. This keeps the right margin exact and
                 // puts the side column inside the content, not on the edge.
-                let content_w = page_content_width(ui.ctx().screen_rect().width());
+                let content_w = page_content_width(ui.ctx().content_rect().width());
                 ui.set_width(content_w);
                 self.page_header(
                     ui,
@@ -795,7 +795,7 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 let games = self.cache.game_totals.clone();
                 let live = self.shared.snapshot().live;
-                let content_w = page_content_width(ui.ctx().screen_rect().width());
+                let content_w = page_content_width(ui.ctx().content_rect().width());
                 let wide = home_side_by_side(content_w);
                 let grid_width = if wide {
                     (content_w - SIDE_COL - GAP_LG).max(320.0)
@@ -1297,7 +1297,7 @@ impl GameHoursApp {
             .id_salt("sessions-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(page_content_width(ui.ctx().screen_rect().width()));
+                ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -1391,7 +1391,7 @@ impl GameHoursApp {
             .id_salt("library-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(page_content_width(ui.ctx().screen_rect().width()));
+                ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -1454,7 +1454,7 @@ impl GameHoursApp {
             .id_salt("settings-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(page_content_width(ui.ctx().screen_rect().width()));
+                ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 self.page_header(
                     ui,
                     "SETTINGS",
@@ -1462,11 +1462,11 @@ impl GameHoursApp {
                     "Detection, appearance and data. Nothing leaves this machine.",
                 );
                 ui.add_space(GAP_SM);
-                let settings_w = page_content_width(ui.ctx().screen_rect().width());
+                let settings_w = page_content_width(ui.ctx().content_rect().width());
                 if settings_w >= 720.0 {
                     // On a short window, put Titles in the first row. It then
                     // ends above the fold instead of being cut under System.
-                    let short_page = ui.ctx().screen_rect().height() < 720.0;
+                    let short_page = ui.ctx().content_rect().height() < 720.0;
                     if short_page {
                         self.settings_pair(ui, Self::appearance_card, Self::titles_card);
                         self.settings_pair(ui, Self::stores_card, Self::system_card);
@@ -2216,12 +2216,15 @@ impl GameHoursApp {
 }
 
 impl eframe::App for GameHoursApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    // 0.38 calls `logic` before every pass and also while the window is hidden.
+    // Tray polling and the show request must stay here, or a hidden window could
+    // never be opened again.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.first_frame {
             self.first_frame = true;
             log::info!(
                 "ui first frame {:?} at {:?}",
-                ctx.screen_rect().size(),
+                ctx.content_rect().size(),
                 ctx.pixels_per_point()
             );
         }
@@ -2313,19 +2316,26 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
-        self.shell(ctx);
-        if let Some(mut dialog) = self.dialog.take() {
-            let keep = dialog.show(ctx, &self.shared);
-            if keep {
-                self.dialog = Some(dialog);
-            }
-        }
         let interval = if self.tray.is_some() && !self.window_visible {
             Duration::from_secs(2)
         } else {
             Duration::from_millis(500)
         };
         ctx.request_repaint_after(interval);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if self.quit {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        self.shell(ui);
+        if let Some(mut dialog) = self.dialog.take() {
+            let keep = dialog.show(&ctx, &self.shared);
+            if keep {
+                self.dialog = Some(dialog);
+            }
+        }
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -3281,7 +3291,7 @@ fn file_texture(
 
 /// Fill a fixed slot without stretching the art: take the middle crop.
 fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
-    let size = texture.size_vec2();
+    let size = texture.resolution_vec2();
     let full = Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0));
     if size.x <= 0.0 || size.y <= 0.0 || slot_aspect <= 0.0 {
         return full;
@@ -3408,8 +3418,8 @@ mod tests {
         let mut cut = Vec::new();
         let ctx = egui::Context::default();
         crate::ui_theme::install_fonts(&ctx);
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 for title in titles {
                     let font = poster_title_font(ui, title, tile);
                     let width = ui
@@ -3423,6 +3433,9 @@ mod tests {
                 }
             });
         });
+        // epaint 0.38 panics when a TexturesDelta is dropped unapplied. This test
+        // has no renderer, so clear the delta instead of uploading it.
+        output.textures_delta.clear();
         assert!(cut.is_empty(), "poster titles cut at 640: {cut:?}");
     }
 

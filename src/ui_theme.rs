@@ -355,9 +355,18 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     visuals.widgets.active.corner_radius = 8.0.into();
     visuals.selection.bg_fill = with_alpha(palette.accent, if light { 46 } else { 58 });
     visuals.selection.stroke = Stroke::new(1.0_f32, palette.accent);
-    ctx.set_visuals(visuals);
+    // 0.38 keeps one style per theme. Pin the theme we resolved from the config
+    // and write both the visuals and the style into it, so the system theme can
+    // not replace our palette.
+    let theme = if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    };
+    ctx.set_theme(theme);
+    ctx.set_visuals_of(theme, visuals);
 
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.style_of(theme)).clone();
     style.spacing.item_spacing = egui::vec2(GAP_SM, GAP_SM);
     style.spacing.button_padding = egui::vec2(GAP_MD, 6.0);
     style.spacing.window_margin = Margin::same(GAP_LG as i8);
@@ -384,7 +393,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, mono(11.0));
-    ctx.set_style(style);
+    ctx.set_style_of(theme, style);
 }
 
 pub fn card_frame() -> Frame {
@@ -464,9 +473,8 @@ pub fn activated(ui: &Ui, response: &egui::Response) -> bool {
 pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), egui::Sense::click());
     let keyboard = activated(ui, &response);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, "")
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
     if response.clicked() || keyboard {
         *on = !*on;
         response.mark_changed();
