@@ -470,7 +470,7 @@ fn assemble(
         } else {
             entries.push(PickerEntry {
                 name: candidate.name,
-                path: display_path(Path::new(&candidate.path)),
+                path: crate::scan::display_path(Path::new(&candidate.path)),
                 appid: candidate.appid,
             });
         }
@@ -639,17 +639,9 @@ fn is_own_program(name: &str, path: &str) -> bool {
 }
 
 fn norm_path(path: &str) -> String {
-    display_path(Path::new(path))
+    crate::scan::display_path(Path::new(path))
         .trim_end_matches('\\')
         .to_lowercase()
-}
-
-fn display_path(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    text.strip_prefix(r"\\?\UNC\")
-        .map(|rest| format!(r"\\{rest}"))
-        .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
-        .unwrap_or(text)
 }
 
 #[cfg(test)]

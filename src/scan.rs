@@ -294,12 +294,15 @@ fn biggest_exe(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let text = path.to_string_lossy().replace('/', "\\");
-    text.strip_prefix(r"\\?\UNC\")
-        .map(|rest| format!(r"\\{rest}"))
-        .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
-        .unwrap_or(text)
+    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        rest.to_string()
+    } else {
+        text
+    }
 }
 
 fn is_running(snapshot: &crate::procs::Snapshot, install_dir: &str, exe_path: &str) -> bool {

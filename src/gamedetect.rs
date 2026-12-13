@@ -310,7 +310,9 @@ impl AutoDetector {
         now: Instant,
     ) {
         let name_lower = proc.name.to_lowercase();
-        if ignored_names.contains(&name_lower) || ignored_names.contains(&stem(&proc.name)) {
+        if ignored_names.contains(&name_lower)
+            || ignored_names.contains(&crate::nongames::stem(&proc.name))
+        {
             return;
         }
         let path = if proc.exe.is_empty() {
@@ -328,13 +330,13 @@ impl AutoDetector {
             crate::nongames::note_skipped(&proc.name, reason);
             return;
         }
-        if !path.is_empty() && is_system_path(&path) {
+        if !path.is_empty() && crate::nongames::is_system_path(&path) {
             return;
         }
         let path_lower = path.to_lowercase();
         if is_generic_non_game_name(&proc.name)
             && (path.is_empty()
-                || is_system_path(&path)
+                || crate::nongames::is_system_path(&path)
                 || path_lower.contains("\\windowsapps\\")
                 || path_lower.contains("\\microsoft office\\"))
         {
@@ -518,7 +520,7 @@ impl AutoDetector {
         }
         if let Some(window) = window {
             let title = window.title.to_lowercase();
-            let stem = stem(&proc.name);
+            let stem = crate::nongames::stem(&proc.name);
             if !title.is_empty() && (title.contains(&stem) || stem.contains(&title)) {
                 score += 1;
             }
@@ -570,7 +572,7 @@ impl AutoDetector {
             window.map(|w| w.title.as_str()).unwrap_or(""),
             &version,
         );
-        if EMULATORS.contains(&stem(&proc.name).as_str()) {
+        if EMULATORS.contains(&crate::nongames::stem(&proc.name).as_str()) {
             if let Some(window) = window {
                 if !window.title.trim().is_empty() {
                     let mut emulated = clean_name(&window.title);
@@ -732,13 +734,6 @@ fn norm_path(path: &str) -> String {
         .to_lowercase()
 }
 
-fn stem(name: &str) -> String {
-    Path::new(name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_else(|| name.to_lowercase())
-}
-
 fn short_hash(text: &str) -> String {
     let mut hasher = Sha1::new();
     hasher.update(text.as_bytes());
@@ -755,18 +750,12 @@ fn is_non_game_name(name: &str) -> bool {
 }
 
 fn is_freebuff(name: &str, title: &str) -> bool {
-    let stem = stem(name);
+    let stem = crate::nongames::stem(name);
     stem.contains("freebuff") || title.to_lowercase().contains("freebuff")
 }
 
 fn is_generic_non_game_name(name: &str) -> bool {
     crate::nongames::is_generic_process(name)
-}
-
-fn is_system_path(path: &str) -> bool {
-    // One rule for the detector, the picker and the scan. It ignores the
-    // drive letter, which belongs to one PC.
-    crate::nongames::is_system_path(path)
 }
 
 /// A program under Program Files on any drive. The Windows drive is not
@@ -1326,9 +1315,15 @@ mod tests {
 
     #[test]
     fn system_and_program_files_folders_do_not_depend_on_the_drive() {
-        assert!(is_system_path(r"D:\Windows\System32\app.exe"));
-        assert!(is_system_path(r"E:\ProgramData\Package Cache\setup.exe"));
-        assert!(!is_system_path(r"D:\Games\Windows\app.exe"));
+        assert!(crate::nongames::is_system_path(
+            r"D:\Windows\System32\app.exe"
+        ));
+        assert!(crate::nongames::is_system_path(
+            r"E:\ProgramData\Package Cache\setup.exe"
+        ));
+        assert!(!crate::nongames::is_system_path(
+            r"D:\Games\Windows\app.exe"
+        ));
         assert!(in_program_files(r"C:\Program Files\Fixture\app.exe"));
         assert!(in_program_files(r"E:\Program Files (x86)\Fixture\app.exe"));
         assert!(!in_program_files(r"D:\Games\Program Files\Fixture\app.exe"));
