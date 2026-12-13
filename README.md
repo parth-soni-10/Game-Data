@@ -52,6 +52,50 @@ Desktop shortcuts, optional autostart), use `installer\install.ps1`:
 > migration, so Dependabot ignores every version above 0.31.1 until that work
 > is planned.
 
+## Security
+
+`cargo audit` runs in the `check` job on every pull request and on `main`. The
+step fails the job when `Cargo.lock` holds a vulnerability that is not in
+`.cargo/audit.toml`. That file holds only advisories that have no fix today,
+with a date and a reason, so the next advisory cannot pass unseen.
+
+The audit also lists warnings. A warning is not a vulnerability and does not
+fail the job. The current warnings are `chrono` (unmaintained; we only format
+and parse our own ISO timestamps), crates inside the egui/GTK tree (`paste`,
+`proc-macro-error`, `ttf-parser`, yanked `owned_ttf_parser`, `zbus_names`,
+`zvariant`, `zvariant_derive`, and the unsound `glib` iterator), and `windows`
+0.24 behind the toast API (`winrt-notification`), which lacks a `Send` bound on
+its delegates. They need an egui or toast-crate update, not a patch today.
+
+### Fixed in 2.6.9
+
+`libsqlite3-sys` 0.28.0 bundled SQLite before 3.54.0. Such a build can return
+uninitialized page-cache memory when it opens a database with a `-wal` file
+whose page size does not match the database (RUSTSEC-2026-0459,
+CVE-2026-119375, medium). Game Hours writes `sessions.db` in WAL mode and reads
+it back, so a crafted `sessions.db` and `sessions.db-wal` pair in the data
+folder could copy stale bytes of the process memory into a session record and
+then into an export. The chain was `gamehours -> rusqlite 0.31 ->
+libsqlite3-sys 0.28`; rusqlite 0.41 bundles SQLite 3.54.1. The writer needed
+write access to the data folder, so the reach was small, but one bump closes it.
+
+### Open, with a reason
+
+`quick-xml` 0.30.0 stays on the ignore list. No code of ours calls it. It comes
+in only on Linux and the BSDs, through the accessibility bridge:
+`eframe 0.31.1 -> egui-winit -> accesskit_winit -> accesskit_unix -> atspi ->
+zbus_xml -> quick-xml`. The Windows build does not contain it.
+
+- RUSTSEC-2026-0194: quadratic run time on duplicate attribute names (7.5 high).
+- RUSTSEC-2026-0195: unbounded namespace allocation (7.5 high).
+
+Both are denial of service while zbus_xml reads D-Bus introspection XML. A
+hostile peer on the same session bus could make a Linux build slow or use
+memory. It cannot read or change session data. quick-xml 0.41 cannot replace
+0.30 because zbus_xml 4 needs `^0.30`, and a newer zbus_xml needs a newer
+atspi, which needs eframe newer than 0.31.1. That is the pinned UI migration.
+Review the entry by 2027-03-31, or remove it when eframe is updated.
+
 ## Any Windows PC
 
 Game Hours does not use a fixed list from the developer's PC. It reads what

@@ -1,6 +1,6 @@
 [package]
 name = "gamehours"
-version = "2.6.8"
+version = "2.6.9"
 edition = "2021"
 rust-version = "1.95"
 description = "Lightweight automatic gaming hours tracker"
@@ -21,7 +21,8 @@ base64 = "0.22"
 sha1 = "0.11"
 sha2 = "0.11"
 regex = "1"
-rusqlite = { version = "0.31", features = ["bundled"] }
+# 0.41 is the first release that bundles the patched SQLite 3.54 (see README, Security).
+rusqlite = { version = "0.41", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 tray-icon = "0.20"
 open = "5"

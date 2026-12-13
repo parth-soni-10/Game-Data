@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.6.9
+
+- **SQLite** now comes from rusqlite 0.41 and bundles SQLite 3.54.1. SQLite
+  before 3.54.0 could return uninitialized page-cache memory when a database
+  is opened with a `-wal` file whose page size does not match the database
+  (RUSTSEC-2026-0459, CVE-2026-119375). Game Hours writes `sessions.db` in WAL
+  mode, so a crafted pair of files in the data folder could copy stale process
+  memory into a session record. Only the dependency changed; the schema, the
+  data and the app behavior are the same.
+- **The security audit now fails the build.** `cargo audit` runs in CI without
+  `continue-on-error`, so a new vulnerability stops the `check` job. Two
+  quick-xml advisories stay on a dated ignore list in `.cargo/audit.toml`: that
+  crate is compiled only for the Linux accessibility bridge, and its fix needs
+  the planned eframe/accesskit update. The README Security section gives the
+  reason and the risk.
+- **serde** 1.0.230 replaces the yanked 1.0.229.
+
 ## 2.6.8
 
 - The **Add a game** list uses the store app id as the merge key. A game that
