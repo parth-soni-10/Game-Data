@@ -199,7 +199,7 @@ impl TrayState {
                 .tray
                 .set_tooltip(Some(title.chars().take(120).collect::<String>()));
         }
-        let status = shared.sync_status();
+        let status = shared.sync.status();
         if self.status.text() != status {
             self.status.set_text(status);
         }

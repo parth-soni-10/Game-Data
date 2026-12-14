@@ -202,10 +202,10 @@ pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) 
         .iter()
         .filter(|record| !record.deleted)
         .filter(|record| {
-            let Some(rec_start) = record.start_dt() else {
+            let Some(rec_start) = parse_iso(&record.start) else {
                 return false;
             };
-            let Some(rec_end) = record.end_dt() else {
+            let Some(rec_end) = parse_iso(&record.end) else {
                 return false;
             };
             rec_start < period_end && rec_end > period_start
