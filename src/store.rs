@@ -90,14 +90,6 @@ impl Session {
         }
         Some(self)
     }
-
-    pub fn end_dt(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        parse_iso(&self.end)
-    }
-
-    pub fn start_dt(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        parse_iso(&self.start)
-    }
 }
 
 fn preferred(current: &Session, incoming: &Session) -> Session {
@@ -117,8 +109,8 @@ fn preferred(current: &Session, incoming: &Session) -> Session {
             current.clone()
         };
     }
-    let current_ts = current.end_dt().map(|d| d.timestamp()).unwrap_or(0);
-    let incoming_ts = incoming.end_dt().map(|d| d.timestamp()).unwrap_or(0);
+    let current_ts = parse_iso(&current.end).map(|d| d.timestamp()).unwrap_or(0);
+    let incoming_ts = parse_iso(&incoming.end).map(|d| d.timestamp()).unwrap_or(0);
     if incoming_ts >= current_ts {
         incoming.clone()
     } else {
@@ -126,7 +118,7 @@ fn preferred(current: &Session, incoming: &Session) -> Session {
     }
 }
 
-fn canonical(records: &[Session]) -> Option<String> {
+pub(crate) fn canonical(records: &[Session]) -> Option<String> {
     let mut normalized = records
         .iter()
         .cloned()
@@ -134,10 +126,6 @@ fn canonical(records: &[Session]) -> Option<String> {
         .collect::<Vec<_>>();
     normalized.sort_by(|a, b| a.id.cmp(&b.id));
     serde_json::to_string(&normalized).ok()
-}
-
-pub fn canonical_records(records: &[Session]) -> Option<String> {
-    canonical(records)
 }
 
 fn same_session(a: &Session, b: &Session) -> bool {
@@ -189,9 +177,7 @@ fn appid_of(record: &Session) -> String {
         .to_string()
 }
 
-fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS sessions (
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY,
             game TEXT NOT NULL,
             start TEXT NOT NULL,
@@ -201,8 +187,10 @@ fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
             store TEXT NOT NULL DEFAULT 'Other',
             appid TEXT NOT NULL DEFAULT '',
             payload TEXT NOT NULL
-        );",
-    )
+        );";
+
+fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(SCHEMA)
 }
 
 fn read_db(path: &Path) -> Option<Vec<Session>> {
@@ -231,21 +219,11 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
     }
     fn inner(path: &Path, records: &[Session]) -> rusqlite::Result<()> {
         let mut conn = Connection::open(db_path(path))?;
-        conn.execute_batch(
+        conn.execute_batch(&format!(
             "PRAGMA journal_mode=WAL;
              PRAGMA busy_timeout=5000;
-             CREATE TABLE IF NOT EXISTS sessions (
-                id TEXT PRIMARY KEY,
-                game TEXT NOT NULL,
-                start TEXT NOT NULL,
-                end TEXT NOT NULL,
-                duration INTEGER NOT NULL DEFAULT 0,
-                deleted INTEGER NOT NULL DEFAULT 0,
-                store TEXT NOT NULL DEFAULT 'Other',
-                appid TEXT NOT NULL DEFAULT '',
-                payload TEXT NOT NULL
-            );",
-        )?;
+             {SCHEMA}"
+        ))?;
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare(
@@ -270,6 +248,25 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
         tx.commit()
     }
     inner(path, records).map_err(|err| std::io::Error::other(err.to_string()))
+}
+
+/// Read a JSON value that holds a session list. Returns the valid sessions and
+/// the number of items that could not be read. A value with no list gives None.
+pub(crate) fn parse_sessions(value: &Value) -> Option<(Vec<Session>, usize)> {
+    let items = if let Some(items) = value.as_array() {
+        items
+    } else {
+        value.get("sessions").and_then(Value::as_array)?
+    };
+    let total = items.len();
+    let sessions = items
+        .iter()
+        .cloned()
+        .filter_map(|item| serde_json::from_value::<Session>(item).ok())
+        .filter_map(Session::normalize)
+        .collect::<Vec<_>>();
+    let invalid = total - sessions.len();
+    Some((sessions, invalid))
 }
 
 fn load_data(path: &Path) -> Vec<Session> {
@@ -335,25 +332,14 @@ impl SessionStore {
                 return Vec::new();
             }
         };
-        let items = if let Some(list) = value.as_array() {
-            list.clone()
-        } else if let Some(list) = value.get("sessions").and_then(Value::as_array) {
-            list.clone()
-        } else {
+        let Some((sessions, invalid)) = parse_sessions(&value) else {
             return Vec::new();
         };
-        let total = items.len();
-        let sessions = items
-            .into_iter()
-            .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-            .filter_map(Session::normalize)
-            .collect::<Vec<_>>();
-        if sessions.len() < total {
+        if invalid > 0 {
             let backup = path.with_file_name(format!("sessions.invalid-{}.json", now_timestamp()));
             let _ = fs::copy(path, &backup);
             log::warn!(
-                "{} unreadable session(s) in {}; backup kept at {}",
-                total - sessions.len(),
+                "{invalid} unreadable session(s) in {}; backup kept at {}",
                 path.display(),
                 backup.display()
             );
@@ -592,23 +578,12 @@ impl SessionStore {
     pub fn import_json(&self, path: &Path) -> Result<usize, String> {
         let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
         let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
-        let items = if let Some(items) = value.as_array() {
-            items.clone()
-        } else if let Some(items) = value.get("sessions").and_then(Value::as_array) {
-            items.clone()
-        } else {
-            return Err("expected a JSON array or {\"sessions\": [...]}".into());
-        };
-        let total = items.len();
-        let sessions = items
-            .into_iter()
-            .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-            .filter_map(Session::normalize)
-            .collect::<Vec<_>>();
+        let (sessions, invalid) = parse_sessions(&value)
+            .ok_or_else(|| "expected a JSON array or {\"sessions\": [...]}".to_string())?;
         let imported = sessions.len();
         self.merge(sessions);
-        if imported < total {
-            log::warn!("imported {imported} of {total} session(s)");
+        if invalid > 0 {
+            log::warn!("imported {imported} of {} session(s)", imported + invalid);
         }
         Ok(imported)
     }

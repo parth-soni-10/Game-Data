@@ -301,12 +301,9 @@ impl Shared {
     }
 
     pub fn toggle_notifications(&self) -> bool {
-        let mut enabled = false;
-        self.update_config(|config| {
-            config.notifications = !config.notifications;
-            enabled = config.notifications;
-        });
-        enabled
+        let next = !self.config().notifications;
+        self.update_config(|config| config.notifications = next);
+        self.config().notifications
     }
 
     pub fn toggle_startup(&self) -> bool {
@@ -364,14 +361,6 @@ impl Shared {
             games.remove(key);
         }
         self.bump();
-    }
-
-    pub fn sync_status(&self) -> String {
-        self.sync.status()
-    }
-
-    pub fn conflicts(&self) -> Vec<crate::store::Conflict> {
-        self.sessions.conflicts()
     }
 
     pub fn resolve_conflict(&self, id: &str, use_remote: bool) -> bool {
@@ -438,10 +427,6 @@ impl Shared {
     }
     pub fn open_data_folder(&self) {
         let _ = open::that(&self.paths.root);
-    }
-
-    pub fn cover_path(&self, appid: &str) -> std::path::PathBuf {
-        crate::covers::cache_path(&self.paths.root, appid)
     }
 
     pub fn start_scan(self: &Arc<Self>) {
@@ -644,7 +629,7 @@ impl Shared {
 
     pub fn ensure_cover(&self, appid: &str) {
         let appid = appid.to_string();
-        if self.cover_path(&appid).exists() {
+        if crate::covers::cache_path(&self.paths.root, &appid).exists() {
             return;
         }
         {
@@ -1285,6 +1270,22 @@ mod tests {
             GameList::load(root.join("games.json")),
             SessionStore::load(root.join("sessions.json")),
         )
+    }
+
+    #[test]
+    fn a_failed_toggle_reports_the_value_that_is_still_saved() {
+        let root = std::env::temp_dir().join(format!("gh-toggle-{}", uuid::Uuid::new_v4()));
+        // A folder where the config file belongs makes every write fail.
+        std::fs::create_dir_all(root.join("config.json")).expect("block config file");
+        let shared = test_shared(root.clone());
+        let before = shared.config().notifications;
+        assert_eq!(
+            shared.toggle_notifications(),
+            before,
+            "a failed save must not read as saved"
+        );
+        assert_eq!(shared.config().notifications, before);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     fn scanned(kind: ScanKind, appid: Option<&str>) -> ScannedGame {

@@ -414,7 +414,7 @@ impl GameHoursApp {
                                 "{} SESSIONS · {} TRACKED · SYNC {}",
                                 self.cache.all.len(),
                                 self.shared.tracked_games().len(),
-                                self.shared.sync_status().to_uppercase()
+                                self.shared.sync.status().to_uppercase()
                             ),
                             8.0,
                         ));
@@ -2086,7 +2086,7 @@ impl GameHoursApp {
     }
 
     fn conflicts_card(&mut self, ui: &mut Ui) {
-        let conflicts = self.shared.conflicts();
+        let conflicts = self.shared.sessions.conflicts();
         if conflicts.is_empty() {
             return;
         }
@@ -2991,9 +2991,7 @@ fn session_row(
             },
         );
         ui.add_space(GAP_SM);
-        let started_text = parse_iso(&session.start)
-            .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
-            .unwrap_or_default();
+        let started_text = date_text(&session.start, "%b %d · %H:%M");
         column_ui(
             ui,
             started,
@@ -3102,9 +3100,7 @@ fn session_row_compact(
         name_font,
         text_color(),
     );
-    let started_text = parse_iso(&session.start)
-        .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
-        .unwrap_or_default();
+    let started_text = date_text(&session.start, "%b %d · %H:%M");
     let meta_rect = Rect::from_min_size(
         egui::pos2(text_left, row_rect.top() + 36.0),
         Vec2::new(text_w, 18.0),
@@ -3353,13 +3349,16 @@ fn placeholder(ui: &Ui, rect: Rect, game: &str, height: f32) {
     }
 }
 
+/// Format a stored timestamp for display. An unreadable stamp shows nothing.
+fn date_text(stamp: &str, pattern: &str) -> String {
+    parse_iso(stamp)
+        .map(|moment| local_naive(moment).format(pattern).to_string())
+        .unwrap_or_default()
+}
+
 fn session_range(session: &Session) -> String {
-    let start = parse_iso(&session.start)
-        .map(|moment| local_naive(moment).format("%b %d %H:%M").to_string())
-        .unwrap_or_default();
-    let end = parse_iso(&session.end)
-        .map(|moment| local_naive(moment).format("%H:%M").to_string())
-        .unwrap_or_default();
+    let start = date_text(&session.start, "%b %d %H:%M");
+    let end = date_text(&session.end, "%H:%M");
     format!("{start}–{end}")
 }
 

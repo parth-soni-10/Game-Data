@@ -9,7 +9,7 @@ use log::{info, warn};
 use serde_json::{json, Map, Value};
 
 use crate::config::{Config, GithubConfig};
-use crate::store::{canonical_records, Session, SessionStore};
+use crate::store::{canonical, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
 
@@ -352,7 +352,7 @@ impl Worker {
         };
         match self.github_fetch(&config.github, path) {
             Ok(remote) if !remote.missing => {
-                let sessions = parse_sessions(&remote.value);
+                let sessions = remote_sessions(&remote.value);
                 if self.sessions.merge(sessions) {
                     info!("pulled remote sessions");
                 }
@@ -381,14 +381,14 @@ impl Worker {
                 Ok(remote) => remote,
                 Err(_) => return false,
             };
-            let remote_sessions = parse_sessions(&remote.value);
-            self.sessions.merge(remote_sessions.clone());
+            let incoming = remote_sessions(&remote.value);
+            self.sessions.merge(incoming.clone());
             if !self.sessions.conflicts().is_empty() {
                 self.refresh_conflict_status();
                 return true;
             }
             let local = self.sessions.records();
-            if canonical_records(&local) == canonical_records(&remote_sessions) {
+            if canonical(&local) == canonical(&incoming) {
                 self.synced();
                 return true;
             }
@@ -433,7 +433,7 @@ impl Worker {
         {
             Ok(response) => {
                 let payload = response.into_json::<Value>().unwrap_or(Value::Null);
-                let sessions = parse_sessions(payload.get("sessions").unwrap_or(&Value::Null));
+                let sessions = remote_sessions(payload.get("sessions").unwrap_or(&Value::Null));
                 if self.sessions.merge(sessions) {
                     info!("pulled cloud sessions");
                 }
@@ -463,7 +463,7 @@ impl Worker {
         {
             Ok(response) => {
                 let payload = response.into_json::<Value>().unwrap_or(Value::Null);
-                let sessions = parse_sessions(payload.get("sessions").unwrap_or(&Value::Null));
+                let sessions = remote_sessions(payload.get("sessions").unwrap_or(&Value::Null));
                 self.sessions.merge(sessions);
                 self.synced();
                 true
@@ -490,7 +490,7 @@ impl Worker {
             return false;
         };
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if self.sessions.merge(parse_sessions(&value)) {
+        if self.sessions.merge(remote_sessions(&value)) {
             info!("pulled folder sessions");
         }
         self.synced();
@@ -530,25 +530,12 @@ struct RemoteFile {
     missing: bool,
 }
 
-fn parse_sessions(value: &Value) -> Vec<Session> {
-    let items = if let Some(items) = value.as_array() {
-        items.clone()
-    } else if let Some(items) = value.get("sessions").and_then(Value::as_array) {
-        items.clone()
-    } else {
-        Vec::new()
+fn remote_sessions(value: &Value) -> Vec<Session> {
+    let Some((sessions, invalid)) = crate::store::parse_sessions(value) else {
+        return Vec::new();
     };
-    let total = items.len();
-    let sessions = items
-        .into_iter()
-        .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-        .filter_map(Session::normalize)
-        .collect::<Vec<_>>();
-    if sessions.len() < total {
-        log::warn!(
-            "ignored {} invalid remote session(s)",
-            total - sessions.len()
-        );
+    if invalid > 0 {
+        log::warn!("ignored {invalid} invalid remote session(s)");
     }
     sessions
 }
