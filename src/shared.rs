@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -17,6 +18,36 @@ use crate::store::{Session, SessionStore};
 use crate::sync::SyncHandle;
 use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
+
+/// The last save that failed and was not shown yet. Saves run on the tracker
+/// threads too, so they leave the reason here for the window to pick up.
+static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// Record a save that failed: log it and keep it for the window.
+pub fn report_save_error(message: impl Into<String>) {
+    let message = message.into();
+    log::error!("{message}");
+    if let Ok(mut slot) = SAVE_ERROR.lock() {
+        *slot = Some(message);
+    }
+}
+
+/// Take the pending save error, if one exists. The window calls this per frame.
+pub fn take_save_error() -> Option<String> {
+    SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
+}
+
+/// Write the config, and keep it in memory only when the write worked, so the
+/// window keeps showing the last saved values after a failure.
+fn commit_config(slot: &Mutex<Config>, path: &Path, next: Config) -> bool {
+    if next.save(path).is_err() {
+        return false;
+    }
+    if let Ok(mut guard) = slot.lock() {
+        *guard = next;
+    }
+    true
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct PurgeReport {
@@ -147,10 +178,7 @@ impl Shared {
     }
 
     pub fn save_config(&self, next: Config) {
-        if let Ok(mut guard) = self.config.lock() {
-            *guard = next.clone();
-        }
-        let _ = next.save(&self.paths.config_file());
+        commit_config(&self.config, &self.paths.config_file(), next);
         self.bump();
     }
 
@@ -1366,6 +1394,33 @@ mod tests {
         assert!(error.contains(".exe"), "{error}");
         assert!(shared.config().game_folders.is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_failed_config_save_is_reported_and_keeps_the_last_good_value() {
+        let _ = take_save_error();
+        let dir = std::env::temp_dir().join(format!("gh-save-error-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        // A folder in place of the file makes the write fail on every OS.
+        let path = dir.join("config.json");
+        std::fs::create_dir(&path).expect("blocking folder");
+        let slot = Mutex::new(Config {
+            theme_mode: "dark".into(),
+            ..Config::default()
+        });
+        let next = Config {
+            theme_mode: "light".into(),
+            ..Config::default()
+        };
+        assert!(
+            !commit_config(&slot, &path, next),
+            "a save that failed must not count as saved"
+        );
+        assert_eq!(slot.lock().expect("config").theme_mode, "dark");
+        let message = take_save_error().expect("a failed save must be shown in the window");
+        assert!(message.contains("config.json"), "{message}");
+        assert!(message.contains("was not saved"), "{message}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

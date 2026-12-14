@@ -384,6 +384,10 @@ impl GameHoursApp {
     // ------------------------------------------------------------------ shell
 
     fn shell(&mut self, ui: &mut Ui) {
+        // A save that failed stays on screen until the user dismisses it.
+        if let Some(message) = crate::shared::take_save_error() {
+            self.status_message = message;
+        }
         egui::Panel::left("sidebar")
             .exact_size(SIDEBAR_W)
             .resizable(false)
