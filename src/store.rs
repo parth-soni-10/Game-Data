@@ -378,13 +378,20 @@ impl SessionStore {
     fn save_locked(&self, guard: &mut Vec<Session>) {
         guard.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
         let text = serde_json::to_string_pretty(&*guard).unwrap_or_else(|_| "[]".into()) + "\n";
+        // A failure here is reported to the window, not only written to the
+        // log; the old file stays as it was.
         if let Err(err) = write_atomic(&self.path, &text) {
-            log::warn!("could not write sessions.json snapshot: {err}");
+            crate::shared::report_save_error(format!(
+                "Session history was not saved to {}: {err}",
+                self.path.display()
+            ));
         }
         // SQLite is the primary store; the JSON file above stays as a
         // human-readable snapshot for backups, exports and other tools.
         if let Err(err) = write_db(&self.path, guard) {
-            log::warn!("could not write sessions database: {err}");
+            crate::shared::report_save_error(format!(
+                "Session history was not saved to the database: {err}"
+            ));
         }
     }
 

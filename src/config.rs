@@ -115,6 +115,20 @@ fn appdata_dir() -> Option<PathBuf> {
     None
 }
 
+/// A save that failed must not look like a save that worked. The reason goes
+/// to the window (see `crate::shared::take_save_error`) and to the log, and the
+/// caller still gets the error.
+fn report_io_failure(path: &Path, result: std::io::Result<()>) -> std::io::Result<()> {
+    if let Err(err) = &result {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.display().to_string());
+        crate::shared::report_save_error(format!("{name} was not saved: {err}"));
+    }
+    result
+}
+
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -372,7 +386,7 @@ impl Config {
         copy.github.token = protect(&self.github.token);
         copy.cloud.token = protect(&self.cloud.token);
         let text = serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()) + "\n";
-        write_atomic(path, &text)
+        report_io_failure(path, write_atomic(path, &text))
     }
 
     pub fn is_ignored_path(&self, path: &str) -> bool {
@@ -440,7 +454,7 @@ impl GameList {
 
     pub fn save(&self) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(&self.games).unwrap_or_else(|_| "{}".into()) + "\n";
-        write_atomic(&self.path, &text)
+        report_io_failure(&self.path, write_atomic(&self.path, &text))
     }
 
     pub fn normalized(&self) -> BTreeMap<String, String> {
@@ -463,6 +477,7 @@ impl GameList {
         } else {
             display.trim().to_string()
         };
+        let before = self.games.clone();
         if let Some(existing) = self
             .games
             .keys()
@@ -472,7 +487,12 @@ impl GameList {
             self.games.remove(&existing);
         }
         self.games.insert(process.to_string(), display);
-        self.save().map_err(|err| err.to_string())
+        if let Err(err) = self.save() {
+            // Put back what was on screen and in the file before the attempt.
+            self.games = before;
+            return Err(err.to_string());
+        }
+        Ok(())
     }
 
     pub fn remove(&mut self, process: &str) -> bool {
@@ -482,8 +502,14 @@ impl GameList {
             .find(|key| key.eq_ignore_ascii_case(process))
             .cloned();
         if let Some(target) = target {
+            let before = self.games.clone();
             self.games.remove(&target);
-            let _ = self.save();
+            if self.save().is_err() {
+                // Keep the last good list in memory when the file could not
+                // be written; the window shows the reason.
+                self.games = before;
+                return false;
+            }
             true
         } else {
             false
