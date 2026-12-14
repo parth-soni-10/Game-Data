@@ -129,6 +129,20 @@ fn report_io_failure(path: &Path, result: std::io::Result<()>) -> std::io::Resul
     result
 }
 
+/// Write JSON through a temporary file. When serialising fails, nothing is
+/// written, so a good file is never replaced by `{}` or `[]`; the error is
+/// reported by `report_io_failure`.
+pub(crate) fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+    let text = match serde_json::to_string_pretty(value) {
+        Ok(text) => text + "\n",
+        Err(err) => {
+            let err = std::io::Error::new(std::io::ErrorKind::InvalidData, err);
+            return report_io_failure(path, Err(err));
+        }
+    };
+    report_io_failure(path, write_atomic(path, &text))
+}
+
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -385,8 +399,7 @@ impl Config {
         let mut copy = self.clone();
         copy.github.token = protect(&self.github.token);
         copy.cloud.token = protect(&self.cloud.token);
-        let text = serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()) + "\n";
-        report_io_failure(path, write_atomic(path, &text))
+        write_json(path, &copy)
     }
 
     pub fn is_ignored_path(&self, path: &str) -> bool {
@@ -453,8 +466,7 @@ impl GameList {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(&self.games).unwrap_or_else(|_| "{}".into()) + "\n";
-        report_io_failure(&self.path, write_atomic(&self.path, &text))
+        write_json(&self.path, &self.games)
     }
 
     pub fn normalized(&self) -> BTreeMap<String, String> {
@@ -604,6 +616,36 @@ mod tests {
         assert!(config.hidden_titles.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.scan_all_disks);
+    }
+
+    struct NeverSerialises;
+
+    impl Serialize for NeverSerialises {
+        fn serialize<S>(&self, _serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            Err(<S::Error as serde::ser::Error>::custom("test"))
+        }
+    }
+
+    #[test]
+    fn a_serialise_error_leaves_the_good_file_alone() {
+        let _ = crate::shared::take_save_error();
+        let dir = std::env::temp_dir().join(format!("gh-json-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("games.json");
+        fs::write(&path, "{\"old\":\"good\"}\n").expect("seed");
+        assert!(write_json(&path, &NeverSerialises).is_err());
+        assert_eq!(
+            fs::read_to_string(&path).expect("read"),
+            "{\"old\":\"good\"}\n",
+            "a serialise error must not replace the good file"
+        );
+        let message = crate::shared::take_save_error().expect("the error must be shown");
+        assert!(message.contains("games.json"), "{message}");
+        assert!(message.contains("was not saved"), "{message}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
