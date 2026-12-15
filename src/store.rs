@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -177,20 +177,100 @@ fn appid_of(record: &Session) -> String {
         .to_string()
 }
 
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS sessions (
-            id TEXT PRIMARY KEY,
-            game TEXT NOT NULL,
-            start TEXT NOT NULL,
-            end TEXT NOT NULL,
-            duration INTEGER NOT NULL DEFAULT 0,
-            deleted INTEGER NOT NULL DEFAULT 0,
-            store TEXT NOT NULL DEFAULT 'Other',
-            appid TEXT NOT NULL DEFAULT '',
-            payload TEXT NOT NULL
-        );";
+/// One field of a stored session, described once. The table, the insert and
+/// the CSV export read this list, so a new field is added in one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionField {
+    Id,
+    Game,
+    Start,
+    End,
+    Duration,
+    Deleted,
+    Store,
+    Appid,
+}
+
+impl SessionField {
+    pub const ALL: [Self; 8] = [
+        Self::Id,
+        Self::Game,
+        Self::Start,
+        Self::End,
+        Self::Duration,
+        Self::Deleted,
+        Self::Store,
+        Self::Appid,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Game => "game",
+            Self::Start => "start",
+            Self::End => "end",
+            Self::Duration => "duration",
+            Self::Deleted => "deleted",
+            Self::Store => "store",
+            Self::Appid => "appid",
+        }
+    }
+
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Id => "TEXT PRIMARY KEY",
+            Self::Game => "TEXT NOT NULL",
+            Self::Start => "TEXT NOT NULL",
+            Self::End => "TEXT NOT NULL",
+            Self::Duration => "INTEGER NOT NULL DEFAULT 0",
+            Self::Deleted => "INTEGER NOT NULL DEFAULT 0",
+            Self::Store => "TEXT NOT NULL DEFAULT 'Other'",
+            Self::Appid => "TEXT NOT NULL DEFAULT ''",
+        }
+    }
+
+    fn csv(self) -> Option<&'static str> {
+        match self {
+            Self::Id => Some("id"),
+            Self::Game => Some("game"),
+            Self::Start => Some("start"),
+            Self::End => Some("end"),
+            Self::Duration => Some("duration_seconds"),
+            Self::Deleted => Some("deleted"),
+            Self::Store => Some("store"),
+            Self::Appid => None,
+        }
+    }
+
+    fn quoted(self) -> bool {
+        !matches!(self, Self::Duration | Self::Deleted)
+    }
+
+    fn value(self, session: &Session) -> String {
+        match self {
+            Self::Id => session.id.clone(),
+            Self::Game => session.game.clone(),
+            Self::Start => session.start.clone(),
+            Self::End => session.end.clone(),
+            Self::Duration => session.duration.to_string(),
+            Self::Deleted => session.deleted.to_string(),
+            Self::Store => store_of(session),
+            Self::Appid => appid_of(session),
+        }
+    }
+}
+
+fn schema() -> String {
+    let mut text = String::from("CREATE TABLE IF NOT EXISTS sessions (");
+    for field in SessionField::ALL {
+        text.push_str(&format!("\n            {} {},", field.name(), field.sql()));
+    }
+    text.push_str("\n            payload TEXT NOT NULL\n        );");
+    text
+}
 
 fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(SCHEMA)
+    conn.execute_batch(&schema())
 }
 
 fn read_db(path: &Path) -> Option<Vec<Session>> {
@@ -229,27 +309,31 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
         conn.execute_batch(&format!(
             "PRAGMA journal_mode=WAL;
              PRAGMA busy_timeout=5000;
-             {SCHEMA}"
+             {}",
+            schema()
         ))?;
         let tx = conn.transaction()?;
         {
-            let mut stmt = tx.prepare(
-                "INSERT OR REPLACE INTO sessions (id, game, start, end, duration, deleted, store, appid, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            )?;
+            let names = SessionField::ALL
+                .iter()
+                .map(|field| field.name())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let placeholders = (1..=SessionField::ALL.len() + 1)
+                .map(|index| format!("?{index}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!(
+                "INSERT OR REPLACE INTO sessions ({names}, payload) VALUES ({placeholders})"
+            );
+            let mut stmt = tx.prepare(&sql)?;
             for record in records {
-                let payload = serde_json::to_string(record).unwrap_or_else(|_| "{}".into());
-                stmt.execute(params![
-                    record.id,
-                    record.game,
-                    record.start,
-                    record.end,
-                    record.duration,
-                    record.deleted as i64,
-                    store_of(record),
-                    appid_of(record),
-                    payload,
-                ])?;
+                let mut values = SessionField::ALL
+                    .iter()
+                    .map(|field| field.value(record))
+                    .collect::<Vec<_>>();
+                values.push(serde_json::to_string(record).unwrap_or_else(|_| "{}".into()));
+                stmt.execute(rusqlite::params_from_iter(values))?;
             }
         }
         tx.commit()
@@ -600,23 +684,31 @@ impl SessionStore {
     }
 
     pub fn export_csv(&self, path: &Path) -> std::io::Result<()> {
-        let mut out = String::from("id,game,start,end,duration_seconds,deleted,store\n");
+        let fields = SessionField::ALL
+            .iter()
+            .filter(|field| field.csv().is_some())
+            .collect::<Vec<_>>();
+        let mut out = fields
+            .iter()
+            .map(|field| field.csv().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(",");
+        out.push('\n');
         for record in self.records() {
-            let store = record
-                .extra
-                .get("store")
-                .and_then(Value::as_str)
-                .unwrap_or("Other");
-            out.push_str(&format!(
-                "{},{},{},{},{},{},{}\n",
-                csv_escape(&record.id),
-                csv_escape(&record.game),
-                csv_escape(&record.start),
-                csv_escape(&record.end),
-                record.duration,
-                record.deleted,
-                csv_escape(store),
-            ));
+            let row = fields
+                .iter()
+                .map(|field| {
+                    let value = field.value(&record);
+                    if field.quoted() {
+                        csv_escape(&value)
+                    } else {
+                        value
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            out.push_str(&row);
+            out.push('\n');
         }
         write_atomic(path, &out)
     }
@@ -659,6 +751,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::params;
 
     fn temp_path() -> PathBuf {
         std::env::temp_dir().join(format!("gh-store-{}.json", Uuid::new_v4()))
@@ -763,6 +856,7 @@ mod tests {
         let csv = dir.join("export.csv");
         store.export_csv(&csv).expect("csv export");
         let csv_text = fs::read_to_string(&csv).expect("csv text");
+        assert!(csv_text.starts_with("id,game,start,end,duration_seconds,deleted,store\n"));
         assert!(csv_text.contains("\"Game, \"\"One\"\"\""));
         let other = SessionStore::load(dir.join("other.json"));
         assert_eq!(other.import_json(&json).expect("import"), 1);
@@ -856,6 +950,38 @@ mod tests {
         assert!(message.contains("1 bad row"), "{message}");
         assert!(message.contains("0 bad JSON item(s)"), "{message}");
         assert!(message.contains("sessions.db"), "{message}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_stored_shape_reads_back_the_same() {
+        let dir = std::env::temp_dir().join(format!("gh-shape-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        let mut session = Session {
+            id: "shape1".into(),
+            game: "Shape Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:30:00Z".into(),
+            ..Session::default()
+        };
+        session
+            .extra
+            .insert("store".into(), serde_json::json!("Steam"));
+        session
+            .extra
+            .insert("appid".into(), serde_json::json!("730"));
+        store.add_session(session).expect("save");
+        let saved = store.records()[0].clone();
+        let reloaded = SessionStore::load(path.clone());
+        let records = reloaded.records();
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&records[0]).expect("json"),
+            serde_json::to_value(&saved).expect("json"),
+            "the stored session must read back the same"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
