@@ -1,0 +1,674 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use eframe::egui::{
+    self, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText,
+    Stroke, StrokeKind, Ui, Vec2,
+};
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub bg: Color32,
+    pub sidebar: Color32,
+    pub panel: Color32,
+    pub panel_soft: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
+    pub line: Color32,
+    pub accent: Color32,
+    pub accent_fill: Color32,
+    pub on_accent: Color32,
+    pub highlight: Color32,
+    pub warn: Color32,
+    pub bad: Color32,
+}
+
+const DARK: Palette = Palette {
+    bg: Color32::from_rgb(11, 12, 10),
+    sidebar: Color32::from_rgb(15, 17, 13),
+    panel: Color32::from_rgb(22, 24, 19),
+    panel_soft: Color32::from_rgb(30, 33, 26),
+    text: Color32::from_rgb(238, 240, 230),
+    muted: Color32::from_rgb(154, 160, 142),
+    faint: Color32::from_rgb(105, 111, 96),
+    line: Color32::from_rgb(42, 45, 37),
+    accent: Color32::from_rgb(200, 240, 75),
+    accent_fill: Color32::from_rgb(200, 240, 75),
+    on_accent: Color32::from_rgb(26, 32, 8),
+    highlight: Color32::from_rgb(200, 240, 75),
+    warn: Color32::from_rgb(229, 181, 103),
+    bad: Color32::from_rgb(228, 101, 92),
+};
+
+const LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(246, 246, 239),
+    sidebar: Color32::from_rgb(239, 240, 230),
+    panel: Color32::from_rgb(252, 252, 247),
+    panel_soft: Color32::from_rgb(233, 234, 223),
+    text: Color32::from_rgb(28, 32, 22),
+    muted: Color32::from_rgb(102, 109, 90),
+    faint: Color32::from_rgb(138, 144, 124),
+    line: Color32::from_rgb(216, 218, 203),
+    accent: Color32::from_rgb(74, 100, 31),
+    accent_fill: Color32::from_rgb(74, 100, 31),
+    on_accent: Color32::from_rgb(247, 248, 239),
+    highlight: Color32::from_rgb(200, 240, 75),
+    warn: Color32::from_rgb(150, 101, 27),
+    bad: Color32::from_rgb(179, 66, 53),
+};
+
+/// The only gaps the app uses. Every screen reads these.
+pub const GAP_XS: f32 = 4.0;
+pub const GAP_SM: f32 = 8.0;
+pub const GAP_MD: f32 = 12.0;
+pub const GAP_LG: f32 = 16.0;
+pub const GAP_XL: f32 = 24.0;
+/// Every button, input and switch sits in a row this high.
+pub const CONTROL_H: f32 = 32.0;
+/// One corner radius for every control.
+pub const RADIUS: f32 = 8.0;
+
+const FAMILY_DISPLAY: &str = "GameHours-Display";
+const FAMILY_MONO_MEDIUM: &str = "GameHours-MonoMedium";
+const FAMILY_MONO_SEMIBOLD: &str = "GameHours-MonoSemibold";
+
+const SPACE_MEDIUM: &str = "space-grotesk-medium";
+const SPACE_BOLD: &str = "space-grotesk-bold";
+const PLEX_REGULAR: &str = "ibm-plex-mono-regular";
+const PLEX_MEDIUM: &str = "ibm-plex-mono-medium";
+const PLEX_SEMIBOLD: &str = "ibm-plex-mono-semibold";
+
+static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
+static FONTS_READY: AtomicBool = AtomicBool::new(false);
+
+pub fn colors() -> Palette {
+    if LIGHT_MODE.load(Ordering::Relaxed) {
+        LIGHT
+    } else {
+        DARK
+    }
+}
+
+pub fn is_light() -> bool {
+    LIGHT_MODE.load(Ordering::Relaxed)
+}
+
+pub fn bg() -> Color32 {
+    colors().bg
+}
+
+pub fn sidebar() -> Color32 {
+    colors().sidebar
+}
+
+pub fn panel() -> Color32 {
+    colors().panel
+}
+
+pub fn panel_soft() -> Color32 {
+    colors().panel_soft
+}
+
+pub fn text_color() -> Color32 {
+    colors().text
+}
+
+pub fn muted_color() -> Color32 {
+    colors().muted
+}
+
+pub fn faint_color() -> Color32 {
+    colors().faint
+}
+
+pub fn line() -> Color32 {
+    colors().line
+}
+
+pub fn accent() -> Color32 {
+    colors().accent
+}
+
+pub fn accent_fill() -> Color32 {
+    colors().accent_fill
+}
+
+pub fn on_accent() -> Color32 {
+    colors().on_accent
+}
+
+pub fn highlight() -> Color32 {
+    colors().highlight
+}
+
+pub fn bad() -> Color32 {
+    colors().bad
+}
+
+pub fn grid_line() -> Color32 {
+    let palette = colors();
+    Color32::from_rgba_unmultiplied(
+        palette.line.r(),
+        palette.line.g(),
+        palette.line.b(),
+        if is_light() { 22 } else { 30 },
+    )
+}
+
+pub fn with_alpha(color: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+pub fn display_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FAMILY_DISPLAY.into()))
+}
+
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+pub fn mono_medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FAMILY_MONO_MEDIUM.into()))
+}
+
+pub fn mono_semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(FAMILY_MONO_SEMIBOLD.into()))
+}
+
+pub fn install_fonts(ctx: &egui::Context) {
+    if FONTS_READY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        SPACE_MEDIUM.into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../assets/fonts/SpaceGrotesk-Medium.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        SPACE_BOLD.into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../assets/fonts/SpaceGrotesk-Bold.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        PLEX_REGULAR.into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../assets/fonts/IBMPlexMono-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        PLEX_MEDIUM.into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../assets/fonts/IBMPlexMono-Medium.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        PLEX_SEMIBOLD.into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../assets/fonts/IBMPlexMono-SemiBold.ttf"
+        ))),
+    );
+
+    let proportional = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let monospace = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut ui_family = vec![SPACE_MEDIUM.to_string()];
+    ui_family.extend(proportional.iter().cloned());
+
+    let mut display_family = vec![SPACE_BOLD.to_string(), SPACE_MEDIUM.to_string()];
+    display_family.extend(proportional.iter().cloned());
+
+    let mut mono_family = vec![PLEX_REGULAR.to_string()];
+    mono_family.extend(monospace.iter().cloned());
+
+    let mut mono_medium_family = vec![PLEX_MEDIUM.to_string(), PLEX_REGULAR.to_string()];
+    mono_medium_family.extend(monospace.iter().cloned());
+
+    let mut mono_semibold_family = vec![
+        PLEX_SEMIBOLD.to_string(),
+        PLEX_MEDIUM.to_string(),
+        PLEX_REGULAR.to_string(),
+    ];
+    mono_semibold_family.extend(monospace.iter().cloned());
+
+    fonts.families.insert(FontFamily::Proportional, ui_family);
+    fonts.families.insert(FontFamily::Monospace, mono_family);
+    fonts
+        .families
+        .insert(FontFamily::Name(FAMILY_DISPLAY.into()), display_family);
+    fonts.families.insert(
+        FontFamily::Name(FAMILY_MONO_MEDIUM.into()),
+        mono_medium_family,
+    );
+    fonts.families.insert(
+        FontFamily::Name(FAMILY_MONO_SEMIBOLD.into()),
+        mono_semibold_family,
+    );
+    ctx.set_fonts(fonts);
+}
+
+#[cfg(windows)]
+static SYSTEM_LIGHT_CACHE: std::sync::Mutex<Option<(std::time::Instant, bool)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+pub fn system_is_light() -> bool {
+    use std::time::{Duration, Instant};
+
+    if let Ok(guard) = SYSTEM_LIGHT_CACHE.lock() {
+        if let Some((checked, value)) = *guard {
+            if checked.elapsed() < Duration::from_secs(2) {
+                return value;
+            }
+        }
+    }
+    let value = read_system_is_light();
+    if let Ok(mut guard) = SYSTEM_LIGHT_CACHE.lock() {
+        *guard = Some((Instant::now(), value));
+    }
+    value
+}
+
+#[cfg(windows)]
+fn read_system_is_light() -> bool {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|value| value != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn system_is_light() -> bool {
+    false
+}
+
+pub fn resolve_light(mode: &str) -> bool {
+    match mode.trim().to_lowercase().as_str() {
+        "light" => true,
+        "dark" => false,
+        _ => system_is_light(),
+    }
+}
+
+pub fn apply_theme(ctx: &egui::Context, mode: &str) {
+    install_fonts(ctx);
+    let light = resolve_light(mode);
+    LIGHT_MODE.store(light, Ordering::Relaxed);
+    let palette = colors();
+    log::info!("theme applied: {}", if light { "light" } else { "dark" });
+
+    let mut visuals = if light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
+    visuals.panel_fill = palette.bg;
+    visuals.window_fill = palette.panel;
+    visuals.faint_bg_color = palette.panel_soft;
+    visuals.extreme_bg_color = if light {
+        Color32::from_rgb(255, 255, 252)
+    } else {
+        Color32::from_rgb(14, 16, 12)
+    };
+    visuals.override_text_color = Some(palette.text);
+    visuals.hyperlink_color = palette.accent;
+    visuals.warn_fg_color = palette.warn;
+    visuals.error_fg_color = palette.bad;
+    visuals.window_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.window_corner_radius = 14.0.into();
+    visuals.widgets.noninteractive.bg_fill = palette.panel;
+    visuals.widgets.noninteractive.weak_bg_fill = palette.panel;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.muted);
+    visuals.widgets.inactive.bg_fill = palette.panel_soft;
+    visuals.widgets.inactive.weak_bg_fill = palette.panel_soft;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.widgets.hovered.bg_fill = if light {
+        Color32::from_rgb(226, 228, 216)
+    } else {
+        Color32::from_rgb(37, 40, 32)
+    };
+    visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, palette.text);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, palette.accent);
+    visuals.widgets.active.bg_fill = palette.accent_fill;
+    visuals.widgets.active.weak_bg_fill = palette.accent_fill;
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.on_accent);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, palette.accent_fill);
+    visuals.widgets.inactive.corner_radius = 8.0.into();
+    visuals.widgets.hovered.corner_radius = 8.0.into();
+    visuals.widgets.active.corner_radius = 8.0.into();
+    visuals.selection.bg_fill = with_alpha(palette.accent, if light { 46 } else { 58 });
+    visuals.selection.stroke = Stroke::new(1.0_f32, palette.accent);
+    // 0.38 keeps one style per theme. Pin the theme we resolved from the config
+    // and write both the visuals and the style into it, so the system theme can
+    // not replace our palette.
+    let theme = if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    };
+    ctx.set_theme(theme);
+    ctx.set_visuals_of(theme, visuals);
+
+    let mut style = (*ctx.style_of(theme)).clone();
+    style.spacing.item_spacing = egui::vec2(GAP_SM, GAP_SM);
+    style.spacing.button_padding = egui::vec2(GAP_MD, 6.0);
+    style.spacing.window_margin = Margin::same(GAP_LG as i8);
+    style.spacing.interact_size.y = CONTROL_H;
+    // No widget animations: animating hover/press states repaints constantly
+    // while the pointer moves and makes the window flicker ("hover glitch").
+    style.animation_time = 0.0;
+    style.text_styles.insert(
+        egui::TextStyle::Heading,
+        FontId::new(24.0, FontFamily::Name(FAMILY_DISPLAY.into())),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        FontId::new(12.5, FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        FontId::new(12.0, FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        FontId::new(10.5, FontFamily::Proportional),
+    );
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, mono(11.0));
+    ctx.set_style_of(theme, style);
+}
+
+pub fn card_frame() -> Frame {
+    Frame::NONE
+        .fill(panel())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(12.0_f32)
+        .inner_margin(Margin::same(16))
+}
+
+/// The same card with 12 px padding. Used by the dense settings rows.
+pub fn tight_card_frame() -> Frame {
+    Frame::NONE
+        .fill(panel())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(12.0_f32)
+        .inner_margin(Margin::same(12))
+}
+
+pub fn soft_frame() -> Frame {
+    Frame::NONE
+        .fill(panel_soft())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(GAP_MD as i8, GAP_MD as i8))
+}
+
+pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(
+        RichText::new(text.into().to_uppercase())
+            .font(mono_semibold(9.0))
+            .color(on_accent()),
+    )
+    .fill(accent_fill())
+    .stroke(Stroke::NONE)
+    .corner_radius(RADIUS)
+    .min_size(Vec2::new(0.0, CONTROL_H))
+}
+
+pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(
+        RichText::new(text.into().to_uppercase())
+            .font(mono_semibold(9.0))
+            .color(Color32::WHITE),
+    )
+    .fill(bad())
+    .stroke(Stroke::NONE)
+    .corner_radius(RADIUS)
+    .min_size(Vec2::new(0.0, CONTROL_H))
+}
+
+pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    ui.add(accent_button(text))
+}
+
+pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            RichText::new(text.to_uppercase())
+                .font(mono_medium(8.5))
+                .color(muted_color()),
+        )
+        .frame(false)
+        .min_size(Vec2::new(0.0, CONTROL_H)),
+    )
+}
+
+/// True when a custom widget is clicked, or has keyboard focus and gets Enter
+/// or Space. Plain egui buttons already do this; hand-painted controls need it.
+pub fn activated(ui: &Ui, response: &egui::Response) -> bool {
+    response.has_focus()
+        && ui.input(|input| {
+            input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space)
+        })
+}
+
+pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), egui::Sense::click());
+    let keyboard = activated(ui, &response);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
+    if response.clicked() || keyboard {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(response.id, *on);
+    let painter = ui.painter();
+    painter.rect_filled(rect, 11.0, if *on { accent_fill() } else { panel_soft() });
+    painter.rect_stroke(
+        rect,
+        11.0,
+        Stroke::new(1.0_f32, if *on { accent_fill() } else { line() }),
+        StrokeKind::Inside,
+    );
+    let knob_x = rect.left() + 11.0 + (rect.width() - 22.0) * t;
+    painter.circle_filled(
+        egui::pos2(knob_x, rect.center().y),
+        7.0,
+        if *on { on_accent() } else { muted_color() },
+    );
+    response
+}
+
+pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
+    let label = text.to_uppercase();
+    let font = mono_medium(8.0);
+    let text_width = ui
+        .painter()
+        .layout_no_wrap(label.clone(), font.clone(), muted_color())
+        .size()
+        .x;
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new((text_width + 16.0).max(32.0), 20.0),
+        egui::Sense::hover(),
+    );
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        painter.rect_filled(rect, 4.0, panel_soft());
+        painter.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            font,
+            muted_color(),
+        );
+    }
+    response
+}
+
+pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
+    let label = text.to_uppercase();
+    let font = mono_medium(8.5);
+    let text_width = ui
+        .painter()
+        .layout_no_wrap(label.clone(), font.clone(), muted_color())
+        .size()
+        .x;
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(text_width + 32.0, 25.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let (fill, border, ink) = if included {
+            (
+                with_alpha(accent(), if is_light() { 32 } else { 22 }),
+                if hovered { accent() } else { line() },
+                text_color(),
+            )
+        } else {
+            (
+                Color32::TRANSPARENT,
+                if hovered { accent() } else { line() },
+                if hovered { text_color() } else { muted_color() },
+            )
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 6.0, fill);
+        painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+        painter.circle_filled(
+            egui::pos2(rect.left() + 11.0, rect.center().y),
+            2.5,
+            if included { accent() } else { line() },
+        );
+        painter.text(
+            egui::pos2(rect.left() + 20.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            font,
+            ink,
+        );
+    }
+    response
+}
+
+pub fn live_dot(ui: &mut Ui, active: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    // Static dot: a time-based pulse changes colour on every repaint and
+    // flickers while the pointer (and therefore repaints) moves.
+    let painter = ui.painter();
+    let center = rect.center();
+    if active {
+        painter.circle_filled(center, 6.0, with_alpha(accent(), 48));
+        painter.circle_filled(center, 3.4, accent());
+    } else {
+        painter.circle_stroke(center, 3.4, Stroke::new(1.0_f32, muted_color()));
+    }
+}
+
+pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option<String> {
+    let mut clicked = None;
+    Frame::NONE
+        .fill(panel())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(8.0_f32)
+        .inner_margin(Margin::same(3))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (value, label) in options {
+                    let selected = *value == current;
+                    let response = ui.add(
+                        egui::Button::new(
+                            RichText::new(*label)
+                                .font(mono_medium(8.5))
+                                .color(if selected { on_accent() } else { muted_color() }),
+                        )
+                        .fill(if selected {
+                            accent_fill()
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .stroke(Stroke::NONE)
+                        .corner_radius(6.0_f32)
+                        .min_size(Vec2::new(54.0, CONTROL_H - 6.0)),
+                    );
+                    if response.clicked() {
+                        clicked = Some((*value).to_string());
+                    }
+                }
+            });
+        });
+    clicked
+}
+
+pub fn muted(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(colors().muted).size(11.0)
+}
+
+pub fn section(ui: &mut Ui, text: &str) {
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .font(mono_medium(8.5))
+            .color(colors().muted),
+    );
+}
+
+pub fn mono_label(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text.into())
+        .font(mono_medium(size))
+        .color(colors().muted)
+}
+
+pub fn truncate(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let shortened = chars.by_ref().take(max).collect::<String>();
+    if chars.next().is_some() {
+        format!("{shortened}…")
+    } else {
+        shortened
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_mode_resolution() {
+        assert!(resolve_light("light"));
+        assert!(resolve_light(" LIGHT "));
+        assert!(!resolve_light("dark"));
+        assert_eq!(resolve_light("system"), system_is_light());
+    }
+
+    #[test]
+    fn palette_text_is_distinct_from_backgrounds() {
+        for palette in [DARK, LIGHT] {
+            assert_ne!(palette.bg, palette.text);
+            assert_ne!(palette.sidebar, palette.text);
+            assert_ne!(palette.panel, palette.text);
+            assert_ne!(palette.panel_soft, palette.text);
+            assert_ne!(palette.accent, palette.bg);
+        }
+    }
+}
