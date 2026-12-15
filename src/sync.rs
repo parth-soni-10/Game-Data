@@ -8,7 +8,7 @@ use base64::Engine;
 use log::{info, warn};
 use serde_json::{json, Map, Value};
 
-use crate::config::{Config, GithubConfig};
+use crate::config::{Config, GithubConfig, SyncMode};
 use crate::store::{canonical, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
@@ -29,25 +29,22 @@ impl SyncHandle {
     pub fn start(sessions: Arc<SessionStore>, config: Arc<Mutex<Config>>) -> Self {
         let mode = config
             .lock()
-            .map(|guard| guard.sync_mode.clone())
-            .unwrap_or_else(|_| "local".into());
-        let enabled = if mode.eq_ignore_ascii_case("cloud") {
-            config
+            .map(|guard| guard.sync_mode)
+            .unwrap_or_default();
+        let enabled = match mode {
+            SyncMode::Cloud => config
                 .lock()
                 .map(|guard| guard.cloud.configured())
-                .unwrap_or(false)
-        } else if mode.eq_ignore_ascii_case("github") {
-            config
+                .unwrap_or(false),
+            SyncMode::Github => config
                 .lock()
                 .map(|guard| guard.github.configured())
-                .unwrap_or(false)
-        } else if mode.eq_ignore_ascii_case("folder") {
-            config
+                .unwrap_or(false),
+            SyncMode::Folder => config
                 .lock()
                 .map(|guard| !guard.sync_folder.trim().is_empty())
-                .unwrap_or(false)
-        } else {
-            false
+                .unwrap_or(false),
+            SyncMode::Local => false,
         };
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(if enabled {
@@ -141,12 +138,11 @@ impl Worker {
 
     fn configured(&self) -> bool {
         let config = self.config();
-        if config.sync_mode.eq_ignore_ascii_case("cloud") {
-            config.cloud.configured()
-        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
-            !config.sync_folder.trim().is_empty()
-        } else {
-            config.github.configured()
+        match config.sync_mode {
+            SyncMode::Cloud => config.cloud.configured(),
+            SyncMode::Folder => !config.sync_folder.trim().is_empty(),
+            SyncMode::Github => config.github.configured(),
+            SyncMode::Local => false,
         }
     }
 
@@ -170,12 +166,11 @@ impl Worker {
 
     fn pull(&self) -> bool {
         let config = self.config();
-        let ok = if config.sync_mode.eq_ignore_ascii_case("cloud") {
-            self.cloud_pull(&config)
-        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
-            self.folder_pull(&config)
-        } else {
-            self.github_pull_sessions(&config)
+        let ok = match config.sync_mode {
+            SyncMode::Cloud => self.cloud_pull(&config),
+            SyncMode::Folder => self.folder_pull(&config),
+            SyncMode::Github => self.github_pull_sessions(&config),
+            SyncMode::Local => true,
         };
         self.refresh_conflict_status();
         ok
@@ -199,12 +194,11 @@ impl Worker {
             self.refresh_conflict_status();
             return true;
         }
-        if config.sync_mode.eq_ignore_ascii_case("cloud") {
-            self.cloud_push(&config)
-        } else if config.sync_mode.eq_ignore_ascii_case("folder") {
-            self.folder_push(&config)
-        } else {
-            self.github_push_sessions(&config)
+        match config.sync_mode {
+            SyncMode::Cloud => self.cloud_push(&config),
+            SyncMode::Folder => self.folder_push(&config),
+            SyncMode::Github => self.github_push_sessions(&config),
+            SyncMode::Local => true,
         }
     }
 
@@ -646,7 +640,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("temp dir");
         std::fs::write(dir.join("sessions.json"), "{not json").expect("bad json");
         let config = Arc::new(Mutex::new(Config {
-            sync_mode: "folder".into(),
+            sync_mode: SyncMode::Folder,
             sync_folder: dir.to_string_lossy().to_string(),
             ..Config::default()
         }));
@@ -677,7 +671,7 @@ mod tests {
         let worker = Worker {
             sessions: Arc::new(SessionStore::load(dir.join("local.json"))),
             config: Arc::new(Mutex::new(Config {
-                sync_mode: "github".into(),
+                sync_mode: SyncMode::Github,
                 ..Config::default()
             })),
             status: Arc::new(Mutex::new(String::new())),
@@ -697,7 +691,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gh-folder-sync-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let config = Arc::new(Mutex::new(Config {
-            sync_mode: "folder".into(),
+            sync_mode: SyncMode::Folder,
             sync_folder: dir.to_string_lossy().to_string(),
             ..Config::default()
         }));
