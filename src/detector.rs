@@ -201,7 +201,7 @@ impl DetectionEngine {
                 .map(|name| name.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
             let path = game.exe_path.to_lowercase();
-            let running_now = if game.exe_path.starts_with("<protected>") {
+            let running_now = if crate::gamedetect::is_protected_path(&game.exe_path) {
                 // Elevated/protected processes expose no exe path. The detector
                 // records them as "<protected>\name.exe", so match by process
                 // name instead of by path.
@@ -240,7 +240,7 @@ impl DetectionEngine {
                     } else if let Some(game) =
                         auto_games.iter().find(|game| game.key == key.as_str())
                     {
-                        if game.exe_path.starts_with("<protected>") {
+                        if crate::gamedetect::is_protected_path(&game.exe_path) {
                             Path::new(&game.exe_path)
                                 .file_name()
                                 .map(|name| {
