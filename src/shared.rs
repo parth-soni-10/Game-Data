@@ -347,7 +347,7 @@ impl Shared {
         if key.starts_with("auto:") {
             let detected = self.snapshot().detected;
             if let Some(game) = detected.iter().find(|game| game.key == key) {
-                if game.exe_path.starts_with("<protected>") {
+                if crate::gamedetect::is_protected_path(&game.exe_path) {
                     let name = std::path::Path::new(&game.exe_path)
                         .file_name()
                         .map(|name| name.to_string_lossy().to_string())
@@ -618,7 +618,7 @@ impl Shared {
                     }
                     let exe_path = game.exe_path.clone();
                     self.update_config(|config| {
-                        if exe_path.starts_with("<protected>") {
+                        if crate::gamedetect::is_protected_path(&exe_path) {
                             if !base.is_empty()
                                 && !config
                                     .ignored_processes

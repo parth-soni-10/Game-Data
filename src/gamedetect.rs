@@ -225,6 +225,14 @@ pub struct AutoGame {
     pub store: String,
 }
 
+/// The detector writes this prefix when Windows hides the path of an elevated
+/// process. The rest is the process name, not a real path.
+pub const PROTECTED_PREFIX: &str = "<protected>\\";
+
+pub fn is_protected_path(path: &str) -> bool {
+    path.starts_with("<protected>")
+}
+
 #[derive(Clone, Debug)]
 struct Recent {
     game: AutoGame,
@@ -562,7 +570,7 @@ impl AutoDetector {
             {
                 return;
             }
-            format!("<protected>\\{}", proc.name)
+            format!("{PROTECTED_PREFIX}{}", proc.name)
         } else {
             path
         };
@@ -1273,6 +1281,12 @@ fn wide_string(text: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_paths_are_not_real_paths() {
+        assert!(is_protected_path("<protected>\\game.exe"));
+        assert!(!is_protected_path(r"C:\Games\game.exe"));
+    }
 
     #[test]
     fn short_hash_is_16_hex_characters() {
