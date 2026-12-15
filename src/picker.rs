@@ -546,7 +546,7 @@ fn refusal(
     path: &str,
     trusted: bool,
     appid: Option<&str>,
-) -> Option<&'static str> {
+) -> Option<nongames::NonGameReason> {
     if let Some(reason) = nongames::reason_for_install(name, publisher, path) {
         return Some(reason);
     }
@@ -566,7 +566,7 @@ fn refusal(
             }
         }
     }
-    Some("not a game")
+    Some(nongames::NonGameReason::NotAGame)
 }
 
 /// Runtime, redistributable, update, SDK and driver packages are not games.

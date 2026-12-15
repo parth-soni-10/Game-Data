@@ -1964,7 +1964,7 @@ impl GameHoursApp {
                             &item.name,
                             FontId::proportional(10.5),
                             muted_color(),
-                            item.reason,
+                            item.reason.text(),
                             FontId::proportional(9.5),
                             muted_color(),
                         );
