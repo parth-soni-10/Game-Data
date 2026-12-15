@@ -8,6 +8,7 @@
   const STORAGE_KEY = 'gamehours.key';
   const TIMEOUT_MS = 12000;
   const NS = 'http://www.w3.org/2000/svg';
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const els = {
     loading: document.getElementById('state-loading'),
@@ -78,6 +79,34 @@
     return parts.join(' ');
   }
 
+  // Count a duration up to its value. Reduced motion prints it at once.
+  let weekFrame = 0;
+  let totalFrame = 0;
+  function showDuration(el, seconds, frameId) {
+    cancelAnimationFrame(frameId === 'week' ? weekFrame : totalFrame);
+    const finalText = formatDuration(seconds);
+    if (reduceMotion.matches || !('requestAnimationFrame' in window)) {
+      el.textContent = finalText;
+      return;
+    }
+    const value = Math.max(0, Number(seconds) || 0);
+    const start = performance.now();
+    const duration = 750;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = t < 1 ? formatDuration(value * eased) : finalText;
+      if (t < 1) {
+        const next = requestAnimationFrame(step);
+        if (frameId === 'week') weekFrame = next;
+        else totalFrame = next;
+      }
+    };
+    const first = requestAnimationFrame(step);
+    if (frameId === 'week') weekFrame = first;
+    else totalFrame = first;
+  }
+
   const fullDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const narrowDay = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
@@ -135,7 +164,7 @@
     });
   }
 
-  function sparkline(values) {
+  function sparkline(values, index) {
     const nums = Array.isArray(values) ? values : [];
     const points = nums.map((v, i) => {
       const max = Math.max(1, ...nums.map((n) => Number(n) || 0));
@@ -159,6 +188,9 @@
     line.setAttribute('stroke-width', '1.75');
     line.setAttribute('stroke-linecap', 'round');
     line.setAttribute('stroke-linejoin', 'round');
+    line.setAttribute('pathLength', '1');
+    line.setAttribute('class', 'spark-line');
+    line.style.setProperty('--i', String(index));
     svg.appendChild(line);
 
     if (points.length) {
@@ -168,6 +200,8 @@
       dot.setAttribute('cy', last[1].toFixed(1));
       dot.setAttribute('r', '2.4');
       dot.setAttribute('fill', 'currentColor');
+      dot.setAttribute('class', 'spark-dot');
+      dot.style.setProperty('--i', String(index));
       svg.appendChild(dot);
     }
     return svg;
@@ -175,7 +209,8 @@
 
   function renderGames(games) {
     els.games.textContent = '';
-    for (const game of games) {
+    for (let index = 0; index < games.length; index += 1) {
+      const game = games[index];
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');
       const seconds = Number(game.seconds) || 0;
@@ -183,6 +218,7 @@
 
       const li = document.createElement('li');
       li.className = 'game';
+      li.style.setProperty('--i', String(index));
 
       const main = document.createElement('div');
       main.className = 'game__main';
@@ -200,7 +236,7 @@
       }
       li.appendChild(main);
 
-      li.appendChild(sparkline(game.days));
+      li.appendChild(sparkline(game.days, index));
 
       const hours = document.createElement('span');
       hours.className = 'game__hours';
@@ -220,8 +256,8 @@
   function render(data) {
     const name = String((data.profile && data.profile.name) || '');
     els.who.textContent = name ? `Signed in as ${name}` : 'Signed in';
-    els.week.textContent = formatDuration(data.weekSeconds);
-    els.total.textContent = formatDuration(data.totalSeconds);
+    showDuration(els.week, data.weekSeconds, 'week');
+    showDuration(els.total, data.totalSeconds, 'total');
     els.weekNote.textContent = `From Monday, ${fullDate.format(parseDay(data.weekStart))}`;
     renderBars(data.days, data.today);
     renderGames(Array.isArray(data.games) ? data.games : []);

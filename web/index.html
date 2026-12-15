@@ -35,8 +35,8 @@
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
       <h1 class="hero__title" id="hero-title">
-        <span class="hero__line"><span>You play.</span></span>
-        <span class="hero__line"><span>It <span class="mark">counts.</span></span></span>
+        <span class="hero__line"><span class="hero__w">You</span> <span class="hero__w">play.</span></span>
+        <span class="hero__line"><span class="hero__w">It</span> <span class="hero__w"><span class="mark">counts.</span></span></span>
       </h1>
       <p class="hero__lede">Game Hours is a free Windows tray app. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.</p>
       <div class="hero__actions">
@@ -50,7 +50,7 @@
       </div>
       <p class="hero__meta">Windows 10 and 11. Free. No account needed.</p>
       <figure class="hero__shot">
-        <img src="/assets/img/shot-week.svg" width="1280" height="800" alt="Placeholder for a Game Hours screenshot: the Home tab with this week’s hours, total time and a bar chart." fetchpriority="high" decoding="async">
+        <img src="/assets/img/shot-home.png" width="1296" height="839" alt="The Game Hours Home screen, drawn from the app’s own interface: today 1h 52m, this week 5h 17m, four games with their play time, a 7-day bar chart and a 12-week heatmap." fetchpriority="high" decoding="async">
       </figure>
     </section>
 
@@ -58,22 +58,51 @@
       <div class="section-head">
         <h2 id="shots-title">Your week, on one screen.</h2>
         <p>The desktop app shows weekly and monthly charts, per-game totals and every session. It works offline.</p>
+        <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <div class="shots__wall">
-        <figure class="shot shot--big">
-          <img src="/assets/img/shot-week.svg" width="1280" height="800" alt="Placeholder for a Game Hours screenshot: the Home tab with this week’s hours, the 12-week heatmap and a bar chart." loading="lazy" decoding="async">
-          <figcaption>Home: this week’s hours, totals and chart.</figcaption>
+        <figure class="shot">
+          <img src="/assets/img/shot-left-out.png" width="1296" height="839" alt="Real capture of the Game Hours Settings tab with the Left out card open. It lists 77 programs that are not games, such as steam.exe, explorer.exe, wslservice.exe and ctfmon.exe, each marked known non-game program." loading="lazy" decoding="async">
+          <figcaption>Settings → Left out: programs that are not games, and the reason each one is skipped.</figcaption>
         </figure>
         <div class="shots__side">
           <figure class="shot">
-            <img src="/assets/img/shot-sessions.svg" width="1280" height="800" alt="Placeholder for a Game Hours screenshot: the Sessions tab with a list of play sessions, start and end times and lengths." loading="lazy" decoding="async">
+            <img src="/assets/img/shot-home.png" width="1296" height="839" alt="Render of the Game Hours Home tab: today 1h 52m, this week 5h 17m, four games with play time, a 7-day bar chart and a 12-week heatmap." loading="lazy" decoding="async">
+            <figcaption>Home: your games in order of play time.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="/assets/img/shot-sessions.png" width="1296" height="839" alt="Render of the Game Hours Sessions tab: a session ledger with the game, store, start time, time played, and Edit and Delete actions." loading="lazy" decoding="async">
             <figcaption>Sessions: every start, end and length.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/shot-library.svg" width="1280" height="800" alt="Placeholder for a Game Hours screenshot: the Library tab with the games found on the PC and where each one came from." loading="lazy" decoding="async">
+            <img src="/assets/img/shot-library.png" width="1296" height="839" alt="Render of the Game Hours Library tab: games found on the PC with their store, install folder and a switch to track each one." loading="lazy" decoding="async">
             <figcaption>Library: the games found on your PC.</figcaption>
           </figure>
         </div>
+      </div>
+      <p class="shots__note">Settings → Left out is a real capture from the desktop app. Home, Sessions and Library are renders drawn from the app’s own interface code, fonts and sample data. No artwork is invented.</p>
+    </section>
+
+    <section class="film wrap" aria-labelledby="film-title" data-reveal>
+      <div class="section-head">
+        <h2 id="film-title">Twenty seconds of Game Hours.</h2>
+        <p>A short film made from the app and this page. It starts when you press Play, plays muted, and loops.</p>
+        <span class="rule-draw" aria-hidden="true"></span>
+      </div>
+      <figure class="film__frame" id="film">
+        <video id="film-video" width="1280" height="720" muted loop playsinline preload="none" poster="/assets/video/gamehours-brag-poster.jpg" aria-label="Game Hours in twenty seconds: the tray app counts play time without buttons, and the dashboard shows the week on a phone.">
+          <source src="/assets/video/gamehours-brag.mp4" type="video/mp4">
+        </video>
+      </figure>
+      <div class="film__bar">
+        <button class="film__btn" type="button" id="film-btn" data-state="paused" aria-label="Play the Game Hours video">
+          <svg class="film__icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+            <path class="film__play" d="M4 2.5v11l9-5.5z" fill="currentColor"/>
+            <path class="film__pause" d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/>
+          </svg>
+          <span class="film__btn-text">Play</span>
+        </button>
+        <p class="film__note">20 seconds, 720p, no sound. <a href="/assets/video/gamehours-brag.mp4">Open the video file</a> if it does not play here.</p>
       </div>
     </section>
 
@@ -82,15 +111,15 @@
         <h2 id="facts-title">How it counts.</h2>
         <dl class="facts__list">
           <div class="fact">
-            <dt class="fact__num">5&nbsp;s</dt>
+            <dt class="fact__num"><span class="tick" data-to="5">5</span>&nbsp;s</dt>
             <dd>Every five seconds it looks at which games are running.</dd>
           </div>
           <div class="fact">
-            <dt class="fact__num">60&nbsp;s</dt>
+            <dt class="fact__num"><span class="tick" data-to="60">60</span>&nbsp;s</dt>
             <dd>A game that closes and reopens within a minute stays one session.</dd>
           </div>
           <div class="fact">
-            <dt class="fact__num">0</dt>
+            <dt class="fact__num"><span class="tick" data-to="0">0</span></dt>
             <dd>Buttons to press. A session starts and ends with the game.</dd>
           </div>
         </dl>
