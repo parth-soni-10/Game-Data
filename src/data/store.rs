@@ -867,6 +867,7 @@ mod tests {
 
     #[test]
     fn a_failed_session_write_is_returned_and_shown() {
+        let _guard = crate::shared::save_error_test_lock();
         let _ = crate::shared::take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-save-fail-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");

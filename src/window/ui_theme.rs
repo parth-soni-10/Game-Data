@@ -184,31 +184,31 @@ pub fn install_fonts(ctx: &egui::Context) {
     fonts.font_data.insert(
         SPACE_MEDIUM.into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../assets/fonts/SpaceGrotesk-Medium.ttf"
+            "../../assets/fonts/SpaceGrotesk-Medium.ttf"
         ))),
     );
     fonts.font_data.insert(
         SPACE_BOLD.into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../assets/fonts/SpaceGrotesk-Bold.ttf"
+            "../../assets/fonts/SpaceGrotesk-Bold.ttf"
         ))),
     );
     fonts.font_data.insert(
         PLEX_REGULAR.into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexMono-Regular.ttf"
+            "../../assets/fonts/IBMPlexMono-Regular.ttf"
         ))),
     );
     fonts.font_data.insert(
         PLEX_MEDIUM.into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexMono-Medium.ttf"
+            "../../assets/fonts/IBMPlexMono-Medium.ttf"
         ))),
     );
     fonts.font_data.insert(
         PLEX_SEMIBOLD.into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../assets/fonts/IBMPlexMono-SemiBold.ttf"
+            "../../assets/fonts/IBMPlexMono-SemiBold.ttf"
         ))),
     );
 
