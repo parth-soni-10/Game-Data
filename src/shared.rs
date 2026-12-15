@@ -1072,7 +1072,7 @@ fn finish_session(shared: &Shared, session: Session) {
     let name = session.game.clone();
     let duration = session.duration;
     match shared.sessions.add_session(session) {
-        Some(_) => {
+        Ok(_) => {
             shared.bump();
             shared.sync.request_push();
             if shared.config().notifications {
@@ -1086,7 +1086,7 @@ fn finish_session(shared: &Shared, session: Session) {
                 );
             }
         }
-        None => warn!("could not save session for {name}"),
+        Err(err) => warn!("could not save session for {name}: {err}"),
     }
 }
 

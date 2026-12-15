@@ -361,30 +361,45 @@ impl SessionStore {
             .unwrap_or_default()
     }
 
-    fn save_locked(&self, guard: &mut Vec<Session>) {
+    /// Save the whole list and say whether every copy reached the disk. The
+    /// JSON write reports its own failure to the window; the database error is
+    /// reported here, because it has no other channel.
+    fn save_locked(&self, guard: &mut Vec<Session>) -> Result<(), String> {
         guard.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
-        // A serialise or write failure is reported to the window by
-        // `write_json`; the old file stays as it was.
-        let _ = crate::config::write_json(&self.path, guard.as_slice());
+        let mut error = None;
+        if let Err(err) = crate::config::write_json(&self.path, guard.as_slice()) {
+            error = Some(format!("Session history was not saved: {err}"));
+        }
         // SQLite is the primary store; the JSON file above stays as a
         // human-readable snapshot for backups, exports and other tools.
         if let Err(err) = write_db(&self.path, guard) {
-            crate::shared::report_save_error(format!(
-                "Session history was not saved to the database: {err}"
-            ));
+            let message = format!("Session history was not saved to the database: {err}");
+            crate::shared::report_save_error(&message);
+            error.get_or_insert(message);
+        }
+        match error {
+            Some(message) => Err(message),
+            None => Ok(()),
         }
     }
 
-    pub fn add_session(&self, session: Session) -> Option<Session> {
-        let clean = session.normalize()?;
-        let mut guard = self.data.lock().ok()?;
+    /// Add one session and return the saved copy. An error means the session
+    /// is not on disk, so the app must not say it was tracked.
+    pub fn add_session(&self, session: Session) -> Result<Session, String> {
+        let clean = session
+            .normalize()
+            .ok_or_else(|| "the session dates are unreadable".to_string())?;
+        let mut guard = self
+            .data
+            .lock()
+            .map_err(|_| "the session store is busy".to_string())?;
         if let Some(existing) = guard.iter_mut().find(|record| record.id == clean.id) {
             *existing = preferred(existing, &clean);
         } else {
             guard.push(clean.clone());
         }
-        self.save_locked(&mut guard);
-        Some(clean)
+        self.save_locked(&mut guard)?;
+        Ok(clean)
     }
 
     pub fn update_session(
@@ -416,7 +431,7 @@ impl SessionStore {
             next.touch();
             if let Some(clean) = next.normalize() {
                 *record = clean;
-                self.save_locked(&mut guard);
+                let _ = self.save_locked(&mut guard);
                 return true;
             }
             return false;
@@ -433,7 +448,7 @@ impl SessionStore {
             if record.id == id {
                 record.deleted = true;
                 record.touch();
-                self.save_locked(&mut guard);
+                let _ = self.save_locked(&mut guard);
                 return true;
             }
         }
@@ -484,7 +499,7 @@ impl SessionStore {
         }
         if changed {
             *guard = by_id.into_values().collect();
-            self.save_locked(&mut guard);
+            let _ = self.save_locked(&mut guard);
         }
         changed
     }
@@ -524,7 +539,7 @@ impl SessionStore {
         } else {
             guard.push(clean);
         }
-        self.save_locked(&mut guard);
+        let _ = self.save_locked(&mut guard);
         drop(guard);
         if let Ok(mut pending) = self.conflicts.lock() {
             pending.retain(|item| item.id != id);
@@ -633,7 +648,7 @@ mod tests {
             deleted: false,
             extra: Map::new(),
         };
-        store.add_session(base.clone());
+        store.add_session(base.clone()).expect("save");
         let mut renamed = base.clone();
         renamed.game = "New Name".into();
         renamed
@@ -703,15 +718,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gh-export-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
         let store = SessionStore::load(dir.join("sessions.json"));
-        store.add_session(Session {
-            id: "s1".into(),
-            game: "Game, \"One\"".into(),
-            start: "2026-01-01T00:00:00Z".into(),
-            end: "2026-01-01T01:00:00Z".into(),
-            duration: 3600,
-            deleted: false,
-            extra: Map::new(),
-        });
+        store
+            .add_session(Session {
+                id: "s1".into(),
+                game: "Game, \"One\"".into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                duration: 3600,
+                deleted: false,
+                extra: Map::new(),
+            })
+            .expect("save");
         let json = dir.join("export.json");
         store.export_json(&json).expect("json export");
         let csv = dir.join("export.csv");
@@ -722,6 +739,29 @@ mod tests {
         assert_eq!(other.import_json(&json).expect("import"), 1);
         assert_eq!(other.records().len(), 1);
         assert_eq!(other.records()[0].game, "Game, \"One\"");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_session_write_is_returned_and_shown() {
+        let _ = crate::shared::take_save_error();
+        let dir = std::env::temp_dir().join(format!("gh-save-fail-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        // A folder in place of sessions.json makes the JSON write fail.
+        let path = dir.join("sessions.json");
+        fs::create_dir_all(&path).expect("blocking folder");
+        let store = SessionStore::load(path.clone());
+        let result = store.add_session(Session {
+            id: "fail1".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            ..Session::default()
+        });
+        assert!(result.is_err(), "a failed write must not look saved");
+        let message = crate::shared::take_save_error().expect("the failure must be shown");
+        assert!(message.contains("sessions.json"), "{message}");
+        assert!(message.contains("was not saved"), "{message}");
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -755,15 +795,17 @@ mod tests {
         assert_eq!(store.records().len(), 1);
         assert_eq!(store.records()[0].game, "Legacy Game");
         assert!(db_path(&path).exists(), "database should be created");
-        store.add_session(Session {
-            id: "new1".into(),
-            game: "New Game".into(),
-            start: "2026-01-02T00:00:00Z".into(),
-            end: "2026-01-02T01:00:00Z".into(),
-            duration: 3600,
-            deleted: false,
-            extra: Map::new(),
-        });
+        store
+            .add_session(Session {
+                id: "new1".into(),
+                game: "New Game".into(),
+                start: "2026-01-02T00:00:00Z".into(),
+                end: "2026-01-02T01:00:00Z".into(),
+                duration: 3600,
+                deleted: false,
+                extra: Map::new(),
+            })
+            .expect("save");
         let reloaded = SessionStore::load(path.clone());
         let records = reloaded.records();
         let games = records
@@ -789,7 +831,7 @@ mod tests {
             extra: Map::new(),
         };
         local.extra.insert("updated".into(), serde_json::json!(100));
-        store.add_session(local);
+        store.add_session(local).expect("save");
         let mut remote = store.records()[0].clone();
         remote.game = "Theirs".into();
         assert!(!store.merge(vec![remote]));
@@ -807,12 +849,14 @@ mod tests {
         let path = temp_path();
         let store = SessionStore::load(path.clone());
         let writer = SessionStore::load(path.clone());
-        writer.add_session(Session {
-            game: "External game".into(),
-            start: "2026-01-01T00:00:00Z".into(),
-            end: "2026-01-01T01:00:00Z".into(),
-            ..Session::default()
-        });
+        writer
+            .add_session(Session {
+                game: "External game".into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                ..Session::default()
+            })
+            .expect("save");
         assert!(store.records().is_empty());
         store.reload();
         assert_eq!(store.records().len(), 1);
