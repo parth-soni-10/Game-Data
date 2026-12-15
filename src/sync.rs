@@ -608,15 +608,17 @@ mod tests {
             status: Arc::new(Mutex::new(String::new())),
             agent: ureq::AgentBuilder::new().build(),
         };
-        sessions.add_session(Session {
-            id: "s1".into(),
-            game: "Game".into(),
-            start: "2026-01-01T00:00:00Z".into(),
-            end: "2026-01-01T01:00:00Z".into(),
-            duration: 3600,
-            deleted: false,
-            extra: Map::new(),
-        });
+        sessions
+            .add_session(Session {
+                id: "s1".into(),
+                game: "Game".into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                duration: 3600,
+                deleted: false,
+                extra: Map::new(),
+            })
+            .expect("save");
         assert!(worker.folder_push(&worker.config()));
         assert!(dir.join("sessions.json").exists());
 
