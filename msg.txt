@@ -1,0 +1,6 @@
+Add the Game Hours web front end: landing, sign in, dashboard
+
+Plain HTML, CSS and JS in web/ for Cloudflare Pages, with no framework.
+Two Pages Functions: /api/downloads keeps the download counter in
+gamehours.downloads, and /api/summary finds the profile for a key and
+returns this week's hours, the total, a 7-day trend and one row per game.
