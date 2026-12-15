@@ -307,11 +307,61 @@ impl CloudConfig {
     }
 }
 
+/// The one list of sync modes. An unknown value is an error, not GitHub.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SyncMode {
+    #[default]
+    Local,
+    Github,
+    Cloud,
+    Folder,
+}
+
+impl SyncMode {
+    pub const ALL: [Self; 4] = [Self::Local, Self::Github, Self::Cloud, Self::Folder];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Github => "github",
+            Self::Cloud => "cloud",
+            Self::Folder => "folder",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        let value = value.trim();
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str().eq_ignore_ascii_case(value))
+    }
+}
+
+impl std::fmt::Display for SyncMode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for SyncMode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SyncMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown sync_mode: {text}")))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub github: GithubConfig,
-    pub sync_mode: String,
+    pub sync_mode: SyncMode,
     pub cloud: CloudConfig,
     pub sync_folder: String,
     pub notifications: bool,
@@ -345,7 +395,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             github: GithubConfig::default(),
-            sync_mode: "local".into(),
+            sync_mode: SyncMode::Local,
             cloud: CloudConfig::default(),
             sync_folder: String::new(),
             notifications: true,
@@ -438,14 +488,11 @@ impl Config {
     }
 
     pub fn sync_enabled(&self) -> bool {
-        if self.sync_mode.eq_ignore_ascii_case("cloud") {
-            self.cloud.configured()
-        } else if self.sync_mode.eq_ignore_ascii_case("github") {
-            self.github.configured()
-        } else if self.sync_mode.eq_ignore_ascii_case("folder") {
-            !self.sync_folder.trim().is_empty()
-        } else {
-            false
+        match self.sync_mode {
+            SyncMode::Cloud => self.cloud.configured(),
+            SyncMode::Github => self.github.configured(),
+            SyncMode::Folder => !self.sync_folder.trim().is_empty(),
+            SyncMode::Local => false,
         }
     }
 }
@@ -536,7 +583,7 @@ mod tests {
     #[test]
     fn defaults_are_local_first() {
         let config = Config::default();
-        assert_eq!(config.sync_mode, "local");
+        assert_eq!(config.sync_mode, SyncMode::Local);
         assert_eq!(config.theme_mode, "system");
         assert!(config.start_minimized);
         assert!(config.aggressive_detection);
@@ -546,7 +593,7 @@ mod tests {
     #[test]
     fn folder_sync_requires_a_path() {
         let mut config = Config {
-            sync_mode: "folder".into(),
+            sync_mode: SyncMode::Folder,
             ..Config::default()
         };
         assert!(!config.sync_enabled());
@@ -555,9 +602,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_sync_mode_fails_to_load() {
+        let error = serde_json::from_str::<Config>(r#"{"sync_mode":"githbu"}"#)
+            .expect_err("an unknown mode must fail");
+        assert!(error.to_string().contains("unknown sync_mode"), "{error}");
+        assert_eq!(SyncMode::parse("github"), Some(SyncMode::Github));
+        assert_eq!(SyncMode::parse("off"), None);
+    }
+
+    #[test]
     fn missing_fields_keep_defaults() {
         let config: Config = serde_json::from_str("{}").expect("config");
-        assert_eq!(config.sync_mode, "local");
+        assert_eq!(config.sync_mode, SyncMode::Local);
         assert_eq!(config.theme_mode, "system");
         assert!(config.detect_steam);
     }
