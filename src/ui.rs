@@ -415,8 +415,8 @@ impl GameHoursApp {
                     if self.status_message.is_empty() {
                         ui.label(mono_label(
                             format!(
-                                "{} SESSIONS · {} TRACKED · SYNC {}",
-                                self.cache.all.len(),
+                                "{} · {} TRACKED · SYNC {}",
+                                count_label(self.cache.all.len(), "SESSION", "SESSIONS"),
                                 self.shared.tracked_games().len(),
                                 self.shared.sync_status().to_uppercase()
                             ),
@@ -570,7 +570,7 @@ impl GameHoursApp {
             mini_bars(ui, &self.cache.week.buckets);
             ui.add_space(GAP_SM);
             ui.label(mono_label(
-                format!("{} SESSIONS", self.cache.week_sessions),
+                count_label(self.cache.week_sessions, "SESSION", "SESSIONS"),
                 7.5,
             ));
         });
@@ -865,12 +865,20 @@ impl GameHoursApp {
                 let used = cols as f32 * tile_w + GAP_LG * (cols as f32 - 1.0);
                 let page_left = ui.cursor().min.x;
                 let top = ui.cursor().min.y;
+                let games_height = games_section_height(cols, tile_w, games.len());
+                let more_col = ((used - GAP_LG) / 2.0).max(240.0);
+                let weekly_height = week_card_height()
+                    + GAP_LG
+                    + heatmap_card_height(more_col, self.cache.store_totals.len());
+                let available = (fold - top).max(0.0);
+                let compact =
+                    wide && home_compact(content_w, available, games_height, weekly_height);
                 ui.allocate_ui_with_layout(
                     Vec2::new(used, 0.0),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(used);
-                        section_meta(ui, "Games", &format!("{} titles", games.len()));
+                        section_meta(ui, "Games", &count_label(games.len(), "title", "titles"));
                         ui.add_space(GAP_MD);
                         if games.is_empty() {
                             empty_state(
@@ -884,13 +892,14 @@ impl GameHoursApp {
                     },
                 );
                 let grid_bottom = ui.cursor().min.y;
-                let mut side_bottom = grid_bottom;
-                if wide {
-                    // Side column pinned to the page's right edge, so its cards
-                    // end on the same line as the totals strip at every width.
+                if compact {
+                    // At 1280x800 the weekly cards do not fit under the games
+                    // grid. Put them in the right column and move the live
+                    // cards under the grid, so every card is whole on the
+                    // first screen. Larger windows keep the usual layout.
                     let side_rect = Rect::from_min_size(
                         egui::pos2(page_left + content_w - SIDE_COL, top),
-                        Vec2::new(SIDE_COL, 640.0),
+                        Vec2::new(SIDE_COL, available),
                     );
                     let mut side = ui.new_child(
                         egui::UiBuilder::new()
@@ -898,70 +907,121 @@ impl GameHoursApp {
                             .layout(Layout::top_down(Align::Min)),
                     );
                     side.set_width(SIDE_COL);
-                    // The side column fits the cards that the first screen can
-                    // hold. Live is 122 px, the most-played card is 116 px plus
-                    // 30 px a row. The rest of the rows stay out instead of
-                    // being cut.
-                    let side_space = (fold - top - 26.0).max(0.0);
-                    let side_gap = GAP_SM;
-                    let mut show_live = side_space >= 122.0 + side_gap + 116.0;
-                    let mut most_space = if show_live {
-                        side_space - 122.0 - side_gap
-                    } else {
-                        side_space
-                    };
-                    let mut most_limit =
-                        (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
-                    // A live card and a single leaderboard row is a poor trade.
-                    // At that size the leaderboard wins and the sidebar shows
-                    // IDLE.
-                    if show_live && most_limit < 2 {
-                        show_live = false;
-                        most_space = side_space;
-                        most_limit = (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
-                    }
-                    self.side_cards(&mut side, &live, &games, most_limit, show_live);
-                    side_bottom = side.min_rect().bottom();
-                } else {
-                    // At 640 the side cards sit under the grid and use the full
-                    // page width. No card can overlap the posters.
-                    ui.add_space(GAP_LG);
-                    self.side_cards(ui, &live, &games, 6, true);
-                }
-                // Start the weekly cards at the grid bottom, not below the
-                // taller side column. At 1920 one poster row leaves no gap.
-                ui.add_space(GAP_LG);
-                if home_more_columns(content_w) == 2 {
-                    let more_gap = GAP_LG;
-                    let more_col = ((used - more_gap) / 2.0).max(240.0);
+                    self.week_card(&mut side);
+                    side.add_space(GAP_LG);
+                    self.heatmap_card(&mut side);
+                    let weekly_bottom = side.min_rect().bottom();
+
+                    ui.add_space(GAP_SM);
+                    let row_space = (fold - ui.cursor().min.y).max(0.0);
+                    let live_h: f32 = 122.0;
+                    let most_rows = (((row_space - 54.0) / 30.0).floor() as usize).clamp(1, 6);
+                    let row_h = live_h.max(54.0 + 30.0 * most_rows as f32);
+                    let row_col = ((used - GAP_LG) / 2.0).max(240.0);
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         ui.allocate_ui_with_layout(
-                            Vec2::new(more_col, 0.0),
+                            Vec2::new(row_col, row_h),
                             Layout::top_down(Align::Min),
                             |ui| {
-                                ui.set_width(more_col);
-                                self.week_card(ui);
+                                ui.set_width(row_col);
+                                self.now_card(ui, &live);
                             },
                         );
-                        ui.add_space(more_gap);
+                        ui.add_space(GAP_LG);
                         ui.allocate_ui_with_layout(
-                            Vec2::new(more_col, 0.0),
+                            Vec2::new(row_col, row_h),
                             Layout::top_down(Align::Min),
                             |ui| {
-                                ui.set_width(more_col);
-                                self.heatmap_card(ui);
+                                ui.set_width(row_col);
+                                self.top_games_card(ui, &games, most_rows);
                             },
                         );
                     });
+                    let left_bottom = ui.cursor().min.y;
+                    if weekly_bottom > left_bottom {
+                        ui.allocate_space(Vec2::new(0.0, weekly_bottom - left_bottom));
+                    }
                 } else {
-                    // Two 240 px cards cannot fit a 368 px page. Stack them.
-                    self.week_card(ui);
+                    let mut side_bottom = grid_bottom;
+                    if wide {
+                        // Side column pinned to the page's right edge, so its cards
+                        // end on the same line as the totals strip at every width.
+                        let side_rect = Rect::from_min_size(
+                            egui::pos2(page_left + content_w - SIDE_COL, top),
+                            Vec2::new(SIDE_COL, 640.0),
+                        );
+                        let mut side = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(side_rect)
+                                .layout(Layout::top_down(Align::Min)),
+                        );
+                        side.set_width(SIDE_COL);
+                        // The side column fits the cards that the first screen can
+                        // hold. Live is 122 px, the most-played card is 116 px plus
+                        // 30 px a row. The rest of the rows stay out instead of
+                        // being cut.
+                        let side_space = (fold - top - 26.0).max(0.0);
+                        let side_gap = GAP_SM;
+                        let mut show_live = side_space >= 122.0 + side_gap + 116.0;
+                        let mut most_space = if show_live {
+                            side_space - 122.0 - side_gap
+                        } else {
+                            side_space
+                        };
+                        let mut most_limit =
+                            (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
+                        // A live card and a single leaderboard row is a poor trade.
+                        // At that size the leaderboard wins and the sidebar shows
+                        // IDLE.
+                        if show_live && most_limit < 2 {
+                            show_live = false;
+                            most_space = side_space;
+                            most_limit =
+                                (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
+                        }
+                        self.side_cards(&mut side, &live, &games, most_limit, show_live);
+                        side_bottom = side.min_rect().bottom();
+                    } else {
+                        // At 640 the side cards sit under the grid and use the full
+                        // page width. No card can overlap the posters.
+                        ui.add_space(GAP_LG);
+                        self.side_cards(ui, &live, &games, 6, true);
+                    }
+                    // Start the weekly cards at the grid bottom, not below the
+                    // taller side column. At 1920 one poster row leaves no gap.
                     ui.add_space(GAP_LG);
-                    self.heatmap_card(ui);
-                }
-                if wide && side_bottom > ui.cursor().min.y {
-                    ui.allocate_space(Vec2::new(0.0, side_bottom - ui.cursor().min.y));
+                    if home_more_columns(content_w) == 2 {
+                        let more_gap = GAP_LG;
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(more_col, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(more_col);
+                                    self.week_card(ui);
+                                },
+                            );
+                            ui.add_space(more_gap);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(more_col, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(more_col);
+                                    self.heatmap_card(ui);
+                                },
+                            );
+                        });
+                    } else {
+                        // Two 240 px cards cannot fit a 368 px page. Stack them.
+                        self.week_card(ui);
+                        ui.add_space(GAP_LG);
+                        self.heatmap_card(ui);
+                    }
+                    if wide && side_bottom > ui.cursor().min.y {
+                        ui.allocate_space(Vec2::new(0.0, side_bottom - ui.cursor().min.y));
+                    }
                 }
                 ui.add_space(GAP_SM);
             });
@@ -983,7 +1043,7 @@ impl GameHoursApp {
             let width = ui.available_width();
             let notes = [
                 format!("{} tracked", self.shared.tracked_games().len()),
-                format!("{} sessions", self.cache.week_sessions),
+                count_label(self.cache.week_sessions, "session", "sessions"),
                 format!(
                     "{} active days · avg {}",
                     self.cache
@@ -994,7 +1054,7 @@ impl GameHoursApp {
                         .count(),
                     fmt_duration(self.cache.period.avg_per_day, false)
                 ),
-                format!("{} titles", self.cache.game_totals.len()),
+                count_label(self.cache.game_totals.len(), "title", "titles"),
             ];
             let cols = totals_columns(width);
             let gap = GAP_LG;
@@ -1283,7 +1343,7 @@ impl GameHoursApp {
             kv_row(
                 ui,
                 14.0,
-                &format!("{} SESSIONS", self.cache.week_sessions),
+                &count_label(self.cache.week_sessions, "SESSION", "SESSIONS"),
                 mono(7.5),
                 muted_color(),
                 &delta_text,
@@ -1368,7 +1428,10 @@ impl GameHoursApp {
                                     .color(text_color()),
                             );
                             ui.add_space(GAP_SM);
-                            ui.label(mono_label(format!("{} SESSIONS", filtered.len()), 8.0));
+                            ui.label(mono_label(
+                                count_label(filtered.len(), "SESSION", "SESSIONS"),
+                                8.0,
+                            ));
                         });
                     });
                     ui.add_space(GAP_MD);
@@ -2052,8 +2115,8 @@ impl GameHoursApp {
                     ui.add_space(GAP_XS);
                     ui.label(
                         RichText::new(format!(
-                            "{} sessions stored · {} games watched",
-                            self.cache.all.len(),
+                            "{} stored · {} games watched",
+                            count_label(self.cache.all.len(), "session", "sessions"),
                             self.shared.tracked_games().len()
                         ))
                         .font(FontId::proportional(10.5))
@@ -2460,10 +2523,51 @@ fn page_content_width(screen_width: f32) -> f32 {
     (screen_width - SIDEBAR_W - PAGE_PAD * 2.0).max(320.0)
 }
 
+/// "1 SESSION", "2 SESSIONS": a count and its noun, singular at one.
+fn count_label(count: usize, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("1 {singular}")
+    } else {
+        format!("{count} {plural}")
+    }
+}
+
 /// The side column needs the poster grid beside it. At 640 it moves below the
 /// grid, so the two never overlap.
 fn home_side_by_side(width: f32) -> bool {
     width >= SIDE_COL + GAP_LG + 320.0
+}
+
+/// The games block: section label, gap, poster rows and the gap after each row.
+fn games_section_height(cols: usize, tile_w: f32, count: usize) -> f32 {
+    let rows = count.div_ceil(cols.max(1));
+    let tile_h = poster_height(tile_w) + GAP_SM + TILE_NAME_H;
+    14.0 + GAP_MD + rows as f32 * (tile_h + GAP_LG)
+}
+
+/// The "This week" card: card padding, header, bars, day letters and one row.
+fn week_card_height() -> f32 {
+    16.0 + 10.0 + GAP_MD + 28.0 + 14.0 + GAP_SM + 14.0 + 16.0
+}
+
+/// The "Last 12 weeks" card at a given width, with up to three store rows.
+fn heatmap_card_height(width: f32, stores: usize) -> f32 {
+    let cell = ((width - GAP_XS * 11.0) / 12.0).clamp(4.0, 26.0);
+    let map = 7.0 * cell + GAP_XS * 6.0;
+    let mut height = 16.0 + 10.0 + GAP_MD + map + GAP_SM + 10.0 + 16.0;
+    if stores > 0 {
+        height += GAP_MD + stores.min(3) as f32 * 18.0;
+    }
+    height
+}
+
+/// At 1280x800 the weekly cards do not fit under the games grid. Put them in
+/// the side column and move the live cards under the grid. Larger windows keep
+/// the usual layout; the 640 layout stacks and is unchanged.
+fn home_compact(width: f32, available: f32, games_height: f32, weekly_height: f32) -> bool {
+    (700.0..1100.0).contains(&width)
+        && games_height + GAP_LG + weekly_height > available
+        && games_height + GAP_SM + 122.0 <= available
 }
 
 /// A 1280-wide page cannot hold the title and all six controls on one line.
@@ -3526,6 +3630,44 @@ mod tests {
         assert_eq!(grid_layout(712.0, 6).0, 3);
         // Six games at 1920 fit in one row of six.
         assert_eq!(grid_layout(1352.0, 6).0, 6);
+    }
+
+    #[test]
+    fn count_labels_use_the_singular_at_one() {
+        assert_eq!(count_label(1, "SESSION", "SESSIONS"), "1 SESSION");
+        assert_eq!(count_label(1, "title", "titles"), "1 title");
+        assert_eq!(count_label(0, "SESSION", "SESSIONS"), "0 SESSIONS");
+        assert_eq!(count_label(2, "title", "titles"), "2 titles");
+    }
+
+    #[test]
+    fn home_compact_fits_every_card_at_1280x800() {
+        let content = page_content_width(1280.0);
+        let (cols, tile) = grid_layout(content - SIDE_COL - GAP_LG, 4);
+        let used = cols as f32 * tile + GAP_LG * (cols as f32 - 1.0);
+        let games = games_section_height(cols, tile, 4);
+        let more_col = ((used - GAP_LG) / 2.0).max(240.0);
+        let weekly = week_card_height() + GAP_LG + heatmap_card_height(more_col, 3);
+        let available = 446.0;
+        assert!(home_compact(content, available, games, weekly));
+        let compact_weekly = week_card_height() + GAP_LG + heatmap_card_height(SIDE_COL, 3);
+        assert!(compact_weekly <= available);
+        assert!(games + GAP_SM + 122.0 <= available);
+        // A larger window keeps the usual layout.
+        let content = page_content_width(1440.0);
+        let (cols, tile) = grid_layout(content - SIDE_COL - GAP_LG, 4);
+        let used = cols as f32 * tile + GAP_LG * (cols as f32 - 1.0);
+        let games = games_section_height(cols, tile, 4);
+        let more_col = ((used - GAP_LG) / 2.0).max(240.0);
+        let weekly = week_card_height() + GAP_LG + heatmap_card_height(more_col, 3);
+        assert!(!home_compact(content, 565.0, games, weekly));
+        // The 640 layout stacks and is unchanged.
+        assert!(!home_compact(
+            page_content_width(640.0),
+            385.0,
+            500.0,
+            500.0
+        ));
     }
 
     #[test]

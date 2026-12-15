@@ -603,6 +603,19 @@ input {
     row-gap: 2.5rem;
     align-items: start;
   }
+  /* The side column is one column of three pictures, so its gaps are the
+     same 2.5rem as the wall. Both top pictures share one 16:10 frame, so the
+     Left out and Home captions start on the same line. */
+  .shots__side {
+    display: flex;
+    flex-direction: column;
+    gap: 2.5rem;
+  }
+  .shots__wall .shot img {
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: top;
+  }
 }
 
 /* Landing: how it counts */
@@ -1131,7 +1144,7 @@ input {
 }
 .bar__value {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -1223,7 +1236,7 @@ input {
 }
 .game__source {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
