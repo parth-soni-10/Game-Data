@@ -388,6 +388,9 @@ impl GameHoursApp {
         if let Some(message) = crate::shared::take_save_error() {
             self.status_message = message;
         }
+        if let Some(message) = crate::shared::take_notice() {
+            self.status_message = message;
+        }
         egui::Panel::left("sidebar")
             .exact_size(SIDEBAR_W)
             .resizable(false)

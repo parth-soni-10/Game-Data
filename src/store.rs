@@ -203,14 +203,21 @@ fn read_db(path: &Path) -> Option<Vec<Session>> {
     let mut stmt = conn
         .prepare("SELECT payload FROM sessions ORDER BY start, id")
         .ok()?;
-    let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
-        .ok()?
-        .filter_map(|row| row.ok())
-        .filter_map(|text| serde_json::from_str::<Session>(&text).ok())
-        .filter_map(Session::normalize)
-        .collect::<Vec<_>>();
-    Some(rows)
+    let mut sessions = Vec::new();
+    let mut bad_rows = 0;
+    let mut bad_dates = 0;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0)).ok()?;
+    for row in rows.flatten() {
+        match serde_json::from_str::<Session>(&row) {
+            Ok(session) => match session.normalize() {
+                Some(session) => sessions.push(session),
+                None => bad_dates += 1,
+            },
+            Err(_) => bad_rows += 1,
+        }
+    }
+    report_dropped("sessions.db", bad_rows, 0, bad_dates);
+    Some(sessions)
 }
 
 fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
@@ -250,23 +257,51 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
     inner(path, records).map_err(|err| std::io::Error::other(err.to_string()))
 }
 
-/// Read a JSON value that holds a session list. Returns the valid sessions and
-/// the number of items that could not be read. A value with no list gives None.
-pub(crate) fn parse_sessions(value: &Value) -> Option<(Vec<Session>, usize)> {
+/// The sessions read from one JSON value, and the items dropped on the way.
+/// `bad_json` is an item that is not a session object; `bad_dates` is a
+/// session whose dates cannot be read. `bad_rows` belongs to the database.
+pub(crate) struct ParsedSessions {
+    pub sessions: Vec<Session>,
+    pub bad_json: usize,
+    pub bad_dates: usize,
+}
+
+/// Read a JSON value that holds a session list. A value with no list gives None.
+pub(crate) fn parse_sessions(value: &Value) -> Option<ParsedSessions> {
     let items = if let Some(items) = value.as_array() {
         items
     } else {
         value.get("sessions").and_then(Value::as_array)?
     };
-    let total = items.len();
-    let sessions = items
-        .iter()
-        .cloned()
-        .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-        .filter_map(Session::normalize)
-        .collect::<Vec<_>>();
-    let invalid = total - sessions.len();
-    Some((sessions, invalid))
+    let mut sessions = Vec::new();
+    let mut bad_json = 0;
+    let mut bad_dates = 0;
+    for item in items {
+        match serde_json::from_value::<Session>(item.clone()) {
+            Ok(session) => match session.normalize() {
+                Some(session) => sessions.push(session),
+                None => bad_dates += 1,
+            },
+            Err(_) => bad_json += 1,
+        }
+    }
+    Some(ParsedSessions {
+        sessions,
+        bad_json,
+        bad_dates,
+    })
+}
+
+/// Say what was dropped, once in the log and once in the window.
+pub(crate) fn report_dropped(source: &str, bad_rows: usize, bad_json: usize, bad_dates: usize) {
+    if bad_rows + bad_json + bad_dates == 0 {
+        return;
+    }
+    let message = format!(
+        "Skipped {bad_rows} bad row(s), {bad_json} bad JSON item(s) and {bad_dates} unreadable date(s) in {source}."
+    );
+    log::warn!("{message}");
+    crate::shared::report_notice(message);
 }
 
 fn load_data(path: &Path) -> Vec<Session> {
@@ -332,19 +367,15 @@ impl SessionStore {
                 return Vec::new();
             }
         };
-        let Some((sessions, invalid)) = parse_sessions(&value) else {
+        let Some(parsed) = parse_sessions(&value) else {
             return Vec::new();
         };
-        if invalid > 0 {
+        if parsed.bad_json + parsed.bad_dates > 0 {
             let backup = path.with_file_name(format!("sessions.invalid-{}.json", now_timestamp()));
             let _ = fs::copy(path, &backup);
-            log::warn!(
-                "{invalid} unreadable session(s) in {}; backup kept at {}",
-                path.display(),
-                backup.display()
-            );
         }
-        sessions
+        report_dropped("sessions.json", 0, parsed.bad_json, parsed.bad_dates);
+        parsed.sessions
     }
 
     pub fn reload(&self) {
@@ -593,13 +624,11 @@ impl SessionStore {
     pub fn import_json(&self, path: &Path) -> Result<usize, String> {
         let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
         let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
-        let (sessions, invalid) = parse_sessions(&value)
+        let parsed = parse_sessions(&value)
             .ok_or_else(|| "expected a JSON array or {\"sessions\": [...]}".to_string())?;
-        let imported = sessions.len();
-        self.merge(sessions);
-        if invalid > 0 {
-            log::warn!("imported {imported} of {} session(s)", imported + invalid);
-        }
+        let imported = parsed.sessions.len();
+        self.merge(parsed.sessions);
+        report_dropped("the import file", 0, parsed.bad_json, parsed.bad_dates);
         Ok(imported)
     }
 }
@@ -762,6 +791,71 @@ mod tests {
         let message = crate::shared::take_save_error().expect("the failure must be shown");
         assert!(message.contains("sessions.json"), "{message}");
         assert!(message.contains("was not saved"), "{message}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn dropped_items_are_counted_by_kind() {
+        let value = serde_json::json!([
+            {
+                "id": "ok",
+                "game": "Game",
+                "start": "2026-01-01T00:00:00Z",
+                "end": "2026-01-01T01:00:00Z"
+            },
+            42,
+            {
+                "id": "bad-date",
+                "game": "Game",
+                "start": "not a date",
+                "end": "2026-01-01T01:00:00Z"
+            }
+        ]);
+        let parsed = parse_sessions(&value).expect("list");
+        assert_eq!(parsed.sessions.len(), 1);
+        assert_eq!(parsed.bad_json, 1);
+        assert_eq!(parsed.bad_dates, 1);
+    }
+
+    #[test]
+    fn a_bad_database_row_is_counted_and_shown() {
+        let _ = crate::shared::take_notice();
+        let dir = std::env::temp_dir().join(format!("gh-bad-row-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        store
+            .add_session(Session {
+                id: "good".into(),
+                game: "Good".into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                ..Session::default()
+            })
+            .expect("save");
+        let conn = Connection::open(db_path(&path)).expect("db");
+        conn.execute(
+            "INSERT OR REPLACE INTO sessions (id, game, start, end, duration, deleted, store, appid, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                "bad",
+                "Bad",
+                "2026-01-01T00:00:00Z",
+                "2026-01-01T01:00:00Z",
+                3600,
+                0,
+                "Other",
+                "",
+                "not json"
+            ],
+        )
+        .expect("insert bad row");
+        drop(conn);
+        let reloaded = SessionStore::load(path.clone());
+        assert_eq!(reloaded.records().len(), 1);
+        let message = crate::shared::take_notice().expect("dropped row must be shown");
+        assert!(message.contains("1 bad row"), "{message}");
+        assert!(message.contains("0 bad JSON item(s)"), "{message}");
+        assert!(message.contains("sessions.db"), "{message}");
         let _ = fs::remove_dir_all(dir);
     }
 
