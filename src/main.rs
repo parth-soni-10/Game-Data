@@ -24,6 +24,7 @@ mod tray;
 mod ui;
 mod ui_theme;
 mod updater;
+mod upload;
 
 use std::fs;
 use std::path::Path;
@@ -94,6 +95,9 @@ fn main() {
     }
 
     let shared = shared::Shared::new(paths, config, games, sessions);
+    // On the first run the window opens so the new key is seen once, even
+    // when the app normally starts in the tray.
+    let show_key = shared.upload.has_new_key();
     // One-time cleanup of utilities that older versions recorded as games.
     if let Some(report) = shared.run_non_game_purge() {
         if report.removed > 0 && shared.config().notifications {
@@ -109,7 +113,7 @@ fn main() {
     shared.check_updates();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
-    let start_minimized = shared.config().start_minimized;
+    let start_minimized = shared.config().start_minimized && !show_key;
     info!("start_minimized={start_minimized}");
     // Debug-only screenshot hook: GAMEHOURS_SIZE=1280x720
     #[cfg(debug_assertions)]
@@ -140,7 +144,7 @@ fn main() {
             } else {
                 log::warn!("tray icon could not be created; dashboard still works");
             }
-            if app_shared.config().start_minimized && tray.is_some() {
+            if app_shared.config().start_minimized && !show_key && tray.is_some() {
                 crate::notify::notify(
                     "Game Hours",
                     "Running in the tray — double-click the icon to open the dashboard.",
@@ -156,6 +160,7 @@ fn main() {
     );
     shared.stop.store(true, Ordering::SeqCst);
     let _ = shared.sync.flush(Duration::from_secs(4));
+    let _ = shared.upload.flush(Duration::from_secs(2));
     let _ = tracker.join();
     if let Err(err) = result {
         log::error!("eframe failed: {err}");

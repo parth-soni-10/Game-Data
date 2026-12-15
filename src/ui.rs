@@ -119,6 +119,7 @@ pub struct GameHoursApp {
     left_out_open: [bool; 5],
     left_out_seeded: bool,
     titles_all: bool,
+    key_notice: Option<String>,
 }
 
 impl GameHoursApp {
@@ -139,7 +140,9 @@ impl GameHoursApp {
         };
         #[cfg(not(debug_assertions))]
         let initial_screen = Screen::Home;
-        let window_visible = tray_missing || !shared.config().start_minimized;
+        let key_notice = shared.upload.take_new_key();
+        let window_visible =
+            tray_missing || !shared.config().start_minimized || key_notice.is_some();
         let mut app = Self {
             shared,
             kind: PeriodKind::Weekly,
@@ -162,6 +165,7 @@ impl GameHoursApp {
             left_out_open: [false; 5],
             left_out_seeded: false,
             titles_all: false,
+            key_notice,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -206,7 +210,7 @@ impl GameHoursApp {
         app.shared.sync.request_sync();
         if tray_missing {
             app.show_window(&cc.egui_ctx);
-        } else if app.shared.config().start_minimized {
+        } else if app.shared.config().start_minimized && app.key_notice.is_none() {
             // eframe/winit may still realize the native window on Windows;
             // explicitly hide it so startup is genuinely tray-first.
             app.window_visible = false;
@@ -448,6 +452,7 @@ impl GameHoursApp {
                 // the whole window minus the margins, not a fixed column.
                 let page_width = page_content_width(ui.ctx().content_rect().width());
                 ui.set_max_width(page_width);
+                self.key_notice_card(ui);
                 match self.screen {
                     Screen::Home => self.home(ui),
                     Screen::Sessions => self.sessions(ui),
@@ -455,6 +460,56 @@ impl GameHoursApp {
                     Screen::Settings => self.settings(ui),
                 }
             });
+    }
+
+    /// The key is shown once, on the first run, with a copy button. After
+    /// "I saved it" it is gone from the window for good.
+    fn key_notice_card(&mut self, ui: &mut Ui) {
+        let Some(key) = self.key_notice.clone() else {
+            return;
+        };
+        let mut copy = false;
+        let mut dismiss = false;
+        card_frame()
+            .stroke(Stroke::new(1.0_f32, accent()))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section(ui, "Your key · shown once");
+                ui.add_space(GAP_SM);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&key)
+                            .font(mono_semibold(16.0))
+                            .color(text_color()),
+                    )
+                    .selectable(true),
+                );
+                ui.add_space(GAP_SM);
+                ui.label(
+                    RichText::new(
+                        "Type this key on gamehours.pages.dev to see your hours on your phone. It is shown only once, so keep it safe.",
+                    )
+                    .font(mono(9.5))
+                    .color(muted_color()),
+                );
+                ui.add_space(GAP_MD);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Copy key").clicked() {
+                        copy = true;
+                    }
+                    if quiet_button(ui, "I saved it").clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+        if copy {
+            ui.ctx().copy_text(key);
+            self.status_message = "Key copied".into();
+        }
+        if dismiss {
+            self.key_notice = None;
+        }
+        ui.add_space(GAP_LG);
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {

@@ -1,8 +1,13 @@
 -- Run once in the Supabase SQL editor for project bdbmqbmhvqqjddweyvwh.
 -- The download counter uses its own table, gamehours.downloads, plus one function
 -- that adds a download for today and returns the total across all days.
--- This file matches what is live in Supabase: the function returns the new
--- total, and the service role can read and write the four app tables.
+-- It counts button clicks only; installs and keys never touch it.
+--
+-- Service role grants: the web Functions read the four app tables. The laptop
+-- upload (/api/upload) also creates profiles, devices and games, updates a
+-- device's last-seen time and upserts sessions. It deletes a session only when
+-- the laptop deleted it. Run this file to add those grants to the live
+-- database; it grants nothing on downloads beyond select, insert and update.
 
 create table if not exists gamehours.downloads (
   day date primary key,
@@ -12,12 +17,14 @@ create table if not exists gamehours.downloads (
 alter table gamehours.downloads enable row level security;
 
 grant usage on schema gamehours to service_role;
-grant select, insert, update, delete on gamehours.downloads to service_role;
 
--- The web Functions and the sync worker use the service role.
-grant select, insert, update, delete on gamehours.profiles to service_role;
-grant select, insert, update, delete on gamehours.devices to service_role;
-grant select, insert, update, delete on gamehours.games to service_role;
+-- The download counter adds and updates one row per UTC day.
+grant select, insert, update on gamehours.downloads to service_role;
+
+-- The web Functions and the laptop upload use the service role.
+grant select, insert on gamehours.profiles to service_role;
+grant select, insert, update on gamehours.devices to service_role;
+grant select, insert on gamehours.games to service_role;
 grant select, insert, update, delete on gamehours.sessions to service_role;
 
 create or replace function gamehours.bump_download()
