@@ -148,14 +148,44 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+fn result_path() -> PathBuf {
+    std::env::temp_dir()
+        .join("gamehours-update")
+        .join("result.txt")
+}
+
+/// Read the result that the update script left after it tried to replace the
+/// file. `None` means no update ran since the last start.
+pub fn take_install_result() -> Option<Result<(), String>> {
+    let path = result_path();
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    Some(parse_install_result(&text))
+}
+
+fn parse_install_result(text: &str) -> Result<(), String> {
+    let text = text.trim();
+    if text == "ok" {
+        Ok(())
+    } else if let Some(reason) = text.strip_prefix("failed: ") {
+        Err(reason.to_string())
+    } else {
+        Err(format!("the update script left an unknown result: {text}"))
+    }
+}
+
 pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
     let current = std::env::current_exe().map_err(|err| err.to_string())?;
     let dir = std::env::temp_dir().join("gamehours-update");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     let script = dir.join("gamehours-update.cmd");
+    // The script writes `ok` only after the move worked. If the file cannot be
+    // replaced, it writes the reason and starts the old build, so the next
+    // start can say that the update failed.
     let body = format!(
-        "@echo off\r\n:retry\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif errorlevel 1 goto retry\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        "@echo off\r\nset \"RESULT=%~dp0result.txt\"\r\nset TRIES=0\r\n:retry\r\nset /a TRIES+=1\r\nif %TRIES% GTR 60 goto failed\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif errorlevel 1 goto retry\r\n> \"%RESULT%\" echo ok\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\nexit /b 0\r\n:failed\r\n> \"%RESULT%\" echo failed: could not replace the running file\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\nexit /b 1\r\n",
         downloaded.display(),
+        current.display(),
         current.display(),
         current.display()
     );
@@ -170,6 +200,15 @@ pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_result_is_ok_only_when_the_script_said_ok() {
+        assert!(parse_install_result("ok\r\n").is_ok());
+        let error = parse_install_result("failed: could not replace the running file")
+            .expect_err("a failed replace must be an error");
+        assert!(error.contains("could not replace"), "{error}");
+        assert!(parse_install_result("").is_err());
+    }
 
     #[test]
     fn parses_release_tags() {
