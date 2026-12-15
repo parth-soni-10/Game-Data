@@ -20,9 +20,11 @@ mod store;
 mod stores;
 mod sync;
 mod timeutil;
+mod tracker;
 mod tray;
 mod ui;
 mod ui_theme;
+mod ui_window;
 mod updater;
 
 use std::fs;
