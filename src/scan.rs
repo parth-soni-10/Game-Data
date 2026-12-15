@@ -359,7 +359,7 @@ fn folder_game(
         trusted,
         appid.as_deref(),
     ) {
-        crate::nongames::note_skipped(&name, "not a game");
+        crate::nongames::note_skipped(&name, crate::nongames::NonGameReason::NotAGame);
         return None;
     }
     Some(Found {
@@ -785,7 +785,7 @@ fn installed_programs() -> Vec<Found> {
                 continue;
             }
             if crate::nongames::is_non_game_title(&name) {
-                crate::nongames::note_skipped(&name, "known non-game title");
+                crate::nongames::note_skipped(&name, crate::nongames::NonGameReason::KnownTitle);
                 continue;
             }
             let publisher = sub.get_value::<String, _>("Publisher").unwrap_or_default();
@@ -1130,7 +1130,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
             trusted,
             game.appid.as_deref(),
         ) {
-            crate::nongames::note_skipped(&game.name, "not a game");
+            crate::nongames::note_skipped(&game.name, crate::nongames::NonGameReason::NotAGame);
             continue;
         }
         found.push(game);

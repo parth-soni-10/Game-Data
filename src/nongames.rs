@@ -945,16 +945,16 @@ pub fn is_non_game_process(name: &str) -> bool {
 }
 
 /// Why a program name is not a game, for the log and the probe output.
-pub fn reason_for_process(name: &str) -> Option<&'static str> {
+pub fn reason_for_process(name: &str) -> Option<NonGameReason> {
     let stem = stem(name);
     if stem.is_empty() {
-        return Some("empty name");
+        return Some(NonGameReason::EmptyName);
     }
     if KNOWN.contains(&stem.as_str()) {
-        return Some("known app");
+        return Some(NonGameReason::KnownApp);
     }
     if SUBSTRINGS.iter().any(|part| stem.contains(part)) {
-        return Some("helper name");
+        return Some(NonGameReason::HelperName);
     }
     None
 }
@@ -996,12 +996,61 @@ pub fn window_class_is_non_game(class: &str) -> bool {
     WINDOW_CLASSES.contains(&class.trim().to_lowercase().as_str())
 }
 
+/// Why a program is not a game. The display group is named here, so no code
+/// reads words inside the reason text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NonGameReason {
+    EmptyName,
+    KnownApp,
+    HelperName,
+    NotAGame,
+    AppTypeName,
+    KnownTitle,
+    KnownProgram,
+    SystemFolder,
+    ToolFolder,
+    UtilityFolder,
+    UtilityPublisher,
+}
+
+impl NonGameReason {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::EmptyName => "empty name",
+            Self::KnownApp => "known app",
+            Self::HelperName => "helper name",
+            Self::NotAGame => "not a game",
+            Self::AppTypeName => "app type in its name",
+            Self::KnownTitle => "known non-game title",
+            Self::KnownProgram => "known non-game program",
+            Self::SystemFolder => "Windows system folder",
+            Self::ToolFolder => "tool folder",
+            Self::UtilityFolder => "utility publisher folder",
+            Self::UtilityPublisher => "utility publisher",
+        }
+    }
+
+    pub fn group(self) -> SkipGroup {
+        match self {
+            Self::EmptyName => SkipGroup::Other,
+            Self::NotAGame => SkipGroup::NoStoreRecord,
+            Self::SystemFolder | Self::ToolFolder | Self::UtilityFolder => SkipGroup::Folder,
+            Self::UtilityPublisher => SkipGroup::Publisher,
+            Self::KnownApp
+            | Self::HelperName
+            | Self::AppTypeName
+            | Self::KnownTitle
+            | Self::KnownProgram => SkipGroup::Tool,
+        }
+    }
+}
+
 /// One program the rule refused, with the reason. The Left out card shows
 /// this list, so the rule is visible and can be checked.
 #[derive(Clone, Debug)]
 pub struct Skipped {
     pub name: String,
-    pub reason: &'static str,
+    pub reason: NonGameReason,
 }
 
 static SKIPPED: OnceLock<Mutex<Vec<Skipped>>> = OnceLock::new();
@@ -1036,28 +1085,6 @@ impl SkipGroup {
     }
 }
 
-/// The display group for one rule reason. Folder is checked before publisher
-/// so "utility publisher folder" stays a folder reason.
-pub fn skip_group(reason: &str) -> SkipGroup {
-    let reason = reason.to_ascii_lowercase();
-    if reason.contains("folder") {
-        SkipGroup::Folder
-    } else if reason.contains("publisher") {
-        SkipGroup::Publisher
-    } else if reason.contains("not a game") || reason.contains("store") {
-        SkipGroup::NoStoreRecord
-    } else if reason.contains("tool")
-        || reason.contains("name")
-        || reason.contains("known")
-        || reason.contains("app")
-        || reason.contains("helper")
-    {
-        SkipGroup::Tool
-    } else {
-        SkipGroup::Other
-    }
-}
-
 /// Group the refused programs by rule reason, in display order. Every item is
 /// kept here; the card decides how much of a long list to open at once.
 pub fn grouped_skipped(list: &[Skipped]) -> Vec<(SkipGroup, Vec<Skipped>)> {
@@ -1066,7 +1093,7 @@ pub fn grouped_skipped(list: &[Skipped]) -> Vec<(SkipGroup, Vec<Skipped>)> {
         .map(|group| (*group, Vec::new()))
         .collect();
     for item in list {
-        let group = skip_group(item.reason);
+        let group = item.reason.group();
         if let Some((_, rows)) = groups.iter_mut().find(|(kind, _)| *kind == group) {
             rows.push(item.clone());
         }
@@ -1083,7 +1110,7 @@ pub fn rows_newest_first(rows: &[Skipped]) -> impl Iterator<Item = &Skipped> {
 
 /// Remember one refused program. The first reason for a name is kept. The
 /// list is not capped: a card that says "left out" must show every entry.
-pub fn note_skipped(name: &str, reason: &'static str) {
+pub fn note_skipped(name: &str, reason: NonGameReason) {
     let name = name.trim();
     if name.is_empty() {
         return;
@@ -1158,36 +1185,36 @@ pub fn is_game_library_path(path: &str) -> bool {
 
 /// A Windows system folder. This is a hard stop: no game folder or name
 /// overrides it.
-fn system_path_reason(path: &str) -> Option<&'static str> {
-    is_system_path(path).then_some("Windows system folder")
+fn system_path_reason(path: &str) -> Option<NonGameReason> {
+    is_system_path(path).then_some(NonGameReason::SystemFolder)
 }
 
 /// A folder that belongs to a tool maker. This is a soft signal.
-fn utility_path_reason(path: &str) -> Option<&'static str> {
+fn utility_path_reason(path: &str) -> Option<NonGameReason> {
     let lower = path.replace('/', "\\").to_lowercase();
     if lower.is_empty() {
         return None;
     }
     if is_program_path(&lower) && NON_GAME_DIRS.iter().any(|dir| lower.contains(dir)) {
-        return Some("utility publisher folder");
+        return Some(NonGameReason::UtilityFolder);
     }
     None
 }
 
 /// A path that belongs to Windows or to a known tool maker. Used where either
 /// signal is enough to reject a path.
-pub fn reason_for_path(path: &str) -> Option<&'static str> {
+pub fn reason_for_path(path: &str) -> Option<NonGameReason> {
     system_path_reason(path).or_else(|| utility_path_reason(path))
 }
 
 /// A tool, SDK or package-manager folder. This is a hard stop.
-fn tool_path_reason(path: &str) -> Option<&'static str> {
+fn tool_path_reason(path: &str) -> Option<NonGameReason> {
     let lower = path.replace('/', "\\").to_lowercase();
     if lower.is_empty() {
         return None;
     }
     if TOOL_DIRS.iter().any(|dir| lower.contains(dir)) {
-        return Some("tool folder");
+        return Some(NonGameReason::ToolFolder);
     }
     None
 }
@@ -1254,20 +1281,20 @@ fn soft_tool_name(name: &str) -> bool {
 /// publisher and a tool-maker folder are soft signals. A game library plus a
 /// game-style name overrides the publisher; either one overrides a tool
 /// folder. Returns `None` only when the program may be a game.
-pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Option<&'static str> {
+pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Option<NonGameReason> {
     let name = name.trim();
     if name.is_empty() {
         return None;
     }
     // Hard stops. A known app stays out even inside a game library.
     if name_looks_non_game(name) {
-        return Some("app type in its name");
+        return Some(NonGameReason::AppTypeName);
     }
     if is_non_game_title(name) {
-        return Some("known non-game title");
+        return Some(NonGameReason::KnownTitle);
     }
     if is_non_game_process(name) {
-        return Some("known non-game program");
+        return Some(NonGameReason::KnownProgram);
     }
     if let Some(reason) = system_path_reason(install_dir) {
         return Some(reason);
@@ -1294,7 +1321,7 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
         && !(in_library && game_name)
         && (lower.is_empty() || is_program_path(&lower))
     {
-        return Some("utility publisher");
+        return Some(NonGameReason::UtilityPublisher);
     }
     None
 }
@@ -1921,7 +1948,7 @@ mod tests {
                 "Valve Corporation",
                 r"C:\Program Files\Some Tools\Half-Life 2\hl2.exe"
             ),
-            Some("utility publisher")
+            Some(NonGameReason::UtilityPublisher)
         );
     }
 
@@ -1975,7 +2002,7 @@ mod tests {
                 "",
                 r"C:\Program Files\Adobe\Helper\helper.exe"
             ),
-            Some("utility publisher folder")
+            Some(NonGameReason::UtilityFolder)
         );
     }
 
@@ -1990,8 +2017,8 @@ mod tests {
 
     #[test]
     fn refused_programs_keep_one_reason_per_name() {
-        note_skipped("VLC media player", "known non-game title");
-        note_skipped("vlc media player", "app type in its name");
+        note_skipped("VLC media player", NonGameReason::KnownTitle);
+        note_skipped("vlc media player", NonGameReason::AppTypeName);
         let listed = skipped();
         assert_eq!(
             listed
@@ -2005,11 +2032,11 @@ mod tests {
     #[test]
     fn all_eighty_eight_refused_programs_are_grouped_and_reachable() {
         let reasons = [
-            "known non-game program",
-            "tool folder",
-            "utility publisher",
-            "not a game",
-            "a reason outside the rule",
+            NonGameReason::KnownProgram,
+            NonGameReason::ToolFolder,
+            NonGameReason::UtilityPublisher,
+            NonGameReason::NotAGame,
+            NonGameReason::EmptyName,
         ];
         let prefix = "left-out-88-test-";
         for index in 0..88 {
@@ -2046,15 +2073,15 @@ mod tests {
         let list = vec![
             Skipped {
                 name: "first seen".into(),
-                reason: "not a game",
+                reason: NonGameReason::NotAGame,
             },
             Skipped {
                 name: "second seen".into(),
-                reason: "not a game",
+                reason: NonGameReason::NotAGame,
             },
             Skipped {
                 name: "newest seen".into(),
-                reason: "not a game",
+                reason: NonGameReason::NotAGame,
             },
         ];
         let groups = grouped_skipped(&list);
@@ -2068,11 +2095,11 @@ mod tests {
     #[test]
     fn group_rows_match_the_heading_count() {
         let reasons = [
-            "app type in its name",
-            "Windows system folder",
-            "utility publisher",
-            "not a game",
-            "something else",
+            NonGameReason::AppTypeName,
+            NonGameReason::SystemFolder,
+            NonGameReason::UtilityPublisher,
+            NonGameReason::NotAGame,
+            NonGameReason::EmptyName,
         ];
         let heading = 88;
         let list: Vec<Skipped> = (0..heading)
@@ -2112,12 +2139,15 @@ mod tests {
 
     #[test]
     fn reason_groups_are_ordered_and_mapped() {
-        assert_eq!(skip_group("known non-game title"), SkipGroup::Tool);
-        assert_eq!(skip_group("tool folder"), SkipGroup::Folder);
-        assert_eq!(skip_group("utility publisher folder"), SkipGroup::Folder);
-        assert_eq!(skip_group("utility publisher"), SkipGroup::Publisher);
-        assert_eq!(skip_group("not a game"), SkipGroup::NoStoreRecord);
-        assert_eq!(skip_group("a new reason"), SkipGroup::Other);
+        assert_eq!(NonGameReason::KnownTitle.group(), SkipGroup::Tool);
+        assert_eq!(NonGameReason::ToolFolder.group(), SkipGroup::Folder);
+        assert_eq!(NonGameReason::UtilityFolder.group(), SkipGroup::Folder);
+        assert_eq!(
+            NonGameReason::UtilityPublisher.group(),
+            SkipGroup::Publisher
+        );
+        assert_eq!(NonGameReason::NotAGame.group(), SkipGroup::NoStoreRecord);
+        assert_eq!(NonGameReason::EmptyName.group(), SkipGroup::Other);
         assert_eq!(
             SkipGroup::ALL.map(SkipGroup::label),
             ["Tool", "Folder", "Publisher", "No store record", "Other"]
