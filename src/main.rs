@@ -155,7 +155,9 @@ fn main() {
         }),
     );
     shared.stop.store(true, Ordering::SeqCst);
-    let _ = shared.sync.flush(Duration::from_secs(4));
+    if !shared.sync.flush(Duration::from_secs(4)) {
+        log::warn!("sync did not finish at exit");
+    }
     let _ = tracker.join();
     if let Err(err) = result {
         log::error!("eframe failed: {err}");

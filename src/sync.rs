@@ -97,15 +97,30 @@ impl SyncHandle {
             .unwrap_or_else(|_| "Sync error".into())
     }
 
+    fn set_status(&self, text: impl Into<String>) {
+        if let Ok(mut guard) = self.status.lock() {
+            *guard = text.into();
+        }
+    }
+
     pub fn flush(&self, timeout: Duration) -> bool {
         if !self.enabled {
             return true;
         }
         let (ack_tx, ack_rx) = mpsc::channel();
         if self.tx.send(Request::SyncNow(ack_tx)).is_err() {
+            self.set_status("Sync did not start at exit");
+            warn!("sync worker stopped before the exit flush");
             return false;
         }
-        ack_rx.recv_timeout(timeout).is_ok()
+        match ack_rx.recv_timeout(timeout) {
+            Ok(()) => true,
+            Err(_) => {
+                self.set_status("Sync did not finish at exit");
+                warn!("sync did not finish within {timeout:?} at exit");
+                false
+            }
+        }
     }
 }
 
@@ -141,6 +156,14 @@ impl Worker {
         }
     }
 
+    #[cfg(test)]
+    fn status(&self) -> String {
+        self.status
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
     fn synced(&self) {
         self.set_status(format!("Synced {}", chrono::Local::now().format("%H:%M")));
     }
@@ -168,8 +191,9 @@ impl Worker {
     fn push(&self) -> bool {
         let config = self.config();
         if !self.configured() {
-            self.set_status("Not configured");
-            return true;
+            self.set_status("Not configured — sync is off");
+            info!("sync push skipped: not configured");
+            return false;
         }
         if !self.sessions.conflicts().is_empty() {
             self.refresh_conflict_status();
@@ -486,10 +510,28 @@ impl Worker {
 
     fn folder_pull(&self, config: &Config) -> bool {
         let path = self.folder_path(config);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return false;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                self.set_status("Folder sync: no remote sessions yet");
+                return true;
+            }
+            Err(err) => {
+                self.set_status(format!(
+                    "Folder sync failed: cannot read sessions.json ({err})"
+                ));
+                warn!("folder pull failed: {err}");
+                return false;
+            }
         };
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let value: Value = match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(err) => {
+                self.set_status("Folder sync failed: sessions.json is not valid JSON");
+                warn!("folder pull failed: sessions.json is not valid JSON: {err}");
+                return false;
+            }
+        };
         if self.sessions.merge(remote_sessions(&value)) {
             info!("pulled folder sessions");
         }
@@ -502,8 +544,11 @@ impl Worker {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        // Merge first so two devices do not clobber each other.
-        let _ = self.folder_pull(config);
+        // Merge first so two devices do not clobber each other. A remote file
+        // that cannot be read is not replaced with the local list.
+        if !self.folder_pull(config) {
+            return false;
+        }
         if !self.sessions.conflicts().is_empty() {
             self.refresh_conflict_status();
             return true;
@@ -594,6 +639,58 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::store::SessionStore;
+
+    #[test]
+    fn a_bad_folder_json_is_reported_and_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("gh-bad-folder-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("sessions.json"), "{not json").expect("bad json");
+        let config = Arc::new(Mutex::new(Config {
+            sync_mode: "folder".into(),
+            sync_folder: dir.to_string_lossy().to_string(),
+            ..Config::default()
+        }));
+        let worker = Worker {
+            sessions: Arc::new(SessionStore::load(dir.join("local.json"))),
+            config,
+            status: Arc::new(Mutex::new(String::new())),
+            agent: ureq::AgentBuilder::new().build(),
+        };
+        assert!(!worker.folder_pull(&worker.config()));
+        assert!(
+            worker.status().contains("not valid JSON"),
+            "{}",
+            worker.status()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("sessions.json")).expect("remote file"),
+            "{not json",
+            "a bad remote file must not be replaced"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unconfigured_push_says_so() {
+        let dir = std::env::temp_dir().join(format!("gh-unconfigured-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let worker = Worker {
+            sessions: Arc::new(SessionStore::load(dir.join("local.json"))),
+            config: Arc::new(Mutex::new(Config {
+                sync_mode: "github".into(),
+                ..Config::default()
+            })),
+            status: Arc::new(Mutex::new(String::new())),
+            agent: ureq::AgentBuilder::new().build(),
+        };
+        assert!(!worker.push(), "a push that did not run is not a success");
+        assert!(
+            worker.status().contains("Not configured"),
+            "{}",
+            worker.status()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn folder_sync_round_trip() {
