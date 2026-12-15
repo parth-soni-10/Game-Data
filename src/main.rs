@@ -24,6 +24,7 @@ mod tracker;
 mod tray;
 mod ui;
 mod ui_theme;
+mod ui_window;
 mod updater;
 
 use std::fs;
