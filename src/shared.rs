@@ -23,6 +23,9 @@ use crate::updater::{self, UpdateInfo};
 /// threads too, so they leave the reason here for the window to pick up.
 static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
+/// A one-line notice for the window, such as data that was dropped on load.
+static NOTICE: Mutex<Option<String>> = Mutex::new(None);
+
 /// Record a save that failed: log it and keep it for the window.
 pub fn report_save_error(message: impl Into<String>) {
     let message = message.into();
@@ -35,6 +38,18 @@ pub fn report_save_error(message: impl Into<String>) {
 /// Take the pending save error, if one exists. The window calls this per frame.
 pub fn take_save_error() -> Option<String> {
     SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
+}
+
+/// Keep a one-line notice for the window. The caller writes the log line.
+pub fn report_notice(message: impl Into<String>) {
+    if let Ok(mut slot) = NOTICE.lock() {
+        *slot = Some(message.into());
+    }
+}
+
+/// Take the pending notice, if one exists. The window calls this per frame.
+pub fn take_notice() -> Option<String> {
+    NOTICE.lock().ok().and_then(|mut slot| slot.take())
 }
 
 /// Write the config, and keep it in memory only when the write worked, so the

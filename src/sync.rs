@@ -531,13 +531,16 @@ struct RemoteFile {
 }
 
 fn remote_sessions(value: &Value) -> Vec<Session> {
-    let Some((sessions, invalid)) = crate::store::parse_sessions(value) else {
+    let Some(parsed) = crate::store::parse_sessions(value) else {
         return Vec::new();
     };
-    if invalid > 0 {
-        log::warn!("ignored {invalid} invalid remote session(s)");
-    }
-    sessions
+    crate::store::report_dropped(
+        "the remote session list",
+        0,
+        parsed.bad_json,
+        parsed.bad_dates,
+    );
+    parsed.sessions
 }
 
 fn encode_path(path: &str) -> String {
