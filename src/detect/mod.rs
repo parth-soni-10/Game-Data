@@ -1,0 +1,9 @@
+pub mod covers;
+pub mod detector;
+pub mod gamedetect;
+pub mod nongames;
+pub mod picker;
+pub mod procs;
+pub mod scan;
+pub mod steam;
+pub mod stores;

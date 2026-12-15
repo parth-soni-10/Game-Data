@@ -687,6 +687,7 @@ mod tests {
 
     #[test]
     fn a_serialise_error_leaves_the_good_file_alone() {
+        let _guard = crate::shared::save_error_test_lock();
         let _ = crate::shared::take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-json-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");

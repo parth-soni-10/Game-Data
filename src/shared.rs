@@ -36,6 +36,13 @@ pub fn take_save_error() -> Option<String> {
     SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
 }
 
+/// Tests that use the one save-error slot must not run at the same time.
+#[cfg(test)]
+pub(crate) fn save_error_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|err| err.into_inner())
+}
+
 /// Keep a one-line notice for the window. The caller writes the log line.
 pub fn report_notice(message: impl Into<String>) {
     if let Ok(mut slot) = NOTICE.lock() {
@@ -224,6 +231,23 @@ impl Shared {
             *games = GameList::load(path);
         }
         self.bump();
+    }
+
+    /// The window's one way into the store for export and import.
+    pub fn export_json(&self, path: &Path) -> std::io::Result<()> {
+        self.sessions.export_json(path)
+    }
+
+    pub fn export_csv(&self, path: &Path) -> std::io::Result<()> {
+        self.sessions.export_csv(path)
+    }
+
+    pub fn import_json(&self, path: &Path) -> Result<usize, String> {
+        self.sessions.import_json(path)
+    }
+
+    pub fn conflicts(&self) -> Vec<crate::store::Conflict> {
+        self.sessions.conflicts()
     }
 
     pub fn included_sessions(&self) -> Vec<Session> {
@@ -1077,6 +1101,7 @@ mod tests {
 
     #[test]
     fn a_failed_toggle_reports_the_value_that_is_still_saved() {
+        let _guard = save_error_test_lock();
         let root = std::env::temp_dir().join(format!("gh-toggle-{}", uuid::Uuid::new_v4()));
         // A folder where the config file belongs makes every write fail.
         std::fs::create_dir_all(root.join("config.json")).expect("block config file");
@@ -1202,6 +1227,7 @@ mod tests {
 
     #[test]
     fn a_failed_config_save_is_reported_and_keeps_the_last_good_value() {
+        let _guard = save_error_test_lock();
         let _ = take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-save-error-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");

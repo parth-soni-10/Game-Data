@@ -1,31 +1,22 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod aggregate;
-mod autostart;
-mod config;
-mod covers;
-mod detector;
-mod dialogs;
-mod format;
-mod gamedetect;
-mod nongames;
-mod notify;
-mod picker;
-mod procs;
-mod scan;
+mod data;
+mod detect;
+mod net;
 mod shared;
-mod shortcut;
-mod steam;
-mod store;
-mod stores;
-mod sync;
-mod timeutil;
+mod system;
 mod tracker;
-mod tray;
-mod ui;
-mod ui_theme;
-mod ui_window;
-mod updater;
+mod window;
+
+// The feature folders keep the old module paths working for the rest of the
+// crate, so the move did not change any call site.
+pub(crate) use data::{aggregate, config, format, store, timeutil};
+pub(crate) use detect::{
+    covers, detector, gamedetect, nongames, picker, procs, scan, steam, stores,
+};
+pub(crate) use net::sync;
+pub(crate) use system::{autostart, notify, shortcut, updater};
+pub(crate) use window::{dialogs, tray, ui, ui_theme};
 
 use std::fs;
 use std::path::Path;

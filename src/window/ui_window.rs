@@ -1692,14 +1692,14 @@ impl GameHoursApp {
                 let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
                 if quiet_button(ui, "Export JSON").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.json"));
-                    self.status_message = match self.shared.sessions.export_json(&path) {
+                    self.status_message = match self.shared.export_json(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
                 if quiet_button(ui, "Export CSV").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.csv"));
-                    self.status_message = match self.shared.sessions.export_csv(&path) {
+                    self.status_message = match self.shared.export_csv(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
@@ -1709,7 +1709,7 @@ impl GameHoursApp {
                     if !source.exists() {
                         self.status_message = "Put an import.json in the data folder first".into();
                     } else {
-                        match self.shared.sessions.import_json(&source) {
+                        match self.shared.import_json(&source) {
                             Ok(count) => {
                                 let done = root.join(format!("import.done-{stamp}.json"));
                                 let _ = std::fs::rename(&source, &done);
@@ -1734,7 +1734,7 @@ impl GameHoursApp {
     }
 
     fn conflicts_card(&mut self, ui: &mut Ui) {
-        let conflicts = self.shared.sessions.conflicts();
+        let conflicts = self.shared.conflicts();
         if conflicts.is_empty() {
             return;
         }
