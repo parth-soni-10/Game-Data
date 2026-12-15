@@ -1,0 +1,9 @@
+/target/
+/data/
+logs/
+*.log
+config.json
+sessions.json
+active_sessions.json
+show.request
+.freebuff/

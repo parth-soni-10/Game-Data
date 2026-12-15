@@ -1,0 +1,9 @@
+# cargo audit reads this file in every run, locally and in CI.
+# Keep this list short. An entry needs a date, a reason and a way out.
+# Remove an entry as soon as its fix is in the lock file.
+
+[advisories]
+# 2.6.11: empty. The two quick-xml holds left when eframe 0.38 moved the
+# accessibility bridge to zbus 5 and quick-xml 0.41 (RUSTSEC-2026-0194 and
+# RUSTSEC-2026-0195 are no longer in the lock file).
+ignore = []

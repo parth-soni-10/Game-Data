@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard: Game Hours</title>
+  <meta name="description" content="Your Game Hours dashboard: this week’s play time, your total hours, a 7-day trend and every game with its own hours and weekly line.">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+          <circle class="m-disc" cx="32" cy="32" r="30"/>
+          <circle class="m-ring" cx="32" cy="32" r="22"/>
+          <path class="m-hand" d="M32 32V19M32 32h11"/>
+          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
+        </svg>
+        <span>Game Hours</span>
+      </a>
+      <button class="btn btn--quiet" type="button" id="sign-out">Sign out</button>
+    </div>
+  </header>
+
+  <main id="main" class="dash wrap">
+    <div class="dash__head">
+      <h1 class="dash__title">Your hours</h1>
+      <p class="dash__who" id="profile-name"></p>
+    </div>
+
+    <div class="state" id="state-loading" role="status" aria-live="polite">
+      <p class="state__title">Loading your hours…</p>
+    </div>
+
+    <div class="state" id="state-error" hidden>
+      <p class="state__title" id="error-title">Could not load your hours.</p>
+      <p class="state__text" id="error-text">Check your connection, then try again.</p>
+      <button class="btn btn--primary" type="button" id="retry"><span class="btn__text">Try again</span></button>
+    </div>
+
+    <div class="state" id="state-empty" hidden>
+      <p class="state__title">No hours yet.</p>
+      <p class="state__text">Game Hours has not recorded a session for this profile. Play a game on your PC, then check again.</p>
+      <button class="btn btn--primary" type="button" id="again"><span class="btn__text">Check again</span></button>
+    </div>
+
+    <div id="view-data" hidden>
+      <section class="stats" aria-label="Totals">
+        <div class="stat">
+          <p class="stat__label" id="stat-week-label">This week</p>
+          <p class="stat__value" id="stat-week">0m</p>
+          <p class="stat__note" id="stat-week-note"></p>
+        </div>
+        <div class="stat">
+          <p class="stat__label" id="stat-total-label">Total</p>
+          <p class="stat__value" id="stat-total">0m</p>
+          <p class="stat__note">All recorded sessions</p>
+        </div>
+      </section>
+
+      <section class="trend" aria-labelledby="trend-title">
+        <h2 id="trend-title">Last 7 days</h2>
+        <ol class="bars" id="bars"></ol>
+      </section>
+
+      <section class="games" aria-labelledby="games-title">
+        <h2 id="games-title">Games</h2>
+        <ul class="games__list" id="games"></ul>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

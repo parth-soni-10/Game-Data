@@ -1,0 +1,216 @@
+// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes> }
+//
+// Takes the key, finds the profile that owns it and returns that profile's
+// dashboard data: this week's seconds, total seconds, the last 7 days and one
+// row per game with a 7-day sparkline. The key goes in the body, never in the
+// URL, and is never logged or echoed back.
+//
+// The key is normalised (trim, lower case, single spaces) and hashed with
+// SHA-256, lower-case hex. That hex must match gamehours.profiles.key_hash.
+//
+// Uses two Cloudflare Pages environment variables: SUPABASE_URL and
+// SUPABASE_SERVICE_KEY.
+
+const SCHEMA = 'gamehours';
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 40;
+const DAY_MS = 86400000;
+
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
+}
+
+function rest(env, path, init = {}) {
+  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
+  return fetch(`${base}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_KEY,
+      authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+      accept: 'application/json',
+      'accept-profile': SCHEMA,
+      'content-profile': SCHEMA,
+      ...(init.headers || {}),
+    },
+  });
+}
+
+// Reads every row of a PostgREST query, 1000 at a time, because Supabase caps
+// one response at 1000 rows by default.
+async function fetchAll(env, path) {
+  const rows = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const res = await rest(env, path, { headers: { range: `${from}-${from + PAGE_SIZE - 1}` } });
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+    const batch = await res.json();
+    if (!Array.isArray(batch)) throw new Error('supabase shape');
+    for (const row of batch) rows.push(row);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+function normalizeKey(value) {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+async function hashKey(key) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  let hex = '';
+  for (const byte of new Uint8Array(digest)) hex += byte.toString(16).padStart(2, '0');
+  return hex;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+// tzOffset is Date.prototype.getTimezoneOffset(): minutes from local time to UTC.
+function localDate(ms, tzOffset) {
+  return new Date(ms - tzOffset * 60000);
+}
+
+function dayNumber(date) {
+  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / DAY_MS);
+}
+
+function dateFromNumber(num) {
+  const d = new Date(num * DAY_MS);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+function sessionSeconds(row) {
+  const raw = Number(row.seconds);
+  if (row.seconds !== null && row.seconds !== undefined && Number.isFinite(raw) && raw >= 0) {
+    return Math.round(raw);
+  }
+  const start = Date.parse(row.started_at);
+  const end = Date.parse(row.ended_at);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+    return Math.round((end - start) / 1000);
+  }
+  return 0;
+}
+
+function buildSummary(profile, games, sessions, tzOffset, nowMs) {
+  const todayLocal = localDate(nowMs, tzOffset);
+  const todayNum = dayNumber(todayLocal);
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const num = todayNum - i;
+    days.push({ num, date: dateFromNumber(num), seconds: 0 });
+  }
+  const dayIndex = new Map(days.map((d, i) => [d.num, i]));
+
+  // Week starts on Monday, in the visitor's local time.
+  const weekday = (todayLocal.getUTCDay() + 6) % 7;
+  const weekStartNum = todayNum - weekday;
+
+  let totalSeconds = 0;
+  let weekSeconds = 0;
+
+  const byGame = new Map();
+  for (const g of games) {
+    const id = g.id === null || g.id === undefined ? '' : String(g.id);
+    byGame.set(id, {
+      id: g.id,
+      name: String(g.name || 'Unnamed game'),
+      source: String(g.source || ''),
+      seconds: 0,
+      days: [0, 0, 0, 0, 0, 0, 0],
+    });
+  }
+
+  for (const s of sessions) {
+    const start = Date.parse(s.started_at);
+    if (!Number.isFinite(start)) continue;
+    const secs = sessionSeconds(s);
+    if (secs <= 0) continue;
+
+    const startNum = dayNumber(localDate(start, tzOffset));
+    totalSeconds += secs;
+    if (startNum >= weekStartNum && startNum <= todayNum) weekSeconds += secs;
+
+    const idx = dayIndex.get(startNum);
+    if (idx !== undefined) days[idx].seconds += secs;
+
+    const gameId = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
+    let bucket = byGame.get(gameId);
+    if (!bucket) {
+      // A session whose game row is gone still counts toward the totals.
+      bucket = { id: s.game_id ?? null, name: 'Removed game', source: '', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0] };
+      byGame.set(gameId, bucket);
+    }
+    bucket.seconds += secs;
+    if (idx !== undefined) bucket.days[idx] += secs;
+  }
+
+  const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+
+  return {
+    profile: { name: String(profile.name || '') },
+    today: dateFromNumber(todayNum),
+    weekStart: dateFromNumber(weekStartNum),
+    totalSeconds,
+    weekSeconds,
+    days: days.map((d) => ({ date: d.date, seconds: d.seconds })),
+    games: gameList,
+  };
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  if (request.method !== 'POST') {
+    return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
+  }
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
+    return json({ error: 'unavailable' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'bad_request' }, 400);
+  }
+
+  const rawKey = body && typeof body.key === 'string' ? body.key : '';
+  const key = normalizeKey(rawKey);
+  if (!key || key.length > 200) return json({ error: 'invalid_key' }, 401);
+
+  let tzOffset = Number(body && body.tzOffset);
+  if (!Number.isFinite(tzOffset) || Math.abs(tzOffset) > 900) tzOffset = 0;
+
+  try {
+    const hash = await hashKey(key);
+    const profileRes = await rest(env, `profiles?select=id,name&key_hash=eq.${encodeURIComponent(hash)}&limit=1`);
+    if (!profileRes.ok) return json({ error: 'unavailable' }, 502);
+    const profiles = await profileRes.json();
+    if (!Array.isArray(profiles) || profiles.length === 0) return json({ error: 'invalid_key' }, 401);
+    const profile = profiles[0];
+
+    const pid = encodeURIComponent(String(profile.id));
+    const [games, sessions] = await Promise.all([
+      fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`),
+      fetchAll(env, `sessions?select=game_id,started_at,ended_at,seconds&profile_id=eq.${pid}&order=id.asc`),
+    ]);
+
+    return json(buildSummary(profile, games, sessions, tzOffset, Date.now()));
+  } catch {
+    return json({ error: 'unavailable' }, 502);
+  }
+}
+
+export async function onRequestPost(context) {
+  return onRequest(context);
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800">
+  <rect width="1280" height="800" fill="#e8e5d8"/>
+  <rect x="28" y="28" width="1224" height="744" fill="none" stroke="#a7a493" stroke-width="2" stroke-dasharray="10 10"/>
+  <g fill="#434a37" font-family="'IBM Plex Mono', ui-monospace, monospace" text-anchor="middle">
+    <text x="640" y="380" font-size="20" letter-spacing="4">SCREENSHOT PLACEHOLDER</text>
+    <text x="640" y="426" font-size="26">Library: the games found on the PC</text>
+  </g>
+  <text x="56" y="756" fill="#6a705c" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="18">1280 × 800</text>
+</svg>

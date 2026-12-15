@@ -1,0 +1,366 @@
+# Changelog
+
+## 2.6.11
+
+- **The window runs on egui and eframe 0.38.** The move changes how the app
+  builds its frame, not what it shows: the same sidebar, status bar, screens,
+  dialogs and keyboard shortcuts at every window size. The panel API and the
+  app entry point moved (`SidePanel`/`TopBottomPanel` to `Panel`, `App::update`
+  to `App::ui`), and the page width now reads the context content rectangle.
+- **The two quick-xml advisories are closed.** eframe 0.38 brings
+  accesskit_winit 0.34, atspi 0.29, zbus 5 and quick-xml 0.41, so
+  RUSTSEC-2026-0194 and RUSTSEC-2026-0195 no longer apply. The ignore list in
+  `.cargo/audit.toml` is empty, and Dependabot tracks eframe again.
+
+## 2.6.10
+
+- **Add a game** now has a **Browse…** button next to the folder path field. It
+  opens the native Windows folder dialog and puts the chosen folder in the
+  field. A cancelled dialog changes nothing, and a typed path still works the
+  same way.
+- A folder with no `.exe` is refused with a clear message. Before, such a folder
+  was added and could never track a game. A folder with an `.exe` but no store
+  record is still added from its name.
+
+## 2.6.9
+
+- **SQLite** now comes from rusqlite 0.41 and bundles SQLite 3.54.1. SQLite
+  before 3.54.0 could return uninitialized page-cache memory when a database
+  is opened with a `-wal` file whose page size does not match the database
+  (RUSTSEC-2026-0459, CVE-2026-119375). Game Hours writes `sessions.db` in WAL
+  mode, so a crafted pair of files in the data folder could copy stale process
+  memory into a session record. Only the dependency changed; the schema, the
+  data and the app behavior are the same.
+- **The security audit now fails the build.** `cargo audit` runs in CI without
+  `continue-on-error`, so a new vulnerability stops the `check` job. Two
+  quick-xml advisories stay on a dated ignore list in `.cargo/audit.toml`: that
+  crate is compiled only for the Linux accessibility bridge, and its fix needs
+  the planned eframe/accesskit update. The README Security section gives the
+  reason and the risk.
+- **serde** 1.0.230 replaces the yanked 1.0.229.
+
+## 2.6.8
+
+- The **Add a game** list uses the store app id as the merge key. A game that
+  Windows lists and the store also lists now shows one row, not two, and the
+  game's own exe wins over a console helper. A program in the same folder as a
+  store row reads the same app id the scan reads.
+- A Git command-line folder is a tool folder. A running `tail.exe` or another
+  Git tool is no longer offered as a game.
+
+## 2.6.7
+
+- The app is general and not tied to one PC. The system-folder rule and the
+  detector score no longer start with `C:`, so a Windows drive on another
+  letter works the same. Steam libraries on any drive keep their own letter.
+- The picker reads a store app id from a program folder the same way the
+  Library scan does, so one rule matches both sources.
+- New tests build a made-up second PC: a fake home folder, a fake registry
+  list, a Steam library on a different drive letter and a user name that is
+  not the developer's. The non-game rule still keeps VLC, antivirus and tools
+  out.
+
+## 2.6.6
+
+- **sysinfo** 0.40 is now used. `System::new()` returns a `Result` in this
+  version, so a process list that cannot be created is logged and the tracker
+  stops, instead of a panic. No game rule or layout change.
+- The minimum Rust version is now 1.95, because sysinfo 0.40 uses edition 2024
+  and declares that `rust-version`.
+
+## 2.6.5
+
+- **windows** 0.101 is now used. The Start Menu shortcut code reads
+  `PROPVARIANT` from its new `System::Com::StructuredStorage` location and
+  enables the `Win32_System_Variant` / `StructuredStorage` features that
+  `IPropertyStore::SetValue` needs. No app behavior change.
+
+## 2.6.4
+
+- The **Left out** card keeps every refused program, not only the newest 80.
+  Rows are grouped by reason (tool, folder, publisher, no store record, other)
+  with a count on every group. The first group opens by default; the other
+  groups open on click. A list over 200 rows says how many are shown and adds
+  **Show all**.
+
+## 2.6.3
+
+- **Add a game…** now has a **Choose folder…** button and a folder path field.
+  A chosen or typed folder goes through the scan's game rule. A missing
+  folder is refused; a folder with no game record is still added from its
+  name. Long paths stay on one truncated line.
+
+## 2.6.2
+
+- Hash text is now formatted from the digest bytes. The sha1 0.11 and
+  sha2 0.11 bumps compile and pass Clippy on Windows and on the portable
+  targets. No game rule or layout change.
+
+## 2.6.1
+
+- The add-game picker and Library scan no longer depend on one person's
+  paths, drive letters or installed programs. They read Windows uninstall
+  records and each store's own manifests and folders: Steam library folders
+  and app ids, Epic items, GOG, Ubisoft, EA and Xbox records.
+- A program is a game when a store owns it or its folder holds a store
+  manifest or app id. The name and publisher are the last fallback for a
+  copied game. The picker now carries the same store app ids as the scan.
+- The tool list is general: media and codec tools, databases, torrent clients,
+  VPNs, git clients and editors share one list. The second-PC fixture shows
+  store games come in and five tools stay out.
+
+## 2.6.0
+
+- Home fills the first screen at 900 tall. Poster rows flow without a fold
+  gap, and the weekly cards start at the grid bottom at 1920.
+- The Home header wraps at 1100 and 1280, and the 640 layout stacks the
+  totals, side cards, week cards and header controls. Refresh keeps its full
+  label.
+- Poster titles shrink to fit. Settings puts Titles in view at 640 and in a
+  short window, Sessions uses compact rows at 640, and Library and Settings
+  text wraps. No page scrolls sideways. The window can now be 640 wide.
+
+## 2.5.9
+
+- The name test is looser. "Server", "editor" and "console" are no longer
+  refused by themselves; they need a tool publisher or a tool folder. Short
+  titles such as Raft, GTFO and R.E.P.O. pass.
+- A Steam, Epic, GOG, Ubisoft, EA or Xbox folder, or a store app id, passes
+  before the name test. The 2.5.8 hard tool list and folders are unchanged;
+  the real picker still offers only CS2 and Euro Truck Simulator 2.
+
+## 2.5.8
+
+- The Add-game picker and the Library scan now need a positive game signal.
+  A program is offered only when it is in a known game library or store, or
+  when its name and publisher look like a game.
+- Tools are refused by name and by folder: FFmpeg, GitHub Desktop, MySQL,
+  PostgreSQL, qBittorrent, download clients, VPNs, editors, package managers,
+  SDKs and similar. The known names, publishers and folders are in one list
+  in `nongames.rs`.
+- CS2, Euro Truck Simulator 2 and the ten library games stay offered. The
+  refused programs keep a short reason in the Left out card.
+
+## 2.5.7
+
+- Checked with the real 11-game library at 1280x720 and 1100x720. Home keeps
+  the first poster row whole and moves the next row under the fold, so no
+  poster is cut at 720.
+- Settings starts the Detection row on the first screen at 720 and the
+  Advanced row at 900, with no blank strip. The Titles card previews five
+  titles with Show all, so the card ends whole.
+- The Left out card shows the count and five newest programs. Show all
+  expands the full list from the top, Show less collapses it, and the reasons
+  use a readable proportional font.
+
+## 2.5.6
+
+- The game rule now has hard stops and soft signals. The known non-game list
+  (VLC, antivirus, browsers, media players, driver tools) and Windows system
+  folders always refuse, even inside a game library.
+- The publisher and tool-folder checks are soft. A game in a known game library
+  with a game-style name is offered even when its publisher also makes tools.
+  The same program in a plain tools folder is still refused, and a game-style
+  name can clear a tool-folder name.
+- The picker, the Library scan and the Titles reasons keep the same behavior
+  for everything else.
+
+## 2.5.5
+
+- The Add-game picker now lists installed programs from the Windows uninstall
+  keys (64-bit, 32-bit and per-user) and the known game folders. These merge
+  with running programs, so a game does not have to run before it is added.
+  One program path is listed once.
+- The wider list uses the same four game checks. VLC, antivirus and driver
+  tools stay out, and the Titles card keeps the reason for each refusal.
+  The app skips its own program, entries without a program path, and Windows
+  runtime, redistributable, update, SDK and driver packages.
+- The registry and folder read runs on a worker thread when the picker opens.
+  The main window does not wait for it.
+
+## 2.5.4
+
+- Home and Settings now scroll as one page from the header down. The Titles
+  card no longer has small scroll lists inside it; the refused-program list is
+  its own card below the settings.
+- At 720 tall, no card is cut at the fold. Home keeps the live column to the
+  cards that fit and puts the weekly bars and 12-week map under the games.
+  Settings keeps the core cards on the first screen and moves the scan,
+  tracking and data cards below. A short window can be 600 tall.
+- Smaller gaps and tighter card padding do the work; text sizes are unchanged.
+  The page has no sideways scroll.
+
+## 2.5.3
+
+- The Add-game picker offers every running program that passes the four
+  non-game checks. A game installed under Program Files or AppData is offered
+  again; only a hard refusal hides a program. The four checks are unchanged,
+  so a media player, an antivirus and a driver tool stay out. The Titles card
+  still shows each refusal with its reason.
+
+## 2.5.2
+
+- The top banner fits at every window size. The four totals no longer add
+  hidden spacing that pushed the card past the right margin, and the home
+  controls move to their own row when the title and the controls do not fit
+  side by side. No control is clipped or covered.
+- The home grid uses the full page width: more poster columns on a wide
+  screen, a balanced last row when two even rows fit, and a side column that
+  ends on the same right edge as the totals card. The page keeps its right
+  margin, so no card is cut at the window edge.
+- Settings cards are paired in rows, so both cards in a row start on the same
+  line. The Titles card lists the programs the rule left out, with the reason
+  for each one.
+- The session table aligns GAME over the game names, PLAYED over the hours and
+  ACTIONS over the buttons. Library store badges share one column. The Data
+  card's Open folder button now opens the folder.
+- Only games can appear in any list. The non-game rule checks the name, the
+  app type (media player, antivirus, driver tool), the publisher and the
+  install folder before a program can enter the library, the session ledger,
+  the home screen or a picker. A known non-game cannot pass by moving to a
+  game folder. The Add-game picker lists game-like programs only, and the
+  Titles card shows every refused program with its reason.
+
+## 2.5.1
+
+- Keyboard reach for the hand-painted controls: left-bar items, switches,
+  EDIT / DELETE and the poster tiles now take focus with Tab and respond to
+  Enter or Space, like the buttons already did.
+
+## 2.5.0
+
+- New home screen. Game posters are the main thing: equal 3:4 tiles with the
+  name under each poster and the hours on the poster, so the size of each game
+  is easy to compare. A four-cell strip on top shows today, this week, the
+  selected period and the session count. The right column shows what is
+  running now, the most played games, the week and the last 12 weeks.
+- One layout for the whole app: one spacing scale (4, 8, 12, 16, 24 px), one
+  grid, the same row heights and text baselines, numbers right-aligned in
+  fixed-width figures, and the same height and corner radius for every button,
+  switch and input. The page keeps its right margin in scroll areas, so no
+  screen scrolls sideways at 1280x720 or at 1920x1080.
+- Sessions: a real table with aligned GAME / STORE / STARTED / PLAYED / ACTIONS
+  columns; the hours column is right-aligned.
+- Library: one row per game with its name, store, location and a switch, all on
+  the same lines.
+- Settings: two equal columns of cards; the Titles card shows whole rows.
+- Games found in plain folders and in the programs Windows lists as installed
+  are now tracked by default, because every game on the PC should be found.
+  The tight marker test stays, and each row still shows where it came from, so
+  a wrong find is easy to switch off.
+- A non-game title with a trailing version or bitness tag is now caught:
+  "VLC 3.0.20", "VLC 3.0.20 (64-bit)", "Google Chrome 131.0.6778.86",
+  "... x64" and "... x86" are stripped before the non-game list is checked,
+  for old sessions and for every new one.
+
+## 2.4.0
+
+- Cover art for every game, including cracked copies. A game that is not in
+  the Steam library is matched on its own title against the Steam store
+  catalogue, and the largest poster Steam offers (1200x1800) is cached in
+  `covers/` for offline use. The match is strict: a title must be the same
+  after edition and version words are removed, so a sequel or DLC never
+  borrows another game's art. A game that cannot be matched shows a plain
+  box with its initials. Lookups are remembered in `covers/titles.json`.
+- Stop tracking programs that are not games. One list now lives in
+  `nongames.rs` (browsers, players such as VLC, chat, launchers, antivirus,
+  drivers and helpers), used by the detector, the library scan and the
+  history cleanup. Utilities already in the ledger are soft-deleted once on
+  first launch, and `non-games-removed.txt` lists what was removed and what
+  was kept because the match was not exact.
+- New **Titles** card in Settings: switch any title off to hide it from the
+  charts and stop tracking it, and switch it back on at any time. Sessions
+  are never deleted by hiding.
+- The library scan now covers Epic, GOG, Xbox, Ubisoft and EA installs, the
+  programs Windows lists as installed, and plain game folders one or two
+  levels deep on every fixed disk. A game's name is read from its executable
+  metadata and its folder, so a copy with no store entry is still found.
+  Each result shows where it came from, the same game is only listed once,
+  and Epic/GOG/Xbox/Ubisoft/EA installs are followed automatically.
+- `--probe` reports the scan count per source, non-game sessions in the
+  history, titles kept as unsure, and how many covers are cached.
+
+## 2.3.3
+
+- Add an application icon (dark rounded square with the lime clock-ring
+  mark), embedded in the exe and shown in the taskbar, Alt-Tab, Explorer and
+  shortcuts. Regenerate with `python scripts/gen_icon.py`.
+
+## 2.3.2
+
+- Remove the decorative SIGNAL/INK/PAPER colour swatches from the
+  Appearance card.
+
+## 2.3.1
+
+- UI polish from a full visual audit: stats heatmap now sits beside the
+  store/goal columns instead of floating in empty space; chart and mini bars
+  use the dark accent in the light theme (lime-on-white was washed out);
+  empty heatmap cells are visible in the light theme; the Delete button is
+  red; the Remove-a-game dialog explains its empty state; the Data card wraps
+  its buttons instead of overflowing at small widths; scrollbars are visible
+  when content overflows again; friendlier update-check errors.
+
+## 2.3.0
+
+- Add a Library screen that scans this PC for potential games (Steam
+  libraries, configured folders, Windows registry installs, common game
+  folders, and games detected running now) with a search box, rescan, and a
+  per-game tracking switch. Toggling uses the existing mechanisms
+  (`steam_ignored`, `game_folders`, manual games, ignored paths/processes).
+  `--probe` now also lists scan results. Shortcut: `Ctrl+L`.
+
+## 2.2.0
+
+- Complete sync hardening: DPAPI token encryption, GitHub blob reads for
+  files over 1 MB, and a Settings conflict-resolution UI that pauses pushing
+  until you choose a version per session.
+- Code signing in the release workflow (set `WINDOWS_CERT_PFX` /
+  `WINDOWS_CERT_PASSWORD` secrets; the signature is verified after signing).
+- SQLite session storage (`sessions.db`) with automatic migration from the
+  legacy `sessions.json`, which is kept as a snapshot.
+- Steam cover art: background download from the Steam CDN, local cache in
+  `covers/`, thumbnails in the session lists.
+- Cross-platform groundwork: target-gated Windows crates, macOS LaunchAgent
+  and Linux XDG autostart, macOS/Linux notifications and foreground/idle
+  detection, a Unix single-instance lock, portable data dirs, and a CI
+  compile check on Ubuntu and macOS.
+- Freebuff is excluded from detection and any recorded Freebuff sessions are
+  tombstoned.
+- Fix hover flicker: no widget animations, a static live dot, pixel-snapped
+  grid lines, hidden scrollbars, and tray menu updates only on change.
+- Add tests for focus/idle gating, export/import, DPAPI file round-trip,
+  folder sync, autostart, SQLite migration, and conflict resolution.
+
+## 2.1.0
+
+- Fix tray clicks when the icon is in the Windows overflow area, and wake the
+  dashboard from the tray even while the hidden UI is idle.
+- Track elevated/protected games by process name.
+- Add focus-only and idle-aware tracking.
+- Add a Stats card with a 12-week heatmap, store breakdown, daily goal/streak,
+  week-over-week delta and copyable summary.
+- Add JSON/CSV export, `import.json` import, and daily session backups.
+- Add folder sync (`sync_mode: "folder"`, `sync_folder`).
+- Encrypt GitHub/cloud tokens with Windows DPAPI at rest.
+- Add update checks, checksum verification, and one-click install from GitHub
+  Releases.
+- Add keyboard shortcuts, an accessibility tree, tracker supervision, log
+  rotation, a panic hook, and cleaner shutdown.
+- Create a Start Menu shortcut with a GameHours AUMID so notifications are
+  attributed to Game Hours (PowerShell AUMID fallback).
+- Add per-user install/uninstall scripts, a custom-install path for AUMID, and
+  an optional code-signing step in the release workflow.
+- Fix Start with Windows state message, period arrows, log clobbering, stale
+  midnight caches, Steam cache invalidation, and >1 MB GitHub reads.
+- Remove dead code, dedupe detection exclusions, add tests, and turn on
+  `-D warnings` in CI.
+
+## 2.0.1
+
+- Fix tray clicks, elevate protected-game matching, and harden sync/data
+  integrity. Vendored `tray-icon` with an overflow-click fix.
+
+## 2.0.0
+
+- Initial Rust/egui release of Game Hours.

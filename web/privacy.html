@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy: Game Hours</title>
+  <meta name="description" content="How Game Hours handles your data: the desktop app keeps sessions on your PC, the web dashboard keeps your key in your browser, and the download counter counts clicks only.">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+          <circle class="m-disc" cx="32" cy="32" r="30"/>
+          <circle class="m-ring" cx="32" cy="32" r="22"/>
+          <path class="m-hand" d="M32 32V19M32 32h11"/>
+          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
+        </svg>
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/privacy.html" aria-current="page">Privacy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <article class="prose">
+      <h1>Privacy</h1>
+      <p class="prose__updated">Last updated 15 December 2026</p>
+
+      <p>Game Hours is a small play-time tracker for Windows, with a read-only web dashboard. This page says what each part stores.</p>
+
+      <h2>The Windows app</h2>
+      <p>The desktop app writes its sessions and settings to a local database on your PC. It does not need an account or a network connection to count your play time.</p>
+
+      <h2>The web dashboard</h2>
+      <p>When you sign in, your browser sends your key to this site. The site uses the key to find your profile and shows your hours, games and sessions on the page. The key is kept in this browser’s local storage. It is sent to this site only. Sign out removes it from this browser.</p>
+      <p>The site sets no cookies. It has no analytics, no ads and no third-party scripts.</p>
+
+      <h2>The download counter</h2>
+      <p>When you press the download button, the site adds one to a daily count. The database stores the date and the number of downloads for that day. It stores nothing about you: no address, no browser details, no identifier.</p>
+
+      <h2>Where the data lives</h2>
+      <p>The dashboard data is held in a Supabase database. The site is hosted on Cloudflare Pages. The source code is on <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>.</p>
+
+      <h2>Questions</h2>
+      <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/login.html">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

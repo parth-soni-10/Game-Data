@@ -1,0 +1,435 @@
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const SKIP_APPIDS: [&str; 6] = [
+    "228980", "1070560", "1391110", "1628350", "1493710", "2180100",
+];
+const SKIP_NAME_PREFIXES: [&str; 4] = [
+    "proton",
+    "steam linux runtime",
+    "steamworks common redistributables",
+    "steamvr",
+];
+const SKIP_INSTALL_DIRS: [&str; 6] = [
+    "steamworks shared",
+    "steam controller configs",
+    "steamvr",
+    "steam linux runtime",
+    "steam linux runtime - soldier",
+    "steam linux runtime - sniper",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SteamGame {
+    pub appid: String,
+    pub name: String,
+    pub install_dir: PathBuf,
+    pub store: String,
+}
+
+impl SteamGame {
+    pub fn key(&self) -> String {
+        format!("steam:{}", self.appid)
+    }
+    pub fn prefix(&self) -> String {
+        let text = self.install_dir.to_string_lossy().to_lowercase();
+        format!(
+            "{}{}",
+            text.trim_end_matches(['\\', '/']),
+            std::path::MAIN_SEPARATOR
+        )
+    }
+}
+
+pub fn steam_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY};
+        use winreg::RegKey;
+        // The user key first, then the machine key. These are Steam's own
+        // install records, not a drive or folder chosen by this PC.
+        let sources = [
+            (
+                HKEY_CURRENT_USER,
+                "Software\\Valve\\Steam",
+                "SteamPath",
+                KEY_READ,
+            ),
+            (
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\Valve\\Steam",
+                "InstallPath",
+                KEY_READ | KEY_WOW64_32KEY,
+            ),
+            (
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\Valve\\Steam",
+                "InstallPath",
+                KEY_READ,
+            ),
+        ];
+        for (root, key_path, value, flags) in sources {
+            if let Ok(key) = RegKey::predef(root).open_subkey_with_flags(key_path, flags) {
+                if let Ok(value) = key.get_value::<String, _>(value) {
+                    let path = PathBuf::from(value);
+                    if path.is_dir() {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    let guesses: [String; 2] = [
+        std::env::var("ProgramFiles(x86)")
+            .map(|base| format!("{base}\\Steam"))
+            .unwrap_or_default(),
+        std::env::var("ProgramFiles")
+            .map(|base| format!("{base}\\Steam"))
+            .unwrap_or_default(),
+    ];
+    #[cfg(target_os = "linux")]
+    let guesses: Vec<String> = std::env::var_os("HOME")
+        .map(|home| {
+            let home = PathBuf::from(home);
+            [
+                home.join(".steam/steam"),
+                home.join(".local/share/Steam"),
+                home.join(".steam/root"),
+            ]
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+        })
+        .unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let guesses: Vec<String> = std::env::var_os("HOME")
+        .map(|home| {
+            let home = PathBuf::from(home);
+            vec![home
+                .join("Library/Application Support/Steam")
+                .display()
+                .to_string()]
+        })
+        .unwrap_or_default();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let guesses: [&str; 0] = [];
+    for guess in guesses {
+        let path = PathBuf::from(guess);
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn unescape(value: &str) -> String {
+    value.replace("\\\"", "\"").replace("\\\\", "\\")
+}
+
+fn flat_pairs(text: &str) -> Vec<(String, String)> {
+    let re = regex::Regex::new(r#"(?m)^\s*"((?:[^"\\]|\\.)*)"\s+"((?:[^"\\]|\\.)*)""#)
+        .expect("valid regex");
+    re.captures_iter(text)
+        .map(|caps| (unescape(&caps[1]), unescape(&caps[2])))
+        .collect()
+}
+
+/// The library paths a `libraryfolders.vdf` body names, with the Steam root
+/// first. The text is read as written, so a path on another drive keeps its
+/// letter even when that drive is not mounted on this PC.
+fn parsed_library_folders(text: &str, root: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![root.to_path_buf()];
+    for (key, value) in flat_pairs(text) {
+        if key != "path" || value.is_empty() {
+            continue;
+        }
+        let candidate = PathBuf::from(value);
+        if !folders.contains(&candidate) {
+            folders.push(candidate);
+        }
+    }
+    folders
+}
+
+pub fn library_folders(root: &Path) -> Vec<PathBuf> {
+    let vdf = root.join("steamapps").join("libraryfolders.vdf");
+    let text = fs::read_to_string(vdf).unwrap_or_default();
+    parsed_library_folders(&text, root)
+        .into_iter()
+        .filter(|path| path == root || path.is_dir())
+        .collect()
+}
+
+fn read_manifest(path: &Path) -> Option<SteamGame> {
+    let text = fs::read_to_string(path).ok()?;
+    let fields: BTreeMap<String, String> = flat_pairs(&text).into_iter().collect();
+    let name = fields
+        .get("name")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let install_dir_name = fields
+        .get("installdir")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let appid = fields
+        .get("appid")
+        .map(|s| s.trim().to_string())
+        .or_else(|| {
+            path.file_stem().map(|s| {
+                s.to_string_lossy()
+                    .split('_')
+                    .next_back()
+                    .unwrap_or("")
+                    .to_string()
+            })
+        })
+        .unwrap_or_default();
+    if name.is_empty() || install_dir_name.is_empty() || appid.is_empty() {
+        return None;
+    }
+    if SKIP_APPIDS.contains(&appid.as_str())
+        || SKIP_NAME_PREFIXES
+            .iter()
+            .any(|prefix| name.to_lowercase().starts_with(prefix))
+    {
+        return None;
+    }
+    let install_dir = path.parent()?.join("common").join(install_dir_name);
+    if !install_dir.is_dir() {
+        return None;
+    }
+    Some(SteamGame {
+        appid,
+        name,
+        install_dir,
+        store: "Steam".into(),
+    })
+}
+
+fn contains_executable(folder: &Path, depth: usize) -> bool {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(_) => return false,
+    };
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let is_exe = {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            #[cfg(windows)]
+            let exe = name.ends_with(".exe");
+            #[cfg(unix)]
+            let exe = {
+                use std::os::unix::fs::PermissionsExt;
+                entry
+                    .metadata()
+                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
+            };
+            #[cfg(not(any(windows, unix)))]
+            let exe = name.ends_with(".exe");
+            exe
+        };
+        if is_exe && entry.file_type().map(|kind| kind.is_file()).unwrap_or(true) {
+            return true;
+        }
+        if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            dirs.push(entry.path());
+        }
+    }
+    if depth <= 1 {
+        return false;
+    }
+    dirs.into_iter()
+        .any(|dir| contains_executable(&dir, depth - 1))
+}
+
+fn folder_games_in(steamapps: &Path, covered: &HashSet<String>) -> Vec<SteamGame> {
+    let common = steamapps.join("common");
+    let mut entries = match fs::read_dir(&common) {
+        Ok(entries) => entries.flatten().collect::<Vec<_>>(),
+        Err(_) => return Vec::new(),
+    };
+    entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
+    let mut found = Vec::new();
+    for entry in entries {
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if covered.contains(&name.to_lowercase())
+            || SKIP_INSTALL_DIRS
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(&name))
+        {
+            continue;
+        }
+        if !contains_executable(&entry.path(), 5) {
+            continue;
+        }
+        found.push(SteamGame {
+            appid: format!("dir:{name}"),
+            name,
+            install_dir: entry.path(),
+            store: "Steam".into(),
+        });
+    }
+    found
+}
+
+pub fn folder_games(folders: &[String]) -> Vec<SteamGame> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in folders {
+        let text = raw.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(text);
+        if !path.is_dir() {
+            continue;
+        }
+        let path = path.canonicalize().unwrap_or(path);
+        let key = path.to_string_lossy().to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| path.to_string_lossy().to_string());
+        let store = crate::stores::from_path(&path.to_string_lossy());
+        found.push(SteamGame {
+            appid: format!("dir:{name}"),
+            name,
+            install_dir: path,
+            store,
+        });
+    }
+    found
+}
+
+pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
+    let root = match root.map(Path::to_path_buf).or_else(steam_root) {
+        Some(root) => root,
+        None => return Vec::new(),
+    };
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    for library in library_folders(&root) {
+        let steamapps = library.join("steamapps");
+        if !steamapps.is_dir() {
+            continue;
+        }
+        let mut covered = HashSet::new();
+        let mut manifests = fs::read_dir(&steamapps)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        path.file_name()
+                            .map(|name| {
+                                let name = name.to_string_lossy().to_lowercase();
+                                name.starts_with("appmanifest_") && name.ends_with(".acf")
+                            })
+                            .unwrap_or(false)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        manifests.sort();
+        for manifest in manifests {
+            if let Some(game) = read_manifest(&manifest) {
+                covered.insert(
+                    game.install_dir
+                        .file_name()
+                        .map(|s| s.to_string_lossy().to_lowercase())
+                        .unwrap_or_default(),
+                );
+                if seen.insert(game.appid.clone()) {
+                    found.push(game);
+                }
+            }
+        }
+        for game in folder_games_in(&steamapps, &covered) {
+            if seen.insert(game.appid.clone()) {
+                found.push(game);
+            }
+        }
+    }
+    found.sort_by_key(|game| game.name.to_lowercase());
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_pc_steam_library_reads_its_own_folder_list_and_app_id() {
+        let root = std::env::temp_dir().join(format!("gh-steam-pc2-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let library = root.join("SteamLibrary");
+        let common = library
+            .join("steamapps")
+            .join("common")
+            .join("Fixture Quest");
+        fs::create_dir_all(&common).expect("fixture folder");
+        fs::write(common.join("FixtureQuest.exe"), vec![0u8; 64]).expect("fixture exe");
+        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
+        let library_text = library.to_string_lossy().replace('\\', "/");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
+            ),
+        )
+        .expect("library file");
+        fs::write(
+            library.join("steamapps").join("appmanifest_900001.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900001\"\n  \"name\" \"Fixture Quest\"\n  \"installdir\" \"Fixture Quest\"\n}\n",
+        )
+        .expect("manifest");
+        let games = games(Some(&steam));
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Fixture Quest");
+        assert_eq!(games[0].appid, "900001");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_library_on_another_drive_keeps_its_letter() {
+        let text = "\"libraryfolders\"\n{\n  \"0\"\n  {\n    \"path\" \"D:\\\\Steam\"\n  }\n  \"1\"\n  {\n    \"path\" \"E:\\\\SteamLibrary\"\n  }\n}\n";
+        let folders = parsed_library_folders(text, Path::new(r"D:\Steam"));
+        assert!(
+            folders
+                .iter()
+                .any(|path| path == Path::new(r"E:\SteamLibrary")),
+            "{folders:?}"
+        );
+        assert!(
+            folders.iter().any(|path| path == Path::new(r"D:\Steam")),
+            "the Steam root is always first"
+        );
+    }
+
+    #[test]
+    fn reads_flat_manifest_pairs() {
+        let pairs = flat_pairs(
+            r#"
+            "appid" "730"
+            "name" "Counter-Strike 2"
+            "installdir" "Counter-Strike Global Offensive"
+        "#,
+        );
+        let map: BTreeMap<_, _> = pairs.into_iter().collect();
+        assert_eq!(
+            map.get("name").map(String::as_str),
+            Some("Counter-Strike 2")
+        );
+        assert_eq!(map.get("appid").map(String::as_str), Some("730"));
+    }
+}
