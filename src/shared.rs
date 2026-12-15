@@ -846,7 +846,9 @@ impl Shared {
         while Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
         }
-        let _ = self.sync.flush(Duration::from_secs(2));
+        if !self.sync.flush(Duration::from_secs(2)) {
+            log::warn!("sync did not finish during shutdown");
+        }
     }
 
     pub fn spawn_tracker(self: &Arc<Self>) -> JoinHandle<()> {
