@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in: Game Hours</title>
+  <meta name="description" content="Sign in to the Game Hours web dashboard with your key or short phrase to see this week’s play time, your total hours and a 7-day trend.">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/login.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+          <circle class="m-disc" cx="32" cy="32" r="30"/>
+          <circle class="m-ring" cx="32" cy="32" r="22"/>
+          <path class="m-hand" d="M32 32V19M32 32h11"/>
+          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
+        </svg>
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <div class="auth">
+      <div class="auth__intro">
+        <h1>Sign in to Game Hours.</h1>
+        <p>Use the key or short phrase for your dashboard. Your key stays in this browser and is removed when you sign out.</p>
+      </div>
+
+      <form class="auth__form" id="login-form" novalidate>
+        <label class="field__label" for="key">Key or short phrase</label>
+        <input class="field__input" id="key" name="key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" required aria-describedby="key-error">
+        <p class="field__error" id="key-error" role="alert" hidden></p>
+        <button class="btn btn--primary" id="submit" type="submit">
+          <span class="btn__text">Sign in</span>
+        </button>
+        <p class="auth__hint">Read only: the dashboard shows your hours and changes nothing. <a href="/privacy.html">How your data is handled</a></p>
+      </form>
+    </div>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

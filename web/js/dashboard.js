@@ -1,0 +1,308 @@
+// Dashboard: read only. Reads the key from localStorage, asks /api/summary for
+// the numbers and draws four states: loading, error, empty and data.
+// Game names and profile names are set with textContent, never as HTML.
+
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'gamehours.key';
+  const TIMEOUT_MS = 12000;
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const els = {
+    loading: document.getElementById('state-loading'),
+    error: document.getElementById('state-error'),
+    errorTitle: document.getElementById('error-title'),
+    errorText: document.getElementById('error-text'),
+    retry: document.getElementById('retry'),
+    empty: document.getElementById('state-empty'),
+    again: document.getElementById('again'),
+    data: document.getElementById('view-data'),
+    who: document.getElementById('profile-name'),
+    week: document.getElementById('stat-week'),
+    weekNote: document.getElementById('stat-week-note'),
+    total: document.getElementById('stat-total'),
+    bars: document.getElementById('bars'),
+    games: document.getElementById('games'),
+    signOut: document.getElementById('sign-out'),
+  };
+  const retryLabel = els.retry.querySelector('.btn__text');
+
+  function getKey() {
+    try {
+      return localStorage.getItem(STORAGE_KEY);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearKey() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (_) {
+      // Nothing to clear.
+    }
+  }
+
+  els.signOut.addEventListener('click', () => {
+    clearKey();
+    location.assign('login.html');
+  });
+
+  // ---------- formatting ----------
+
+  function splitMinutes(seconds) {
+    const totalMinutes = Math.round(Math.max(0, Number(seconds) || 0) / 60);
+    return { h: Math.floor(totalMinutes / 60), m: totalMinutes % 60 };
+  }
+
+  function formatDuration(seconds) {
+    const { h, m } = splitMinutes(seconds);
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+  }
+
+  function formatCompact(seconds) {
+    const { h, m } = splitMinutes(seconds);
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h${String(m).padStart(2, '0')}`;
+  }
+
+  function formatLong(seconds) {
+    const { h, m } = splitMinutes(seconds);
+    const parts = [];
+    if (h > 0) parts.push(`${h} ${h === 1 ? 'hour' : 'hours'}`);
+    if (m > 0 || h === 0) parts.push(`${m} ${m === 1 ? 'minute' : 'minutes'}`);
+    return parts.join(' ');
+  }
+
+  const fullDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const narrowDay = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
+
+  function parseDay(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    return new Date(parts[0] || 1970, (parts[1] || 1) - 1, parts[2] || 1);
+  }
+
+  // ---------- drawing ----------
+
+  function renderBars(days, today) {
+    els.bars.textContent = '';
+    const list = Array.isArray(days) ? days : [];
+    const peak = Math.max(0, ...list.map((d) => Number(d.seconds) || 0));
+    const max = Math.max(1, peak);
+
+    list.forEach((day, i) => {
+      const seconds = Number(day.seconds) || 0;
+      const date = parseDay(day.date);
+      const li = document.createElement('li');
+      li.className = 'bar';
+      if (seconds === 0) li.classList.add('bar--zero');
+      if (day.date === today) li.classList.add('bar--today');
+      else if (peak > 0 && seconds === peak) li.classList.add('bar--peak');
+
+      const spoken = document.createElement('span');
+      spoken.className = 'sr-only';
+      spoken.textContent = `${longDay.format(date)}: ${formatLong(seconds)}`;
+      li.appendChild(spoken);
+
+      const value = document.createElement('span');
+      value.className = 'bar__value';
+      value.setAttribute('aria-hidden', 'true');
+      value.textContent = seconds > 0 ? formatCompact(seconds) : '';
+      li.appendChild(value);
+
+      const track = document.createElement('span');
+      track.className = 'bar__track';
+      track.setAttribute('aria-hidden', 'true');
+      const fill = document.createElement('span');
+      fill.className = 'bar__fill';
+      fill.style.height = seconds > 0 ? `${Math.max(4, (seconds / max) * 100)}%` : '2px';
+      fill.style.setProperty('--i', String(i));
+      track.appendChild(fill);
+      li.appendChild(track);
+
+      const label = document.createElement('span');
+      label.className = 'bar__day';
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = narrowDay.format(date);
+      li.appendChild(label);
+
+      els.bars.appendChild(li);
+    });
+  }
+
+  function sparkline(values) {
+    const nums = Array.isArray(values) ? values : [];
+    const points = nums.map((v, i) => {
+      const max = Math.max(1, ...nums.map((n) => Number(n) || 0));
+      const x = i * (84 / Math.max(1, nums.length - 1));
+      const y = 25 - ((Number(v) || 0) / max) * 21;
+      return [x, y];
+    });
+
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'game__spark');
+    svg.setAttribute('viewBox', '0 0 84 28');
+    svg.setAttribute('width', '84');
+    svg.setAttribute('height', '28');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+
+    const line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('points', points.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '));
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-width', '1.75');
+    line.setAttribute('stroke-linecap', 'round');
+    line.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(line);
+
+    if (points.length) {
+      const last = points[points.length - 1];
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('cx', last[0].toFixed(1));
+      dot.setAttribute('cy', last[1].toFixed(1));
+      dot.setAttribute('r', '2.4');
+      dot.setAttribute('fill', 'currentColor');
+      svg.appendChild(dot);
+    }
+    return svg;
+  }
+
+  function renderGames(games) {
+    els.games.textContent = '';
+    for (const game of games) {
+      const name = String(game.name || 'Unnamed game');
+      const source = String(game.source || '');
+      const seconds = Number(game.seconds) || 0;
+      const week = (Array.isArray(game.days) ? game.days : []).reduce((a, b) => a + (Number(b) || 0), 0);
+
+      const li = document.createElement('li');
+      li.className = 'game';
+
+      const main = document.createElement('div');
+      main.className = 'game__main';
+      main.setAttribute('aria-hidden', 'true');
+      const nameEl = document.createElement('span');
+      nameEl.className = 'game__name';
+      nameEl.textContent = name;
+      nameEl.title = name;
+      main.appendChild(nameEl);
+      if (source) {
+        const sourceEl = document.createElement('span');
+        sourceEl.className = 'game__source';
+        sourceEl.textContent = source;
+        main.appendChild(sourceEl);
+      }
+      li.appendChild(main);
+
+      li.appendChild(sparkline(game.days));
+
+      const hours = document.createElement('span');
+      hours.className = 'game__hours';
+      hours.setAttribute('aria-hidden', 'true');
+      hours.textContent = formatDuration(seconds);
+      li.appendChild(hours);
+
+      const spoken = document.createElement('span');
+      spoken.className = 'sr-only';
+      spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatLong(seconds)} in total, ${formatLong(week)} in the last 7 days.`;
+      li.appendChild(spoken);
+
+      els.games.appendChild(li);
+    }
+  }
+
+  function render(data) {
+    const name = String((data.profile && data.profile.name) || '');
+    els.who.textContent = name ? `Signed in as ${name}` : 'Signed in';
+    els.week.textContent = formatDuration(data.weekSeconds);
+    els.total.textContent = formatDuration(data.totalSeconds);
+    els.weekNote.textContent = `From Monday, ${fullDate.format(parseDay(data.weekStart))}`;
+    renderBars(data.days, data.today);
+    renderGames(Array.isArray(data.games) ? data.games : []);
+  }
+
+  // ---------- states ----------
+
+  let retryMode = 'retry';
+  let busy = false;
+
+  function showState(state) {
+    els.loading.hidden = state !== 'loading';
+    els.error.hidden = state !== 'error';
+    els.empty.hidden = state !== 'empty';
+    els.data.hidden = state !== 'data';
+  }
+
+  function showError(title, text, mode) {
+    retryMode = mode || 'retry';
+    els.errorTitle.textContent = title;
+    els.errorText.textContent = text;
+    retryLabel.textContent = retryMode === 'login' ? 'Sign in again' : 'Try again';
+    showState('error');
+  }
+
+  async function load() {
+    if (busy) return;
+    const key = getKey();
+    if (!key) {
+      location.replace('login.html');
+      return;
+    }
+
+    busy = true;
+    els.retry.disabled = true;
+    els.again.disabled = true;
+    showState('loading');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch('/api/summary', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ key, tzOffset: new Date().getTimezoneOffset() }),
+        signal: controller.signal,
+      });
+
+      if (res.status === 401) {
+        clearKey();
+        showError('That key did not work.', 'The key in this browser is no longer valid. Sign in again.', 'login');
+        return;
+      }
+      if (!res.ok) throw new Error(`status ${res.status}`);
+
+      const data = await res.json();
+      const total = Number(data && data.totalSeconds) || 0;
+      if (!(total > 0)) {
+        showState('empty');
+        return;
+      }
+      render(data);
+      showState('data');
+    } catch (_) {
+      showError('Could not load your hours.', 'Check your connection, then try again.', 'retry');
+    } finally {
+      clearTimeout(timer);
+      busy = false;
+      els.retry.disabled = false;
+      els.again.disabled = false;
+    }
+  }
+
+  els.retry.addEventListener('click', () => {
+    if (retryMode === 'login') {
+      location.assign('login.html');
+      return;
+    }
+    load();
+  });
+  els.again.addEventListener('click', load);
+
+  load();
+})();

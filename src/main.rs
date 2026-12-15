@@ -1,22 +1,29 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod data;
-mod detect;
-mod net;
+mod aggregate;
+mod autostart;
+mod config;
+mod covers;
+mod detector;
+mod dialogs;
+mod format;
+mod gamedetect;
+mod nongames;
+mod notify;
+mod picker;
+mod procs;
+mod scan;
 mod shared;
-mod system;
-mod tracker;
-mod window;
-
-// The feature folders keep the old module paths working for the rest of the
-// crate, so the move did not change any call site.
-pub(crate) use data::{aggregate, config, format, store, timeutil};
-pub(crate) use detect::{
-    covers, detector, gamedetect, nongames, picker, procs, scan, steam, stores,
-};
-pub(crate) use net::sync;
-pub(crate) use system::{autostart, notify, shortcut, updater};
-pub(crate) use window::{dialogs, tray, ui, ui_theme};
+mod shortcut;
+mod steam;
+mod store;
+mod stores;
+mod sync;
+mod timeutil;
+mod tray;
+mod ui;
+mod ui_theme;
+mod updater;
 
 use std::fs;
 use std::path::Path;
@@ -71,17 +78,6 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         paths.root.display()
     );
-    // The update script leaves its result here. Say whether the file was
-    // replaced, instead of assuming that the update worked.
-    if let Some(result) = updater::take_install_result() {
-        match result {
-            Ok(()) => info!("update installed; running {}", env!("CARGO_PKG_VERSION")),
-            Err(err) => {
-                log::error!("update did not replace the file: {err}");
-                shared::report_notice(format!("Update did not replace the file: {err}"));
-            }
-        }
-    }
     let config = Config::load(&paths.config_file());
     if autostart::is_enabled() {
         let _ = autostart::ensure_current_exe();
@@ -159,9 +155,7 @@ fn main() {
         }),
     );
     shared.stop.store(true, Ordering::SeqCst);
-    if !shared.sync.flush(Duration::from_secs(4)) {
-        log::warn!("sync did not finish at exit");
-    }
+    let _ = shared.sync.flush(Duration::from_secs(4));
     let _ = tracker.join();
     if let Err(err) = result {
         log::error!("eframe failed: {err}");

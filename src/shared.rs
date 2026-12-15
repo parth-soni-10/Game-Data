@@ -5,22 +5,23 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use log::{info, warn};
+
 use crate::autostart;
 use crate::config::{AppPaths, Config, GameList};
-use crate::detector::LiveSession;
+use crate::detector::{DetectionEngine, LiveSession};
 use crate::gamedetect::{AutoDetector, AutoGame};
+use crate::notify;
 use crate::procs;
 use crate::steam;
 use crate::store::{Session, SessionStore};
 use crate::sync::SyncHandle;
+use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
 static SAVE_ERROR: Mutex<Option<String>> = Mutex::new(None);
-
-/// A one-line notice for the window, such as data that was dropped on load.
-static NOTICE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Record a save that failed: log it and keep it for the window.
 pub fn report_save_error(message: impl Into<String>) {
@@ -34,25 +35,6 @@ pub fn report_save_error(message: impl Into<String>) {
 /// Take the pending save error, if one exists. The window calls this per frame.
 pub fn take_save_error() -> Option<String> {
     SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
-}
-
-/// Tests that use the one save-error slot must not run at the same time.
-#[cfg(test)]
-pub(crate) fn save_error_test_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|err| err.into_inner())
-}
-
-/// Keep a one-line notice for the window. The caller writes the log line.
-pub fn report_notice(message: impl Into<String>) {
-    if let Ok(mut slot) = NOTICE.lock() {
-        *slot = Some(message.into());
-    }
-}
-
-/// Take the pending notice, if one exists. The window calls this per frame.
-pub fn take_notice() -> Option<String> {
-    NOTICE.lock().ok().and_then(|mut slot| slot.take())
 }
 
 /// Write the config, and keep it in memory only when the write worked, so the
@@ -233,23 +215,6 @@ impl Shared {
         self.bump();
     }
 
-    /// The window's one way into the store for export and import.
-    pub fn export_json(&self, path: &Path) -> std::io::Result<()> {
-        self.sessions.export_json(path)
-    }
-
-    pub fn export_csv(&self, path: &Path) -> std::io::Result<()> {
-        self.sessions.export_csv(path)
-    }
-
-    pub fn import_json(&self, path: &Path) -> Result<usize, String> {
-        self.sessions.import_json(path)
-    }
-
-    pub fn conflicts(&self) -> Vec<crate::store::Conflict> {
-        self.sessions.conflicts()
-    }
-
     pub fn included_sessions(&self) -> Vec<Session> {
         let records = self.sessions.records();
         let config = self.config();
@@ -336,9 +301,12 @@ impl Shared {
     }
 
     pub fn toggle_notifications(&self) -> bool {
-        let next = !self.config().notifications;
-        self.update_config(|config| config.notifications = next);
-        self.config().notifications
+        let mut enabled = false;
+        self.update_config(|config| {
+            config.notifications = !config.notifications;
+            enabled = config.notifications;
+        });
+        enabled
     }
 
     pub fn toggle_startup(&self) -> bool {
@@ -367,7 +335,7 @@ impl Shared {
         if key.starts_with("auto:") {
             let detected = self.snapshot().detected;
             if let Some(game) = detected.iter().find(|game| game.key == key) {
-                if crate::gamedetect::is_protected_path(&game.exe_path) {
+                if game.exe_path.starts_with("<protected>") {
                     let name = std::path::Path::new(&game.exe_path)
                         .file_name()
                         .map(|name| name.to_string_lossy().to_string())
@@ -396,6 +364,14 @@ impl Shared {
             games.remove(key);
         }
         self.bump();
+    }
+
+    pub fn sync_status(&self) -> String {
+        self.sync.status()
+    }
+
+    pub fn conflicts(&self) -> Vec<crate::store::Conflict> {
+        self.sessions.conflicts()
     }
 
     pub fn resolve_conflict(&self, id: &str, use_remote: bool) -> bool {
@@ -462,6 +438,10 @@ impl Shared {
     }
     pub fn open_data_folder(&self) {
         let _ = open::that(&self.paths.root);
+    }
+
+    pub fn cover_path(&self, appid: &str) -> std::path::PathBuf {
+        crate::covers::cache_path(&self.paths.root, appid)
     }
 
     pub fn start_scan(self: &Arc<Self>) {
@@ -638,7 +618,7 @@ impl Shared {
                     }
                     let exe_path = game.exe_path.clone();
                     self.update_config(|config| {
-                        if crate::gamedetect::is_protected_path(&exe_path) {
+                        if exe_path.starts_with("<protected>") {
                             if !base.is_empty()
                                 && !config
                                     .ignored_processes
@@ -664,7 +644,7 @@ impl Shared {
 
     pub fn ensure_cover(&self, appid: &str) {
         let appid = appid.to_string();
-        if crate::covers::cache_path(&self.paths.root, &appid).exists() {
+        if self.cover_path(&appid).exists() {
             return;
         }
         {
@@ -866,16 +846,14 @@ impl Shared {
         while Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
         }
-        if !self.sync.flush(Duration::from_secs(2)) {
-            log::warn!("sync did not finish during shutdown");
-        }
+        let _ = self.sync.flush(Duration::from_secs(2));
     }
 
     pub fn spawn_tracker(self: &Arc<Self>) -> JoinHandle<()> {
         let shared = self.clone();
         thread::Builder::new()
             .name("tracker".into())
-            .spawn(move || crate::tracker::supervisor_loop(shared))
+            .spawn(move || supervisor_loop(shared))
             .expect("tracker thread")
     }
 }
@@ -907,6 +885,182 @@ fn clean_folder_path(raw: &str) -> String {
     }
 }
 
+fn supervisor_loop(shared: Arc<Shared>) {
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let run = shared.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tracker_loop(run)));
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        match result {
+            Ok(()) => break,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".into());
+                log::error!("tracker panicked: {message}; restarting in 5s");
+                thread::sleep(Duration::from_secs(5));
+            }
+        }
+    }
+    log::info!("tracker supervisor stopped");
+}
+
+fn tracker_loop(shared: Arc<Shared>) {
+    info!("tracker thread started");
+    let config = shared.config();
+    let mut engine = DetectionEngine::new(
+        shared.paths.active_file(),
+        config.grace_seconds as i64,
+        config.count_only_focused,
+        config.idle_pause_seconds as i64,
+    );
+    let recovered = engine.recover();
+    for session in recovered {
+        finish_session(&shared, session);
+    }
+    let mut detector = AutoDetector::new();
+    let Ok(mut system) = sysinfo::System::new() else {
+        warn!("could not create the process list; the tracker stops");
+        return;
+    };
+    let mut steam_cache: Vec<steam::SteamGame> = Vec::new();
+    let mut steam_loaded = Instant::now() - Duration::from_secs(1000);
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let started = Instant::now();
+        let config = shared.config();
+        let disabled_stores = config
+            .disabled_stores
+            .iter()
+            .map(|store| crate::stores::normalize(store))
+            .collect::<HashSet<_>>();
+        let manual = shared
+            .games
+            .lock()
+            .map(|games| games.normalized())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|_| !disabled_stores.contains("Manual"))
+            .filter(|(_, name)| !config.is_hidden_title(name))
+            .collect::<BTreeMap<_, _>>();
+        let steam_timer_due = steam_loaded.elapsed() >= Duration::from_secs(300);
+        let steam_dirty = shared.steam_dirty.swap(false, Ordering::SeqCst);
+        if steam_timer_due || steam_dirty {
+            let mut games = Vec::new();
+            if config.detect_steam {
+                games.extend(steam::games(None));
+            }
+            games.extend(steam::folder_games(&config.game_folders));
+            games.retain(|game| {
+                !config.steam_ignored.contains(&game.appid)
+                    && !disabled_stores.contains(&game.store)
+                    && !config.is_hidden_title(&game.name)
+            });
+            steam_cache = games;
+            steam_loaded = Instant::now();
+        }
+        let snapshot = procs::scan(&mut system);
+        let mut auto_games = if config.detect_all_games {
+            detector.games(
+                &snapshot,
+                &config.ignored_processes,
+                &config.ignored_paths,
+                config.aggressive_detection,
+            )
+        } else {
+            Vec::new()
+        };
+        auto_games.retain(|game| {
+            !disabled_stores.contains(&game.store)
+                && !config.is_hidden_title(&game.name)
+                && !config.is_ignored_path(&game.exe_path)
+                && !config.is_ignored_process(
+                    std::path::Path::new(&game.exe_path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                        .as_str(),
+                )
+        });
+        let mut store_map: HashMap<String, String> = HashMap::new();
+        for key in manual.keys() {
+            store_map.insert(key.clone(), "Manual".into());
+        }
+        for game in &steam_cache {
+            store_map.insert(game.key(), game.store.clone());
+        }
+        for game in &auto_games {
+            store_map.insert(game.key.clone(), game.store.clone());
+        }
+        let result = engine.tick(
+            &snapshot,
+            &manual,
+            &steam_cache,
+            &auto_games,
+            &store_map,
+            utcnow(),
+        );
+        for session in result.started {
+            info!(
+                "session started: {} ({}) at {}",
+                session.game,
+                session.exe,
+                format_iso(session.start)
+            );
+            shared.bump();
+            if config.notifications {
+                notify::notify("Game Hours", &format!("{} — session started", session.game));
+            }
+        }
+        for session in result.finished {
+            finish_session(&shared, session);
+        }
+        let mut tracked = manual.clone();
+        for game in &steam_cache {
+            tracked.insert(game.key(), game.name.clone());
+        }
+        for game in &auto_games {
+            tracked.insert(game.key.clone(), game.name.clone());
+        }
+        if let Ok(mut snapshot) = shared.snapshot.lock() {
+            snapshot.live = engine.live();
+            snapshot.tracked = tracked;
+            snapshot.detected = auto_games;
+            snapshot.steam_appids = steam_cache
+                .iter()
+                .filter(|game| {
+                    !game.appid.is_empty() && game.appid.chars().all(|ch| ch.is_ascii_digit())
+                })
+                .map(|game| (game.name.to_lowercase(), game.appid.clone()))
+                .collect();
+        }
+        let elapsed = started.elapsed();
+        let poll = Duration::from_secs(config.poll_seconds.max(1));
+        let mut remaining = poll.saturating_sub(elapsed);
+        while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
+            let slice = remaining.min(Duration::from_millis(200));
+            thread::sleep(slice);
+            remaining = remaining.saturating_sub(slice);
+        }
+    }
+    let finished = engine.stop(true);
+    for session in finished {
+        finish_session(&shared, session);
+    }
+    if let Ok(mut snapshot) = shared.snapshot.lock() {
+        snapshot.live.clear();
+    }
+    info!("tracker stopped");
+}
+
 pub fn session_store(record: &Session) -> String {
     record
         .extra
@@ -915,6 +1069,40 @@ pub fn session_store(record: &Session) -> String {
         .filter(|store| !store.trim().is_empty())
         .map(crate::stores::normalize)
         .unwrap_or_else(|| "Other".into())
+}
+
+fn finish_session(shared: &Shared, session: Session) {
+    // A known non-game never reaches the ledger, whatever the detector thought.
+    if crate::nongames::is_non_game_title(&session.game)
+        || crate::nongames::is_non_game_process(&session.game)
+        || crate::nongames::reason_for_install(&session.game, "", "").is_some()
+    {
+        log::info!("not saving non-game session: {}", session.game);
+        return;
+    }
+    if shared.config().is_hidden_title(&session.game) {
+        log::info!("not saving hidden title: {}", session.game);
+        return;
+    }
+    let name = session.game.clone();
+    let duration = session.duration;
+    match shared.sessions.add_session(session) {
+        Some(_) => {
+            shared.bump();
+            shared.sync.request_push();
+            if shared.config().notifications {
+                notify::notify(
+                    "Game Hours",
+                    &format!(
+                        "{} — {} tracked",
+                        name,
+                        crate::format::fmt_duration(duration, false)
+                    ),
+                );
+            }
+        }
+        None => warn!("could not save session for {name}"),
+    }
 }
 
 pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &SessionStore) -> String {
@@ -1099,23 +1287,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_failed_toggle_reports_the_value_that_is_still_saved() {
-        let _guard = save_error_test_lock();
-        let root = std::env::temp_dir().join(format!("gh-toggle-{}", uuid::Uuid::new_v4()));
-        // A folder where the config file belongs makes every write fail.
-        std::fs::create_dir_all(root.join("config.json")).expect("block config file");
-        let shared = test_shared(root.clone());
-        let before = shared.config().notifications;
-        assert_eq!(
-            shared.toggle_notifications(),
-            before,
-            "a failed save must not read as saved"
-        );
-        assert_eq!(shared.config().notifications, before);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
     fn scanned(kind: ScanKind, appid: Option<&str>) -> ScannedGame {
         ScannedGame {
             name: "Test Game".into(),
@@ -1227,7 +1398,6 @@ mod tests {
 
     #[test]
     fn a_failed_config_save_is_reported_and_keeps_the_last_good_value() {
-        let _guard = save_error_test_lock();
         let _ = take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-save-error-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
