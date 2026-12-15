@@ -18,6 +18,7 @@ use crate::store::{Session, SessionStore};
 use crate::sync::SyncHandle;
 use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
+use crate::upload::UploadHandle;
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
@@ -114,6 +115,7 @@ pub struct Shared {
     pub sessions: Arc<SessionStore>,
     pub snapshot: Arc<Mutex<Snapshot>>,
     pub sync: SyncHandle,
+    pub upload: UploadHandle,
     pub revision: AtomicU64,
     pub stop: AtomicBool,
     pub steam_dirty: AtomicBool,
@@ -137,6 +139,7 @@ impl Shared {
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
         let sync = SyncHandle::start(sessions.clone(), config.clone());
+        let upload = UploadHandle::start(&paths.root, sessions.clone());
         let cover_titles = Arc::new(Mutex::new(crate::covers::load_index(&paths.root)));
         Arc::new(Self {
             paths,
@@ -145,6 +148,7 @@ impl Shared {
             sessions,
             snapshot: Arc::new(Mutex::new(Snapshot::default())),
             sync,
+            upload,
             revision: AtomicU64::new(1),
             stop: AtomicBool::new(false),
             steam_dirty: AtomicBool::new(false),
@@ -244,6 +248,7 @@ impl Shared {
             }
             if crate::nongames::is_non_game_title(&record.game) {
                 if self.sessions.delete_session(&record.id) {
+                    self.upload.request_session(&record.id);
                     report.removed += 1;
                     if !report
                         .removed_titles
@@ -287,6 +292,7 @@ impl Shared {
         if result {
             self.bump();
             self.sync.request_push();
+            self.upload.request_session(id);
         }
         result
     }
@@ -296,6 +302,7 @@ impl Shared {
         if result {
             self.bump();
             self.sync.request_push();
+            self.upload.request_session(id);
         }
         result
     }
@@ -379,15 +386,24 @@ impl Shared {
         if result {
             self.bump();
             self.sync.request_push();
+            self.upload.request_session(id);
         }
         result
     }
 
     pub fn resolve_all_conflicts(&self, use_remote: bool) -> usize {
+        let ids = self
+            .conflicts()
+            .into_iter()
+            .map(|conflict| conflict.id)
+            .collect::<Vec<_>>();
         let resolved = self.sessions.resolve_all_conflicts(use_remote);
         if resolved > 0 {
             self.bump();
             self.sync.request_push();
+            for id in ids {
+                self.upload.request_session(&id);
+            }
         }
         resolved
     }
@@ -847,6 +863,7 @@ impl Shared {
             thread::sleep(Duration::from_millis(50));
         }
         let _ = self.sync.flush(Duration::from_secs(2));
+        let _ = self.upload.flush(Duration::from_secs(2));
     }
 
     pub fn spawn_tracker(self: &Arc<Self>) -> JoinHandle<()> {
@@ -1087,9 +1104,10 @@ fn finish_session(shared: &Shared, session: Session) {
     let name = session.game.clone();
     let duration = session.duration;
     match shared.sessions.add_session(session) {
-        Some(_) => {
+        Some(saved) => {
             shared.bump();
             shared.sync.request_push();
+            shared.upload.request_session(&saved.id);
             if shared.config().notifications {
                 notify::notify(
                     "Game Hours",
@@ -1448,6 +1466,26 @@ mod tests {
             .steam_ignored
             .iter()
             .any(|item| item == "dir:Test Game"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn first_run_makes_one_key_shows_it_once_and_keeps_it_local() {
+        let root = std::env::temp_dir().join(format!("gh-key-{}", uuid::Uuid::new_v4()));
+        let shared = test_shared(root.clone());
+        assert!(shared.upload.has_new_key());
+        let key = shared.upload.take_new_key().expect("key on first run");
+        assert!(!shared.upload.has_new_key());
+        assert!(shared.upload.take_new_key().is_none());
+        assert!(!shared.paths.root.join("config.json").exists());
+        let first = std::fs::read_to_string(root.join("identity.json")).expect("identity file");
+        assert!(first.contains(&key));
+
+        let again = test_shared(root.clone());
+        assert!(!again.upload.has_new_key());
+        assert!(again.upload.take_new_key().is_none());
+        let second = std::fs::read_to_string(root.join("identity.json")).expect("identity file");
+        assert_eq!(first, second, "the key must not change on later runs");
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -1,0 +1,695 @@
+//! Laptop upload for the Game Hours web dashboard.
+//!
+//! The first time the app runs on a machine it makes one random key and keeps
+//! it in `identity.json` next to its data. Only the SHA-256 hash of that key
+//! leaves the machine. The hash is made the same way as the web page does it
+//! in `web/functions/api/summary.js`: trim, lower case, collapse whitespace to
+//! one space, then SHA-256 as lower-case hex. Generated keys are plain ASCII,
+//! so the web page's NFKC step changes nothing.
+//!
+//! Games and sessions go to `/api/upload` on the Game Hours site at app start
+//! and when a session ends. Each session keeps its local id, so sending it
+//! twice updates the same row. Sessions that could not be sent stay in
+//! `upload_queue.json` on disk and are sent again at the next start.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use log::{info, warn};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::config::write_json;
+use crate::shared::session_store;
+use crate::store::{write_atomic, Session, SessionStore};
+
+const USER_AGENT: &str = "GameHours/2.0 (+rust)";
+const DEFAULT_ENDPOINT: &str = "https://gamehours.pages.dev/api/upload";
+const IDENTITY_FILE: &str = "identity.json";
+const QUEUE_FILE: &str = "upload_queue.json";
+/// No 0, 1, i, l or o, so a key is easy to read from one screen and type on
+/// a phone.
+const KEY_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
+const KEY_GROUPS: usize = 4;
+const KEY_GROUP_LEN: usize = 4;
+
+/// The machine-local account: one random key and one device id per install.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Identity {
+    pub key: String,
+    pub device_id: String,
+    pub device_name: String,
+}
+
+impl Identity {
+    fn generate() -> Self {
+        let mut pool: Vec<u8> = Vec::new();
+        while pool.len() < KEY_GROUPS * KEY_GROUP_LEN {
+            pool.extend_from_slice(&Uuid::new_v4().into_bytes());
+        }
+        let mut key = String::new();
+        for (group, chunk) in pool.chunks(KEY_GROUP_LEN).take(KEY_GROUPS).enumerate() {
+            if group > 0 {
+                key.push('-');
+            }
+            for &byte in chunk {
+                key.push(KEY_ALPHABET[byte as usize % KEY_ALPHABET.len()] as char);
+            }
+        }
+        Self {
+            key,
+            device_id: Uuid::new_v4().to_string(),
+            device_name: device_name(),
+        }
+    }
+
+    /// Load the key made on first run, or make it now. The bool is true only
+    /// when this call made the key, which is when the window shows it once.
+    pub fn load_or_create(path: &Path) -> (Self, bool) {
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(identity) = serde_json::from_str::<Identity>(&text) {
+                if valid_identity(&identity) {
+                    return (identity, false);
+                }
+            }
+        }
+        let identity = Identity::generate();
+        if let Err(err) = write_json(path, &identity) {
+            warn!("could not save {}: {err}", path.display());
+        } else {
+            restrict_permissions(path);
+        }
+        (identity, true)
+    }
+}
+
+fn valid_identity(identity: &Identity) -> bool {
+    let key = normalize_key(&identity.key);
+    !key.is_empty() && key.len() <= 200 && Uuid::parse_str(&identity.device_id).is_ok()
+}
+
+fn device_name() -> String {
+    let raw = sysinfo::System::host_name().unwrap_or_default();
+    let clean = raw
+        .trim()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(80)
+        .collect::<String>();
+    if clean.is_empty() {
+        "This PC".into()
+    } else {
+        clean
+    }
+}
+
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_permissions(_path: &Path) {}
+
+/// The same normalisation as the web page: trim, lower case, and one space
+/// between words.
+pub fn normalize_key(raw: &str) -> String {
+    raw.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// SHA-256 of the normalised key, lower-case hex.
+pub fn hash_key(raw: &str) -> String {
+    let key = normalize_key(raw);
+    let mut hasher = Sha256::new();
+    hasher.update(key.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn endpoint() -> String {
+    std::env::var("GAMEHOURS_UPLOAD_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string())
+}
+
+/// Session ids that still have to reach the server. The list is written to
+/// disk before any network call, so a closed app or a dead network never
+/// loses a session.
+struct Queue {
+    path: PathBuf,
+    ids: Vec<String>,
+}
+
+impl Queue {
+    fn load(path: PathBuf) -> Self {
+        let ids = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+            .unwrap_or_default();
+        Self { path, ids }
+    }
+
+    fn save(&self) {
+        let text = serde_json::to_string_pretty(&self.ids).unwrap_or_else(|_| "[]".into()) + "\n";
+        if let Err(err) = write_atomic(&self.path, &text) {
+            warn!("could not save {}: {err}", self.path.display());
+        }
+    }
+
+    fn add(&mut self, id: &str) -> bool {
+        if id.trim().is_empty() || self.ids.iter().any(|item| item == id) {
+            return false;
+        }
+        self.ids.push(id.to_string());
+        true
+    }
+
+    fn remove(&mut self, done: &HashSet<String>) -> bool {
+        let before = self.ids.len();
+        self.ids.retain(|id| !done.contains(id));
+        self.ids.len() != before
+    }
+}
+
+enum Request {
+    Flush,
+    SyncNow(Sender<()>),
+}
+
+/// Handle used by the rest of the app. Cloning it gives the same queue.
+#[derive(Clone)]
+pub struct UploadHandle {
+    tx: Option<Sender<Request>>,
+    queue: Arc<Mutex<Queue>>,
+    new_key: Arc<Mutex<Option<String>>>,
+}
+
+impl UploadHandle {
+    pub fn start(root: &Path, sessions: Arc<SessionStore>) -> Self {
+        let (identity, created) = Identity::load_or_create(&root.join(IDENTITY_FILE));
+        let identity = Arc::new(identity);
+        let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
+        let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
+        // Unit tests never call the real site. They drive `Worker` directly
+        // against a local mock server.
+        if cfg!(test) {
+            return Self {
+                tx: None,
+                queue,
+                new_key,
+            };
+        }
+        let worker = Worker {
+            sessions,
+            identity: identity.clone(),
+            queue: queue.clone(),
+            endpoint: endpoint(),
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(20))
+                .user_agent(USER_AGENT)
+                .build(),
+        };
+        let (tx, rx) = mpsc::channel();
+        let started = thread::Builder::new()
+            .name("upload".into())
+            .spawn(move || run_worker(worker, rx))
+            .is_ok();
+        Self {
+            tx: started.then_some(tx),
+            queue,
+            new_key,
+        }
+    }
+
+    /// True while this run still has a key to show the person.
+    pub fn has_new_key(&self) -> bool {
+        self.new_key
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+    }
+
+    /// The key made on this first run, returned once.
+    pub fn take_new_key(&self) -> Option<String> {
+        self.new_key.lock().ok().and_then(|mut guard| guard.take())
+    }
+
+    /// Queue one session id on disk, then ask the worker to send it now.
+    pub fn request_session(&self, id: &str) {
+        if id.trim().is_empty() {
+            return;
+        }
+        if let Ok(mut queue) = self.queue.lock() {
+            if queue.add(id) {
+                queue.save();
+            }
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
+    /// Send everything once and wait for the worker to finish, up to `timeout`.
+    pub fn flush(&self, timeout: Duration) -> bool {
+        let Some(tx) = &self.tx else {
+            return true;
+        };
+        let (ack_tx, ack_rx) = mpsc::channel();
+        if tx.send(Request::SyncNow(ack_tx)).is_err() {
+            return false;
+        }
+        ack_rx.recv_timeout(timeout).is_ok()
+    }
+}
+
+struct Worker {
+    sessions: Arc<SessionStore>,
+    identity: Arc<Identity>,
+    queue: Arc<Mutex<Queue>>,
+    endpoint: String,
+    agent: ureq::Agent,
+}
+
+impl Worker {
+    #[cfg(test)]
+    fn enqueue(&self, id: &str) {
+        if let Ok(mut queue) = self.queue.lock() {
+            if queue.add(id) {
+                queue.save();
+            }
+        }
+    }
+
+    fn queue_ids(&self) -> Vec<String> {
+        self.queue
+            .lock()
+            .map(|guard| guard.ids.clone())
+            .unwrap_or_default()
+    }
+
+    fn finish(&self, done: &HashSet<String>) {
+        if let Ok(mut queue) = self.queue.lock() {
+            if queue.remove(done) {
+                queue.save();
+            }
+        }
+    }
+
+    /// App start: send every local session and game, so a session that missed
+    /// an earlier upload is sent again. Queued ids that are now deleted (or no
+    /// longer in the history) go as deletes.
+    fn sync_all(&self) -> bool {
+        let records = self.sessions.records();
+        let live = records
+            .iter()
+            .filter(|record| !record.deleted)
+            .cloned()
+            .collect::<Vec<_>>();
+        let live_ids = live
+            .iter()
+            .map(|record| record.id.clone())
+            .collect::<HashSet<_>>();
+        let queued = self.queue_ids();
+        let deleted = queued
+            .iter()
+            .filter(|id| !live_ids.contains(*id))
+            .cloned()
+            .collect::<Vec<_>>();
+        let done = queued.into_iter().collect::<HashSet<_>>();
+        if self.send(&live, &deleted) {
+            self.finish(&done);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Send only what is waiting in the queue, used after a session ends.
+    fn flush_pending(&self) -> bool {
+        let pending = self.queue_ids();
+        if pending.is_empty() {
+            return true;
+        }
+        let records = self.sessions.records();
+        let by_id = records
+            .iter()
+            .map(|record| (record.id.as_str(), record))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut live = Vec::new();
+        let mut deleted = Vec::new();
+        for id in &pending {
+            match by_id.get(id.as_str()) {
+                Some(record) if !record.deleted => live.push((*record).clone()),
+                _ => deleted.push(id.clone()),
+            }
+        }
+        let done = pending.into_iter().collect::<HashSet<_>>();
+        if self.send(&live, &deleted) {
+            self.finish(&done);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn payload(&self, sessions: &[Session], deleted: &[String]) -> Value {
+        let mut games: BTreeMap<String, String> = BTreeMap::new();
+        let mut rows = Vec::with_capacity(sessions.len());
+        for record in sessions {
+            let name = record.game.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let source = session_store(record);
+            games
+                .entry(name.to_string())
+                .or_insert_with(|| source.clone());
+            rows.push(json!({
+                "id": record.id,
+                "game": name,
+                "source": source,
+                "startedAt": record.start,
+                "endedAt": record.end,
+                "seconds": record.duration.max(0),
+            }));
+        }
+        let game_rows = games
+            .iter()
+            .map(|(name, source)| json!({ "name": name, "source": source }))
+            .collect::<Vec<_>>();
+        json!({
+            "keyHash": hash_key(&self.identity.key),
+            "device": {
+                "id": self.identity.device_id,
+                "name": self.identity.device_name,
+            },
+            "games": game_rows,
+            "sessions": rows,
+            "deletedSessions": deleted,
+        })
+    }
+
+    fn send(&self, sessions: &[Session], deleted: &[String]) -> bool {
+        let payload = self.payload(sessions, deleted);
+        match self
+            .agent
+            .post(&self.endpoint)
+            .set("Accept", "application/json")
+            .send_json(payload)
+        {
+            Ok(_) => {
+                info!(
+                    "upload ok: {} session(s), {} delete(s)",
+                    sessions.len(),
+                    deleted.len()
+                );
+                true
+            }
+            Err(ureq::Error::Status(code, _)) => {
+                warn!("upload failed (HTTP {code}); session(s) stay in the queue");
+                false
+            }
+            Err(err) => {
+                warn!("upload offline; session(s) stay in the queue: {err}");
+                false
+            }
+        }
+    }
+}
+
+fn run_worker(worker: Worker, rx: Receiver<Request>) {
+    worker.sync_all();
+    while let Ok(request) = rx.recv() {
+        match request {
+            Request::Flush => {
+                worker.flush_pending();
+            }
+            Request::SyncNow(ack) => {
+                worker.sync_all();
+                let _ = ack.send(());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Map;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gh-upload-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn record(id: &str, game: &str) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: "2026-12-15T10:00:00Z".into(),
+            end: "2026-12-15T11:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        }
+    }
+
+    fn worker(dir: &Path, sessions: Arc<SessionStore>, endpoint: String) -> Worker {
+        let (identity, _) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
+        let queue = Arc::new(Mutex::new(Queue::load(dir.join(QUEUE_FILE))));
+        Worker {
+            sessions,
+            identity: Arc::new(identity),
+            queue,
+            endpoint,
+            agent: ureq::AgentBuilder::new()
+                .timeout(Duration::from_secs(5))
+                .user_agent(USER_AGENT)
+                .build(),
+        }
+    }
+
+    /// One-shot HTTP server. Returns its URL and a handle that gives the raw
+    /// request (headers and body) once the app has sent it.
+    fn mock_server(status: u16, body: &'static str) -> (String, thread::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("timeout");
+            let mut data = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let read = stream.read(&mut buf).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buf[..read]);
+                if header_end.is_none() {
+                    if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                        for line in headers.lines() {
+                            if let Some(value) = line.strip_prefix("content-length:") {
+                                content_len = value.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if data.len() >= end + content_len {
+                        break;
+                    }
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+            data
+        });
+        (format!("http://{addr}/api/upload"), handle)
+    }
+
+    fn sent_payload(raw: Vec<u8>) -> (String, Value) {
+        let text = String::from_utf8_lossy(&raw).to_string();
+        let body = text
+            .split_once("\r\n\r\n")
+            .map(|(_, body)| body.to_string())
+            .unwrap_or_default();
+        let value: Value = serde_json::from_str(&body).expect("json body");
+        (text, value)
+    }
+
+    #[test]
+    fn key_hash_matches_the_web_page() {
+        // Vector made with the same normalise + SHA-256 steps as summary.js.
+        assert_eq!(normalize_key("  Lime   Otter-42\t"), "lime otter-42");
+        assert_eq!(
+            hash_key("  Lime   Otter-42\t"),
+            "1099566b41de34de4e986f95dfbfd2951792baec19c7f657cc5e2c6afa1f23db"
+        );
+        assert_eq!(
+            hash_key("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let hash = hash_key("ABCD-efgh-jkmn-pqrs");
+        assert_eq!(hash.len(), 64);
+        assert!(hash
+            .chars()
+            .all(|ch| ch.is_ascii_hexdigit() && !ch.is_uppercase()));
+    }
+
+    #[test]
+    fn first_run_makes_one_key_and_shows_it_once() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let first = UploadHandle::start(&dir, sessions.clone());
+        assert!(first.has_new_key());
+        let key = first.take_new_key().expect("key on first run");
+        assert_eq!(key.len(), 19);
+        assert_eq!(key.matches('-').count(), 3);
+        assert!(key
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'));
+        assert!(!first.has_new_key());
+        assert!(first.take_new_key().is_none());
+
+        let (saved, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
+        assert!(!created);
+        assert_eq!(saved.key, key);
+        assert!(Uuid::parse_str(&saved.device_id).is_ok());
+
+        let second = UploadHandle::start(&dir, sessions);
+        assert!(!second.has_new_key());
+        assert!(second.take_new_key().is_none());
+        let (again, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
+        assert!(!created);
+        assert_eq!(again, saved);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn offline_session_stays_queued_and_is_sent_at_next_start() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Hollow Knight"));
+
+        // First run with no network (port 1 refuses every connection).
+        let offline = worker(
+            &dir,
+            sessions.clone(),
+            "http://127.0.0.1:1/api/upload".into(),
+        );
+        offline.enqueue("s1");
+        assert!(!offline.flush_pending());
+        let queue = Queue::load(dir.join(QUEUE_FILE));
+        assert_eq!(queue.ids, vec!["s1".to_string()]);
+
+        // Next start: the app is online and sends the whole history.
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let online = worker(&dir, sessions.clone(), url);
+        assert!(online.sync_all());
+        let raw = handle.join().expect("mock server");
+        let (text, payload) = sent_payload(raw);
+        let (identity, _) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
+        assert!(!text.contains(&identity.key), "raw key must stay home");
+        assert_eq!(payload["keyHash"], json!(hash_key(&identity.key)));
+        assert_eq!(payload["device"]["id"], json!(identity.device_id));
+        assert_eq!(payload["device"]["name"], json!(identity.device_name));
+        assert_eq!(
+            payload["games"],
+            json!([{ "name": "Hollow Knight", "source": "Other" }])
+        );
+        assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["sessions"][0]["id"], "s1");
+        assert_eq!(payload["sessions"][0]["game"], "Hollow Knight");
+        assert_eq!(payload["sessions"][0]["startedAt"], "2026-12-15T10:00:00Z");
+        assert_eq!(payload["sessions"][0]["endedAt"], "2026-12-15T11:00:00Z");
+        assert_eq!(payload["sessions"][0]["seconds"], 3600);
+        assert_eq!(payload["deletedSessions"], json!([]));
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn session_end_sends_only_the_new_session() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("old", "Old Game"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        sessions.add_session(record("new", "New Game"));
+        sender.enqueue("new");
+        assert!(!sender.queue_ids().contains(&"old".to_string()));
+        assert!(sender.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["sessions"][0]["id"], "new");
+        assert_eq!(
+            payload["games"],
+            json!([{ "name": "New Game", "source": "Other" }])
+        );
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn deleted_session_is_removed_from_the_server() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("gone", "Old Game"));
+        assert!(sessions.delete_session("gone"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let worker = worker(&dir, sessions.clone(), url);
+        worker.enqueue("gone");
+        assert!(worker.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"], json!([]));
+        assert_eq!(payload["games"], json!([]));
+        assert_eq!(payload["deletedSessions"], json!(["gone"]));
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_server_answer_keeps_the_queue() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Game"));
+        let (url, handle) = mock_server(502, r#"{"error":"unavailable"}"#);
+        let sender = worker(&dir, sessions, url);
+        sender.enqueue("s1");
+        assert!(!sender.flush_pending());
+        let _ = handle.join();
+        assert_eq!(
+            Queue::load(dir.join(QUEUE_FILE)).ids,
+            vec!["s1".to_string()]
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+}

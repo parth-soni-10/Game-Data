@@ -1,0 +1,448 @@
+// Tests for web/functions/api/upload.js against an in-memory PostgREST fake.
+// Run with: node --test tests/upload-api.test.mjs
+import test, { beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { onRequest } from '../web/functions/api/upload.js';
+
+const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
+const realFetch = globalThis.fetch;
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+// Normalise the same way as summary.js and the desktop app.
+function keyHash(raw) {
+  const key = raw.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  return sha256(key);
+}
+
+let db;
+let calls;
+let failTable;
+
+function resetDb() {
+  db = { profiles: [], devices: [], games: [], sessions: [], downloads: [] };
+  calls = [];
+  failTable = null;
+}
+
+function columnFilter(params) {
+  const filters = [];
+  for (const [key, value] of params.entries()) {
+    if (['select', 'limit', 'order', 'on_conflict', 'offset'].includes(key)) continue;
+    if (value.startsWith('eq.')) {
+      filters.push((row) => String(row[key] ?? '') === value.slice(3));
+    } else if (value.startsWith('in.(') && value.endsWith(')')) {
+      const list = value.slice(4, -1).split(',');
+      filters.push((row) => list.includes(String(row[key] ?? '')));
+    }
+  }
+  return filters;
+}
+
+function project(rows, params, headers) {
+  const select = params.get('select');
+  let out = rows;
+  if (select && select !== '*') {
+    const cols = select.split(',').map((col) => col.trim());
+    out = out.map((row) => {
+      const picked = {};
+      for (const col of cols) picked[col] = row[col] ?? null;
+      return picked;
+    });
+  }
+  const range = headers.get('range');
+  if (range) {
+    const [from, to] = range.split('-').map(Number);
+    out = out.slice(from, to + 1);
+  } else {
+    const limit = Number(params.get('limit'));
+    if (Number.isFinite(limit) && limit > 0) out = out.slice(0, limit);
+  }
+  return out;
+}
+
+function reply(status, data) {
+  if (status === 204) return new Response(null, { status });
+  return new Response(data === undefined ? null : JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+const DEFAULTS = {
+  profiles: () => ({ id: crypto.randomUUID(), created_at: new Date().toISOString() }),
+  devices: () => ({ id: crypto.randomUUID(), created_at: new Date().toISOString() }),
+  games: () => ({ id: crypto.randomUUID() }),
+  sessions: () => ({ created_at: new Date().toISOString() }),
+};
+
+const UNIQUE = {
+  profiles: [['key_hash']],
+  devices: [['id']],
+  games: [['id'], ['profile_id', 'name']],
+  sessions: [['id']],
+};
+
+async function fakeFetch(url, init = {}) {
+  const target = new URL(url);
+  const headers = new Headers(init.headers || {});
+  calls.push({ method: (init.method || 'GET').toUpperCase(), path: target.pathname + target.search });
+  if (headers.get('apikey') !== ENV.SUPABASE_SERVICE_KEY) return reply(401, { message: 'bad key' });
+  if (headers.get('authorization') !== `Bearer ${ENV.SUPABASE_SERVICE_KEY}`) {
+    return reply(401, { message: 'bad auth' });
+  }
+  assert.equal(headers.get('accept-profile'), 'gamehours');
+  assert.equal(headers.get('content-profile'), 'gamehours');
+  assert.ok(target.pathname.startsWith('/rest/v1/'));
+  const table = target.pathname.slice('/rest/v1/'.length);
+  assert.ok(table in db, `unexpected table ${table}`);
+  if (failTable === table) return reply(500, { message: 'boom' });
+
+  const method = (init.method || 'GET').toUpperCase();
+  const params = target.searchParams;
+  const filters = columnFilter(params);
+  const rows = db[table];
+  const matching = (row) => filters.every((check) => check(row));
+  const prefer = headers.get('prefer') || '';
+  const onConflict = params.get('on_conflict');
+  const ignore = prefer.includes('resolution=ignore-duplicates');
+  const merge = prefer.includes('resolution=merge-duplicates');
+  const wantsRows = prefer.includes('return=representation');
+
+  if (method === 'GET') {
+    const list = rows.filter(matching);
+    if (table === 'games' && params.get('order') === 'id.asc') {
+      list.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    }
+    return reply(200, project(list, params, headers));
+  }
+
+  if (method === 'POST') {
+    const body = init.body ? JSON.parse(init.body) : [];
+    const incoming = Array.isArray(body) ? body : [body];
+    const conflictCols = onConflict ? onConflict.split(',').map((col) => col.trim()) : null;
+    // Real Postgres refuses a batch that touches the same row twice.
+    if (merge && incoming.length > 1) {
+      const ids = incoming.map((row) => row.id).filter(Boolean);
+      if (new Set(ids).size !== ids.length) return reply(500, { message: 'duplicate row in batch' });
+    }
+    const affected = [];
+    for (const raw of incoming) {
+      const row = { ...raw };
+      for (const [key, defaults] of Object.entries(DEFAULTS)) {
+        if (key !== table) continue;
+        for (const [col, value] of Object.entries(defaults())) {
+          if (row[col] === undefined) row[col] = value;
+        }
+      }
+      const sets = (conflictCols ? [conflictCols] : []).concat(UNIQUE[table] || []);
+      const existing = rows.find((item) => sets.some((cols) => cols.every((col) => item[col] === row[col])));
+      if (existing) {
+        if (ignore) continue;
+        if (merge) {
+          const before = { ...existing };
+          for (const [col, value] of Object.entries(row)) {
+            // A conflict target keeps the stored row id and unique values.
+            if (colsMatch(conflictCols, existing, row) && col === 'id' && existing.id !== row.id) continue;
+            existing[col] = value;
+          }
+          if (JSON.stringify(before) !== JSON.stringify(existing)) affected.push(existing);
+          else affected.push(existing);
+          continue;
+        }
+        return reply(409, { code: '23505', message: `duplicate ${table}` });
+      }
+      rows.push(row);
+      affected.push(row);
+    }
+    return reply(201, wantsRows ? affected : null);
+  }
+
+  if (method === 'PATCH') {
+    const body = init.body ? JSON.parse(init.body) : {};
+    const updated = [];
+    for (const row of rows) {
+      if (!matching(row)) continue;
+      Object.assign(row, body);
+      updated.push(row);
+    }
+    return reply(wantsRows ? 200 : 204, wantsRows ? updated : undefined);
+  }
+
+  if (method === 'DELETE') {
+    const keep = rows.filter((row) => !matching(row));
+    db[table] = keep;
+    return reply(wantsRows ? 200 : 204, wantsRows ? [] : undefined);
+  }
+
+  return reply(405, { message: `method ${method}` });
+}
+
+function colsMatch(cols, existing, row) {
+  return Boolean(cols && cols.every((col) => existing[col] === row[col]));
+}
+
+function upload(body) {
+  return onRequest({
+    request: new Request('https://gamehours.pages.dev/api/upload', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    env: ENV,
+  });
+}
+
+const DEVICE_A = '11111111-1111-4111-8111-111111111111';
+const DEVICE_B = '22222222-2222-4222-8222-222222222222';
+
+function payloadFor(key, overrides = {}) {
+  return {
+    keyHash: keyHash(key),
+    device: { id: DEVICE_A, name: 'Parth-PC' },
+    games: [{ name: 'Hollow Knight', source: 'Steam' }],
+    sessions: [
+      {
+        id: '3f0c8a5e9b2d4c7fa1e6d5c4b3a29180',
+        game: 'Hollow Knight',
+        source: 'Steam',
+        startedAt: '2026-12-15T10:00:00Z',
+        endedAt: '2026-12-15T11:00:00Z',
+        seconds: 3600,
+      },
+    ],
+    deletedSessions: [],
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  resetDb();
+  globalThis.fetch = fakeFetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+test('first upload makes one profile and stores only the key hash', async () => {
+  const rawKey = '  Lime   Otter-42 ';
+  const res = await upload(payloadFor(rawKey));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.deviceId, DEVICE_A);
+  assert.equal(body.sessions, 1);
+  assert.equal(body.deleted, 0);
+
+  assert.equal(db.profiles.length, 1);
+  const profile = db.profiles[0];
+  assert.equal(profile.key_hash, keyHash(rawKey));
+  assert.equal(profile.key_hash.length, 64);
+  assert.equal(db.profiles[0].name, 'Player');
+
+  const dump = JSON.stringify(db);
+  assert.ok(!dump.includes('lime otter-42'), 'raw key must never be stored');
+  assert.ok(!dump.includes('Lime   Otter-42'), 'raw key must never be stored');
+
+  assert.equal(db.devices.length, 1);
+  assert.equal(db.devices[0].id, DEVICE_A);
+  assert.equal(db.devices[0].profile_id, profile.id);
+  assert.equal(db.devices[0].name, 'Parth-PC');
+  assert.ok(db.devices[0].last_seen);
+
+  assert.equal(db.games.length, 1);
+  assert.equal(db.games[0].profile_id, profile.id);
+  assert.equal(db.games[0].name, 'Hollow Knight');
+  assert.equal(db.games[0].source, 'Steam');
+
+  assert.equal(db.sessions.length, 1);
+  const session = db.sessions[0];
+  assert.equal(session.profile_id, profile.id);
+  assert.equal(session.device_id, DEVICE_A);
+  assert.equal(session.game_id, db.games[0].id);
+  assert.equal(session.started_at, '2026-12-15T10:00:00.000Z');
+  assert.equal(session.ended_at, '2026-12-15T11:00:00.000Z');
+  assert.equal(session.seconds, 3600);
+  // The stored id is a UUID made from the profile id and the local id.
+  assert.match(session.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(session.id, '3f0c8a5e-9b2d-4c7f-a1e6-d5c4b3a29180');
+  assert.ok(!calls.some((call) => call.path.includes('downloads')), 'downloads counter is separate');
+});
+
+test('sending the same session twice lands once and an edit updates that row', async () => {
+  const key = 'lime-otter-42';
+  const first = await upload(payloadFor(key));
+  assert.equal(first.status, 200);
+  const sessionId = db.sessions[0].id;
+
+  const second = await upload(payloadFor(key));
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).deviceId, DEVICE_A);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].id, sessionId);
+  assert.equal(db.profiles.length, 1);
+  assert.equal(db.devices.length, 1);
+  assert.equal(db.games.length, 1);
+
+  const edited = payloadFor(key);
+  edited.sessions[0].seconds = 3700;
+  edited.sessions[0].endedAt = '2026-12-15T11:01:40Z';
+  const third = await upload(edited);
+  assert.equal(third.status, 200);
+  assert.equal(db.sessions.length, 1, 'upsert must not add a second row');
+  assert.equal(db.sessions[0].seconds, 3700);
+  assert.equal(db.sessions[0].ended_at, '2026-12-15T11:01:40.000Z');
+});
+
+test('the same session twice in one payload does not fail the batch', async () => {
+  const key = 'lime-otter-42';
+  const body = payloadFor(key);
+  body.sessions.push({ ...body.sessions[0], seconds: 1800 });
+  const res = await upload(body);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).sessions, 1);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].seconds, 1800);
+});
+
+test('a local id maps to the same UUID on every send', async () => {
+  const key = 'lime-otter-42';
+  const body = payloadFor(key);
+  assert.equal((await upload(body)).status, 200);
+  const firstId = db.sessions[0].id;
+  assert.equal((await upload(body)).status, 200);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].id, firstId);
+});
+
+test('a local id that is not a UUID still maps to a stable UUID', async () => {
+  const key = 'lime-otter-42';
+  const body = payloadFor(key, {
+    sessions: [
+      {
+        id: 'legacy-session-7',
+        game: 'Hollow Knight',
+        source: 'Steam',
+        startedAt: '2026-12-15T10:00:00Z',
+        endedAt: '2026-12-15T11:00:00Z',
+        seconds: 3600,
+      },
+    ],
+  });
+  assert.equal((await upload(body)).status, 200);
+  const firstId = db.sessions[0].id;
+  assert.match(firstId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(firstId, 'legacy-session-7');
+  assert.equal((await upload(body)).status, 200);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].id, firstId);
+});
+
+test('another key gets its own profile and every row carries that profile id', async () => {
+  await upload(payloadFor('lime-otter-42'));
+  const other = payloadFor('other-key-9', { device: { id: DEVICE_B, name: 'Laptop Two' } });
+  const res = await upload(other);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).deviceId, DEVICE_B);
+
+  assert.equal(db.profiles.length, 2);
+  const first = db.profiles.find((p) => p.key_hash === keyHash('lime-otter-42'));
+  const second = db.profiles.find((p) => p.key_hash === keyHash('other-key-9'));
+  assert.ok(first.id !== second.id);
+
+  for (const table of ['devices', 'games', 'sessions']) {
+    for (const row of db[table]) {
+      if (table === 'devices' && row.id === DEVICE_B) assert.equal(row.profile_id, second.id);
+      if (table === 'sessions' && row.device_id === DEVICE_B) assert.equal(row.profile_id, second.id);
+    }
+  }
+  assert.equal(db.games.length, 2, 'each profile has its own game row');
+  assert.equal(db.sessions.length, 2);
+  assert.ok(db.sessions.some((row) => row.profile_id === first.id));
+  assert.ok(db.sessions.some((row) => row.profile_id === second.id));
+});
+
+test('a device id owned by another profile is not taken over', async () => {
+  await upload(payloadFor('lime-otter-42'));
+  const owner = db.devices[0].profile_id;
+  const other = payloadFor('other-key-9', { device: { id: DEVICE_A, name: 'Laptop Two' } });
+  const res = await upload(other);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.notEqual(body.deviceId, DEVICE_A, 'a fresh device id is made instead');
+  assert.equal(db.devices.length, 2);
+  const original = db.devices.find((row) => row.id === DEVICE_A);
+  assert.equal(original.profile_id, owner);
+  assert.equal(original.name, 'Parth-PC');
+  const otherProfile = db.profiles.find((p) => p.key_hash === keyHash('other-key-9'));
+  const second = db.devices.find((row) => row.id === body.deviceId);
+  assert.equal(second.profile_id, otherProfile.id);
+  const session = db.sessions.find((row) => row.profile_id === otherProfile.id);
+  assert.equal(session.device_id, body.deviceId);
+});
+
+test('deleted sessions are removed only from their own profile', async () => {
+  const mine = payloadFor('lime-otter-42');
+  await upload(mine);
+  const theirs = payloadFor('other-key-9', { device: { id: DEVICE_B, name: 'Laptop Two' } });
+  await upload(theirs);
+  assert.equal(db.sessions.length, 2);
+
+  const remove = { ...payloadFor('lime-otter-42'), sessions: [], games: [], deletedSessions: [mine.sessions[0].id] };
+  const res = await upload(remove);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).deleted, 1);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].device_id, DEVICE_B);
+});
+
+test('games named only by a session are still added', async () => {
+  const body = payloadFor('lime-otter-42', { games: [] });
+  const res = await upload(body);
+  assert.equal(res.status, 200);
+  assert.equal(db.games.length, 1);
+  assert.equal(db.games[0].name, 'Hollow Knight');
+  assert.equal(db.sessions[0].game_id, db.games[0].id);
+});
+
+test('bad requests are refused', async () => {
+  const get = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/upload', { method: 'GET' }),
+    env: ENV,
+  });
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('allow'), 'POST');
+
+  const noEnv = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/upload', { method: 'POST', body: '{}' }),
+    env: {},
+  });
+  assert.equal(noEnv.status, 503);
+
+  const badJson = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/upload', { method: 'POST', body: 'nope' }),
+    env: ENV,
+  });
+  assert.equal(badJson.status, 400);
+
+  const noHash = await upload({ ...payloadFor('lime-otter-42'), keyHash: 'abc' });
+  assert.equal(noHash.status, 401);
+  const upper = await upload({ ...payloadFor('lime-otter-42'), keyHash: 'ABCD' });
+  assert.equal(upper.status, 401);
+  assert.equal(db.profiles.length, 0);
+});
+
+test('a database error answers 502 and a later send can finish the job', async () => {
+  failTable = 'sessions';
+  const first = await upload(payloadFor('lime-otter-42'));
+  assert.equal(first.status, 502);
+  failTable = null;
+  const second = await upload(payloadFor('lime-otter-42'));
+  assert.equal(second.status, 200);
+  assert.equal(db.profiles.length, 1);
+  assert.equal(db.sessions.length, 1);
+});
