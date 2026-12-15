@@ -78,6 +78,17 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         paths.root.display()
     );
+    // The update script leaves its result here. Say whether the file was
+    // replaced, instead of assuming that the update worked.
+    if let Some(result) = updater::take_install_result() {
+        match result {
+            Ok(()) => info!("update installed; running {}", env!("CARGO_PKG_VERSION")),
+            Err(err) => {
+                log::error!("update did not replace the file: {err}");
+                shared::report_notice(format!("Update did not replace the file: {err}"));
+            }
+        }
+    }
     let config = Config::load(&paths.config_file());
     if autostart::is_enabled() {
         let _ = autostart::ensure_current_exe();
