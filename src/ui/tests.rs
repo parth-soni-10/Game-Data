@@ -1,3 +1,4 @@
+use self::home::*;
 use self::posters::*;
 use self::sessions::*;
 use self::settings::*;
@@ -66,6 +67,26 @@ fn table_columns_fit_the_content_width() {
         let [game, store, started, hours, actions] = table_columns(width);
         let used = game + store + started + hours + actions + GAP_SM * 4.0;
         assert!(used <= width + 1.0, "columns overflow: {used} > {width}");
+    }
+}
+
+#[test]
+fn recap_stat_cards_fit_inside_the_home_page() {
+    for width in [
+        640.0 - SIDEBAR_W - PAGE_PAD * 2.0,
+        1280.0 - SIDEBAR_W - PAGE_PAD * 2.0,
+        1320.0 - SIDEBAR_W - PAGE_PAD * 2.0,
+        1920.0 - SIDEBAR_W - PAGE_PAD * 2.0,
+    ] {
+        let card_w = recap_stat_card_width(width);
+        let inner_w = recap_stat_inner_width(card_w);
+        let outer_w = inner_w + STAT_CARD_CHROME;
+        assert!(
+            outer_w <= card_w + 0.5,
+            "stat card overflow: outer {outer_w} > slot {card_w} at width {width}"
+        );
+        let used = outer_w * 4.0 + GAP_SM * 3.0;
+        assert!(used <= width + 0.5, "stat row overflow: {used} > {width}");
     }
 }
 

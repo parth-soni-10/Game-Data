@@ -7,6 +7,10 @@
 - optionally registers `HKCU\...\CurrentVersion\Run` with `-StartWithWindows`,
 - launches the app unless `-NoLaunch` is passed.
 
+`uninstall.ps1` stops the app, removes the installed exe, shortcuts and the
+startup entry. Your data in `%LOCALAPPDATA%\GameHours` (or
+`%APPDATA%\GameHours`) is left in place.
+
 ```powershell
 .\install.ps1 -StartWithWindows
 .\uninstall.ps1
