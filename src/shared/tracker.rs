@@ -52,6 +52,11 @@ fn tracker_loop(shared: Arc<Shared>) {
         }
         let started = Instant::now();
         let config = shared.config();
+        engine.set_rules(
+            config.grace_seconds as i64,
+            config.enabled(Setting::CountOnlyFocused),
+            config.idle_pause_seconds as i64,
+        );
         let disabled_stores = config
             .disabled_stores
             .iter()
@@ -212,11 +217,17 @@ fn finish_session(shared: &Shared, session: Session) {
 }
 
 impl Shared {
-    pub fn spawn_tracker(self: &Arc<Self>) -> JoinHandle<()> {
+    pub fn spawn_tracker(self: &Arc<Self>) -> Option<JoinHandle<()>> {
         let shared = self.clone();
-        thread::Builder::new()
+        match thread::Builder::new()
             .name("tracker".into())
             .spawn(move || supervisor_loop(shared))
-            .expect("tracker thread")
+        {
+            Ok(handle) => Some(handle),
+            Err(err) => {
+                log::error!("could not start the tracker thread: {err}");
+                None
+            }
+        }
     }
 }

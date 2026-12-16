@@ -287,10 +287,7 @@ pub fn build_period(
     }
     let today = now.unwrap_or_else(|| local_date(utcnow()));
     let counted_days = if start > today {
-        match kind {
-            PeriodKind::Yearly => 365,
-            _ => (end - start).num_days() + 1,
-        }
+        (end - start).num_days() + 1
     } else {
         (today.min(end) - start).num_days() + 1
     }
@@ -391,5 +388,17 @@ mod tests {
         assert_eq!(monthly.buckets.len(), 31);
         assert_eq!(yearly.buckets.len(), 12);
         assert_eq!(yearly.label, "2026");
+    }
+
+    #[test]
+    fn future_leap_year_average_counts_all_366_days() {
+        let anchor = chrono::NaiveDate::from_ymd_opt(2028, 6, 1).expect("date");
+        let year_start = chrono::NaiveDate::from_ymd_opt(2028, 1, 1).expect("date");
+        let start = local_midnight(year_start).expect("midnight");
+        let record = session(start, start + chrono::Duration::hours(366));
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).expect("today");
+        let period = build_period(&[record], PeriodKind::Yearly, anchor, Some(today));
+        assert_eq!(period.total_seconds, 366 * 3600);
+        assert_eq!(period.avg_per_day, 3600);
     }
 }

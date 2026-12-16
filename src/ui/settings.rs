@@ -378,8 +378,7 @@ impl GameHoursApp {
                 "Add installed Steam and library-folder games automatically.",
                 &mut steam,
             ) {
-                self.shared
-                    .update_config(|config| config.set_enabled(Setting::DetectSteam, steam));
+                self.shared.set_detect_steam(steam);
                 self.status_message = if steam {
                     "Steam detection is on".into()
                 } else {

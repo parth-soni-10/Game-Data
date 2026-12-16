@@ -167,8 +167,18 @@
     }
   }
 
+  // Only the newest answer is shown: an earlier GET must not overwrite the
+  // total that a download click just returned.
+  let newestRequest = 0;
+  function refresh(method, timeoutMs) {
+    const request = ++newestRequest;
+    return requestCount(method, timeoutMs)
+      .then((value) => { if (request === newestRequest) show(value); })
+      .catch(() => { if (known === null) counter.hidden = true; });
+  }
+
   // First read of the total. Read only: it does not add a download.
-  requestCount('GET', 4000).then((value) => show(value)).catch(() => { if (known === null) counter.hidden = true; });
+  refresh('GET', 4000);
 
   button.addEventListener('click', (event) => {
     // Let ctrl, cmd, shift and middle clicks open the plain link.
@@ -198,9 +208,6 @@
     button.setAttribute('aria-busy', 'true');
     text.textContent = 'Starting download…';
 
-    requestCount('POST', 2500)
-      .then((value) => show(value))
-      .catch(() => { if (known === null) counter.hidden = true; })
-      .finally(startDownload);
+    refresh('POST', 2500).finally(startDownload);
   });
 })();

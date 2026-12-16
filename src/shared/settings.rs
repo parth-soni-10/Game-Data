@@ -21,4 +21,11 @@ impl Shared {
             autostart::is_enabled()
         }
     }
+
+    /// Change Steam detection and ask the tracker to rebuild its Steam list on
+    /// the next tick, instead of waiting up to five minutes for its timer.
+    pub fn set_detect_steam(&self, on: bool) {
+        self.update_config(|config| config.set_enabled(Setting::DetectSteam, on));
+        self.steam_dirty.store(true, Ordering::SeqCst);
+    }
 }

@@ -177,6 +177,22 @@ fn toggles_steam_and_folder_tracking() {
 }
 
 #[test]
+fn steam_detection_toggle_marks_the_steam_cache_for_refresh() {
+    let root = std::env::temp_dir().join(format!("gh-steam-toggle-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let ordering = std::sync::atomic::Ordering::SeqCst;
+    shared.steam_dirty.store(false, ordering);
+    shared.set_detect_steam(false);
+    assert!(!shared.config().enabled(crate::config::Setting::DetectSteam));
+    assert!(shared.steam_dirty.load(ordering));
+    shared.steam_dirty.store(false, ordering);
+    shared.set_detect_steam(true);
+    assert!(shared.config().enabled(crate::config::Setting::DetectSteam));
+    assert!(shared.steam_dirty.load(ordering));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn first_run_makes_one_key_shows_it_once_and_keeps_it_local() {
     let root = std::env::temp_dir().join(format!("gh-key-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
