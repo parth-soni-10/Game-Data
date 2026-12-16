@@ -340,6 +340,17 @@ Windows release, then publishes a GitHub Release with:
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so every update to `main` gets its own downloadable release.
 
+## Web deploy
+
+Pushes to `main` that change `web/`, `scripts/stamp-sw.mjs` or `Cargo.toml`
+run `.github/workflows/web-deploy.yml`. It triggers the Cloudflare Pages
+deploy in `parth-soni-10/Irish-Visa-Tracker` and fails if the live `sw.js`
+VERSION does not match the version and stamp built from `main`.
+
+Add a repository secret `GAMEHOURS_DEPLOY_TOKEN`: a GitHub token with Actions
+read and write access to `parth-soni-10/Irish-Visa-Tracker` (or a classic
+token with `repo` scope).
+
 ## Credits
 
 This app began as a Python project by [Aarson13 (Aaradhya)](https://github.com/Aarson13). The Rust version is built and kept by Parth Soni (parth-soni-10).
