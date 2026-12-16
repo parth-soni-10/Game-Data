@@ -46,18 +46,25 @@ grant select, insert, update, delete on gamehours.ignored_apps to service_role;
 
 create or replace function gamehours.bump_download()
 returns bigint
-language sql
+language plpgsql
 security definer
 set search_path = gamehours, pg_temp
 as $$
-  with bumped as (
-    insert into gamehours.downloads (day, count)
-    values ((now() at time zone 'utc')::date, 1)
-    on conflict (day) do update set count = gamehours.downloads.count + 1
-    returning 1
-  )
-  select coalesce(sum(downloads.count), 0)::bigint
-  from gamehours.downloads, bumped;
+declare
+  total bigint;
+begin
+  insert into gamehours.downloads (day, count)
+  values ((now() at time zone 'utc')::date, 1)
+  on conflict (day) do update set count = gamehours.downloads.count + 1;
+
+  -- A separate statement sees the insert or update above. A single SQL
+  -- statement with a data-modifying CTE sees the snapshot from before it, so
+  -- it returned the old total.
+  select coalesce(sum(count), 0)::bigint into total
+  from gamehours.downloads;
+
+  return total;
+end;
 $$;
 
 revoke all on function gamehours.bump_download() from public;
