@@ -163,6 +163,8 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 self.data_card(ui);
                 ui.add_space(GAP_LG);
+                self.account_card(ui);
+                ui.add_space(GAP_LG);
                 self.left_out_card(ui);
                 ui.add_space(GAP_LG);
                 self.conflicts_card(ui);
@@ -845,6 +847,48 @@ impl GameHoursApp {
                     .color(faint_color()),
             );
         });
+    }
+
+    /// The account key for the web dashboard, with copy and QR actions.
+    fn account_card(&mut self, ui: &mut Ui) {
+        let key = self.shared.upload.key().to_string();
+        let mut copy = false;
+        let mut show_qr = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "Web sign-in", Some("Phone"));
+            ui.label(
+                RichText::new(
+                    "Use this key on gamehours.pages.dev, or scan the QR code to sign in on your phone.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&key)
+                        .font(mono_semibold(13.0))
+                        .color(text_color()),
+                )
+                .selectable(true),
+            );
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Copy key").clicked() {
+                    copy = true;
+                }
+                if quiet_button(ui, "Show QR").clicked() {
+                    show_qr = true;
+                }
+            });
+        });
+        if copy {
+            self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+        }
+        if show_qr {
+            self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
+        }
     }
 
     fn conflicts_card(&mut self, ui: &mut Ui) {

@@ -13,6 +13,7 @@ mod nongames;
 mod notify;
 mod picker;
 mod procs;
+mod qr;
 mod scan;
 mod shared;
 mod shortcut;
