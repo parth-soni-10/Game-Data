@@ -22,6 +22,17 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
     (cols, tile)
 }
 
+/// The soft card frame adds 12 px padding and a 1 px stroke on each side.
+pub(super) const STAT_CARD_CHROME: f32 = (GAP_MD + 1.0) * 2.0;
+
+pub(super) fn recap_stat_card_width(width: f32) -> f32 {
+    ((width - GAP_SM * 3.0) / 4.0).max(78.0)
+}
+
+pub(super) fn recap_stat_inner_width(card_w: f32) -> f32 {
+    (card_w - STAT_CARD_CHROME).max(40.0)
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
@@ -219,7 +230,8 @@ impl GameHoursApp {
             ),
         ];
         let gap = GAP_SM;
-        let card_w = ((width - gap * 3.0) / 4.0).max(78.0);
+        let card_w = recap_stat_card_width(width);
+        let inner_w = recap_stat_inner_width(card_w);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for (label, value, note) in stats {
@@ -229,7 +241,7 @@ impl GameHoursApp {
                     |ui| {
                         ui.set_width(card_w);
                         soft_frame().show(ui, |ui| {
-                            ui.set_width(card_w - 20.0);
+                            ui.set_width(inner_w);
                             ui.label(mono_label(label.to_uppercase(), 7.5));
                             ui.add_space(GAP_XS);
                             ui.label(
