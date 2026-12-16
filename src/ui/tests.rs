@@ -2,7 +2,21 @@ use self::home::*;
 use self::posters::*;
 use self::sessions::*;
 use self::widgets::*;
+use super::copy_key_with;
 use super::*;
+
+#[test]
+fn copy_key_reports_failure_and_asks_to_try_again() {
+    let failed = copy_key_with("key-123", |_| Err("clipboard busy".into()));
+    assert_eq!(failed, "Copy failed — try again");
+    let mut copied = String::new();
+    let ok = copy_key_with("key-123", |text| {
+        copied = text.to_string();
+        Ok(())
+    });
+    assert_eq!(ok, "Key copied");
+    assert_eq!(copied, "key-123");
+}
 
 #[test]
 fn cover_texture_loads_cached_jpeg() {
