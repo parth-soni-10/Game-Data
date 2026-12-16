@@ -216,20 +216,30 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
         let is_exe = {
-            let name = entry.file_name().to_string_lossy().to_lowercase();
             #[cfg(windows)]
-            let exe = name.ends_with(".exe");
+            {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .ends_with(".exe")
+            }
             #[cfg(unix)]
-            let exe = {
+            {
                 use std::os::unix::fs::PermissionsExt;
                 entry
                     .metadata()
                     .map(|meta| meta.permissions().mode() & 0o111 != 0)
                     .unwrap_or(false)
-            };
+            }
             #[cfg(not(any(windows, unix)))]
-            let exe = name.ends_with(".exe");
-            exe
+            {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .ends_with(".exe")
+            }
         };
         if is_exe && entry.file_type().map(|kind| kind.is_file()).unwrap_or(true) {
             return true;

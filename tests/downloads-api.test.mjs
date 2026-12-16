@@ -1,0 +1,85 @@
+// Tests for web/functions/api/downloads.js against an in-memory PostgREST fake.
+// Run with: node --test tests/downloads-api.test.mjs
+import test, { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequest } from '../web/functions/api/downloads.js';
+
+const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
+const realFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function rows() {
+  return Array.from({ length: 1500 }, (_, i) => ({ count: 1, order: i }));
+}
+
+function fakeSupabase(table, calls, totals = []) {
+  return async (url, init = {}) => {
+    const target = new URL(url);
+    const headers = new Headers(init.headers || {});
+    calls.push({ path: target.pathname, range: headers.get('range'), method: init.method || 'GET' });
+    if (target.pathname.endsWith('/rpc/bump_download')) {
+      return new Response('3', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (target.pathname.endsWith('/downloads')) {
+      const range = headers.get('range');
+      const [from, to] = range ? range.split('-').map(Number) : [0, 999];
+      const page = table.slice(from, to + 1).map((row) => ({ count: row.count }));
+      return new Response(JSON.stringify(page), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify(totals), { status: 200 });
+  };
+}
+
+test('GET reads every page and sums the full total', async () => {
+  const table = rows();
+  const calls = [];
+  globalThis.fetch = fakeSupabase(table, calls);
+  const res = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { downloads: 1500 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].range, '0-999');
+  assert.equal(calls[1].range, '1000-1999');
+});
+
+test('GET stops after one short page', async () => {
+  const calls = [];
+  globalThis.fetch = fakeSupabase(rows().slice(0, 5), calls);
+  const res = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { downloads: 5 });
+  assert.equal(calls.length, 1);
+});
+
+test('POST returns the new total', async () => {
+  const calls = [];
+  globalThis.fetch = fakeSupabase(rows(), calls);
+  const res = await onRequest({
+    request: new Request('https://site.test/api/downloads', { method: 'POST' }),
+    env: ENV,
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { downloads: 3 });
+  assert.equal(calls[0].path, '/rest/v1/rpc/bump_download');
+});
+
+test('other methods are rejected and missing env is unavailable', async () => {
+  const calls = [];
+  globalThis.fetch = fakeSupabase(rows(), calls);
+  const res = await onRequest({
+    request: new Request('https://site.test/api/downloads', { method: 'PUT' }),
+    env: ENV,
+  });
+  assert.equal(res.status, 405);
+  const missing = await onRequest({
+    request: new Request('https://site.test/api/downloads'),
+    env: {},
+  });
+  assert.equal(missing.status, 503);
+});

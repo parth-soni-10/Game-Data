@@ -101,7 +101,25 @@ function sessionSeconds(row) {
   return 0;
 }
 
-function buildSummary(profile, games, sessions, tzOffset, nowMs) {
+// Split one session into pieces at local midnights, so a session that runs
+// past midnight counts on both days and the week total clips at Monday.
+function splitByLocalDay(startMs, seconds, tzOffset) {
+  const chunks = [];
+  let cursor = Math.floor(startMs / 1000) * 1000;
+  let remainingMs = seconds * 1000;
+  for (let guard = 0; remainingMs > 0 && guard < 4000; guard++) {
+    const day = dayNumber(localDate(cursor, tzOffset));
+    const boundary = (day + 1) * DAY_MS + tzOffset * 60000;
+    const take = Math.min(remainingMs, boundary - cursor);
+    if (take <= 0) break;
+    chunks.push({ day, seconds: take / 1000 });
+    cursor += take;
+    remainingMs -= take;
+  }
+  return chunks;
+}
+
+export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
   const todayLocal = localDate(nowMs, tzOffset);
   const todayNum = dayNumber(todayLocal);
 
@@ -137,13 +155,6 @@ function buildSummary(profile, games, sessions, tzOffset, nowMs) {
     const secs = sessionSeconds(s);
     if (secs <= 0) continue;
 
-    const startNum = dayNumber(localDate(start, tzOffset));
-    totalSeconds += secs;
-    if (startNum >= weekStartNum && startNum <= todayNum) weekSeconds += secs;
-
-    const idx = dayIndex.get(startNum);
-    if (idx !== undefined) days[idx].seconds += secs;
-
     const gameId = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
     let bucket = byGame.get(gameId);
     if (!bucket) {
@@ -151,8 +162,15 @@ function buildSummary(profile, games, sessions, tzOffset, nowMs) {
       bucket = { id: s.game_id ?? null, name: 'Removed game', source: '', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0] };
       byGame.set(gameId, bucket);
     }
-    bucket.seconds += secs;
-    if (idx !== undefined) bucket.days[idx] += secs;
+
+    for (const chunk of splitByLocalDay(start, secs, tzOffset)) {
+      totalSeconds += chunk.seconds;
+      if (chunk.day >= weekStartNum && chunk.day <= todayNum) weekSeconds += chunk.seconds;
+      const idx = dayIndex.get(chunk.day);
+      if (idx !== undefined) days[idx].seconds += chunk.seconds;
+      bucket.seconds += chunk.seconds;
+      if (idx !== undefined) bucket.days[idx] += chunk.seconds;
+    }
   }
 
   const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));

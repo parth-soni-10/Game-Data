@@ -6,6 +6,8 @@
 // SUPABASE_SERVICE_KEY. Run web/supabase/downloads.sql once in Supabase first.
 
 const SCHEMA = 'gamehours';
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 40;
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -54,14 +56,22 @@ export async function onRequest(context) {
     }
 
     if (request.method === 'GET') {
-      const res = await rest(env, 'downloads?select=count&order=day.asc&limit=1000');
-      if (!res.ok) return json({ error: 'unavailable' }, 502);
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return json({ error: 'unavailable' }, 502);
+      // Read every day row, 1000 at a time, so the total never stops at the
+      // first page when the table has more than 1000 days.
       let total = 0;
-      for (const row of rows) {
-        const n = Number(row && row.count);
-        if (Number.isFinite(n) && n > 0) total += n;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const from = page * PAGE_SIZE;
+        const res = await rest(env, 'downloads?select=count&order=day.asc', {
+          headers: { range: `${from}-${from + PAGE_SIZE - 1}` },
+        });
+        if (!res.ok) return json({ error: 'unavailable' }, 502);
+        const rows = await res.json();
+        if (!Array.isArray(rows)) return json({ error: 'unavailable' }, 502);
+        for (const row of rows) {
+          const n = Number(row && row.count);
+          if (Number.isFinite(n) && n > 0) total += n;
+        }
+        if (rows.length < PAGE_SIZE) break;
       }
       return json({ downloads: total });
     }
