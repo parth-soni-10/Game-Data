@@ -220,14 +220,16 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
 The browser recap at `/dashboard.html` uses the same dark design and reads
 `/api/summary`. It has no tracking controls; tracking stays in the desktop app.
 
-Poster search runs on the server. The Twitch Client ID and Client Secret are
-Cloudflare Pages environment variables and never go to the browser, the desktop
-app, logs or the repository:
+Poster search runs on the server. It uses Steam's public store search and
+Steam CDN art when no Twitch keys are set, and IGDB when they are. Twitch keys
+are Cloudflare Pages environment variables and never go to the browser, the
+desktop app, logs or the repository:
 
 - `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`: already used by the summary and
   upload Functions.
-- `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`: from a Twitch developer app,
-  used only by `/api/posters` to get an app token and call IGDB.
+- `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` (optional): from a Twitch
+  developer app, used only by `/api/posters` to get an app token and call IGDB.
+  Without them, poster search uses Steam and needs no key or account.
 
 Setup steps:
 
@@ -235,10 +237,9 @@ Setup steps:
    optional poster columns to `gamehours.games` and the optional `rating`,
    `moods` and `finished` columns to `gamehours.sessions`. Existing rows keep
    their values.
-2. Add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the Cloudflare Pages
-   project (Settings → Environment variables) and redeploy. The desktop poster
-   search calls `/api/posters` on the deployed site, so it also needs this
-   step.
+2. Optional: add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the
+   Cloudflare Pages project (Settings → Environment variables) and redeploy to
+   use IGDB. Without them, `/api/posters` uses Steam's public store search.
 3. The desktop poster picker accepts JPG or PNG, crops to 2:3 and saves a
    600x900 JPEG (up to 1.4 MB). The upload stores that small data URL or an
    `https` image URL.

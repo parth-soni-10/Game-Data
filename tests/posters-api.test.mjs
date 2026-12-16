@@ -1,10 +1,11 @@
-// Tests for the server-side IGDB poster search endpoint.
+// Tests for the server-side poster search endpoint (IGDB and key-free Steam).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cleanGameName,
   handlePosterRequest,
   parseIgdbResults,
+  parseSteamResults,
   resetTokenCache,
 } from '../web/functions/api/posters.js';
 
@@ -13,6 +14,10 @@ const ENV = {
   SUPABASE_SERVICE_KEY: 'service-secret',
   TWITCH_CLIENT_ID: 'client-id-test',
   TWITCH_CLIENT_SECRET: 'client-secret-test',
+};
+const STEAM_ENV = {
+  SUPABASE_URL: 'https://supabase.test',
+  SUPABASE_SERVICE_KEY: 'service-secret',
 };
 const KEY_HASH = 'a'.repeat(64);
 
@@ -36,6 +41,18 @@ function fakeFetch(calls, options = {}) {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
+    }
+    if (String(url).includes('store.steampowered.com/api/storesearch')) {
+      if (options.steamError) throw new Error('steam_offline');
+      if (options.steamStatus) return new Response('error', { status: options.steamStatus });
+      return new Response(JSON.stringify({ items: options.steamItems || [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (String(url).startsWith('https://cdn.cloudflare.steamstatic.com/steam/apps/')) {
+      const missing = options.missingHero && String(url).endsWith('/library_hero.jpg');
+      return new Response('', { status: missing ? 404 : 200 });
     }
     return new Response('not found', { status: 404 });
   };
@@ -151,13 +168,13 @@ test('bad requests, unknown profiles and missing setup are refused', async () =>
   );
   assert.equal(unknown.status, 401);
 
-  const notConfigured = await handlePosterRequest(
+  const noSupabase = await handlePosterRequest(
     request({ keyHash: KEY_HASH, name: 'Hades' }),
-    { ...ENV, TWITCH_CLIENT_SECRET: '' },
+    { ...STEAM_ENV, SUPABASE_SERVICE_KEY: '' },
     fakeFetch(calls),
   );
-  assert.equal(notConfigured.status, 503);
-  assert.equal((await notConfigured.json()).error, 'posters_not_configured');
+  assert.equal(noSupabase.status, 503);
+  assert.equal((await noSupabase.json()).error, 'unavailable');
 
   const badJson = await handlePosterRequest(
     new Request('https://gamehours.pages.dev/api/posters', { method: 'POST', body: 'nope' }),
@@ -165,6 +182,137 @@ test('bad requests, unknown profiles and missing setup are refused', async () =>
     fakeFetch(calls),
   );
   assert.equal(badJson.status, 400);
+});
+
+test('Steam rows become poster and hero art matches without keys', () => {
+  const results = parseSteamResults([
+    {
+      type: 'app',
+      id: 1245620,
+      name: 'ELDEN RING',
+      platforms: { windows: true, mac: false, linux: false },
+    },
+    { type: 'app', id: 1029, name: 'Hollow Knight', platforms: { mac: true, linux: true } },
+    { type: 'app', name: 'Bad row' },
+    { id: 5 },
+  ]);
+  assert.equal(results.length, 2);
+  assert.equal(results[0].igdbId, 1245620);
+  assert.equal(results[0].name, 'ELDEN RING');
+  assert.equal(results[0].year, null);
+  assert.deepEqual(results[0].platforms, ['PC']);
+  assert.equal(
+    results[0].posterUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_600x900.jpg',
+  );
+  assert.equal(
+    results[0].artworkUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_hero.jpg',
+  );
+  assert.deepEqual(results[1].platforms, ['macOS', 'Linux']);
+});
+
+test('without Twitch keys a valid profile gets Steam results and no secrets', async () => {
+  resetTokenCache();
+  const calls = [];
+  const res = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Elden_Ring_v1.1[CODEX].exe' }),
+    STEAM_ENV,
+    fakeFetch(calls, {
+      steamItems: [
+        {
+          type: 'app',
+          id: 1245620,
+          name: 'ELDEN RING',
+          platforms: { windows: true, mac: false, linux: false },
+        },
+        { type: 'app', id: 2622380, name: 'ELDEN RING NIGHTREIGN', platforms: { windows: true } },
+      ],
+    }),
+  );
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  const body = JSON.parse(text);
+  assert.equal(body.query, 'Elden Ring');
+  assert.equal(body.results.length, 2);
+  assert.equal(body.results[0].igdbId, 1245620);
+  assert.equal(body.results[0].name, 'ELDEN RING');
+  assert.equal(body.results[0].year, null);
+  assert.deepEqual(body.results[0].platforms, ['PC']);
+  assert.equal(
+    body.results[0].posterUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_600x900.jpg',
+  );
+  assert.equal(
+    body.results[0].artworkUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_hero.jpg',
+  );
+  const search = calls.find((call) => call.url.includes('store.steampowered.com/api/storesearch'));
+  assert.ok(search, 'server calls the Steam store search');
+  const url = new URL(search.url);
+  assert.equal(url.searchParams.get('term'), 'Elden Ring');
+  assert.equal(url.searchParams.get('cc'), 'us');
+  assert.equal(url.searchParams.get('l'), 'en');
+  assert.equal(calls.some((call) => call.url.includes('id.twitch.tv')), false);
+  assert.equal(calls.some((call) => call.url.includes('api.igdb.com')), false);
+  assert.ok(!text.includes('client-secret-test'));
+});
+
+test('Steam art falls back to header.jpg when hero art is missing', async () => {
+  resetTokenCache();
+  const calls = [];
+  const res = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Hollow Knight' }),
+    STEAM_ENV,
+    fakeFetch(calls, {
+      missingHero: true,
+      steamItems: [
+        { type: 'app', id: 367520, name: 'Hollow Knight', platforms: { windows: true } },
+      ],
+    }),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.results.length, 1);
+  assert.equal(
+    body.results[0].posterUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/367520/library_600x900.jpg',
+  );
+  assert.equal(
+    body.results[0].artworkUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/367520/header.jpg',
+  );
+  const hero = calls.find((call) => call.url.endsWith('/library_hero.jpg'));
+  assert.ok(hero, 'server checks the hero art');
+  assert.equal(hero.init.method, 'HEAD');
+});
+
+test('Steam failure or no matches returns an empty list, not an error', async () => {
+  resetTokenCache();
+  for (const options of [
+    { steamError: true },
+    { steamStatus: 503 },
+    { steamItems: [] },
+  ]) {
+    const calls = [];
+    const res = await handlePosterRequest(
+      request({ keyHash: KEY_HASH, name: 'No Such Game' }),
+      STEAM_ENV,
+      fakeFetch(calls, options),
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.query, 'No Such Game');
+    assert.deepEqual(body.results, []);
+  }
+
+  const unknown = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Hades' }),
+    STEAM_ENV,
+    fakeFetch([], { unknownProfile: true }),
+  );
+  assert.equal(unknown.status, 401);
+  assert.equal((await unknown.json()).error, 'invalid_key');
 });
 
 test('quotes in a search cannot break the IGDB query', async () => {
