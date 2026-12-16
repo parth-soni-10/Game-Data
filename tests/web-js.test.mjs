@@ -42,7 +42,8 @@ test('every local file linked by a web page or stylesheet exists', () => {
     );
     assert.ok(refs.length > 0, `${page} links no local files`);
     for (const ref of refs) {
-      const file = ref === '/' ? 'web/index.html' : `web${ref}`;
+      const clean = { '/': 'web/index.html', '/login': 'web/login.html', '/dashboard': 'web/dashboard.html', '/privacy': 'web/privacy.html' }[ref];
+      const file = clean || `web${ref}`;
       assert.ok(existsSync(repoUrl(file)), `${page} links missing file ${ref}`);
     }
   }
@@ -56,5 +57,30 @@ test('every local file linked by a web page or stylesheet exists', () => {
 test('dashboard error and empty states are live regions', () => {
   const html = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
   assert.match(html, /<div class="state" id="state-error" role="alert" hidden>/);
-  assert.match(html, /<div class="state" id="state-empty" role="status" hidden>/);
+  assert.match(html, /<div class="state" id="state-empty" role="status" aria-live="polite" hidden>/);
+});
+
+test('internal links use clean paths instead of .html redirects', () => {
+  for (const page of ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/privacy.html']) {
+    const html = readFileSync(repoUrl(page), 'utf8');
+    assert.doesNotMatch(html, /(?:href|src)="\/[^"#?]*\.html(?:[?#"]|$)/, page);
+  }
+  for (const script of ['web/js/login.js', 'web/js/dashboard.js']) {
+    const js = readFileSync(repoUrl(script), 'utf8');
+    assert.doesNotMatch(js, /location\.(?:assign|replace)\(['"][^'"]*\.html['"]\)/, script);
+  }
+  const manifest = JSON.parse(readFileSync(repoUrl('web/manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.start_url, '/dashboard');
+});
+
+test('every page has a focusable main, list roles and the login status region', () => {
+  for (const page of ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/privacy.html']) {
+    const html = readFileSync(repoUrl(page), 'utf8');
+    assert.match(html, /<main id="main"[^>]*tabindex="-1"/, page);
+  }
+  const dashboard = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
+  assert.match(dashboard, /<ol class="bars" id="bars" role="list">/);
+  assert.match(dashboard, /<ul class="games__list" id="games" role="list">/);
+  const login = readFileSync(repoUrl('web/login.html'), 'utf8');
+  assert.match(login, /<p class="sr-only" id="login-status" role="status" aria-live="polite"><\/p>/);
 });

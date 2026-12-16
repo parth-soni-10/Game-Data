@@ -26,11 +26,13 @@ function rule(text, selector) {
 }
 
 function mediaBlock(needle) {
-  let index = 0;
-  while ((index = css.indexOf('@media (min-width: 56rem)', index)) !== -1) {
-    const body = blockAfter(css, index);
-    if (body.includes(needle)) return body;
-    index += 1;
+  for (const prefix of ['@media (min-width: 56rem)', '@media (min-width: 48rem)']) {
+    let index = 0;
+    while ((index = css.indexOf(prefix, index)) !== -1) {
+      const body = blockAfter(css, index);
+      if (body.includes(needle)) return body;
+      index += 1;
+    }
   }
   assert.fail(`missing media block with ${needle}`);
 }
@@ -45,16 +47,25 @@ test('store labels are at least 12px at every width', () => {
   assert.ok(remPx(rule(css, '.game__source'), 'font-size') >= 12);
 });
 
-test('bar values are at least 12px on a phone', () => {
-  assert.ok(remPx(rule(css, '.bar__value'), 'font-size') >= 12);
+test('bar values, day labels and game actions are at least 13px', () => {
+  assert.ok(remPx(rule(css, '.bar__value'), 'font-size') >= 13);
+  assert.ok(remPx(rule(css, '.bar__day'), 'font-size') >= 13);
+  assert.ok(remPx(rule(css, '.game__action'), 'font-size') >= 13);
+  const desktop = mediaBlock('.bar__value');
+  assert.ok(remPx(rule(desktop, '.bar__value'), 'font-size') >= 13);
 });
 
-test('the desktop image wall aligns captions and keeps one row gap', () => {
+test('hero meta is 13px with tighter tracking', () => {
+  const meta = rule(css, '.hero__meta');
+  assert.ok(remPx(meta, 'font-size') >= 13);
+  assert.match(meta, /letter-spacing:\s*0\.04em/);
+});
+
+test('the desktop image wall is a balanced 2x2 grid', () => {
+  assert.match(rule(css, '.shots__side'), /display:\s*contents/);
   const desktop = mediaBlock('.shots__wall');
-  const side = rule(desktop, '.shots__side');
-  assert.match(side, /display:\s*flex/);
-  assert.match(side, /flex-direction:\s*column/);
-  assert.match(side, /gap:\s*2\.5rem/);
+  assert.match(desktop, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.doesNotMatch(desktop, /\.shots__side\s*\{/);
   const img = rule(desktop, '.shots__wall .shot img');
   assert.match(img, /aspect-ratio:\s*16\s*\/\s*10/);
   assert.match(img, /object-fit:\s*cover/);
@@ -70,6 +81,10 @@ test('the delete row action uses the error token in both themes', () => {
 test('long dashboard names can wrap inside their containers', () => {
   assert.match(rule(css, '.dash__who'), /overflow-wrap:\s*anywhere/);
   assert.match(rule(css, '.game__source'), /overflow-wrap:\s*anywhere/);
+  const name = rule(css, '.game__name');
+  assert.match(name, /overflow-wrap:\s*anywhere/);
+  assert.match(name, /white-space:\s*normal/);
+  assert.doesNotMatch(name, /text-overflow:\s*ellipsis/);
 });
 
 test('input and quiet-button borders use the control border token', () => {
@@ -77,4 +92,38 @@ test('input and quiet-button borders use the control border token', () => {
   assert.match(css, /--line-control:\s*#6e7563/);
   assert.match(rule(css, '.field__input'), /border:\s*1px solid var\(--line-control\)/);
   assert.match(rule(css, '.btn--quiet'), /border-color:\s*var\(--line-control\)/);
+});
+
+test('short pages push the footer to the bottom and main focus has no ring', () => {
+  const body = rule(css, 'body');
+  assert.match(body, /display:\s*flex/);
+  assert.match(body, /flex-direction:\s*column/);
+  assert.match(body, /min-height:\s*100vh/);
+  assert.match(rule(css, 'main'), /flex:\s*1 0 auto/);
+  assert.match(rule(css, 'main:focus'), /outline:\s*none/);
+});
+
+test('game row actions have a 44px target and a tight desktop gap', () => {
+  const action = rule(css, '.game__action');
+  assert.match(action, /display:\s*inline-flex/);
+  assert.match(action, /align-items:\s*center/);
+  assert.match(action, /min-height:\s*44px/);
+  const desktop = mediaBlock('.game__actions');
+  const actions = rule(desktop, '.game__actions');
+  assert.match(actions, /flex-direction:\s*column/);
+  assert.match(actions, /gap:\s*0\.125rem/);
+});
+
+test('reduced motion focus keeps the primary button readable without hover', () => {
+  const start = css.indexOf('@media (prefers-reduced-motion: reduce) {');
+  assert.notEqual(start, -1, 'missing reduced-motion block');
+  const block = blockAfter(css, start);
+  assert.match(block, /\.btn--primary:focus-visible\s*\{[^}]*background:\s*var\(--btn-hover-bg\)/);
+  assert.match(block, /\.btn--primary:focus-visible\s*\{[^}]*color:\s*var\(--btn-hover-ink\)/);
+});
+
+test('dashboard error and action notes use the error colour', () => {
+  assert.match(rule(css, '#action-note'), /color:\s*var\(--error\)/);
+  assert.match(rule(css, '#state-error .state__title'), /color:\s*var\(--error\)/);
+  assert.match(rule(css, '.hero__count'), /min-height:\s*1\.2em/);
 });

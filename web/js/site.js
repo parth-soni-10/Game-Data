@@ -1,7 +1,7 @@
 // Landing page: scroll reveals, the number ticks, the downloads counter and the film.
-// If any request fails the counter stays hidden. A download never waits on it
-// for more than 2.5 seconds. Every animation is skipped when the visitor asks
-// for reduced motion.
+// The download link starts at once. The click count is sent in the background
+// and the counter stays empty if that request fails. Every animation is skipped
+// when the visitor asks for reduced motion.
 
 (() => {
   'use strict';
@@ -116,7 +116,7 @@
   let tickFrame = 0;
 
   function counterText(value) {
-    return value === 1 ? '1 download' : `${numberFormat.format(value)} downloads`;
+    return value === 1 ? '1 download click' : `${numberFormat.format(value)} download clicks`;
   }
 
   function paint(value) {
@@ -147,15 +147,17 @@
     tickFrame = requestAnimationFrame(step);
   }
 
-  async function requestCount(method, timeoutMs) {
+  async function requestCount(method, timeoutMs, keepalive) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch('/api/downloads', {
+      const init = {
         method,
         headers: { accept: 'application/json' },
         signal: controller.signal,
-      });
+      };
+      if (keepalive) init.keepalive = true;
+      const res = await fetch('/api/downloads', init);
       if (!res.ok) throw new Error(`status ${res.status}`);
       const data = await res.json();
       const value = Number(data && data.downloads);
@@ -169,50 +171,26 @@
   // Only the newest answer is shown: an earlier GET must not overwrite the
   // total that a download click just returned.
   let newestRequest = 0;
-  function refresh(method, timeoutMs) {
+  function refresh(method, timeoutMs, keepalive) {
     const request = ++newestRequest;
-    return requestCount(method, timeoutMs)
+    return requestCount(method, timeoutMs, keepalive)
       .then((value) => { if (request === newestRequest) show(value); })
-      .catch(() => { if (known === null) counter.hidden = true; });
+      .catch(() => { if (known === null) counter.textContent = ''; });
   }
 
   // First read of the total. Read only: it does not add a download.
-  refresh('GET', 4000);
+  refresh('GET', 4000, false);
 
   let downloadBusy = false;
   button.addEventListener('click', (event) => {
     // Let ctrl, cmd, shift and middle clicks open the plain link.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    if (downloadBusy) return;
+    if (downloadBusy) {
+      event.preventDefault();
+      return;
+    }
     downloadBusy = true;
-
-    const href = button.href;
-    const text = button.querySelector('.btn__text');
-    const restLabel = text.textContent;
-    let started = false;
-
-    const startDownload = () => {
-      if (started) return;
-      started = true;
-      downloadBusy = false;
-      text.textContent = restLabel;
-      button.classList.remove('is-busy');
-      button.removeAttribute('aria-busy');
-      button.removeAttribute('aria-disabled');
-      const link = document.createElement('a');
-      link.href = href;
-      link.setAttribute('download', '');
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    };
-
-    button.classList.add('is-busy');
-    button.setAttribute('aria-busy', 'true');
-    button.setAttribute('aria-disabled', 'true');
-    text.textContent = 'Starting download…';
-
-    refresh('POST', 2500).finally(startDownload);
+    // The native download link starts now. Count the click in the background.
+    refresh('POST', 4000, true).finally(() => { downloadBusy = false; });
   });
 })();

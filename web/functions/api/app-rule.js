@@ -1,5 +1,5 @@
 // POST /api/app-rule   body: {
-//   "key": "<key or short phrase>",
+//   "key": "<key>",
 //   "action": "ignore" | "undo" | "delete",
 //   "name": "<display name>",
 //   "exe": "<optional exe name>",
@@ -13,13 +13,15 @@
 //         pattern, filled from the game row when the client has no metadata).
 // undo    writes a tombstone with a newer timestamp so the rule is removed on
 //         every device that syncs the account.
-// delete  removes the app row, its sessions and its rules for good.
+// delete  removes the app row, its sessions and its rules from the web profile.
 //
 // Uses the same SUPABASE_URL and SUPABASE_SERVICE_KEY variables as the other
 // Functions. Needs the gamehours.ignored_apps table and the games.exe /
 // games.path_pattern columns from web/supabase/ignored-apps.sql.
 
 const SCHEMA = 'gamehours';
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 2;
 const MAX_RULES = 500;
 
 class HttpError extends Error {
@@ -29,13 +31,14 @@ class HttpError extends Error {
   }
 }
 
-function json(data, status = 200) {
+function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
+      ...extra,
     },
   });
 }
@@ -116,15 +119,32 @@ async function findProfile(env, keyHash) {
   return rows[0] || null;
 }
 
+async function fetchAllPages(env, path) {
+  const rows = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const res = await rest(env, path, {
+      headers: { range: `${from}-${from + PAGE_SIZE - 1}` },
+    });
+    if (!res.ok) throw new HttpError(502);
+    const batch = await res.json();
+    if (!Array.isArray(batch)) throw new HttpError(502);
+    for (const row of batch) rows.push(row);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
 async function fetchRules(env, profileId) {
-  const res = await rest(
-    env,
-    `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${encodeURIComponent(profileId)}&order=exe.asc`,
-  );
-  if (!res.ok) return null;
-  const rows = await res.json();
-  if (!Array.isArray(rows)) return null;
-  return rows.map(publicRule);
+  try {
+    const rows = await fetchAllPages(
+      env,
+      `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${encodeURIComponent(profileId)}&order=exe.asc`,
+    );
+    return rows.map(publicRule);
+  } catch {
+    return null;
+  }
 }
 
 async function saveRules(env, profileId, rules) {
@@ -150,17 +170,19 @@ async function saveRules(env, profileId, rules) {
 }
 
 async function fetchGames(env, profileId) {
-  const withMeta = `games?select=id,name,source,exe,path_pattern&profile_id=eq.${encodeURIComponent(profileId)}&order=id.asc`;
-  let res = await rest(env, withMeta);
-  if (!res.ok) {
-    res = await rest(
+  const pid = encodeURIComponent(profileId);
+  let rows;
+  try {
+    rows = await fetchAllPages(
       env,
-      `games?select=id,name,source&profile_id=eq.${encodeURIComponent(profileId)}&order=id.asc`,
+      `games?select=id,name,source,exe,path_pattern&profile_id=eq.${pid}&order=id.asc`,
+    );
+  } catch {
+    rows = await fetchAllPages(
+      env,
+      `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`,
     );
   }
-  if (!res.ok) throw new HttpError(502);
-  const rows = await res.json();
-  if (!Array.isArray(rows)) throw new HttpError(502);
   return rows.map((row) => ({
     id: row.id,
     name: String(row.name || ''),
@@ -296,7 +318,7 @@ async function handleDelete(env, profileId, name, exe, pathPattern) {
 export async function onRequest(context) {
   const { request, env } = context;
   if (request.method !== 'POST') {
-    return json({ error: 'method_not_allowed' }, 405);
+    return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
   }
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return json({ error: 'unavailable' }, 503);
@@ -334,9 +356,7 @@ export async function onRequest(context) {
     if (action === 'undo') return await handleUndo(env, profileId, body, name);
     return await handleDelete(env, profileId, name, exe, pathPattern);
   } catch (err) {
-    if (err instanceof HttpError) {
-      return json({ error: err.status === 504 ? 'timeout' : 'unavailable' }, err.status);
-    }
+    if (err instanceof HttpError) return json({ error: 'unavailable' }, err.status);
     return json({ error: 'unavailable' }, 502);
   }
 }

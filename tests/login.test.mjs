@@ -38,11 +38,12 @@ function element(extra = {}) {
   };
 }
 
-function runLogin({ href = 'https://gamehours.pages.dev/login.html', storedKey = '', status = 200 } = {}) {
+function runLogin({ href = 'https://gamehours.pages.dev/login', storedKey = '', status = 200 } = {}) {
   const label = element({ textContent: 'Sign in' });
   const submit = element({ querySelector: () => label });
   const input = element();
   const error = element({ hidden: true });
+  const statusEl = element();
   const form = element();
   const calls = { assign: [], replace: [], replaceState: [], fetch: [], storage: new Map() };
   if (storedKey) calls.storage.set('gamehours.key', storedKey);
@@ -66,7 +67,13 @@ function runLogin({ href = 'https://gamehours.pages.dev/login.html', storedKey =
   };
   const document = {
     getElementById(id) {
-      return { 'login-form': form, key: input, submit, 'key-error': error }[id] || null;
+      return {
+        'login-form': form,
+        key: input,
+        submit,
+        'key-error': error,
+        'login-status': statusEl,
+      }[id] || null;
     },
   };
   const window = {};
@@ -102,42 +109,45 @@ function runLogin({ href = 'https://gamehours.pages.dev/login.html', storedKey =
   };
   vm.runInNewContext(source, sandbox, { filename: 'login.js' });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { calls, input, error, form, label, submit, location, settle };
+  return { calls, input, error, statusEl, form, label, submit, location, settle };
 }
 
 test('a QR hash link signs in and removes the key from the URL and history', async () => {
   const page = runLogin({
-    href: 'https://gamehours.pages.dev/login.html#key=abcd-efgh-jkmn-pqrs',
+    href: 'https://gamehours.pages.dev/login#key=abcd-efgh-jkmn-pqrs',
   });
-  assert.deepEqual(page.calls.replaceState, ['/login.html']);
-  assert.equal(page.location.href, 'https://gamehours.pages.dev/login.html');
+  assert.deepEqual(page.calls.replaceState, ['/login']);
+  assert.equal(page.location.href, 'https://gamehours.pages.dev/login');
   await page.settle();
   assert.equal(page.calls.fetch.length, 1);
   assert.equal(page.calls.fetch[0].url, '/api/summary');
   assert.equal(page.calls.fetch[0].body.key, 'abcd-efgh-jkmn-pqrs');
+  assert.equal(typeof page.calls.fetch[0].body.tzOffset, 'number');
+  assert.equal(typeof page.calls.fetch[0].body.timeZone, 'string');
   assert.equal(page.calls.storage.get('gamehours.key'), 'abcd-efgh-jkmn-pqrs');
-  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+  assert.deepEqual(page.calls.assign, ['/dashboard']);
   assert.equal(page.input.value, 'abcd-efgh-jkmn-pqrs');
+  assert.equal(page.statusEl.textContent, 'Signed in. Opening your dashboard...');
 });
 
 test('a query link is cleaned too and keeps other link parts', async () => {
   const page = runLogin({
-    href: 'https://gamehours.pages.dev/login.html?key=Lime%20Otter-42&from=qr#tab=week',
+    href: 'https://gamehours.pages.dev/login?key=Lime%20Otter-42&from=qr#tab=week',
   });
-  assert.deepEqual(page.calls.replaceState, ['/login.html?from=qr#tab=week']);
-  assert.equal(page.location.href, 'https://gamehours.pages.dev/login.html?from=qr#tab=week');
+  assert.deepEqual(page.calls.replaceState, ['/login?from=qr#tab=week']);
+  assert.equal(page.location.href, 'https://gamehours.pages.dev/login?from=qr#tab=week');
   await page.settle();
   assert.equal(page.calls.fetch[0].body.key, 'Lime Otter-42');
   assert.equal(page.calls.storage.get('gamehours.key'), 'Lime Otter-42');
-  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+  assert.deepEqual(page.calls.assign, ['/dashboard']);
 });
 
 test('a bad key from a link is reported after the URL is cleaned', async () => {
   const page = runLogin({
-    href: 'https://gamehours.pages.dev/login.html#key=wrong-key',
+    href: 'https://gamehours.pages.dev/login#key=wrong-key',
     status: 401,
   });
-  assert.deepEqual(page.calls.replaceState, ['/login.html']);
+  assert.deepEqual(page.calls.replaceState, ['/login']);
   await page.settle();
   assert.equal(page.error.hidden, false);
   assert.match(page.error.textContent, /did not work/);
@@ -148,7 +158,7 @@ test('a bad key from a link is reported after the URL is cleaned', async () => {
 test('a saved session still goes to the dashboard without a link key', () => {
   const page = runLogin({ storedKey: 'saved-key' });
   assert.deepEqual(page.calls.replaceState, []);
-  assert.deepEqual(page.calls.replace, ['dashboard.html']);
+  assert.deepEqual(page.calls.replace, ['/dashboard']);
   assert.deepEqual(page.calls.assign, []);
   assert.equal(page.calls.fetch.length, 0);
 });
@@ -163,6 +173,17 @@ test('the form still signs in with a typed key', async () => {
   await page.settle();
   assert.equal(page.calls.fetch.length, 1);
   assert.equal(page.calls.fetch[0].body.key, 'typed-key');
+  assert.equal(typeof page.calls.fetch[0].body.tzOffset, 'number');
+  assert.equal(typeof page.calls.fetch[0].body.timeZone, 'string');
   assert.equal(page.calls.storage.get('gamehours.key'), 'typed-key');
-  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+  assert.deepEqual(page.calls.assign, ['/dashboard']);
+});
+
+test('an empty key asks for the key', async () => {
+  const page = runLogin();
+  page.input.value = '   ';
+  page.form.listeners.get('submit')({ preventDefault() {} });
+  await page.settle();
+  assert.equal(page.error.textContent, 'Type your key.');
+  assert.equal(page.calls.fetch.length, 0);
 });

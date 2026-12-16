@@ -17,7 +17,12 @@
   const submit = document.getElementById('submit');
   const label = submit.querySelector('.btn__text');
   const error = document.getElementById('key-error');
+  const status = document.getElementById('login-status');
   const restLabel = label.textContent;
+
+  function setStatus(message) {
+    if (status) status.textContent = message;
+  }
 
   function takeKeyFromUrl() {
     let url;
@@ -67,11 +72,12 @@
   async function signIn(rawKey) {
     const key = String(rawKey || '').trim();
     if (!key) {
-      setError('Type your key or short phrase.');
+      setError('Type your key.');
       return;
     }
     setError('');
     setBusy(true);
+    setStatus('Checking your key...');
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -87,21 +93,26 @@
         signal: controller.signal,
       });
       if (res.status === 401) {
+        setStatus('');
         setError('That key did not work. Check it and try again.');
         return;
       }
       if (!res.ok) {
+        setStatus('');
         setError('Could not check the key right now. Try again in a moment.');
         return;
       }
       try {
         localStorage.setItem(STORAGE_KEY, key);
       } catch (_) {
+        setStatus('');
         setError('This browser would not save your key. Allow site data for this page and try again.');
         return;
       }
-      location.assign('dashboard.html');
+      setStatus('Signed in. Opening your dashboard...');
+      location.assign('/dashboard');
     } catch (_) {
+      setStatus('');
       setError('Could not reach Game Hours. Check your connection and try again.');
     } finally {
       clearTimeout(timer);
@@ -123,7 +134,7 @@
 
   try {
     if (localStorage.getItem(STORAGE_KEY)) {
-      location.replace('dashboard.html');
+      location.replace('/dashboard');
       return;
     }
   } catch (_) {

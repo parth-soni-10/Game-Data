@@ -1,4 +1,4 @@
-// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes> }
+// POST /api/summary   body: { "key": "<key>", "tzOffset": <minutes> }
 //
 // Takes the key, finds the profile that owns it and returns that profile's
 // dashboard data: this week's seconds, total seconds, the last 7 days and one

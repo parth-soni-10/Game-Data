@@ -549,7 +549,7 @@ impl GameHoursApp {
                         .font(display_font(16.0))
                         .color(text_color()),
                 );
-                ui.label(mono_label("LOCAL · OFFLINE", 7.5));
+                ui.label(mono_label("LOCAL LEDGER", 7.5));
             });
         });
         ui.add_space(GAP_XL);

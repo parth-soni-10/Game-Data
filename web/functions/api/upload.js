@@ -572,10 +572,9 @@ export async function onRequest(context) {
     if (!profile) {
       const hasData =
         games.length > 0 ||
-        rawSessions.length > 0 ||
-        rawDeleted.length > 0 ||
-        rawIgnored.length > 0 ||
-        rawDeletedGames.length > 0;
+        rawDeleted.some((id) => cleanText(id, 200)) ||
+        rawIgnored.some((rule) => cleanRule(rule) !== null) ||
+        rawDeletedGames.some((name) => cleanText(name, 200));
       if (!canonicalUuid(rawDevice.id) || !hasData) {
         // Do not make a profile for an empty or anonymous probe with an
         // arbitrary valid-looking hash.

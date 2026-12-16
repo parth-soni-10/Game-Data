@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in: Game Hours</title>
-  <meta name="description" content="Sign in to the Game Hours web dashboard with your key or short phrase to see this week’s play time, your total hours and a 7-day trend.">
+  <meta name="description" content="Sign in to the Game Hours web dashboard with your key to see this week’s play time, your total hours and a 7-day trend.">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
@@ -35,21 +35,24 @@
     </div>
   </header>
 
-  <main id="main" class="wrap">
+  <main id="main" class="wrap" tabindex="-1">
     <div class="auth">
       <div class="auth__intro">
         <h1>Sign in to Game Hours.</h1>
-        <p>Use the key or short phrase for your dashboard. Your key stays in this browser and is removed when you sign out.</p>
+        <p>Use the key for your dashboard. Your key is saved in this browser and removed when you sign out. This site uses it to load your dashboard.</p>
+        <p>The Game Hours Windows app shows this key once on first run. If you lose it, open the app's data folder and copy the <code>key</code> from <code>identity.json</code>.</p>
+        <p class="auth__hint"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download the app</a></p>
       </div>
 
       <form class="auth__form" id="login-form" novalidate>
-        <label class="field__label" for="key">Key or short phrase</label>
+        <label class="field__label" for="key">Key</label>
         <input class="field__input" id="key" name="key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" required aria-describedby="key-error">
         <p class="field__error" id="key-error" role="alert" hidden></p>
+        <p class="sr-only" id="login-status" role="status" aria-live="polite"></p>
         <button class="btn btn--primary" id="submit" type="submit">
           <span class="btn__text">Sign in</span>
         </button>
-        <p class="auth__hint">The dashboard shows your hours. You can mark an app as not a game or delete it from your library. <a href="/privacy.html">How your data is handled</a></p>
+        <p class="auth__hint">The dashboard shows your hours. You can mark an app as not a game or delete it from your library. <a href="/privacy">How your data is handled</a></p>
       </form>
     </div>
   </main>
@@ -59,9 +62,11 @@
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
-        <a href="/privacy.html">Privacy</a>
+        <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
+        <a href="/privacy">Privacy</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
     </div>
   </footer>
 </body>

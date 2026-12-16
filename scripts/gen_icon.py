@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate the Game Hours app icon (assets/gamehours.ico, assets/icon-256.png
-and the web app icons in web/assets/icon-192.png and web/assets/icon-512.png).
+and the web app icons in web/assets/icon-192.png, web/assets/icon-256.png and
+web/assets/icon-512.png).
 
 Design: dark rounded square with a lime clock ring and hands, matching the
 in-app tray icon. Drawn at 4x supersample and downscaled for clean edges.
@@ -62,7 +63,7 @@ def main() -> None:
 
     # Web app manifest icons
     web_assets = ROOT / "web" / "assets"
-    for px in (192, 512):
+    for px in (192, 256, 512):
         master.resize((px, px), Image.LANCZOS).save(web_assets / f"icon-{px}.png")
 
     # Pack PNG-compressed ICO (supported by Windows Vista+ / all modern shells)
