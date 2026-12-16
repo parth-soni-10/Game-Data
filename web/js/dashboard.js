@@ -1,6 +1,7 @@
-// Dashboard: read only. Reads the key from localStorage, asks /api/summary for
-// the numbers and draws four states: loading, error, empty and data.
-// Game names and profile names are set with textContent, never as HTML.
+// Dashboard: reads the key from localStorage, asks /api/summary for the
+// numbers and draws four states: loading, error, empty and data. Each game row
+// can mark an app as not a game (POST /api/app-rule) or delete it behind one
+// confirm. Game names and profile names are set with textContent, never HTML.
 
 import { weekExportName, weekExportText } from './week-export.js';
 
@@ -29,6 +30,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     games: document.getElementById('games'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
+    actionNote: document.getElementById('action-note'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -247,6 +249,30 @@ import { weekExportName, weekExportText } from './week-export.js';
       hours.textContent = formatDuration(seconds);
       li.appendChild(hours);
 
+      const actions = document.createElement('div');
+      actions.className = 'game__actions';
+      const ignoreButton = document.createElement('button');
+      ignoreButton.type = 'button';
+      ignoreButton.className = 'game__action';
+      ignoreButton.textContent = 'This is not a game';
+      ignoreButton.setAttribute('aria-label', `Mark ${name} as not a game`);
+      ignoreButton.addEventListener('click', () => sendRule('ignore', game, ignoreButton));
+      actions.appendChild(ignoreButton);
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'game__action game__action--danger';
+      deleteButton.textContent = 'Delete from library';
+      deleteButton.setAttribute('aria-label', `Delete ${name} from library`);
+      deleteButton.addEventListener('click', () => {
+        const ok = window.confirm(
+          `Delete ${name} and all of its sessions for good? This cannot be undone.`,
+        );
+        if (!ok) return;
+        sendRule('delete', game, deleteButton);
+      });
+      actions.appendChild(deleteButton);
+      li.appendChild(actions);
+
       const spoken = document.createElement('span');
       spoken.className = 'sr-only';
       spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatLong(seconds)} in total, ${formatLong(week)} in the last 7 days.`;
@@ -257,6 +283,50 @@ import { weekExportName, weekExportText } from './week-export.js';
   }
 
   let lastData = null;
+  let actionBusy = false;
+
+  async function sendRule(action, game, button) {
+    if (actionBusy) return;
+    const key = getKey();
+    if (!key) {
+      location.replace('login.html');
+      return;
+    }
+    actionBusy = true;
+    if (els.actionNote) els.actionNote.hidden = true;
+    if (button) button.disabled = true;
+    try {
+      const res = await fetch('/api/app-rule', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          key,
+          action,
+          name: String(game.name || ''),
+          exe: String(game.exe || ''),
+          pathPattern: String(game.pathPattern || ''),
+        }),
+      });
+      if (res.status === 401) {
+        clearKey();
+        location.assign('login.html');
+        return;
+      }
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      await load();
+    } catch (_) {
+      if (els.actionNote) {
+        els.actionNote.textContent =
+          action === 'delete'
+            ? 'Could not delete the app. Try again.'
+            : 'Could not save the rule. Try again.';
+        els.actionNote.hidden = false;
+      }
+    } finally {
+      actionBusy = false;
+      if (button && button.isConnected) button.disabled = false;
+    }
+  }
 
   function render(data) {
     lastData = data;

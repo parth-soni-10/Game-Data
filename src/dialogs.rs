@@ -316,7 +316,13 @@ impl TrackProcess {
                             ));
                         }
                         let needle = self.search.trim().to_lowercase();
+                        let config = shared.config();
                         for entry in &self.entries {
+                            if config.is_app_ignored(&entry.name, &entry.path, "")
+                                || config.is_app_removed(&entry.name, &entry.path, "")
+                            {
+                                continue;
+                            }
                             if !needle.is_empty()
                                 && !entry.name.to_lowercase().contains(&needle)
                                 && !entry.path.to_lowercase().contains(&needle)
@@ -411,6 +417,11 @@ impl TrackProcess {
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
+    App {
+        name: String,
+        exe_path: String,
+        install_dir: String,
+    },
 }
 
 pub struct ConfirmDialog {
@@ -450,6 +461,13 @@ impl ConfirmDialog {
             match &self.pending {
                 PendingDelete::Session(id) => {
                     shared.delete_session(id);
+                }
+                PendingDelete::App {
+                    name,
+                    exe_path,
+                    install_dir,
+                } => {
+                    shared.delete_app(name, exe_path, install_dir);
                 }
             }
             keep = false;

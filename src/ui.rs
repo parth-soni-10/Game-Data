@@ -334,6 +334,7 @@ impl GameHoursApp {
 
     fn open_dashboard(&mut self, ctx: &egui::Context) {
         self.shared.reload_local();
+        self.shared.upload.request_rules();
         self.rebuild();
         self.screen = Screen::Home;
         self.show_window(ctx);

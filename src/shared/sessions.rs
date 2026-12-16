@@ -13,6 +13,20 @@ impl Shared {
             .into_iter()
             .filter(|record| !crate::nongames::is_non_game_title(&record.game))
             .filter(|record| !config.is_hidden_title(&record.game))
+            .filter(|record| {
+                !config.is_session_ignored(
+                    &record.game,
+                    &session_exe_path(record),
+                    &session_exe_key(record),
+                )
+            })
+            .filter(|record| {
+                !config.is_app_removed(
+                    &record.game,
+                    &session_exe_path(record),
+                    &session_install_dir(record),
+                )
+            })
             .filter(|record| !disabled.contains(&session_store(record)))
             .collect()
     }
@@ -87,6 +101,13 @@ impl Shared {
             self.upload.request_session(id);
         }
         result
+    }
+
+    /// Delete one saved session for good (used by Delete from library). The
+    /// caller handles the upload queue with `request_app_delete`.
+    #[allow(dead_code)]
+    pub fn delete_session_rows(&self, name: &str, exe_path: &str) -> Vec<String> {
+        self.sessions.purge_app(name, exe_path)
     }
 
     pub fn sync_status(&self) -> String {

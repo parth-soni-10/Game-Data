@@ -1,0 +1,411 @@
+//! Per-app "this is not a game" rules.
+//!
+//! One rule is keyed by the executable file name plus a path pattern. The
+//! pattern keeps the drive and user name open and turns version folders into
+//! `*`, so an app update in the same place still matches. Rules are saved in
+//! `config.json` and synced through the account key with the web dashboard.
+//!
+//! A removed rule stays as a tombstone (`deleted = true`) with a newer
+//! `updated` time. That lets an undo reach every device without the other
+//! device putting the old rule back.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One ignored app. `name` is the display title used in the Ignored apps list
+/// and to hide already-saved sessions that have no executable path.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AppRule {
+    /// Lower-case executable file name, for example `vlc.exe`.
+    pub exe: String,
+    /// Lower-case path pattern with `*` wildcards.
+    #[serde(alias = "pathPattern")]
+    pub path: String,
+    /// Display name of the app.
+    pub name: String,
+    /// True for a removed rule (tombstone), so undo syncs to every device.
+    #[serde(skip_serializing_if = "is_false")]
+    pub deleted: bool,
+    /// Milliseconds since the Unix epoch of the last change.
+    pub updated: i64,
+}
+
+pub fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Lower-case file name of a path, or a trimmed bare process name.
+pub fn exe_name(path: &str) -> String {
+    let text = path.trim().trim_matches('"');
+    if text.is_empty() {
+        return String::new();
+    }
+    let cut = text.rsplit(['\\', '/']).next().unwrap_or(text);
+    cut.trim().to_lowercase()
+}
+
+/// Normalise a path for matching: backslashes, no `\\?\`, lower case, no
+/// trailing separator.
+pub fn normalize_path(path: &str) -> String {
+    let mut text = path.trim().replace('/', "\\");
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        text = format!(r"\\{rest}");
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        text = rest.to_string();
+    }
+    text.trim_end_matches('\\').to_lowercase()
+}
+
+/// A folder segment that looks like a version, for example `app-1.2.3`,
+/// `v2.0` or `1.0.0.9003`.
+fn is_version_segment(segment: &str) -> bool {
+    static VERSION: OnceLock<regex::Regex> = OnceLock::new();
+    let re = VERSION
+        .get_or_init(|| regex::Regex::new(r"^(?:app-)?v?\d+(?:[._-]\d+)*$").expect("valid regex"));
+    re.is_match(segment)
+}
+
+/// A path pattern that matches this path on another drive or under another
+/// user folder, and still matches after an app update changes a version
+/// folder. `C:\Users\me\AppData\Local\Discord\app-1.0.9\Discord.exe` becomes
+/// `*\users\*\appdata\local\discord\app-*\discord.exe`.
+pub fn path_pattern(path: &str) -> String {
+    let normalized = normalize_path(path);
+    if normalized.is_empty() {
+        return String::new();
+    }
+    let mut segments = normalized
+        .split('\\')
+        .map(|segment| segment.to_string())
+        .collect::<Vec<_>>();
+    if let Some(first) = segments.first_mut() {
+        let bytes = first.as_bytes();
+        if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            *first = "*".into();
+        }
+    }
+    let mut index = 0;
+    while index < segments.len() {
+        if segments[index] == "users" && index + 1 < segments.len() {
+            segments[index + 1] = "*".into();
+            index += 1;
+        } else if is_version_segment(&segments[index]) {
+            segments[index] = if segments[index].starts_with("app-") {
+                "app-*".into()
+            } else {
+                "*".into()
+            };
+        }
+        index += 1;
+    }
+    segments.join("\\")
+}
+
+/// A pattern for a whole install folder: every executable below it.
+pub fn dir_pattern(dir: &str) -> String {
+    let pattern = path_pattern(dir);
+    if pattern.is_empty() {
+        String::new()
+    } else if pattern.ends_with("\\*") {
+        pattern
+    } else {
+        format!("{pattern}\\*")
+    }
+}
+
+/// Case-insensitive wildcard match where `*` matches any run of characters.
+pub fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern = pattern.as_bytes();
+    let text = text.as_bytes();
+    let mut pi = 0usize;
+    let mut ti = 0usize;
+    let mut star: Option<usize> = None;
+    let mut mark = 0usize;
+    while ti < text.len() {
+        if pi < pattern.len() && (pattern[pi] == b'?' || pattern[pi] == text[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < pattern.len() && pattern[pi] == b'*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if let Some(star_index) = star {
+            pi = star_index + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == b'*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+impl AppRule {
+    /// Build a rule from a display name and the program path or install folder.
+    pub fn new(name: &str, exe_path: &str, install_dir: &str) -> Self {
+        let exe = exe_name(exe_path);
+        let path = if !exe_path.trim().is_empty() {
+            path_pattern(exe_path)
+        } else if !install_dir.trim().is_empty() {
+            dir_pattern(install_dir)
+        } else {
+            String::new()
+        };
+        Self {
+            exe,
+            path,
+            name: name.trim().to_string(),
+            deleted: false,
+            updated: now_millis(),
+        }
+    }
+
+    /// The identity key used to merge rules from two devices.
+    pub fn key(&self) -> String {
+        format!(
+            "{}\u{1f}{}",
+            self.exe.trim().to_lowercase(),
+            self.path.trim().to_lowercase()
+        )
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.exe = exe_name(&self.exe);
+        self.path = self.path.trim().to_lowercase();
+        self.name = self.name.trim().to_string();
+        self
+    }
+
+    /// True when this active rule matches an app by title, executable path or
+    /// install folder.
+    pub fn matches_app(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
+        if self.deleted {
+            return false;
+        }
+        if !self.name.is_empty() && !name.trim().is_empty() {
+            let left = crate::nongames::norm(&self.name);
+            let right = crate::nongames::norm(name);
+            if !left.is_empty() && left == right {
+                return true;
+            }
+        }
+        if self.exe.is_empty() {
+            return false;
+        }
+        if !exe_path.trim().is_empty() {
+            let exe = exe_name(exe_path);
+            let path = normalize_path(exe_path);
+            if exe == self.exe && !self.path.is_empty() && wildcard_match(&self.path, &path) {
+                return true;
+            }
+        }
+        if !install_dir.trim().is_empty() && self.path.ends_with("\\*") {
+            let dir = normalize_path(install_dir);
+            let probe = format!("{dir}\\x");
+            if wildcard_match(&self.path, &probe) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// True when this active rule matches a saved session. New sessions carry
+    /// `exePath`; older sessions only have a title, which is matched by name.
+    pub fn matches_session(&self, game: &str, exe_path: &str, exe_key: &str) -> bool {
+        if self.matches_app(game, exe_path, "") {
+            return true;
+        }
+        if !self.exe.is_empty()
+            && !exe_key.trim().is_empty()
+            && exe_name(exe_key) == self.exe
+            && self.name.is_empty()
+        {
+            return true;
+        }
+        false
+    }
+}
+
+/// True when any active rule matches the app.
+pub fn app_is_ignored(rules: &[AppRule], name: &str, exe_path: &str, install_dir: &str) -> bool {
+    rules
+        .iter()
+        .any(|rule| rule.matches_app(name, exe_path, install_dir))
+}
+
+/// True when any active rule matches the session.
+pub fn session_is_ignored(rules: &[AppRule], game: &str, exe_path: &str, exe_key: &str) -> bool {
+    rules
+        .iter()
+        .any(|rule| rule.matches_session(game, exe_path, exe_key))
+}
+
+/// Merge two rule lists by key. The newer `updated` value wins; when the
+/// times tie, a removal wins so an undo cannot be undone by an old copy.
+/// Returns true when `local` changed.
+pub fn merge_rules(local: &mut Vec<AppRule>, remote: &[AppRule]) -> bool {
+    let before = sorted_rules(local);
+    let mut merged: BTreeMap<String, AppRule> = BTreeMap::new();
+    for rule in local.iter().cloned().chain(remote.iter().cloned()) {
+        let rule = rule.normalized();
+        let key = rule.key();
+        match merged.get(&key) {
+            Some(current) => {
+                let take = rule.updated > current.updated
+                    || (rule.updated == current.updated && rule.deleted && !current.deleted);
+                if take {
+                    merged.insert(key, rule);
+                }
+            }
+            None => {
+                merged.insert(key, rule);
+            }
+        }
+    }
+    let mut next = merged.into_values().collect::<Vec<_>>();
+    next.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.exe.cmp(&b.exe))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    if next == before {
+        return false;
+    }
+    *local = next;
+    true
+}
+
+fn sorted_rules(rules: &[AppRule]) -> Vec<AppRule> {
+    let mut out = rules
+        .iter()
+        .cloned()
+        .map(AppRule::normalized)
+        .collect::<Vec<_>>();
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.exe.cmp(&b.exe))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drive_and_user_folder_are_open_and_version_folders_are_wild() {
+        assert_eq!(
+            exe_name(r"D:\SteamLibrary\steamapps\common\A Game\Game.EXE"),
+            "game.exe"
+        );
+        assert_eq!(
+            path_pattern(r"C:\Users\Example\AppData\Local\Discord\app-1.0.9003\Discord.exe"),
+            r"*\users\*\appdata\local\discord\app-*\discord.exe"
+        );
+        assert_eq!(
+            path_pattern(r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+            r"*\program files\videolan\vlc\vlc.exe"
+        );
+        assert!(dir_pattern(r"C:\Games\VLC").ends_with(r"\*"));
+    }
+
+    #[test]
+    fn a_rule_keeps_matching_after_an_app_update_and_on_another_pc() {
+        // No display name: this test checks the exe + path pattern alone.
+        let rule = AppRule::new(
+            "",
+            r"C:\Users\Parth\AppData\Local\Discord\app-1.0.9003\Discord.exe",
+            "",
+        );
+        assert!(rule.matches_app(
+            "Discord",
+            r"C:\Users\Parth\AppData\Local\Discord\app-1.0.9100\Discord.exe",
+            ""
+        ));
+        assert!(rule.matches_app(
+            "Discord",
+            r"E:\Users\Other\AppData\Local\Discord\app-2.0.1\Discord.exe",
+            ""
+        ));
+        assert!(!rule.matches_app(
+            "Other",
+            r"C:\Users\Parth\AppData\Local\Other\app-1.0.9003\Discord.exe",
+            ""
+        ));
+        assert!(!rule.matches_app("Discordia", "", ""));
+        // A display name still matches without a path.
+        let named = AppRule::new("Discord", "", "");
+        assert!(named.matches_app("discord", "", ""));
+        assert!(!named.matches_app("Discordia", "", ""));
+    }
+
+    #[test]
+    fn a_rule_hides_a_session_by_title_even_without_a_path() {
+        let rule = AppRule::new("VLC media player", "", "");
+        assert!(rule.matches_session("VLC media player", "", ""));
+        assert!(rule.matches_session("vlc  media   player", "", ""));
+        assert!(!rule.matches_session("Elden Ring", "", ""));
+    }
+
+    #[test]
+    fn merge_keeps_the_newer_change_and_lets_undo_win_a_tie() {
+        let mut local = vec![AppRule {
+            exe: "vlc.exe".into(),
+            path: r"*\program files\videolan\vlc\vlc.exe".into(),
+            name: "VLC".into(),
+            deleted: false,
+            updated: 100,
+        }];
+        let removed = AppRule {
+            deleted: true,
+            updated: 200,
+            ..local[0].clone()
+        };
+        assert!(merge_rules(&mut local, std::slice::from_ref(&removed)));
+        assert!(local[0].deleted);
+        // The older active copy cannot bring it back.
+        let old = AppRule {
+            deleted: false,
+            updated: 100,
+            ..local[0].clone()
+        };
+        assert!(!merge_rules(&mut local, &[old]));
+        assert!(local[0].deleted);
+        // A tie favours the removal.
+        let tied = AppRule {
+            deleted: false,
+            updated: 200,
+            ..local[0].clone()
+        };
+        assert!(!merge_rules(&mut local, &[tied]));
+        assert!(local[0].deleted);
+    }
+
+    #[test]
+    fn wildcard_match_handles_star_and_text() {
+        assert!(wildcard_match(
+            r"*\steamapps\common\*\game.exe",
+            r"d:\steamlibrary\steamapps\common\my game\game.exe"
+        ));
+        assert!(!wildcard_match(r"*\a\b.exe", r"c:\a\c\b.exe"));
+    }
+}

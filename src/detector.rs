@@ -18,6 +18,10 @@ pub struct ActiveSession {
     pub id: String,
     pub game: String,
     pub exe: String,
+    /// Full executable path when it is known. Empty for protected processes.
+    pub exe_path: String,
+    /// Install folder when it is known (Steam game folder, exe parent).
+    pub install_dir: String,
     pub store: String,
     pub start: DateTime<Utc>,
     pub last_seen: DateTime<Utc>,
@@ -29,6 +33,8 @@ impl ActiveSession {
             id: self.id.clone(),
             game: self.game.clone(),
             exe: self.exe.clone(),
+            exe_path: self.exe_path.clone(),
+            install_dir: self.install_dir.clone(),
             store: self.store.clone(),
             start: format_iso(self.start),
             last_seen: format_iso(self.last_seen),
@@ -44,6 +50,10 @@ struct ActiveRecord {
     game: String,
     #[serde(default)]
     exe: String,
+    #[serde(default)]
+    exe_path: String,
+    #[serde(default)]
+    install_dir: String,
     #[serde(default = "default_store")]
     store: String,
     #[serde(default)]
@@ -66,6 +76,8 @@ impl ActiveRecord {
             },
             game: self.game,
             exe: self.exe,
+            exe_path: self.exe_path,
+            install_dir: self.install_dir,
             store: if self.store.trim().is_empty() {
                 "Other".into()
             } else {
@@ -88,6 +100,60 @@ pub struct LiveSession {
     pub game: String,
     pub store: String,
     pub start: String,
+}
+
+/// The real executable path and install folder for a tracked key. New
+/// sessions store them so an account rule can key on the exe and path.
+fn exe_details(
+    key: &str,
+    snapshot: &Snapshot,
+    steam_games: &[SteamGame],
+    auto_games: &[AutoGame],
+) -> (String, String) {
+    if let Some(game) = auto_games.iter().find(|game| game.key == key) {
+        if game.exe_path.starts_with("<protected>") {
+            return (String::new(), String::new());
+        }
+        let dir = Path::new(&game.exe_path)
+            .parent()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        return (game.exe_path.clone(), dir);
+    }
+    if let Some(game) = steam_games.iter().find(|game| game.key() == key) {
+        let prefix = game.prefix();
+        let exe = snapshot
+            .paths
+            .iter()
+            .find(|path| {
+                let lower = path.to_lowercase();
+                lower.starts_with(&prefix) && lower.ends_with(".exe")
+            })
+            .cloned()
+            .unwrap_or_default();
+        let dir = prefix.trim_end_matches(['\\', '/']).to_string();
+        return (exe, dir);
+    }
+    let exe = snapshot
+        .paths
+        .iter()
+        .find(|path| {
+            Path::new(path)
+                .file_name()
+                .map(|name| name.to_string_lossy().eq_ignore_ascii_case(key))
+                .unwrap_or(false)
+        })
+        .cloned()
+        .unwrap_or_default();
+    let dir = if exe.is_empty() {
+        String::new()
+    } else {
+        Path::new(&exe)
+            .parent()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default()
+    };
+    (exe, dir)
 }
 
 pub struct DetectionEngine {
@@ -288,10 +354,14 @@ impl DetectionEngine {
             if active.contains(key) {
                 match self.active.get_mut(key) {
                     None => {
+                        let (exe_path, install_dir) =
+                            exe_details(key, snapshot, steam_games, auto_games);
                         let session = ActiveSession {
                             id: Uuid::new_v4().simple().to_string(),
                             game: display.clone(),
                             exe: key.clone(),
+                            exe_path,
+                            install_dir,
                             store: stores.get(key).cloned().unwrap_or_else(|| "Other".into()),
                             start: now,
                             last_seen: now,
@@ -364,6 +434,18 @@ impl DetectionEngine {
             serde_json::Value::String(session.store.clone()),
         );
         extra.insert("exe".into(), serde_json::Value::String(session.exe.clone()));
+        if !session.exe_path.is_empty() {
+            extra.insert(
+                "exePath".into(),
+                serde_json::Value::String(session.exe_path.clone()),
+            );
+        }
+        if !session.install_dir.is_empty() {
+            extra.insert(
+                "installDir".into(),
+                serde_json::Value::String(session.install_dir.clone()),
+            );
+        }
         if let Some(appid) = session.exe.strip_prefix("steam:") {
             if !appid.is_empty() && appid.chars().all(|ch| ch.is_ascii_digit()) {
                 extra.insert("appid".into(), serde_json::Value::String(appid.to_string()));

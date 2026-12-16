@@ -412,6 +412,11 @@ pub struct Config {
     /// Titles the user hid. They stop tracking and leave the charts, but the
     /// sessions stay in the ledger and can be shown again at any time.
     pub hidden_titles: Vec<String>,
+    /// Per-app "this is not a game" rules, synced through the account key.
+    pub ignored_apps: Vec<crate::apprules::AppRule>,
+    /// Apps deleted from the library for good. They stay out of scans and
+    /// tracking; they are not shown in the Ignored apps list.
+    pub removed_apps: Vec<crate::apprules::AppRule>,
     /// 0 until the non-game history cleanup has run once.
     pub non_game_purge_version: u32,
     #[serde(flatten)]
@@ -437,6 +442,8 @@ impl Default for Config {
             game_folders: Vec::new(),
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
+            ignored_apps: Vec::new(),
+            removed_apps: Vec::new(),
             non_game_purge_version: 0,
             extra: Map::new(),
         }
@@ -524,6 +531,78 @@ impl Config {
         self.ignored_processes
             .iter()
             .any(|item| item.eq_ignore_ascii_case(name))
+    }
+
+    /// True when an active "this is not a game" rule matches this app.
+    pub fn is_app_ignored(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
+        crate::apprules::app_is_ignored(&self.ignored_apps, name, exe_path, install_dir)
+    }
+
+    /// True when an active rule matches a saved session.
+    pub fn is_session_ignored(&self, game: &str, exe_path: &str, exe_key: &str) -> bool {
+        crate::apprules::session_is_ignored(&self.ignored_apps, game, exe_path, exe_key)
+    }
+
+    /// True when an app was deleted from the library for good.
+    pub fn is_app_removed(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
+        crate::apprules::app_is_ignored(&self.removed_apps, name, exe_path, install_dir)
+    }
+
+    /// The rules shown in Settings -> Ignored apps.
+    pub fn active_ignored_apps(&self) -> Vec<crate::apprules::AppRule> {
+        self.ignored_apps
+            .iter()
+            .filter(|rule| !rule.deleted)
+            .cloned()
+            .collect()
+    }
+
+    /// Add, keep or undo one rule. The newer timestamp always beats the older
+    /// copy, so an undo reaches every device.
+    pub fn set_app_ignored(
+        &mut self,
+        rule: crate::apprules::AppRule,
+        ignored: bool,
+    ) -> crate::apprules::AppRule {
+        let mut rule = rule.normalized();
+        let key = rule.key();
+        let existing = self
+            .ignored_apps
+            .iter()
+            .find(|item| item.key() == key)
+            .cloned();
+        rule.deleted = !ignored;
+        rule.updated = crate::apprules::now_millis()
+            .max(existing.as_ref().map(|item| item.updated + 1).unwrap_or(0));
+        if let Some(slot) = self.ignored_apps.iter_mut().find(|item| item.key() == key) {
+            *slot = rule.clone();
+        } else {
+            self.ignored_apps.push(rule.clone());
+        }
+        self.ignored_apps.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.exe.cmp(&b.exe))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        rule
+    }
+
+    /// Merge rules that came from the account into the local list. Returns
+    /// true when anything changed.
+    pub fn merge_ignored_apps(&mut self, remote: &[crate::apprules::AppRule]) -> bool {
+        crate::apprules::merge_rules(&mut self.ignored_apps, remote)
+    }
+
+    /// Remember an app deleted from the library so a rescan does not add it
+    /// back. This list is local and has no undo.
+    pub fn mark_app_removed(&mut self, rule: crate::apprules::AppRule) {
+        let rule = rule.normalized();
+        let key = rule.key();
+        if !self.removed_apps.iter().any(|item| item.key() == key) {
+            self.removed_apps.push(rule);
+        }
     }
 
     pub fn sync_enabled(&self) -> bool {
@@ -704,8 +783,38 @@ mod tests {
     fn new_settings_have_safe_defaults() {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert!(config.hidden_titles.is_empty());
+        assert!(config.ignored_apps.is_empty());
+        assert!(config.removed_apps.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));
+    }
+
+    #[test]
+    fn ignored_app_rules_can_be_added_undone_and_merged() {
+        let mut config = Config::default();
+        let rule = crate::apprules::AppRule::new(
+            "VLC media player",
+            r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+            "",
+        );
+        config.set_app_ignored(rule.clone(), true);
+        assert!(config.is_app_ignored(
+            "VLC media player",
+            r"D:\Program Files\VideoLAN\VLC\vlc.exe",
+            ""
+        ));
+        assert_eq!(config.active_ignored_apps().len(), 1);
+        config.set_app_ignored(rule.clone(), false);
+        assert!(!config.is_app_ignored("VLC media player", "", ""));
+        assert!(config.active_ignored_apps().is_empty());
+        // An older active copy from another device does not undo the undo.
+        let old = crate::apprules::AppRule {
+            deleted: false,
+            updated: 1,
+            ..rule
+        };
+        assert!(!config.merge_ignored_apps(&[old]));
+        assert!(config.active_ignored_apps().is_empty());
     }
 
     #[test]

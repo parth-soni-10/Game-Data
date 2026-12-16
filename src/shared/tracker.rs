@@ -70,6 +70,9 @@ fn tracker_loop(shared: Arc<Shared>) {
             .into_iter()
             .filter(|_| !disabled_stores.contains("Manual"))
             .filter(|(_, name)| !config.is_hidden_title(name))
+            .filter(|(key, name)| {
+                !config.is_app_ignored(name, key, "") && !config.is_app_removed(name, key, "")
+            })
             .collect::<BTreeMap<_, _>>();
         let steam_timer_due = steam_loaded.elapsed() >= Duration::from_secs(300);
         let steam_dirty = shared.steam_dirty.swap(false, Ordering::SeqCst);
@@ -80,9 +83,12 @@ fn tracker_loop(shared: Arc<Shared>) {
             }
             games.extend(steam::folder_games(&config.game_folders));
             games.retain(|game| {
+                let folder = game.install_dir.to_string_lossy();
                 !config.steam_ignored.contains(&game.appid)
                     && !disabled_stores.contains(&game.store)
                     && !config.is_hidden_title(&game.name)
+                    && !config.is_app_ignored(&game.name, "", &folder)
+                    && !config.is_app_removed(&game.name, "", &folder)
             });
             steam_cache = games;
             steam_loaded = Instant::now();
@@ -99,9 +105,15 @@ fn tracker_loop(shared: Arc<Shared>) {
             Vec::new()
         };
         auto_games.retain(|game| {
+            let install = std::path::Path::new(&game.exe_path)
+                .parent()
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default();
             !disabled_stores.contains(&game.store)
                 && !config.is_hidden_title(&game.name)
                 && !config.is_ignored_path(&game.exe_path)
+                && !config.is_app_ignored(&game.name, &game.exe_path, &install)
+                && !config.is_app_removed(&game.name, &game.exe_path, &install)
                 && !config.is_ignored_process(
                     std::path::Path::new(&game.exe_path)
                         .file_name()
@@ -190,8 +202,32 @@ fn finish_session(shared: &Shared, session: Session) {
         log::info!("not saving non-game session: {}", session.game);
         return;
     }
-    if shared.config().is_hidden_title(&session.game) {
+    let config = shared.config();
+    if config.is_hidden_title(&session.game) {
         log::info!("not saving hidden title: {}", session.game);
+        return;
+    }
+    let exe_path = session
+        .extra
+        .get("exePath")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    let exe_key = session
+        .extra
+        .get("exe")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    if config.is_session_ignored(&session.game, exe_path, exe_key) {
+        log::info!("not saving ignored app session: {}", session.game);
+        return;
+    }
+    let install_dir = session
+        .extra
+        .get("installDir")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    if config.is_app_removed(&session.game, exe_path, install_dir) {
+        log::info!("not saving removed app session: {}", session.game);
         return;
     }
     let name = session.game.clone();
