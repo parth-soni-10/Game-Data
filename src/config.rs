@@ -451,6 +451,32 @@ impl Default for Config {
 }
 
 impl Config {
+    /// A damaged config must not vanish on the next save. Keep the old file
+    /// as `config.json.bak` and put a message in the window and the log.
+    fn recover_corrupt(path: &Path, reason: impl std::fmt::Display) -> Self {
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| "config.json".into());
+        let mut backup_name = path.as_os_str().to_os_string();
+        backup_name.push(".bak");
+        let backup = PathBuf::from(backup_name);
+        let backup_label = backup
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("{file_name}.bak"));
+        let message = match fs::copy(path, &backup) {
+            Ok(_) => format!(
+                "{file_name} could not be read ({reason}). The old file is kept as {backup_label} and default settings are in use."
+            ),
+            Err(err) => format!(
+                "{file_name} could not be read ({reason}). Could not keep a backup ({err}); default settings are in use."
+            ),
+        };
+        crate::shared::report_save_error(message);
+        Self::default()
+    }
+
     pub fn load(path: &Path) -> Self {
         if !path.exists() {
             let config = Self::default();
@@ -461,10 +487,7 @@ impl Config {
             Ok(text) => {
                 let mut value: Value = match serde_json::from_str(&text) {
                     Ok(value) => value,
-                    Err(err) => {
-                        log::error!("config.json unreadable: {err}");
-                        return Self::default();
-                    }
+                    Err(err) => return Self::recover_corrupt(path, err),
                 };
                 migrate_legacy_settings(&mut value);
                 match serde_json::from_value::<Self>(value) {
@@ -473,13 +496,10 @@ impl Config {
                         config.cloud.token = unprotect(&config.cloud.token);
                         config
                     }
-                    Err(err) => {
-                        log::error!("config.json unreadable: {err}");
-                        Self::default()
-                    }
+                    Err(err) => Self::recover_corrupt(path, err),
                 }
             }
-            Err(_) => Self::default(),
+            Err(err) => Self::recover_corrupt(path, err),
         }
     }
 
@@ -888,6 +908,33 @@ mod tests {
                 "{setting:?}"
             );
         }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_corrupt_config_is_kept_as_bak_and_reported() {
+        let _ = crate::shared::take_save_error();
+        let dir = std::env::temp_dir().join(format!("gh-config-bad-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        let corrupt = "{\"theme_mode\": \"light\", ";
+        fs::write(&path, corrupt).expect("seed corrupt config");
+
+        let config = Config::load(&path);
+        assert_eq!(config.theme_mode, "system");
+        let backup = dir.join("config.json.bak");
+        assert_eq!(fs::read_to_string(&backup).expect("backup"), corrupt);
+        let message = crate::shared::take_save_error().expect("the person must be told");
+        assert!(message.contains("config.json"), "{message}");
+        assert!(message.contains("config.json.bak"), "{message}");
+        assert!(message.contains("default settings"), "{message}");
+
+        // The next save replaces the damaged file but keeps the backup.
+        config.save(&path).expect("save defaults");
+        assert_eq!(fs::read_to_string(&backup).expect("backup kept"), corrupt);
+        let reloaded = Config::load(&path);
+        assert_eq!(reloaded.theme_mode, "system");
+        assert_eq!(crate::shared::take_save_error(), None);
         let _ = fs::remove_dir_all(dir);
     }
 
