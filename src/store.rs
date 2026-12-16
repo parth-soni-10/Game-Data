@@ -67,6 +67,27 @@ impl Session {
             .insert("updated".into(), Value::from(now_timestamp()));
     }
 
+    /// Active play intervals saved by the detector for a session with a pause.
+    pub fn segment_spans(
+        &self,
+    ) -> Option<Vec<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)>> {
+        let items = self.extra.get("segments")?.as_array()?;
+        let mut spans = Vec::with_capacity(items.len());
+        for item in items {
+            let start = parse_iso(item.get("start")?.as_str()?)?;
+            let end = parse_iso(item.get("end")?.as_str()?)?;
+            if end < start {
+                return None;
+            }
+            spans.push((start, end));
+        }
+        if spans.is_empty() {
+            return None;
+        }
+        spans.sort_by_key(|(start, _)| *start);
+        Some(spans)
+    }
+
     pub fn normalize(mut self) -> Option<Self> {
         if self.id.trim().is_empty() {
             self.id = Uuid::new_v4().simple().to_string();
@@ -81,9 +102,33 @@ impl Session {
         if end < start {
             std::mem::swap(&mut start, &mut end);
         }
+        if let Some(spans) = self.segment_spans() {
+            start = spans.first().map(|(start, _)| *start).unwrap_or(start);
+            end = spans.last().map(|(_, end)| *end).unwrap_or(end);
+            self.duration = spans
+                .iter()
+                .map(|(start, end)| (*end - *start).num_seconds().max(0))
+                .sum();
+            self.extra.insert(
+                "segments".into(),
+                Value::Array(
+                    spans
+                        .iter()
+                        .map(|(start, end)| {
+                            serde_json::json!({
+                                "start": format_iso(*start),
+                                "end": format_iso(*end),
+                            })
+                        })
+                        .collect(),
+                ),
+            );
+        } else {
+            self.extra.remove("segments");
+            self.duration = (end - start).num_seconds().max(0);
+        }
         self.start = format_iso(start);
         self.end = format_iso(end);
-        self.duration = (end - start).num_seconds().max(0);
         // Freebuff is a desktop tool, not a game: never keep its sessions.
         if self.game.to_lowercase().contains("freebuff") {
             self.deleted = true;
@@ -423,11 +468,23 @@ impl SessionStore {
             if let Some(game) = game {
                 next.game = game;
             }
+            let mut bounds_changed = false;
             if let Some(start) = start {
-                next.start = start;
+                if start != next.start {
+                    next.start = start;
+                    bounds_changed = true;
+                }
             }
             if let Some(end) = end {
-                next.end = end;
+                if end != next.end {
+                    next.end = end;
+                    bounds_changed = true;
+                }
+            }
+            // A manual time edit replaces the recorded play segments with the
+            // new full span.
+            if bounds_changed {
+                next.extra.remove("segments");
             }
             next.deleted = false;
             next.touch();
@@ -811,6 +868,33 @@ mod tests {
         assert_eq!(other.records().len(), 1);
         assert_eq!(other.records()[0].game, "Game, \"One\"");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn segmented_session_keeps_duration_and_segments() {
+        let mut extra = Map::new();
+        extra.insert(
+            "segments".into(),
+            serde_json::json!([
+                {"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:00:10Z"},
+                {"start": "2026-01-01T00:00:30Z", "end": "2026-01-01T00:00:40Z"}
+            ]),
+        );
+        let session = Session {
+            id: "seg1".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T00:00:40Z".into(),
+            duration: 40,
+            deleted: false,
+            extra,
+        }
+        .normalize()
+        .expect("session");
+        assert_eq!(session.duration, 20, "the pause gap is not counted");
+        assert_eq!(session.start, "2026-01-01T00:00:00Z");
+        assert_eq!(session.end, "2026-01-01T00:00:40Z");
+        assert_eq!(session.segment_spans().map(|spans| spans.len()), Some(2));
     }
 
     #[test]
