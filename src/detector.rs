@@ -100,13 +100,23 @@ pub struct DetectionEngine {
 
 impl DetectionEngine {
     pub fn new(state_path: PathBuf, grace_seconds: i64, focus_only: bool, idle_pause: i64) -> Self {
-        Self {
+        let mut engine = Self {
             active: HashMap::new(),
             state_path,
-            grace_seconds: grace_seconds.max(0),
-            focus_only,
-            idle_pause: idle_pause.max(0),
-        }
+            grace_seconds: 0,
+            focus_only: false,
+            idle_pause: 0,
+        };
+        engine.set_rules(grace_seconds, focus_only, idle_pause);
+        engine
+    }
+
+    /// Apply the tracking switches while the tracker runs, so a change in
+    /// Settings takes effect on the next tick instead of after a restart.
+    pub fn set_rules(&mut self, grace_seconds: i64, focus_only: bool, idle_pause: i64) {
+        self.grace_seconds = grace_seconds.max(0);
+        self.focus_only = focus_only;
+        self.idle_pause = idle_pause.max(0);
     }
 
     pub fn recover(&mut self) -> Vec<Session> {
@@ -527,5 +537,49 @@ mod tests {
         );
         assert_eq!(third.finished.len(), 1);
         assert_eq!(third.finished[0].duration, 30);
+    }
+
+    #[test]
+    fn changed_tracking_rules_apply_without_a_restart() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-rules-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let snapshot = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "other.exe".into(),
+                exe: r"C:\Windows\other.exe".into(),
+            }),
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        assert_eq!(
+            engine
+                .tick(&snapshot, &manual, &[], &[], &HashMap::new(), now)
+                .started
+                .len(),
+            1
+        );
+        engine.set_rules(60, true, 0);
+        let result = engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &HashMap::new(),
+            now + Duration::seconds(61),
+        );
+        assert_eq!(
+            result.finished.len(),
+            1,
+            "focus-only must apply to the session already running"
+        );
+        assert!(engine.live().is_empty());
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -143,14 +143,12 @@ async function fakeFetch(url, init = {}) {
       if (existing) {
         if (ignore) continue;
         if (merge) {
-          const before = { ...existing };
           for (const [col, value] of Object.entries(row)) {
             // A conflict target keeps the stored row id and unique values.
             if (colsMatch(conflictCols, existing, row) && col === 'id' && existing.id !== row.id) continue;
             existing[col] = value;
           }
-          if (JSON.stringify(before) !== JSON.stringify(existing)) affected.push(existing);
-          else affected.push(existing);
+          affected.push(existing);
           continue;
         }
         return reply(409, { code: '23505', message: `duplicate ${table}` });

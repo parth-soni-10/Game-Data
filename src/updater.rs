@@ -133,6 +133,13 @@ fn verify_checksum(bytes: &[u8], text: &str) -> Result<(), String> {
 }
 
 pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
+    // An update without its checksum file cannot be checked, so do not
+    // download or install it.
+    let sha_url = info
+        .sha_url
+        .as_deref()
+        .filter(|url| !url.trim().is_empty())
+        .ok_or_else(|| "the release has no checksum file".to_string())?;
     let dir = std::env::temp_dir().join("gamehours-update");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     let target = dir.join("gamehours.exe");
@@ -145,15 +152,13 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
         .into_reader()
         .read_to_end(&mut bytes)
         .map_err(|err| format!("download read failed: {err}"))?;
-    if let Some(sha_url) = &info.sha_url {
-        let text = agent()
-            .get(sha_url)
-            .call()
-            .map_err(|err| format!("checksum download failed: {err}"))?
-            .into_string()
-            .map_err(|err| format!("checksum read failed: {err}"))?;
-        verify_checksum(&bytes, &text)?;
-    }
+    let text = agent()
+        .get(sha_url)
+        .call()
+        .map_err(|err| format!("checksum download failed: {err}"))?
+        .into_string()
+        .map_err(|err| format!("checksum read failed: {err}"))?;
+    verify_checksum(&bytes, &text)?;
     std::fs::write(&target, &bytes).map_err(|err| err.to_string())?;
     Ok(target)
 }
@@ -197,5 +202,16 @@ mod tests {
         assert!(verify_checksum(bytes, "").is_err());
         assert!(verify_checksum(bytes, "   \n").is_err());
         assert!(verify_checksum(bytes, &format!("{}  other", "0".repeat(64))).is_err());
+    }
+
+    #[test]
+    fn download_refuses_a_release_without_a_checksum_file() {
+        let info = UpdateInfo {
+            version: "9.9.9".into(),
+            url: "http://127.0.0.1:1/gamehours-windows-x64.exe".into(),
+            sha_url: None,
+        };
+        let err = download(&info).expect_err("a missing checksum must stop the update");
+        assert!(err.to_lowercase().contains("checksum"), "{err}");
     }
 }

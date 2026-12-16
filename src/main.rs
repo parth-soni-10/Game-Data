@@ -161,7 +161,9 @@ fn main() {
     shared.stop.store(true, Ordering::SeqCst);
     let _ = shared.sync.flush(Duration::from_secs(4));
     let _ = shared.upload.flush(Duration::from_secs(2));
-    let _ = tracker.join();
+    if let Some(tracker) = tracker {
+        let _ = tracker.join();
+    }
     if let Err(err) = result {
         log::error!("eframe failed: {err}");
         eprintln!("Game Hours window failed: {err}");

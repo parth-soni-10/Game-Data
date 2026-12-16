@@ -19,7 +19,7 @@ function fakeSupabase(table, calls, totals = []) {
   return async (url, init = {}) => {
     const target = new URL(url);
     const headers = new Headers(init.headers || {});
-    calls.push({ path: target.pathname, range: headers.get('range'), method: init.method || 'GET' });
+    calls.push({ path: target.pathname, range: headers.get('range'), method: init.method || 'GET', body: init.body ?? null });
     if (target.pathname.endsWith('/rpc/bump_download')) {
       return new Response('3', { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -67,6 +67,19 @@ test('POST returns the new total', async () => {
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { downloads: 3 });
   assert.equal(calls[0].path, '/rest/v1/rpc/bump_download');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].body, '{}');
+});
+
+test('a failing Supabase answer returns 502 for reads and bumps', async () => {
+  globalThis.fetch = async () => new Response('unavailable', { status: 500 });
+  const read = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
+  assert.equal(read.status, 502);
+  const bump = await onRequest({
+    request: new Request('https://site.test/api/downloads', { method: 'POST' }),
+    env: ENV,
+  });
+  assert.equal(bump.status, 502);
 });
 
 test('other methods are rejected and missing env is unavailable', async () => {
