@@ -56,8 +56,8 @@ test('every local file linked by a web page or stylesheet exists', () => {
 
 test('dashboard error and empty states are live regions', () => {
   const html = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
-  assert.match(html, /<div class="state" id="state-error" role="alert" hidden>/);
-  assert.match(html, /<div class="state" id="state-empty" role="status" aria-live="polite" hidden>/);
+  assert.match(html, /<div class="state recap-state" id="state-error" role="alert" hidden>/);
+  assert.match(html, /<div class="state recap-state" id="state-empty" role="status" aria-live="polite" hidden>/);
 });
 
 test('internal links use clean paths instead of .html redirects', () => {
@@ -79,7 +79,7 @@ test('every page has a focusable main, list roles and the login status region', 
     assert.match(html, /<main id="main"[^>]*tabindex="-1"/, page);
   }
   const dashboard = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
-  assert.match(dashboard, /<ol class="bars" id="bars" role="list">/);
+  assert.match(dashboard, /<div class="recap-bars__chart" id="recap-bars" role="img">/);
   assert.match(dashboard, /<ul class="games__list" id="games" role="list">/);
   const login = readFileSync(repoUrl('web/login.html'), 'utf8');
   assert.match(login, /<p class="sr-only" id="login-status" role="status" aria-live="polite"><\/p>/);

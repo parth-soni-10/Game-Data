@@ -232,6 +232,7 @@ struct Recent {
 }
 
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct WindowInfo {
     title: String,
     class_name: String,
@@ -923,6 +924,7 @@ pub fn file_publisher(path: &Path) -> String {
 }
 
 /// A name from version metadata is only a title when it reads like one.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn meaningful_name(text: &str) -> bool {
     meaningful(text)
 }

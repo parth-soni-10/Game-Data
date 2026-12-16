@@ -101,7 +101,7 @@ impl Shared {
     }
 
     pub fn set_game_tracking(&self, game: &crate::scan::ScannedGame, on: bool) {
-        use crate::scan::{dir_appid, normalize_dir, ScanKind};
+        use crate::scan::{dir_appid, file_name_of, normalize_dir, ScanKind};
 
         match game.kind {
             ScanKind::Steam => {
@@ -161,10 +161,7 @@ impl Shared {
                 self.steam_dirty.store(true, Ordering::SeqCst);
             }
             ScanKind::Running => {
-                let base = std::path::Path::new(&game.exe_path)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let base = file_name_of(&game.exe_path).to_string();
                 if on {
                     let exe_path = game.exe_path.clone();
                     self.update_config(|config| {

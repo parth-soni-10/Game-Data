@@ -1,31 +1,33 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
 use crate::aggregate::{
-    build_period, daily_totals, records_in_period, shift_anchor, Bucket, PeriodData, PeriodKind,
+    build_period, records_in_period, shift_anchor, Bucket, PeriodData, PeriodKind,
 };
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    ConfirmDialog, Dialog, KeyQrDialog, PendingDelete, RemoveGames, SessionEditor, TrackProcess,
+    ConfirmDialog, Dialog, KeyQrDialog, PendingDelete, RemoveGames, ReviewDialog, SessionEditor,
+    TrackProcess,
 };
 use crate::format::fmt_duration;
+use crate::recap::{summarize, RecapSummary};
 use crate::shared::{session_store, Shared};
 use crate::store::Session;
 use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_theme::{
-    accent, accent_fill, badge, bg, card_frame, display_font, faint_color, highlight, line,
-    live_dot, mono, mono_label, mono_medium, mono_semibold, muted_color, on_accent, panel_soft,
-    primary_button, quiet_button, section, sidebar, soft_frame, store_chip, switch, text_color,
-    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
-    RADIUS,
+    accent, accent_button, accent_fill, badge, bg, card_frame, display_font, faint_color,
+    highlight, line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color,
+    on_accent, panel, panel_soft, primary_button, quiet_button, section, sidebar, soft_frame,
+    store_chip, switch, text_color, tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG,
+    GAP_MD, GAP_SM, GAP_XL, GAP_XS, RADIUS,
 };
 
 mod home;
@@ -35,6 +37,7 @@ mod sessions;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod track;
 mod widgets;
 
 use self::home::{home_controls_split, home_header_stacked};
@@ -63,6 +66,7 @@ fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Home,
+    Track,
     Sessions,
     Library,
     Settings,
@@ -72,17 +76,10 @@ struct DataCache {
     revision: u64,
     date: NaiveDate,
     period: PeriodData,
-    history: Vec<Session>,
     all: Vec<Session>,
     week: PeriodData,
     week_sessions: usize,
-    heatmap: Vec<(NaiveDate, i64)>,
-    store_totals: Vec<(String, i64)>,
-    /// Play time per game in the shown period, longest first.
-    game_totals: Vec<(String, i64)>,
-    previous_total: i64,
-    today_seconds: i64,
-    streak: u32,
+    recap: RecapSummary,
 }
 
 impl Default for DataCache {
@@ -92,16 +89,10 @@ impl Default for DataCache {
             revision: 0,
             date: today,
             period: build_period(&[], PeriodKind::Weekly, today, None),
-            history: Vec::new(),
             all: Vec::new(),
             week: build_period(&[], PeriodKind::Weekly, today, None),
             week_sessions: 0,
-            heatmap: Vec::new(),
-            store_totals: Vec::new(),
-            game_totals: Vec::new(),
-            previous_total: 0,
-            today_seconds: 0,
-            streak: 0,
+            recap: RecapSummary::default(),
         }
     }
 }
@@ -129,6 +120,8 @@ pub struct GameHoursApp {
     left_out_seeded: bool,
     titles_all: bool,
     key_notice: Option<String>,
+    track_game: String,
+    track_error: String,
 }
 
 impl GameHoursApp {
@@ -142,6 +135,7 @@ impl GameHoursApp {
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
         let initial_screen = match std::env::var("GAMEHOURS_START_SCREEN").as_deref() {
+            Ok("track") => Screen::Track,
             Ok("sessions") => Screen::Sessions,
             Ok("library") => Screen::Library,
             Ok("settings") => Screen::Settings,
@@ -176,6 +170,8 @@ impl GameHoursApp {
             left_out_seeded: false,
             titles_all: false,
             key_notice,
+            track_game: String::new(),
+            track_error: String::new(),
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -243,36 +239,8 @@ impl GameHoursApp {
         let history = records_in_period(&all, period.start, period.end);
         let week = build_period(&all, PeriodKind::Weekly, today, None);
         let week_sessions = records_in_period(&all, week.start, week.end).len();
-        let mut store_map: BTreeMap<String, i64> = BTreeMap::new();
-        let mut game_map: BTreeMap<String, i64> = BTreeMap::new();
-        for session in &history {
-            *store_map.entry(session_store(session)).or_insert(0) += session.duration;
-            *game_map.entry(session.game.clone()).or_insert(0) += session.duration;
-        }
-        let mut store_totals = store_map.into_iter().collect::<Vec<_>>();
-        store_totals.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-        let mut game_totals = game_map.into_iter().collect::<Vec<_>>();
-        game_totals.sort_by_key(|entry| std::cmp::Reverse(entry.1));
         let previous_anchor = shift_anchor(self.kind, self.anchor, -1);
         let previous_total = build_period(&all, self.kind, previous_anchor, None).total_seconds;
-        let heatmap_start =
-            today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64 + 7 * 11);
-        let heatmap = daily_totals(&all, heatmap_start, today);
-        let today_seconds = heatmap
-            .iter()
-            .find(|(day, _)| *day == today)
-            .map(|(_, seconds)| *seconds)
-            .unwrap_or(0);
-        let goal_seconds = self.shared.config().daily_goal_minutes as i64 * 60;
-        let mut streak = 0u32;
-        if goal_seconds > 0 {
-            let lookup = heatmap.iter().cloned().collect::<HashMap<NaiveDate, i64>>();
-            let mut day = today;
-            while lookup.get(&day).copied().unwrap_or(0) >= goal_seconds {
-                streak += 1;
-                day -= chrono::Duration::days(1);
-            }
-        }
         let steam_by_name = self.shared.snapshot().steam_appids;
         self.covers.by_name = steam_by_name.clone();
         {
@@ -301,20 +269,24 @@ impl GameHoursApp {
                 missing += 1;
             }
         }
+        let recap = summarize(&history, &period, previous_total);
+        for (game, _) in history
+            .iter()
+            .map(|session| (session.game.clone(), ()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+        {
+            if self.shared.poster_choice(&game).is_some() {
+                self.shared.ensure_poster_files(&game);
+            }
+        }
         self.cache = DataCache {
             revision: self.shared.revision(),
             date: today,
             period,
-            history,
             all,
             week,
             week_sessions,
-            heatmap,
-            store_totals,
-            game_totals,
-            previous_total,
-            today_seconds,
-            streak,
+            recap,
         };
     }
 
@@ -466,6 +438,7 @@ impl GameHoursApp {
                 self.key_notice_card(ui);
                 match self.screen {
                     Screen::Home => self.home(ui),
+                    Screen::Track => self.track(ui),
                     Screen::Sessions => self.sessions(ui),
                     Screen::Library => self.library(ui),
                     Screen::Settings => self.settings(ui),
@@ -554,7 +527,8 @@ impl GameHoursApp {
         });
         ui.add_space(GAP_XL);
         for (screen, label) in [
-            (Screen::Home, "Home"),
+            (Screen::Home, "Recap"),
+            (Screen::Track, "Track"),
             (Screen::Sessions, "Sessions"),
             (Screen::Library, "Library"),
             (Screen::Settings, "Settings"),
@@ -630,6 +604,7 @@ impl GameHoursApp {
             ui.set_width(width);
             let stacked = match self.screen {
                 Screen::Home => home_header_stacked(width),
+                Screen::Track => width < 560.0,
                 Screen::Sessions | Screen::Library => width < 900.0,
                 Screen::Settings => width < 360.0,
             };
@@ -727,6 +702,9 @@ impl GameHoursApp {
                         self.reload_data();
                     }
                 }
+            }
+            Screen::Track => {
+                badge(ui, "Manual start / stop");
             }
             Screen::Sessions => {
                 if primary_button(ui, "+ Add game").clicked() {
@@ -963,6 +941,16 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        // A finished session asks for its optional review. The prompt waits
+        // until no other dialog is open, so it never replaces an editor.
+        if self.dialog.is_none() {
+            if let Some(id) = self.shared.take_pending_review() {
+                if let Some(session) = self.cache.all.iter().find(|record| record.id == id) {
+                    self.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
+                    self.show_window(&ctx);
+                }
+            }
+        }
         if let Some(mut dialog) = self.dialog.take() {
             let keep = dialog.show(&ctx, &self.shared);
             if keep {

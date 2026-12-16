@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{Datelike, NaiveDate};
 
 use crate::store::Session;
-use crate::timeutil::{local_date, local_midnight, next_local_midnight, parse_iso, utcnow};
+use crate::timeutil::{local_date, local_midnight, next_local_midnight, parse_iso};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PeriodKind {
@@ -31,7 +31,6 @@ pub struct PeriodData {
     pub label: String,
     pub buckets: Vec<Bucket>,
     pub total_seconds: i64,
-    pub avg_per_day: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -180,33 +179,6 @@ fn session_day_chunks(record: &Session) -> Vec<(NaiveDate, i64)> {
     day_chunks_between(start, end)
 }
 
-pub fn daily_totals(
-    records: &[Session],
-    start: NaiveDate,
-    end: NaiveDate,
-) -> Vec<(NaiveDate, i64)> {
-    let mut totals: HashMap<NaiveDate, i64> = HashMap::new();
-    let mut days = Vec::new();
-    let mut cursor = start;
-    while cursor <= end {
-        days.push(cursor);
-        cursor += chrono::Duration::days(1);
-    }
-    for record in records {
-        if record.deleted {
-            continue;
-        }
-        for (day, seconds) in session_day_chunks(record) {
-            if day >= start && day <= end {
-                *totals.entry(day).or_insert(0) += seconds;
-            }
-        }
-    }
-    days.into_iter()
-        .map(|day| (day, totals.get(&day).copied().unwrap_or(0)))
-        .collect()
-}
-
 pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
     let Some(period_start) = local_midnight(start) else {
         return Vec::new();
@@ -236,7 +208,7 @@ pub fn build_period(
     records: &[Session],
     kind: PeriodKind,
     anchor: NaiveDate,
-    now: Option<NaiveDate>,
+    _now: Option<NaiveDate>,
 ) -> PeriodData {
     let (start, end) = period_bounds(kind, anchor);
     let (buckets, locate): (Vec<Bucket>, Locate) = match kind {
@@ -301,14 +273,6 @@ pub fn build_period(
     for (bucket, seconds) in buckets.iter_mut().zip(per_bucket) {
         bucket.seconds = seconds;
     }
-    let today = now.unwrap_or_else(|| local_date(utcnow()));
-    let counted_days = if start > today {
-        (end - start).num_days() + 1
-    } else {
-        (today.min(end) - start).num_days() + 1
-    }
-    .max(1);
-    let avg_per_day = total_seconds / counted_days;
     PeriodData {
         kind,
         start,
@@ -316,7 +280,6 @@ pub fn build_period(
         label: period_label(kind, start, end),
         buckets,
         total_seconds,
-        avg_per_day,
     }
 }
 
@@ -382,21 +345,6 @@ mod tests {
     }
 
     #[test]
-    fn daily_totals_cover_every_day() {
-        let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("date");
-        let end = start + chrono::Duration::days(2);
-        let record = session(
-            local_midnight(start).expect("midnight") + chrono::Duration::hours(25),
-            local_midnight(start).expect("midnight") + chrono::Duration::hours(26),
-        );
-        let totals = daily_totals(&[record], start, end);
-        assert_eq!(totals.len(), 3);
-        assert_eq!(totals[0].1, 0);
-        assert_eq!(totals[1].1, 3600);
-        assert_eq!(totals[2].1, 0);
-    }
-
-    #[test]
     fn bucket_shapes_match_the_period() {
         let anchor = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).expect("date");
         let monthly = build_period(&[], PeriodKind::Monthly, anchor, Some(anchor));
@@ -407,14 +355,14 @@ mod tests {
     }
 
     #[test]
-    fn future_leap_year_average_counts_all_366_days() {
+    fn future_leap_year_counts_all_366_days() {
         let anchor = chrono::NaiveDate::from_ymd_opt(2028, 6, 1).expect("date");
         let year_start = chrono::NaiveDate::from_ymd_opt(2028, 1, 1).expect("date");
         let start = local_midnight(year_start).expect("midnight");
         let record = session(start, start + chrono::Duration::hours(366));
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).expect("today");
         let period = build_period(&[record], PeriodKind::Yearly, anchor, Some(today));
+        assert_eq!(period.buckets.len(), 12);
         assert_eq!(period.total_seconds, 366 * 3600);
-        assert_eq!(period.avg_per_day, 3600);
     }
 }

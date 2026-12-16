@@ -2,379 +2,366 @@ use super::posters::*;
 use super::widgets::*;
 use super::*;
 
-pub(super) const SIDE_COL: f32 = 280.0;
-
-/// The side column needs the poster grid beside it. At 640 it moves below the
-/// grid, so the two never overlap.
-pub(super) fn home_side_by_side(width: f32) -> bool {
-    width >= SIDE_COL + GAP_LG + 320.0
-}
-
-/// The games block: section label, gap, poster rows and the gap after each row.
-pub(super) fn games_section_height(cols: usize, tile_w: f32, count: usize) -> f32 {
-    let rows = count.div_ceil(cols.max(1));
-    let tile_h = poster_height(tile_w) + GAP_SM + TILE_NAME_H;
-    14.0 + GAP_MD + rows as f32 * (tile_h + GAP_LG)
-}
-
-/// The "This week" card: card padding, header, bars, day letters and one row.
-pub(super) fn week_card_height() -> f32 {
-    16.0 + 10.0 + GAP_MD + 28.0 + 14.0 + GAP_SM + 14.0 + 16.0
-}
-
-/// The "Last 12 weeks" card at a given width, with up to three store rows.
-pub(super) fn heatmap_card_height(width: f32, stores: usize) -> f32 {
-    let cell = ((width - GAP_XS * 11.0) / 12.0).clamp(4.0, 26.0);
-    let map = 7.0 * cell + GAP_XS * 6.0;
-    let mut height = 16.0 + 10.0 + GAP_MD + map + GAP_SM + 10.0 + 16.0;
-    if stores > 0 {
-        height += GAP_MD + stores.min(3) as f32 * 18.0;
-    }
-    height
-}
-
-/// At 1280x800 the weekly cards do not fit under the games grid. Put them in
-/// the side column and move the live cards under the grid. Larger windows keep
-/// the usual layout; the 640 layout stacks and is unchanged.
-pub(super) fn home_compact(
-    width: f32,
-    available: f32,
-    games_height: f32,
-    weekly_height: f32,
-) -> bool {
-    (700.0..1100.0).contains(&width)
-        && games_height + GAP_LG + weekly_height > available
-        && games_height + GAP_SM + 122.0 <= available
-}
-
-/// A 1280-wide page cannot hold the title and all six controls on one line.
+/// The recap header stacks earlier than the old home page, so the period
+/// controls and Refresh stay whole on smaller desktop windows.
 pub(super) fn home_header_stacked(width: f32) -> bool {
-    width < 1200.0
+    width < 900.0
 }
 
-/// At 640 the six controls need two rows to keep Refresh whole.
+/// At the smallest supported window the six controls need two rows.
 pub(super) fn home_controls_split(width: f32) -> bool {
-    width < 620.0
+    width < 560.0
 }
 
-/// Two cards side by side need real width; at 640 they stack.
-pub(super) fn home_more_columns(width: f32) -> usize {
-    if width >= 520.0 {
-        2
-    } else {
-        1
-    }
-}
-
-/// Four totals in one row need real width; at 640 they make a 2 x 2 grid.
-pub(super) fn totals_columns(width: f32) -> usize {
-    if width < 520.0 {
-        2
-    } else {
-        4
-    }
+/// Dense poster grid: smaller tiles so a month of games fits in a tight block.
+fn dense_layout(width: f32, count: usize) -> (usize, f32) {
+    let gap = GAP_MD;
+    let fit = (((width + gap) / (92.0 + gap)).floor() as usize).clamp(2, 10);
+    let cols = fit.min(count.max(2));
+    let tile = ((width - gap * (cols as f32 - 1.0)) / cols as f32).clamp(78.0, 190.0);
+    (cols, tile)
 }
 
 impl GameHoursApp {
-    // ------------------------------------------------------------------- home
-
     pub(super) fn home(&mut self, ui: &mut Ui) {
-        let fold = ui.clip_rect().bottom();
         egui::ScrollArea::vertical()
-            .id_salt("home-scroll")
+            .id_salt("recap-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                // The scroll clip is wider than the page, so measure the page
-                // from the window itself. This keeps the right margin exact and
-                // puts the side column inside the content, not on the edge.
                 let content_w = page_content_width(ui.ctx().content_rect().width());
                 ui.set_width(content_w);
                 self.page_header(
                     ui,
-                    "HOME",
+                    "RECAP",
                     "Game Hours",
-                    "Your games, in order of play time.",
+                    "Your play time, wrapped up from real sessions.",
                 );
                 ui.add_space(GAP_LG);
-                self.totals_strip(ui);
+                self.recap_hero(ui, content_w);
+                ui.add_space(GAP_MD);
+                self.recap_mood_line(ui, content_w);
                 ui.add_space(GAP_LG);
-                let games = self.cache.game_totals.clone();
-                let live = self.shared.snapshot().live;
-                let content_w = page_content_width(ui.ctx().content_rect().width());
-                let wide = home_side_by_side(content_w);
-                let grid_width = if wide {
-                    (content_w - SIDE_COL - GAP_LG).max(320.0)
-                } else {
-                    content_w
-                };
-                let (cols, tile_w) = grid_layout(grid_width, games.len());
-                let used = cols as f32 * tile_w + GAP_LG * (cols as f32 - 1.0);
-                let page_left = ui.cursor().min.x;
-                let top = ui.cursor().min.y;
-                let games_height = games_section_height(cols, tile_w, games.len());
-                let more_col = ((used - GAP_LG) / 2.0).max(240.0);
-                let weekly_height = week_card_height()
-                    + GAP_LG
-                    + heatmap_card_height(more_col, self.cache.store_totals.len());
-                let available = (fold - top).max(0.0);
-                let compact =
-                    wide && home_compact(content_w, available, games_height, weekly_height);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(used, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(used);
-                        section_meta(ui, "Games", &count_label(games.len(), "title", "titles"));
-                        ui.add_space(GAP_MD);
-                        if games.is_empty() {
-                            empty_state(
-                                ui,
-                                "No games yet",
-                                "Start a game — it appears here with its poster.",
-                            );
-                        } else {
-                            self.tile_grid(ui, &games, tile_w, cols);
-                        }
-                    },
-                );
-                let grid_bottom = ui.cursor().min.y;
-                if compact {
-                    // At 1280x800 the weekly cards do not fit under the games
-                    // grid. Put them in the right column and move the live
-                    // cards under the grid, so every card is whole on the
-                    // first screen. Larger windows keep the usual layout.
-                    let side_rect = Rect::from_min_size(
-                        egui::pos2(page_left + content_w - SIDE_COL, top),
-                        Vec2::new(SIDE_COL, available),
-                    );
-                    let mut side = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(side_rect)
-                            .layout(Layout::top_down(Align::Min)),
-                    );
-                    side.set_width(SIDE_COL);
-                    self.week_card(&mut side);
-                    side.add_space(GAP_LG);
-                    self.heatmap_card(&mut side);
-                    let weekly_bottom = side.min_rect().bottom();
-
-                    ui.add_space(GAP_SM);
-                    let row_space = (fold - ui.cursor().min.y).max(0.0);
-                    let live_h: f32 = 122.0;
-                    let most_rows = (((row_space - 54.0) / 30.0).floor() as usize).clamp(1, 6);
-                    let row_h = live_h.max(54.0 + 30.0 * most_rows as f32);
-                    let row_col = ((used - GAP_LG) / 2.0).max(240.0);
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(row_col, row_h),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(row_col);
-                                self.now_card(ui, &live);
-                            },
-                        );
-                        ui.add_space(GAP_LG);
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(row_col, row_h),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(row_col);
-                                self.top_games_card(ui, &games, most_rows);
-                            },
-                        );
-                    });
-                    let left_bottom = ui.cursor().min.y;
-                    if weekly_bottom > left_bottom {
-                        ui.allocate_space(Vec2::new(0.0, weekly_bottom - left_bottom));
-                    }
-                } else {
-                    let mut side_bottom = grid_bottom;
-                    if wide {
-                        // Side column pinned to the page's right edge, so its cards
-                        // end on the same line as the totals strip at every width.
-                        let side_rect = Rect::from_min_size(
-                            egui::pos2(page_left + content_w - SIDE_COL, top),
-                            Vec2::new(SIDE_COL, 640.0),
-                        );
-                        let mut side = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(side_rect)
-                                .layout(Layout::top_down(Align::Min)),
-                        );
-                        side.set_width(SIDE_COL);
-                        // The side column fits the cards that the first screen can
-                        // hold. Live is 122 px, the most-played card is 116 px plus
-                        // 30 px a row. The rest of the rows stay out instead of
-                        // being cut.
-                        let side_space = (fold - top - 26.0).max(0.0);
-                        let side_gap = GAP_SM;
-                        let mut show_live = side_space >= 122.0 + side_gap + 116.0;
-                        let mut most_space = if show_live {
-                            side_space - 122.0 - side_gap
-                        } else {
-                            side_space
-                        };
-                        let mut most_limit =
-                            (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
-                        // A live card and a single leaderboard row is a poor trade.
-                        // At that size the leaderboard wins and the sidebar shows
-                        // IDLE.
-                        if show_live && most_limit < 2 {
-                            show_live = false;
-                            most_space = side_space;
-                            most_limit =
-                                (((most_space - 116.0) / 30.0).floor() as usize).clamp(1, 6);
-                        }
-                        self.side_cards(&mut side, &live, &games, most_limit, show_live);
-                        side_bottom = side.min_rect().bottom();
-                    } else {
-                        // At 640 the side cards sit under the grid and use the full
-                        // page width. No card can overlap the posters.
-                        ui.add_space(GAP_LG);
-                        self.side_cards(ui, &live, &games, 6, true);
-                    }
-                    // Start the weekly cards at the grid bottom, not below the
-                    // taller side column. At 1920 one poster row leaves no gap.
-                    ui.add_space(GAP_LG);
-                    if home_more_columns(content_w) == 2 {
-                        let more_gap = GAP_LG;
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(more_col, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    ui.set_width(more_col);
-                                    self.week_card(ui);
-                                },
-                            );
-                            ui.add_space(more_gap);
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(more_col, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    ui.set_width(more_col);
-                                    self.heatmap_card(ui);
-                                },
-                            );
-                        });
-                    } else {
-                        // Two 240 px cards cannot fit a 368 px page. Stack them.
-                        self.week_card(ui);
-                        ui.add_space(GAP_LG);
-                        self.heatmap_card(ui);
-                    }
-                    if wide && side_bottom > ui.cursor().min.y {
-                        ui.allocate_space(Vec2::new(0.0, side_bottom - ui.cursor().min.y));
-                    }
+                if !self.cache.recap.has_sessions {
+                    self.recap_empty(ui);
+                    return;
                 }
-                ui.add_space(GAP_SM);
+                self.recap_stats(ui, content_w);
+                ui.add_space(GAP_LG);
+                self.recap_bars(ui, content_w);
+                ui.add_space(GAP_LG);
+                self.recap_games(ui, content_w);
+                ui.add_space(GAP_LG);
+                self.recap_insights(ui, content_w);
+                ui.add_space(GAP_LG);
+                ui.label(
+                    RichText::new(
+                        "Finished, average rating, mood tags and five-star games use only the entries you added. Nothing is filled in for you.",
+                    )
+                    .font(FontId::proportional(10.0))
+                    .color(faint_color()),
+                );
+                ui.add_space(GAP_XL);
             });
     }
 
-    fn totals_strip(&mut self, ui: &mut Ui) {
-        let cells = [
-            ("Today", self.cache.today_seconds, true),
-            ("This week", self.cache.week.total_seconds, true),
-            (
-                self.cache.period.label.as_str(),
-                self.cache.period.total_seconds,
-                false,
+    fn recap_hero(&mut self, ui: &mut Ui, width: f32) {
+        let height = if width < 520.0 { 196.0 } else { 236.0 };
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, RADIUS, panel());
+        let top_game = self.cache.recap.games.first().map(|(name, _)| name.clone());
+        if let Some(game) = top_game {
+            if let Some(texture) = self.artwork(ui.ctx(), &game) {
+                let uv = crop_uv(&texture, rect.width() / rect.height());
+                painter.image(
+                    texture.id(),
+                    rect,
+                    uv,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 170),
+                );
+            }
+        }
+        // A dark layer keeps the words readable over any hero art.
+        painter.rect_filled(rect, RADIUS, with_alpha(bg(), 150));
+        painter.rect_stroke(
+            rect,
+            RADIUS,
+            Stroke::new(1.0_f32, line()),
+            StrokeKind::Inside,
+        );
+        let pad = if width < 520.0 { GAP_LG } else { GAP_XL };
+        let device = self.shared.upload.device_name();
+        painter.text(
+            rect.left_top() + Vec2::new(pad, pad),
+            Align2::LEFT_TOP,
+            "GAME HOURS · RECAP",
+            mono_medium(8.5),
+            accent(),
+        );
+        painter.text(
+            rect.left_top() + Vec2::new(pad, pad + 18.0),
+            Align2::LEFT_TOP,
+            format!("Played by {device}"),
+            display_font(if width < 520.0 { 15.0 } else { 19.0 }),
+            text_color(),
+        );
+        let big_size = if width < 520.0 { 42.0 } else { 58.0 };
+        painter.text(
+            rect.left_bottom() + Vec2::new(pad, -pad - 22.0),
+            Align2::LEFT_BOTTOM,
+            crate::recap::format_hours_big(self.cache.recap.total_seconds),
+            display_font(big_size),
+            text_color(),
+        );
+        painter.text(
+            rect.left_bottom() + Vec2::new(pad, -pad),
+            Align2::LEFT_BOTTOM,
+            format!(
+                "TOTAL PLAY TIME · {} · {}",
+                self.cache.period.label.to_uppercase(),
+                fmt_duration(self.cache.recap.total_seconds, true).to_uppercase()
             ),
-            ("Sessions", self.cache.history.len() as i64, false),
-        ];
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let width = ui.available_width();
-            let notes = [
-                format!("{} tracked", self.shared.tracked_games().len()),
-                count_label(self.cache.week_sessions, "session", "sessions"),
-                format!(
-                    "{} active days · avg {}",
-                    self.cache
-                        .period
-                        .buckets
-                        .iter()
-                        .filter(|b| b.seconds > 0)
-                        .count(),
-                    fmt_duration(self.cache.period.avg_per_day, false)
-                ),
-                count_label(self.cache.game_totals.len(), "title", "titles"),
-            ];
-            let cols = totals_columns(width);
-            let gap = GAP_LG;
-            let cell_w = ((width - gap * (cols as f32 - 1.0)) / cols as f32).max(100.0);
-            for (row_index, row) in cells.chunks(cols).enumerate() {
-                if row_index > 0 {
-                    ui.add_space(GAP_SM);
-                }
-                ui.horizontal(|ui| {
-                    // The explicit gaps below are the only gaps. The default item
-                    // spacing would add 24 px and push the banner past the margin.
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    for (index, (label, seconds, primary)) in row.iter().enumerate() {
-                        if index > 0 {
-                            ui.add_space(gap);
-                        }
-                        // Exact width, so cells keep the same left edges even
-                        // when one value is short.
-                        let (cell_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(cell_w, 64.0), Sense::hover());
-                        let mut cell = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(cell_rect)
-                                .layout(Layout::top_down(Align::Min)),
-                        );
-                        cell.spacing_mut().item_spacing.y = 0.0;
-                        cell.label(mono_label(label.to_uppercase(), 8.0));
-                        cell.add_space(GAP_XS);
-                        let text = if *label == "Sessions" {
-                            seconds.to_string()
-                        } else {
-                            fmt_duration(*seconds, false)
-                        };
-                        cell.label(
-                            RichText::new(text)
-                                .font(mono_semibold(24.0))
-                                .color(if *primary { accent() } else { text_color() }),
-                        );
-                        cell.add_space(GAP_XS);
-                        let note_index = row_index * cols + index;
-                        cell.add(
-                            egui::Label::new(
-                                RichText::new(notes[note_index].clone())
-                                    .font(FontId::proportional(10.0))
-                                    .color(faint_color()),
-                            )
-                            .truncate(),
-                        );
+            mono_medium(8.0),
+            muted_color(),
+        );
+    }
+
+    fn recap_mood_line(&mut self, ui: &mut Ui, width: f32) {
+        let recap = &self.cache.recap;
+        let change = match (recap.change_percent, recap.previous_seconds) {
+            (Some(percent), _) if percent >= 0 => {
+                format!("+{percent}% vs {}", recap.previous_label)
+            }
+            (Some(percent), _) => format!("{percent}% vs {}", recap.previous_label),
+            (None, _) => format!("No play time in {}", recap.previous_label),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(width);
+            ui.label(
+                RichText::new(&recap.mood_headline)
+                    .font(display_font(if width < 520.0 { 15.0 } else { 19.0 }))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_SM);
+            badge(ui, &change);
+        });
+        if recap.tagged_sessions > 0 {
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new(format!(
+                    "Based on {} tagged {}.",
+                    recap.tagged_sessions,
+                    if recap.tagged_sessions == 1 {
+                        "session"
+                    } else {
+                        "sessions"
                     }
-                });
+                ))
+                .font(mono(8.5))
+                .color(faint_color()),
+            );
+        }
+    }
+
+    fn recap_empty(&mut self, ui: &mut Ui) {
+        let label = self.cache.period.label.clone();
+        let kind = self.kind;
+        soft_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.vertical_centered(|ui| {
+                ui.add_space(GAP_LG);
+                ui.label(
+                    RichText::new(format!("No sessions in {label}"))
+                        .font(display_font(16.0))
+                        .color(text_color()),
+                );
+                ui.add_space(GAP_SM);
+                ui.label(
+                    RichText::new(match kind {
+                        PeriodKind::Weekly => "Start or stop a session on the Track screen, or play a tracked game. Your week appears here as soon as a session ends.",
+                        PeriodKind::Monthly => "Start or stop a session on the Track screen, or play a tracked game. Your month appears here as soon as a session ends.",
+                        PeriodKind::Yearly => "Start or stop a session on the Track screen, or play a tracked game. Your year appears here as soon as a session ends.",
+                    })
+                    .font(FontId::proportional(11.0))
+                    .color(muted_color()),
+                );
+                ui.add_space(GAP_MD);
+                if primary_button(ui, "Go to Track").clicked() {
+                    self.screen = Screen::Track;
+                }
+                ui.add_space(GAP_LG);
+            });
+        });
+    }
+
+    fn recap_stats(&mut self, ui: &mut Ui, width: f32) {
+        let recap = &self.cache.recap;
+        let rating = recap
+            .average_rating
+            .map(|value| format!("{value:.1}"))
+            .unwrap_or_else(|| "—".into());
+        let stats = [
+            ("Games played", recap.games_played.to_string(), ""),
+            ("Finished", recap.finished.to_string(), "marked by you"),
+            (
+                "Average rating",
+                rating,
+                if recap.rated_count > 0 {
+                    "out of 5"
+                } else {
+                    "no ratings yet"
+                },
+            ),
+            (
+                "Mood tags",
+                recap.tagged_sessions.to_string(),
+                "tagged sessions",
+            ),
+        ];
+        let gap = GAP_SM;
+        let card_w = ((width - gap * 3.0) / 4.0).max(78.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (label, value, note) in stats {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(card_w, 78.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(card_w);
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(card_w - 20.0);
+                            ui.label(mono_label(label.to_uppercase(), 7.5));
+                            ui.add_space(GAP_XS);
+                            ui.label(
+                                RichText::new(value)
+                                    .font(display_font(22.0))
+                                    .color(text_color()),
+                            );
+                            if !note.is_empty() {
+                                ui.label(RichText::new(note).font(mono(7.0)).color(faint_color()));
+                            }
+                        });
+                    },
+                );
             }
         });
     }
 
-    fn tile_grid(&mut self, ui: &mut Ui, games: &[(String, i64)], tile_w: f32, cols: usize) {
-        let gap = GAP_LG;
-        let mut index = 0;
-        while index < games.len() {
+    fn recap_bars(&mut self, ui: &mut Ui, width: f32) {
+        let recap = &self.cache.recap;
+        let buckets = self.cache.period.buckets.clone();
+        let busiest = recap.busiest;
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for _ in 0..cols {
-                    let Some((name, seconds)) = games.get(index) else {
-                        break;
-                    };
-                    self.tile(ui, tile_w, name, *seconds);
-                    index += 1;
-                }
+                section(ui, "Play time rhythm");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some((index, seconds)) = busiest {
+                        if let Some(bucket) = buckets.get(index) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Busiest: {} · {}",
+                                    bucket.label,
+                                    fmt_duration(seconds, false)
+                                ))
+                                .font(mono_medium(8.5))
+                                .color(accent()),
+                            );
+                        }
+                    }
+                });
             });
-            ui.add_space(gap);
-        }
+            ui.add_space(GAP_MD);
+            let height = 156.0;
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            let painter = ui.painter_at(rect);
+            let count = buckets.len().max(1);
+            let slot = rect.width() / count as f32;
+            let max = buckets
+                .iter()
+                .map(|bucket| bucket.seconds)
+                .max()
+                .unwrap_or(0)
+                .max(1);
+            let label_h = 16.0;
+            let chart_h = (height - label_h).max(10.0);
+            let step = (count / 8).max(1);
+            for (index, bucket) in buckets.iter().enumerate() {
+                let bar_w = (slot * 0.6).clamp(3.0, 18.0);
+                let h = if bucket.seconds > 0 {
+                    ((bucket.seconds as f32 / max as f32) * (chart_h - 2.0)).max(3.0)
+                } else {
+                    0.0
+                };
+                let x = rect.left() + index as f32 * slot + (slot - bar_w) / 2.0;
+                if h > 0.0 {
+                    let bar = Rect::from_min_max(
+                        egui::pos2(x, rect.top() + chart_h - h),
+                        egui::pos2(x + bar_w, rect.top() + chart_h),
+                    );
+                    let color = if busiest.map(|(hit, _)| hit) == Some(index) {
+                        accent()
+                    } else {
+                        with_alpha(accent(), 78)
+                    };
+                    painter.rect_filled(bar, 2.0, color);
+                }
+                if index == 0
+                    || index + 1 == count
+                    || busiest.map(|(hit, _)| hit) == Some(index)
+                    || count <= 12
+                    || index % step == 0
+                {
+                    painter.text(
+                        egui::pos2(
+                            rect.left() + index as f32 * slot + slot / 2.0,
+                            rect.bottom() - 6.0,
+                        ),
+                        Align2::CENTER_CENTER,
+                        truncate(&bucket.label, 5),
+                        mono(7.0),
+                        if busiest.map(|(hit, _)| hit) == Some(index) {
+                            accent()
+                        } else {
+                            faint_color()
+                        },
+                    );
+                }
+            }
+        });
     }
 
-    fn tile(&mut self, ui: &mut Ui, width: f32, game: &str, seconds: i64) {
-        let poster_h = poster_height(width);
+    fn recap_games(&mut self, ui: &mut Ui, width: f32) {
+        let games = self.cache.recap.games.clone();
+        let (cols, tile_w) = dense_layout(width - 32.0, games.len());
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
+            section_meta(
+                ui,
+                "Every game played",
+                &count_label(games.len(), "title", "titles"),
+            );
+            ui.add_space(GAP_MD);
+            let mut index = 0;
+            while index < games.len() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_MD;
+                    for _ in 0..cols {
+                        let Some((name, seconds)) = games.get(index) else {
+                            break;
+                        };
+                        self.recap_tile(ui, tile_w, name, *seconds);
+                        index += 1;
+                    }
+                });
+                ui.add_space(GAP_MD);
+            }
+        });
+    }
+
+    fn recap_tile(&mut self, ui: &mut Ui, width: f32, game: &str, seconds: i64) {
+        let poster_h = (width * 4.0 / 3.0).round();
         let total_h = poster_h + GAP_SM + TILE_NAME_H;
         ui.allocate_ui_with_layout(
             Vec2::new(width, total_h),
@@ -384,37 +371,36 @@ impl GameHoursApp {
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(width, poster_h), Sense::click());
                 if ui.is_rect_visible(rect) {
-                    let texture = self.poster(ui.ctx(), game);
-                    match texture {
+                    match self.poster(ui.ctx(), game) {
                         Some(texture) => {
                             let uv = crop_uv(&texture, rect.width() / rect.height());
                             ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
-                            ui.painter().rect_stroke(
-                                rect,
-                                GAP_XS,
-                                Stroke::new(1.0_f32, line()),
-                                StrokeKind::Inside,
-                            );
                         }
                         None => placeholder(ui, rect, game, poster_h),
                     }
+                    ui.painter().rect_stroke(
+                        rect,
+                        GAP_XS,
+                        Stroke::new(1.0_f32, line()),
+                        StrokeKind::Inside,
+                    );
                     let label = fmt_duration(seconds, false);
-                    let font = mono_semibold(10.0);
+                    let font = mono_semibold(8.5);
                     let text_w = ui
                         .painter()
                         .layout_no_wrap(label.clone(), font.clone(), accent())
                         .size()
                         .x;
                     let pill = Rect::from_min_size(
-                        egui::pos2(rect.left() + GAP_SM, rect.bottom() - GAP_SM - 22.0),
-                        Vec2::new(text_w + GAP_MD, 22.0),
+                        egui::pos2(rect.left() + 6.0, rect.bottom() - 24.0),
+                        Vec2::new(text_w + 12.0, 18.0),
                     );
                     ui.painter()
                         .rect_filled(pill, GAP_XS, with_alpha(bg(), 224));
                     ui.painter()
                         .text(pill.center(), Align2::CENTER_CENTER, label, font, accent());
                 }
-                ui.add_space(GAP_SM);
+                ui.add_space(6.0);
                 let title_font = poster_title_font(ui, game, width);
                 ui.add(
                     egui::Label::new(RichText::new(game).font(title_font).color(text_color()))
@@ -428,199 +414,211 @@ impl GameHoursApp {
         );
     }
 
-    fn side_cards(
-        &mut self,
-        ui: &mut Ui,
-        live: &[LiveSession],
-        games: &[(String, i64)],
-        limit: usize,
-        show_live: bool,
-    ) {
-        section_meta(ui, "Live", "");
-        ui.add_space(GAP_MD);
-        if show_live {
-            self.now_card(ui, live);
-            ui.add_space(GAP_SM);
+    fn recap_insights(&mut self, ui: &mut Ui, width: f32) {
+        let recap = self.cache.recap.clone();
+        let side_by_side = width >= 720.0;
+        let panel_w = if side_by_side {
+            (width - GAP_LG) / 2.0
+        } else {
+            width
+        };
+        if side_by_side {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_LG;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(panel_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(panel_w);
+                        self.recap_mood_panel(ui, panel_w, &recap);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(panel_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(panel_w);
+                        self.recap_star_panel(ui, panel_w, &recap);
+                    },
+                );
+            });
+        } else {
+            self.recap_mood_panel(ui, panel_w, &recap);
+            ui.add_space(GAP_LG);
+            self.recap_star_panel(ui, panel_w, &recap);
         }
-        self.top_games_card(ui, games, limit);
     }
 
-    fn now_card(&self, ui: &mut Ui, live: &[LiveSession]) {
+    fn recap_mood_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
         card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                live_dot(ui, !live.is_empty());
-                ui.add_space(GAP_SM);
-                ui.label(mono_label(
-                    if live.is_empty() {
-                        "IDLE"
-                    } else {
-                        "NOW PLAYING"
-                    },
-                    8.0,
-                ));
-            });
-            ui.add_space(GAP_MD);
-            let heading = live
-                .first()
-                .map(|session| session.game.as_str())
-                .unwrap_or("No game running");
-            ui.add(
-                egui::Label::new(RichText::new(heading).font(display_font(16.0)).color(
-                    if live.is_empty() {
-                        muted_color()
-                    } else {
-                        text_color()
-                    },
-                ))
-                .truncate(),
-            );
+            ui.set_width((width - 32.0).max(200.0));
+            section(ui, "How it felt");
             ui.add_space(GAP_SM);
-            match live.first() {
-                Some(session) => {
-                    let elapsed = parse_iso(&session.start)
-                        .map(|start| (utcnow() - start).num_seconds().max(0))
-                        .unwrap_or(0);
-                    ui.horizontal(|ui| {
-                        badge(ui, &session.store);
-                        ui.add_space(GAP_SM);
+            if recap.tagged_sessions == 0 {
+                ui.label(
+                    RichText::new(
+                        "No mood tags in this period yet. After a session, pick moods in its review to fill this chart.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                );
+                ui.add_space(GAP_MD);
+                return;
+            }
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 214.0), Sense::hover());
+            let painter = ui.painter_at(rect);
+            let center = rect.center();
+            let radius = (rect.width().min(rect.height()) * 0.32).max(34.0);
+            let tau = std::f32::consts::TAU;
+            let point = |index: usize, frac: f32| -> egui::Pos2 {
+                let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * tau / 5.0;
+                egui::pos2(
+                    center.x + radius * frac * angle.cos(),
+                    center.y + radius * frac * angle.sin(),
+                )
+            };
+            for level in [0.25_f32, 0.5, 0.75, 1.0] {
+                let ring: Vec<egui::Pos2> = (0..5).map(|i| point(i, level)).collect();
+                painter.add(egui::Shape::closed_line(
+                    ring,
+                    Stroke::new(1.0_f32, with_alpha(line(), 170)),
+                ));
+            }
+            for index in 0..5 {
+                painter.line_segment(
+                    [center, point(index, 1.0)],
+                    Stroke::new(1.0_f32, with_alpha(line(), 150)),
+                );
+            }
+            let polygon: Vec<egui::Pos2> = (0..5)
+                .map(|index| {
+                    let frac = (recap.mood_percent[index] as f32 / 100.0).max(0.03);
+                    point(index, frac)
+                })
+                .collect();
+            painter.add(egui::Shape::convex_polygon(
+                polygon.clone(),
+                with_alpha(accent(), 80),
+                Stroke::new(1.8_f32, accent()),
+            ));
+            for (index, pos) in polygon.iter().enumerate() {
+                painter.circle_filled(*pos, 3.0, accent());
+                let angle = -std::f32::consts::FRAC_PI_2 + index as f32 * tau / 5.0;
+                let label_pos = egui::pos2(
+                    center.x + (radius + 22.0) * angle.cos(),
+                    center.y + (radius + 16.0) * angle.sin(),
+                );
+                painter.text(
+                    label_pos,
+                    Align2::CENTER_CENTER,
+                    crate::recap::MOODS[index].to_uppercase(),
+                    mono_medium(7.5),
+                    muted_color(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            for (mood, percent) in crate::recap::MOODS.iter().zip(recap.mood_percent.iter()) {
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    ui.painter().circle_filled(
+                        dot.center(),
+                        3.0,
+                        with_alpha(accent(), 70u8.saturating_add(*percent)),
+                    );
+                    ui.label(
+                        RichText::new(*mood)
+                            .font(mono_medium(9.0))
+                            .color(text_color()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(fmt_duration(elapsed, true))
-                                .font(mono_semibold(12.0))
+                            RichText::new(format!("{}%", percent))
+                                .font(mono_semibold(9.0))
                                 .color(accent()),
                         );
                     });
-                }
-                None => {
-                    ui.label(
-                        RichText::new("Detection runs in the background.")
-                            .font(FontId::proportional(10.5))
-                            .color(faint_color()),
-                    );
-                }
+                });
             }
-            if live.len() > 1 {
-                ui.add_space(GAP_SM);
-                ui.label(mono_label(
-                    format!("+ {} MORE RUNNING", live.len() - 1),
-                    7.5,
-                ));
-            }
+            ui.add_space(GAP_SM);
         });
     }
 
-    fn top_games_card(&self, ui: &mut Ui, games: &[(String, i64)], limit: usize) {
+    fn recap_star_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
         card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                section(ui, "Most played");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(mono_label(
-                        self.cache.period.kind.label().to_uppercase(),
-                        7.5,
-                    ));
-                });
-            });
-            ui.add_space(GAP_MD);
-            if games.is_empty() {
-                ui.label(mono_label("NOTHING YET", 8.0));
+            ui.set_width((width - 32.0).max(200.0));
+            section(ui, "Five-star games");
+            ui.add_space(GAP_SM);
+            if recap.five_star.is_empty() {
+                ui.label(
+                    RichText::new(
+                        "No five-star games in this period yet. Rate a session 5 out of 5 in its review to put the game here.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                );
                 return;
             }
-            let max = games.first().map(|entry| entry.1).unwrap_or(1).max(1);
-            for (name, seconds) in games.iter().take(limit) {
-                kv_row(
-                    ui,
-                    20.0,
-                    name,
-                    FontId::proportional(11.5),
-                    text_color(),
-                    &fmt_duration(*seconds, false),
-                    mono_semibold(10.0),
-                    text_color(),
-                );
-                let fraction = *seconds as f32 / max as f32;
-                let (rect, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
-                ui.painter().rect_filled(rect, 1.0, with_alpha(line(), 160));
-                let filled = Rect::from_min_size(
-                    rect.min,
-                    Vec2::new(rect.width() * fraction.clamp(0.0, 1.0), rect.height()),
-                );
-                ui.painter().rect_filled(filled, 1.0, accent());
-                ui.add_space(GAP_SM);
-            }
-        });
-    }
-
-    fn week_card(&self, ui: &mut Ui) {
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                section(ui, "This week");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(fmt_duration(self.cache.week.total_seconds, false))
-                            .font(mono_semibold(12.0))
-                            .color(accent()),
+            let star_games: Vec<(String, i64)> = recap
+                .five_star
+                .iter()
+                .map(|name| {
+                    let seconds = recap
+                        .games
+                        .iter()
+                        .find(|(game, _)| game == name)
+                        .map(|(_, seconds)| *seconds)
+                        .unwrap_or(0);
+                    (name.clone(), seconds)
+                })
+                .collect();
+            let tile_w = 104.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(GAP_MD, GAP_MD);
+                for (name, seconds) in &star_games {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(tile_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(tile_w);
+                            let poster_h = poster_height(tile_w);
+                            let (rect, response) =
+                                ui.allocate_exact_size(Vec2::new(tile_w, poster_h), Sense::click());
+                            if ui.is_rect_visible(rect) {
+                                match self.poster(ui.ctx(), name) {
+                                    Some(texture) => {
+                                        let uv = crop_uv(&texture, rect.width() / rect.height());
+                                        ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+                                    }
+                                    None => placeholder(ui, rect, name, poster_h),
+                                }
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    GAP_XS,
+                                    Stroke::new(1.0_f32, line()),
+                                    StrokeKind::Inside,
+                                );
+                            }
+                            ui.add_space(6.0);
+                            let font = poster_title_font(ui, name, tile_w);
+                            ui.add(
+                                egui::Label::new(RichText::new(name).font(font).color(text_color()))
+                                    .truncate(),
+                            );
+                            ui.label(
+                                RichText::new(format!("★ 5 · {}", fmt_duration(*seconds, false)))
+                                    .font(mono(7.5))
+                                    .color(accent()),
+                            );
+                            if response.clicked() || crate::ui_theme::activated(ui, &response) {
+                                self.search = name.clone();
+                                self.screen = Screen::Sessions;
+                            }
+                        },
                     );
-                });
+                }
             });
             ui.add_space(GAP_MD);
-            mini_bars(ui, &self.cache.week.buckets);
-            bucket_labels(ui, &self.cache.week.buckets);
-            ui.add_space(GAP_SM);
-            let delta = self.cache.period.total_seconds - self.cache.previous_total;
-            let delta_text = format!(
-                "{} VS PREVIOUS",
-                if delta >= 0 {
-                    format!("+{}", fmt_duration(delta, false))
-                } else {
-                    format!("-{}", fmt_duration(-delta, false))
-                }
-            );
-            kv_row(
-                ui,
-                14.0,
-                &count_label(self.cache.week_sessions, "SESSION", "SESSIONS"),
-                mono(7.5),
-                muted_color(),
-                &delta_text,
-                mono(7.5),
-                faint_color(),
-            );
-        });
-    }
-
-    fn heatmap_card(&self, ui: &mut Ui) {
-        card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section(ui, "Last 12 weeks");
-            ui.add_space(GAP_MD);
-            draw_heatmap(ui, &self.cache.heatmap);
-            if !self.cache.store_totals.is_empty() {
-                ui.add_space(GAP_MD);
-                for (store, seconds) in self.cache.store_totals.iter().take(3) {
-                    kv_row(
-                        ui,
-                        18.0,
-                        store,
-                        FontId::proportional(11.0),
-                        muted_color(),
-                        &fmt_duration(*seconds, false),
-                        mono_semibold(9.5),
-                        text_color(),
-                    );
-                }
-            }
-            ui.add_space(GAP_SM);
-            ui.label(mono_label(
-                format!(
-                    "STREAK {} · GOAL {}M",
-                    self.cache.streak,
-                    self.shared.config().daily_goal_minutes
-                ),
-                7.5,
-            ));
         });
     }
 }

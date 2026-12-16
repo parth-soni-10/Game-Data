@@ -143,6 +143,69 @@ impl Session {
     pub fn start_dt(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         parse_iso(&self.start)
     }
+
+    /// Optional review fields. They are kept in `extra`, so the database and
+    /// `sessions.json` formats stay the same and older records still load.
+    pub fn rating(&self) -> Option<u8> {
+        self.extra
+            .get("rating")
+            .and_then(Value::as_u64)
+            .filter(|value| (1..=5).contains(value))
+            .map(|value| value as u8)
+    }
+
+    pub fn moods(&self) -> Vec<String> {
+        self.extra
+            .get("moods")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|mood| mood.trim().to_lowercase())
+                    .filter(|mood| crate::recap::MOODS.contains(&mood.as_str()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.extra
+            .get("finished")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// Write only what the person chose. An empty rating, no moods and a false
+    /// finished flag are removed, never stored as fake defaults.
+    pub fn set_review(&mut self, rating: Option<u8>, finished: bool, moods: &[String]) {
+        match rating.filter(|value| (1..=5).contains(value)) {
+            Some(value) => {
+                self.extra.insert("rating".into(), Value::from(value));
+            }
+            None => {
+                self.extra.remove("rating");
+            }
+        }
+        let mut clean: Vec<String> = Vec::new();
+        for mood in moods {
+            let key = mood.trim().to_lowercase();
+            if crate::recap::MOODS.contains(&key.as_str()) && !clean.contains(&key) {
+                clean.push(key);
+            }
+        }
+        if clean.is_empty() {
+            self.extra.remove("moods");
+        } else {
+            self.extra.insert("moods".into(), serde_json::json!(clean));
+        }
+        if finished {
+            self.extra.insert("finished".into(), Value::Bool(true));
+        } else {
+            self.extra.remove("finished");
+        }
+        self.touch();
+    }
 }
 
 fn preferred(current: &Session, incoming: &Session) -> Session {
@@ -494,6 +557,32 @@ impl SessionStore {
                 return true;
             }
             return false;
+        }
+        false
+    }
+
+    /// Save the optional rating, finished mark and mood tags for one session.
+    /// The changed timestamp is updated so GitHub sync takes this version.
+    pub fn update_review(
+        &self,
+        id: &str,
+        rating: Option<u8>,
+        finished: bool,
+        moods: &[String],
+    ) -> bool {
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        for record in guard.iter_mut() {
+            if record.id != id {
+                continue;
+            }
+            let mut next = record.clone();
+            next.set_review(rating, finished, moods);
+            *record = next;
+            self.save_locked(&mut guard);
+            return true;
         }
         false
     }

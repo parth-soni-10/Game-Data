@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -143,7 +143,7 @@ pub fn hash_key(raw: &str) -> String {
         .collect()
 }
 
-fn endpoint() -> String {
+pub fn endpoint() -> String {
     std::env::var("GAMEHOURS_UPLOAD_URL")
         .ok()
         .map(|value| value.trim().to_string())
@@ -278,6 +278,8 @@ pub struct UploadHandle {
     queue: Arc<Mutex<Queue>>,
     deleted_games: Arc<Mutex<DeletedGames>>,
     new_key: Arc<Mutex<Option<String>>>,
+    key_hash: String,
+    device_name: String,
     key: String,
 }
 
@@ -293,6 +295,8 @@ impl UploadHandle {
         let identity = Arc::new(identity);
         let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
+        let key_hash = hash_key(&identity.key);
+        let device_name = identity.device_name.clone();
         let deleted_games = Arc::new(Mutex::new(DeletedGames::load(
             root.join(DELETED_GAMES_FILE),
         )));
@@ -304,6 +308,8 @@ impl UploadHandle {
                 queue,
                 deleted_games,
                 new_key,
+                key_hash,
+                device_name,
                 key,
             };
         }
@@ -331,7 +337,26 @@ impl UploadHandle {
             queue,
             deleted_games,
             new_key,
+            key_hash,
+            device_name,
             key,
+        }
+    }
+
+    /// The public key hash used by the poster endpoint. The raw key never leaves.
+    pub fn key_hash(&self) -> String {
+        self.key_hash.clone()
+    }
+
+    pub fn device_name(&self) -> String {
+        self.device_name.clone()
+    }
+
+    /// Send the whole history and current game metadata in the background.
+    pub fn request_sync(&self) {
+        if let Some(tx) = &self.tx {
+            let (ack_tx, _ack_rx) = mpsc::channel();
+            let _ = tx.send(Request::SyncNow(ack_tx));
         }
     }
 
@@ -548,6 +573,7 @@ impl Worker {
     fn payload(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> Value {
         let mut games: BTreeMap<String, (String, String, String)> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
+        let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
         for record in sessions {
             let name = record.game.trim();
             if name.is_empty() {
@@ -578,19 +604,25 @@ impl Worker {
             if slot.2.is_empty() && !pattern.is_empty() {
                 slot.2 = pattern;
             }
-            rows.push(json!({
-                "id": record.id,
-                "game": name,
-                "source": source,
-                "startedAt": record.start,
-                "endedAt": record.end,
-                "seconds": record.duration.max(0),
-            }));
+            let mut row = Map::new();
+            row.insert("id".into(), json!(record.id));
+            row.insert("game".into(), json!(name));
+            row.insert("source".into(), json!(source));
+            row.insert("startedAt".into(), json!(record.start));
+            row.insert("endedAt".into(), json!(record.end));
+            row.insert("seconds".into(), json!(record.duration.max(0)));
+            // Always send all three entry keys. Null, [] and false clear an
+            // entry, while an older client that omits the keys keeps the
+            // saved values on the server.
+            row.insert("rating".into(), json!(record.rating()));
+            row.insert("moods".into(), json!(record.moods()));
+            row.insert("finished".into(), json!(record.is_finished()));
+            rows.push(Value::Object(row));
         }
         let game_rows = games
             .iter()
             .map(|(name, (source, exe, pattern))| {
-                let mut row = serde_json::Map::new();
+                let mut row = Map::new();
                 row.insert("name".into(), json!(name));
                 row.insert("source".into(), json!(source));
                 if !exe.is_empty() {
@@ -598,6 +630,17 @@ impl Worker {
                 }
                 if !pattern.is_empty() {
                     row.insert("pathPattern".into(), json!(pattern));
+                }
+                if let Some(choice) = posters.get(name) {
+                    if !choice.poster_url.is_empty() {
+                        row.insert("posterUrl".into(), json!(choice.poster_url));
+                    }
+                    if !choice.artwork_url.is_empty() {
+                        row.insert("artworkUrl".into(), json!(choice.artwork_url));
+                    }
+                    if let Some(igdb_id) = choice.igdb_id {
+                        row.insert("igdbId".into(), json!(igdb_id));
+                    }
                 }
                 Value::Object(row)
             })
