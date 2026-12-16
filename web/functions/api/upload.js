@@ -39,6 +39,44 @@ const MAX_DELETES = 5000;
 const MAX_RULES = 500;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UPLOAD_WINDOW_MS = 60 * 1000;
+const MAX_UPLOADS_PER_WINDOW = 60;
+const PROFILE_WINDOW_MS = 60 * 60 * 1000;
+const MAX_NEW_PROFILES_PER_WINDOW = 5;
+const uploadLimits = new Map();
+const profileLimits = new Map();
+
+// Tests call this between cases; each isolate keeps its own counters.
+export function resetUploadLimits() {
+  uploadLimits.clear();
+  profileLimits.clear();
+}
+
+function clientAddress(request) {
+  const headers = request && request.headers;
+  if (!headers || typeof headers.get !== 'function') return 'unknown';
+  const raw = headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || '';
+  return String(raw).split(',')[0].trim().slice(0, 80) || 'unknown';
+}
+
+function takeRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const hits = (map.get(key) || []).filter((time) => time > cutoff);
+  if (hits.length >= max) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
+    map.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  map.set(key, hits);
+  if (map.size > 500) {
+    for (const [bucket, times] of map) {
+      if (!times.some((time) => time > cutoff)) map.delete(bucket);
+    }
+  }
+  return { allowed: true, retryAfter: 0 };
+}
 
 class HttpError extends Error {
   constructor(status) {
@@ -516,9 +554,46 @@ export async function onRequest(context) {
     }
   }
   const games = [...gameMap.values()].slice(0, MAX_GAMES);
+  const address = clientAddress(request);
+  const requestLimit = takeRateLimit(
+    uploadLimits,
+    address,
+    MAX_UPLOADS_PER_WINDOW,
+    UPLOAD_WINDOW_MS,
+  );
+  if (!requestLimit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(requestLimit.retryAfter),
+    });
+  }
 
   try {
-    const profile = await ensureProfile(env, keyHash);
+    let profile = await findProfile(env, keyHash);
+    if (!profile) {
+      const hasData =
+        games.length > 0 ||
+        rawSessions.length > 0 ||
+        rawDeleted.length > 0 ||
+        rawIgnored.length > 0 ||
+        rawDeletedGames.length > 0;
+      if (!canonicalUuid(rawDevice.id) || !hasData) {
+        // Do not make a profile for an empty or anonymous probe with an
+        // arbitrary valid-looking hash.
+        return json({ error: 'profile_creation_refused' }, 400);
+      }
+      const profileLimit = takeRateLimit(
+        profileLimits,
+        address,
+        MAX_NEW_PROFILES_PER_WINDOW,
+        PROFILE_WINDOW_MS,
+      );
+      if (!profileLimit.allowed) {
+        return json({ error: 'rate_limited' }, 429, {
+          'retry-after': String(profileLimit.retryAfter),
+        });
+      }
+      profile = await ensureProfile(env, keyHash);
+    }
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);
     const gamesByName = await ensureGames(env, profileId, games);
