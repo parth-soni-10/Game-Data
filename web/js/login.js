@@ -61,7 +61,11 @@
       const res = await fetch('/api/summary', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ key, tzOffset: new Date().getTimezoneOffset() }),
+        body: JSON.stringify({
+          key,
+          tzOffset: new Date().getTimezoneOffset(),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        }),
         signal: controller.signal,
       });
       if (res.status === 401) {
