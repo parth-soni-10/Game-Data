@@ -1,0 +1,164 @@
+// Tests for the landing download button: the native link starts at once, the
+// click count is sent in the background, and a second click while the first
+// count request is still running is ignored.
+// Run with: node --test tests/site.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../web/js/site.js', import.meta.url), 'utf8');
+
+function element(extra = {}) {
+  const attrs = new Map();
+  const classes = new Set();
+  return {
+    hidden: false,
+    textContent: '',
+    listeners: new Map(),
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    },
+    setAttribute(name, value) {
+      attrs.set(name, String(value));
+    },
+    removeAttribute(name) {
+      attrs.delete(name);
+    },
+    hasAttribute(name) {
+      return attrs.has(name);
+    },
+    getAttribute(name) {
+      return attrs.has(name) ? attrs.get(name) : null;
+    },
+    classList: {
+      add(name) {
+        classes.add(name);
+      },
+      remove(name) {
+        classes.delete(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+    ...extra,
+  };
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function runSite({ getFails = false } = {}) {
+  const label = element({ textContent: 'Download for Windows' });
+  const button = element({
+    href: 'https://example.test/gamehours.exe',
+    querySelector: () => label,
+  });
+  const counter = element({ hidden: false });
+  const fetches = [];
+  const post = deferred();
+
+  const document = {
+    body: { appendChild() {} },
+    getElementById(id) {
+      return { download: button, 'download-count': counter }[id] || null;
+    },
+    querySelector() {
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+  const window = {
+    matchMedia: () => ({ matches: true }),
+  };
+  const sandbox = {
+    window,
+    document,
+    fetch: async (url, init) => {
+      fetches.push({ url, method: init.method, keepalive: init.keepalive, headers: init.headers });
+      if (init.method === 'POST') {
+        const body = await post.promise;
+        return { ok: true, status: 200, json: async () => body };
+      }
+      if (getFails) return { ok: false, status: 500, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ downloads: 42 }) };
+    },
+    AbortController,
+    cancelAnimationFrame() {},
+    setTimeout,
+    clearTimeout,
+    Intl,
+    console,
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'site.js' });
+  const click = () => {
+    const event = {
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      button: 0,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    button.listeners.get('click')(event);
+    return event;
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { button, counter, label, fetches, post, click, settle };
+}
+
+test('a click starts the native download at once and counts it in the background', async () => {
+  const page = runSite();
+  await page.settle();
+  assert.equal(page.counter.textContent, '42 download clicks');
+
+  const first = page.click();
+  assert.equal(first.defaultPrevented, false, 'the native download link must not be blocked');
+  assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 1);
+  const postCall = page.fetches.find((call) => call.method === 'POST');
+  assert.equal(postCall.url, '/api/downloads');
+  assert.equal(postCall.keepalive, true);
+  assert.equal(postCall.headers.accept, 'application/json');
+
+  const second = page.click();
+  assert.equal(second.defaultPrevented, true, 'a second click while busy is blocked');
+  assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 1);
+
+  page.post.resolve({ downloads: 43 });
+  await page.settle();
+  await page.settle();
+  assert.equal(page.counter.textContent, '43 download clicks');
+  assert.equal(page.counter.hidden, false);
+
+  const third = page.click();
+  assert.equal(third.defaultPrevented, false, 'the guard clears after the count request');
+  assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 2);
+});
+
+test('a failed counter request leaves the counter empty and visible', async () => {
+  const page = runSite({ getFails: true });
+  await page.settle();
+  assert.equal(page.counter.textContent, '');
+  assert.equal(page.counter.hidden, false);
+});
+
+test('one click shows the singular label', async () => {
+  const page = runSite();
+  await page.settle();
+  page.post.resolve({ downloads: 1 });
+  page.click();
+  await page.settle();
+  await page.settle();
+  assert.equal(page.counter.textContent, '1 download click');
+});

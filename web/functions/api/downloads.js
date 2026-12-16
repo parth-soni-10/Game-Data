@@ -8,6 +8,40 @@
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 40;
+const DOWNLOAD_WINDOW_MS = 60 * 1000;
+const MAX_DOWNLOAD_POSTS_PER_WINDOW = 30;
+const downloadLimits = new Map();
+
+// Tests call this between cases; each isolate keeps its own counters.
+export function resetDownloadLimits() {
+  downloadLimits.clear();
+}
+
+function clientAddress(request) {
+  const headers = request && request.headers;
+  if (!headers || typeof headers.get !== 'function') return 'unknown';
+  const raw = headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || '';
+  return String(raw).split(',')[0].trim().slice(0, 80) || 'unknown';
+}
+
+function takeRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const hits = (map.get(key) || []).filter((time) => time > cutoff);
+  if (hits.length >= max) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
+    map.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  map.set(key, hits);
+  if (map.size > 500) {
+    for (const [bucket, times] of map) {
+      if (!times.some((time) => time > cutoff)) map.delete(bucket);
+    }
+  }
+  return { allowed: true, retryAfter: 0 };
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -36,6 +70,27 @@ function rest(env, path, init = {}) {
   });
 }
 
+async function readDownloads(env) {
+  // Read every day row, 1000 at a time, so the total never stops at the first
+  // page when the table has more than 1000 days. Returns null on a bad read.
+  let total = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const res = await rest(env, 'downloads?select=count&order=day.asc', {
+      headers: { range: `${from}-${from + PAGE_SIZE - 1}` },
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) {
+      const n = Number(row && row.count);
+      if (Number.isFinite(n) && n > 0) total += n;
+    }
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return total;
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
@@ -44,35 +99,33 @@ export async function onRequest(context) {
 
   try {
     if (request.method === 'POST') {
+      const limit = takeRateLimit(
+        downloadLimits,
+        clientAddress(request),
+        MAX_DOWNLOAD_POSTS_PER_WINDOW,
+        DOWNLOAD_WINDOW_MS,
+      );
+      if (!limit.allowed) {
+        return json({ error: 'rate_limited' }, 429, {
+          'retry-after': String(limit.retryAfter),
+        });
+      }
       const res = await rest(env, 'rpc/bump_download', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{}',
       });
       if (!res.ok) return json({ error: 'unavailable' }, 502);
-      const total = Number(await res.json());
-      if (!Number.isFinite(total) || total < 0) return json({ error: 'unavailable' }, 502);
+      // Read the total after the bump so the reply always includes this click.
+      // The database function used to return the total from before the bump.
+      const total = await readDownloads(env);
+      if (total === null) return json({ error: 'unavailable' }, 502);
       return json({ downloads: total });
     }
 
     if (request.method === 'GET') {
-      // Read every day row, 1000 at a time, so the total never stops at the
-      // first page when the table has more than 1000 days.
-      let total = 0;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const from = page * PAGE_SIZE;
-        const res = await rest(env, 'downloads?select=count&order=day.asc', {
-          headers: { range: `${from}-${from + PAGE_SIZE - 1}` },
-        });
-        if (!res.ok) return json({ error: 'unavailable' }, 502);
-        const rows = await res.json();
-        if (!Array.isArray(rows)) return json({ error: 'unavailable' }, 502);
-        for (const row of rows) {
-          const n = Number(row && row.count);
-          if (Number.isFinite(n) && n > 0) total += n;
-        }
-        if (rows.length < PAGE_SIZE) break;
-      }
+      const total = await readDownloads(env);
+      if (total === null) return json({ error: 'unavailable' }, 502);
       return json({ downloads: total });
     }
 

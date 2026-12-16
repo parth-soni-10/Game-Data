@@ -17,11 +17,13 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   const els = {
     loading: document.getElementById('state-loading'),
+    loadingTitle: document.getElementById('loading-title'),
     error: document.getElementById('state-error'),
     errorTitle: document.getElementById('error-title'),
     errorText: document.getElementById('error-text'),
     retry: document.getElementById('retry'),
     empty: document.getElementById('state-empty'),
+    emptyTitle: document.getElementById('empty-title'),
     again: document.getElementById('again'),
     view: document.getElementById('recap-view'),
     controls: document.getElementById('recap-controls'),
@@ -47,6 +49,8 @@ import { weekExportName, weekExportText } from './week-export.js';
     gameCount: document.getElementById('game-count'),
     posterGrid: document.getElementById('recap-games'),
     gameList: document.getElementById('games'),
+    gamesTitle: document.getElementById('games-title'),
+    truncatedNote: document.getElementById('truncated-note'),
     moodChart: document.getElementById('mood-chart'),
     moodLegend: document.getElementById('mood-legend'),
     moodNote: document.getElementById('mood-note'),
@@ -63,6 +67,10 @@ import { weekExportName, weekExportText } from './week-export.js';
   let data = null;
   let busy = false;
   let requestId = 0;
+
+  function focusEl(el) {
+    if (el && typeof el.focus === 'function') el.focus();
+  }
 
   function getKey() {
     try {
@@ -82,7 +90,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   els.signOut.addEventListener('click', () => {
     clearKey();
-    location.assign('login.html');
+    location.assign('/login');
   });
 
   // ---------- formatting ----------
@@ -271,6 +279,11 @@ import { weekExportName, weekExportText } from './week-export.js';
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');
+      const seconds = Number(game.seconds) || 0;
+      const week = (Array.isArray(game.days) ? game.days : []).reduce(
+        (sum, value) => sum + (Number(value) || 0),
+        0,
+      );
       const li = document.createElement('li');
       li.className = 'game';
       li.style.setProperty('--i', String(index));
@@ -292,8 +305,14 @@ import { weekExportName, weekExportText } from './week-export.js';
 
       const hours = document.createElement('span');
       hours.className = 'game__hours';
-      hours.textContent = formatDuration(game.seconds);
+      hours.textContent = formatDuration(seconds);
       li.appendChild(hours);
+
+      const spoken = document.createElement('span');
+      spoken.className = 'sr-only';
+      spoken.id = `game-summary-${index}`;
+      spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatDuration(seconds)} in total, ${formatDuration(week)} in the last 7 days.`;
+      li.appendChild(spoken);
 
       const actions = document.createElement('div');
       actions.className = 'game__actions';
@@ -301,16 +320,25 @@ import { weekExportName, weekExportText } from './week-export.js';
       ignoreButton.type = 'button';
       ignoreButton.className = 'game__action';
       ignoreButton.textContent = 'This is not a game';
-      ignoreButton.setAttribute('aria-label', `Mark ${name} as not a game`);
-      ignoreButton.addEventListener('click', () => sendRule('ignore', game, ignoreButton));
+      ignoreButton.setAttribute('aria-describedby', spoken.id);
+      ignoreButton.addEventListener('click', () => {
+        const ok = window.confirm(
+          `Hide ${name} on your dashboard and desktop app? You can undo this in the desktop app under Settings.`,
+        );
+        if (!ok) return;
+        sendRule('ignore', game, ignoreButton);
+      });
       actions.appendChild(ignoreButton);
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'game__action game__action--danger';
       deleteButton.textContent = 'Delete from library';
-      deleteButton.setAttribute('aria-label', `Delete ${name} from library`);
+      deleteButton.setAttribute('aria-describedby', spoken.id);
       deleteButton.addEventListener('click', () => {
-        if (!window.confirm(`Delete ${name} and all of its sessions for good? This cannot be undone.`)) return;
+        const ok = window.confirm(
+          `Delete ${name} from your web profile now? The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both.`,
+        );
+        if (!ok) return;
         sendRule('delete', game, deleteButton);
       });
       actions.appendChild(deleteButton);
@@ -468,7 +496,8 @@ import { weekExportName, weekExportText } from './week-export.js';
       : 'No rated sessions in this period';
     els.mood.textContent = period.moodHeadline || '';
     renderChange(period);
-    const name = String((data.profile && data.profile.name) || '').trim();
+    const rawName = String((data.profile && data.profile.name) || '').trim();
+    const name = rawName === 'Player' ? '' : rawName;
     els.who.textContent = name ? `Played by ${name}` : 'Played on Game Hours';
   }
 
@@ -481,6 +510,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
     renderHero(period);
+    if (els.truncatedNote) els.truncatedNote.hidden = !data.truncated;
     renderManageGames(Array.isArray(data.games) ? data.games : []);
     els.content.hidden = !period.hasSessions;
     els.periodEmpty.hidden = Boolean(period.hasSessions);
@@ -498,11 +528,14 @@ import { weekExportName, weekExportText } from './week-export.js';
     if (actionBusy) return;
     const key = getKey();
     if (!key) {
-      location.replace('login.html');
+      location.replace('/login');
       return;
     }
     actionBusy = true;
-    if (els.actionNote) els.actionNote.hidden = true;
+    if (els.actionNote) {
+      els.actionNote.hidden = true;
+      els.actionNote.classList.remove('is-ok');
+    }
     if (button) button.disabled = true;
     try {
       const res = await fetch('/api/app-rule', {
@@ -518,18 +551,33 @@ import { weekExportName, weekExportText } from './week-export.js';
       });
       if (res.status === 401) {
         clearKey();
-        location.assign('login.html');
+        location.assign('/login');
         return;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
-      await load();
+      const loaded = await load();
+      if (loaded && !els.view.hidden) {
+        els.actionNote.classList.add('is-ok');
+        els.actionNote.textContent =
+          action === 'delete'
+            ? `Deleted ${String(game.name || 'the app')} from your web profile. The desktop app keeps its local copy.`
+            : `Hidden ${String(game.name || 'the app')} on your dashboard and desktop app. You can undo this in the desktop app under Settings.`;
+        els.actionNote.hidden = false;
+        focusEl(els.gamesTitle);
+      } else if (loaded && !els.empty.hidden) {
+        focusEl(els.emptyTitle);
+      }
     } catch (_) {
       if (els.actionNote) {
+        els.actionNote.classList.remove('is-ok');
         els.actionNote.textContent =
           action === 'delete'
             ? 'Could not delete the app. Try again.'
             : 'Could not save the rule. Try again.';
         els.actionNote.hidden = false;
+        if (typeof els.actionNote.scrollIntoView === 'function') {
+          els.actionNote.scrollIntoView({ block: 'nearest' });
+        }
       }
     } finally {
       actionBusy = false;
@@ -553,14 +601,15 @@ import { weekExportName, weekExportText } from './week-export.js';
     retryLabel.textContent = mode === 'login' ? 'Sign in again' : 'Try again';
     els.retry.dataset.mode = mode || 'retry';
     showState('error');
+    focusEl(els.errorTitle);
   }
 
   async function load(options = {}) {
-    if (busy && !options.force) return;
+    if (busy && !options.force) return false;
     const key = getKey();
     if (!key) {
-      location.replace('login.html');
-      return;
+      location.replace('/login');
+      return false;
     }
     const request = ++requestId;
     busy = true;
@@ -589,7 +638,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       if (res.status === 401) {
         clearKey();
         showError('That key did not work.', 'The key in this browser is no longer valid. Sign in again.', 'login');
-        return;
+        return false;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
 
@@ -599,7 +648,8 @@ import { weekExportName, weekExportText } from './week-export.js';
       if (!(total > 0)) {
         data = null;
         showState('empty');
-        return;
+        focusEl(els.emptyTitle);
+        return true;
       }
       data = next;
       if (!anchor && data.recap && data.recap.anchor) anchor = data.recap.anchor;
@@ -609,9 +659,11 @@ import { weekExportName, weekExportText } from './week-export.js';
       }
       render();
       showState('data');
+      return true;
     } catch (_) {
-      if (request !== requestId) return;
+      if (request !== requestId) return false;
       showError('Could not load your recap.', 'Check your connection, then try again.', 'retry');
+      return false;
     } finally {
       clearTimeout(timer);
       if (request === requestId) {
@@ -647,7 +699,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   els.retry.addEventListener('click', () => {
     if (els.retry.dataset.mode === 'login') {
-      location.assign('login.html');
+      location.assign('/login');
       return;
     }
     load({ force: true, showLoading: !data });

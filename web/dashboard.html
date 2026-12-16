@@ -43,21 +43,24 @@
     </div>
   </header>
 
-  <main id="main" class="recap-main">
+  <main id="main" class="recap-main" tabindex="-1">
     <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
-      <p class="state__title">Loading your recap…</p>
+      <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
     </div>
 
-    <div class="state recap-state" id="state-error" hidden>
-      <p class="state__title" id="error-title">Could not load your recap.</p>
+    <div class="state recap-state" id="state-error" role="alert" hidden>
+      <p class="state__title" id="error-title" tabindex="-1">Could not load your recap.</p>
       <p class="state__text" id="error-text">Check your connection, then try again.</p>
       <button class="btn btn--primary" type="button" id="retry"><span class="btn__text">Try again</span></button>
     </div>
 
-    <div class="state recap-state" id="state-empty" hidden>
-      <p class="state__title">No hours yet.</p>
-      <p class="state__text">Game Hours has not recorded a session for this profile. Open the desktop app on your PC and launch a game that it tracks. Then check again.</p>
-      <button class="btn btn--primary" type="button" id="again"><span class="btn__text">Check again</span></button>
+    <div class="state recap-state" id="state-empty" role="status" aria-live="polite" hidden>
+      <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
+      <p class="state__text">Game Hours has not recorded a session for this profile. The desktop app uploads at launch and when a session ends. Play a game on your PC, then check again.</p>
+      <div class="state__actions">
+        <button class="btn btn--primary" type="button" id="again"><span class="btn__text">Check again</span></button>
+        <a class="btn btn--quiet" href="/#download"><span class="btn__text">Download the app</span></a>
+      </div>
     </div>
 
     <div id="recap-view" hidden>
@@ -96,6 +99,7 @@
           </div>
         </div>
       </section>
+      <p class="stats__note" id="truncated-note" role="status" hidden>Some sessions could not be loaded. Totals may be incomplete.</p>
 
       <div id="period-empty" class="recap-empty" hidden>
         <h2>No play time recorded for this period.</h2>
@@ -114,7 +118,7 @@
 
         <section class="recap-section recap-games" aria-labelledby="games-title">
           <div class="recap-section__head">
-            <h2 id="games-title">Your <span id="game-count">0</span> games</h2>
+            <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> games</h2>
             <p class="recap-note">Sorted by time in this period</p>
           </div>
           <ul class="poster-grid" id="recap-games"></ul>
@@ -141,7 +145,7 @@
             <p class="recap-note">Hide apps that are not games, or delete a game from your library.</p>
           </div>
           <p class="games__note" id="action-note" role="status" hidden></p>
-          <ul class="games__list" id="games"></ul>
+          <ul class="games__list" id="games" role="list"></ul>
         </section>
 
         <div class="recap-export">
@@ -157,9 +161,10 @@
       <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
-        <a href="/privacy.html">Privacy</a>
+        <a href="/privacy">Privacy</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
     </div>
   </footer>
 </body>

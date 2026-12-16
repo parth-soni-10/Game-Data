@@ -1,4 +1,5 @@
-// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes>, "anchor": "YYYY-MM-DD" }
+// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes>,
+//                            "timeZone": "<IANA time zone>", "anchor": "YYYY-MM-DD" }
 //
 // Takes the key, finds the profile that owns it and returns that profile's
 // dashboard data. The old weekly fields stay for the weekly export and older

@@ -597,6 +597,20 @@ test('an empty upload or one without a device id does not create a profile', asy
   assert.equal(existing.status, 200);
 });
 
+test('junk-only payloads do not create a profile', async () => {
+  const junk = payloadFor('junk-key', {
+    games: [{ name: '\u0000', source: '\u0000' }],
+    sessions: [{ id: '\u0000', game: '\u0000', startedAt: 'bad', seconds: 0 }],
+    deletedSessions: ['\u0000'],
+    ignoredApps: [{ exe: '\u0000', pathPattern: '\u0000', name: '\u0000' }],
+    deletedGames: ['\u0000'],
+  });
+  const res = await upload(junk);
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'profile_creation_refused');
+  assert.equal(db.profiles.length, 0);
+});
+
 test('new profile creation is limited per client', async () => {
   const send = (index) =>
     onRequest({
