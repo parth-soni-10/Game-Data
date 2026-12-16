@@ -656,23 +656,34 @@ fn csv_escape(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
 }
 
+fn atomic_temp_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    path.with_file_name(format!("{name}.{}.tmp", Uuid::new_v4().simple()))
+}
+
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "file".into())
-    ));
-    {
-        let mut handle = fs::File::create(&tmp)?;
-        handle.write_all(text.as_bytes())?;
-        handle.flush()?;
-        handle.sync_all()?;
+    // A unique temp name keeps two devices from writing the same temp file
+    // in a shared sync folder.
+    let tmp = atomic_temp_path(path);
+    let result = (|| {
+        {
+            let mut handle = fs::File::create(&tmp)?;
+            handle.write_all(text.as_bytes())?;
+            handle.flush()?;
+            handle.sync_all()?;
+        }
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(tmp, path)
+    result
 }
 
 #[cfg(test)]
@@ -681,6 +692,20 @@ mod tests {
 
     fn temp_path() -> PathBuf {
         std::env::temp_dir().join(format!("gh-store-{}.json", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn atomic_temp_names_are_unique() {
+        let path = temp_path();
+        let first = atomic_temp_path(&path);
+        let second = atomic_temp_path(&path);
+        assert_ne!(first, second);
+        assert!(first.to_string_lossy().ends_with(".tmp"));
+        assert!(first
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("gh-store-"));
     }
 
     #[test]
