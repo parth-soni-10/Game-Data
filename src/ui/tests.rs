@@ -1,6 +1,7 @@
 use self::home::*;
 use self::posters::*;
 use self::sessions::*;
+use self::settings::*;
 use self::widgets::*;
 use super::copy_key_with;
 use super::*;
@@ -160,6 +161,19 @@ fn home_compact_fits_every_card_at_1280x800() {
         500.0,
         500.0
     ));
+}
+
+#[test]
+fn settings_compact_fits_the_core_cards_at_1280x800() {
+    let page = page_content_width(1280.0);
+    assert!(settings_compact(page, 800.0));
+    // Phone and larger windows keep their usual layout.
+    assert!(!settings_compact(page_content_width(640.0), 600.0));
+    assert!(!settings_compact(page_content_width(1440.0), 900.0));
+    assert!(!settings_compact(page, 900.0));
+    // Two compact columns and their gap fit inside the page.
+    let column = settings_column_width(page);
+    assert!(column * 2.0 + GAP_LG <= page + 0.5);
 }
 
 #[test]

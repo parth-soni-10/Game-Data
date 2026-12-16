@@ -80,6 +80,18 @@ pub(super) fn fit_proportional_font(
     FontId::proportional(min)
 }
 
+/// At 1280x800 the three Settings rows do not fit. Two stacked columns keep
+/// every core card whole on the first screen. Phone and larger windows keep
+/// the usual layout.
+pub(super) fn settings_compact(width: f32, height: f32) -> bool {
+    (700.0..1100.0).contains(&width) && (760.0..840.0).contains(&height)
+}
+
+/// Width of one of the two equal Settings columns.
+pub(super) fn settings_column_width(available: f32) -> f32 {
+    ((available - GAP_LG) / 2.0).max(240.0)
+}
+
 impl GameHoursApp {
     // --------------------------------------------------------------- settings
 
@@ -88,7 +100,10 @@ impl GameHoursApp {
             .id_salt("settings-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(page_content_width(ui.ctx().content_rect().width()));
+                let content = ui.ctx().content_rect();
+                let settings_w = page_content_width(content.width());
+                let fold = ui.clip_rect().bottom();
+                ui.set_width(settings_w);
                 self.page_header(
                     ui,
                     "SETTINGS",
@@ -96,24 +111,32 @@ impl GameHoursApp {
                     "Detection, appearance and data. Nothing leaves this machine.",
                 );
                 ui.add_space(GAP_SM);
-                let settings_w = page_content_width(ui.ctx().content_rect().width());
                 if settings_w >= 720.0 {
-                    // On a short window, put Titles in the first row. It then
-                    // ends above the fold instead of being cut under System.
-                    let short_page = ui.ctx().content_rect().height() < 720.0;
-                    if short_page {
-                        self.settings_pair(ui, Self::appearance_card, Self::titles_card);
-                        self.settings_pair(ui, Self::stores_card, Self::system_card);
+                    if settings_compact(settings_w, content.height()) {
+                        self.settings_compact_columns(ui);
+                        // Start the next row below the first screen, so no
+                        // card is cut at the fold.
+                        let next_top = ui.cursor().min.y + GAP_LG;
+                        let extra = (fold - next_top).max(0.0);
+                        ui.add_space(extra);
                     } else {
-                        self.settings_pair(ui, Self::appearance_card, Self::stores_card);
-                        self.settings_pair(ui, Self::system_card, Self::titles_card);
+                        // On a short window, put Titles in the first row. It then
+                        // ends above the fold instead of being cut under System.
+                        let short_page = content.height() < 720.0;
+                        if short_page {
+                            self.settings_pair(ui, Self::appearance_card, Self::titles_card);
+                            self.settings_pair(ui, Self::stores_card, Self::system_card);
+                        } else {
+                            self.settings_pair(ui, Self::appearance_card, Self::stores_card);
+                            self.settings_pair(ui, Self::system_card, Self::titles_card);
+                        }
+                        // The pair leaves extra space below the taller card.
+                        // Pull the next row back so it starts 8 px below it, not
+                        // 39 px. A blank strip at the first screen is worse than a
+                        // row that continues below the fold.
+                        ui.add_space(-31.0);
+                        self.settings_pair(ui, Self::detection_card, Self::updates_card);
                     }
-                    // The pair leaves extra space below the taller card.
-                    // Pull the next row back so it starts 8 px below it, not
-                    // 39 px. A blank strip at the first screen is worse than a
-                    // row that continues below the fold.
-                    ui.add_space(-31.0);
-                    self.settings_pair(ui, Self::detection_card, Self::updates_card);
                 } else {
                     // Titles sits high in the single-column view, so it is not
                     // left at the bottom edge behind the taller System card.
@@ -145,6 +168,45 @@ impl GameHoursApp {
             });
     }
 
+    /// The compact first screen: four cards stacked on the left and two on the
+    /// right. Stacked cards keep a 4 px gap, and the row ends after the last
+    /// card, so every card is whole at 1280x800.
+    fn settings_compact_columns(&mut self, ui: &mut Ui) {
+        let gap = GAP_LG;
+        let column = settings_column_width(ui.available_width());
+        let left: &[fn(&mut Self, &mut Ui)] = &[
+            Self::appearance_card,
+            Self::stores_card,
+            Self::detection_card,
+            Self::updates_card,
+        ];
+        let right: &[fn(&mut Self, &mut Ui)] = &[Self::system_card, Self::titles_card];
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (index, cards) in [left, right].into_iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(gap);
+                }
+                ui.allocate_ui_with_layout(
+                    Vec2::new(column, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(column);
+                        for (position, card) in cards.iter().enumerate() {
+                            card(self, ui);
+                            if position + 1 < cards.len() {
+                                // Four px between stacked cards; the default
+                                // item spacing would leave eight.
+                                ui.add_space(-GAP_XS);
+                            }
+                        }
+                        ui.add_space(-GAP_SM);
+                    },
+                );
+            }
+        });
+    }
+
     /// Two cards in one row. Both start on the same line, and the next row
     /// starts below the taller card, so no card is half a step out of place.
     fn settings_pair(
@@ -154,7 +216,7 @@ impl GameHoursApp {
         right: fn(&mut Self, &mut Ui),
     ) {
         let gap = GAP_LG;
-        let column = ((ui.available_width() - gap) / 2.0).max(240.0);
+        let column = settings_column_width(ui.available_width());
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.allocate_ui_with_layout(
