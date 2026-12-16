@@ -1,0 +1,86 @@
+// Game Hours service worker: keeps the app shell available offline.
+//
+// VERSION is the version stamp. It must match Cargo.toml. Bump it when a web
+// file changes: the browser sees new sw.js bytes, installs this worker, the
+// old cache is removed and the new worker takes over open pages.
+
+const VERSION = '2.6.11';
+const CACHE = `gamehours-shell-${VERSION}`;
+const SHELL = [
+  '/',
+  '/index.html',
+  '/login.html',
+  '/dashboard.html',
+  '/privacy.html',
+  '/css/site.css',
+  '/js/site.js',
+  '/js/login.js',
+  '/js/dashboard.js',
+  '/js/pwa.js',
+  '/js/week-export.js',
+  '/manifest.webmanifest',
+  '/assets/icon-192.png',
+  '/assets/icon-512.png',
+  '/assets/icon-256.png',
+  '/assets/fonts/space-grotesk.woff2',
+  '/assets/fonts/plex-mono-400.woff2',
+  '/assets/fonts/plex-mono-500.woff2',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('gamehours-shell-') && key !== CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  // API answers are live data and are never cached.
+  if (url.pathname.startsWith('/api/')) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches
+            .match(request, { ignoreSearch: true })
+            .then((cached) => cached || caches.match('/index.html')),
+        ),
+    );
+    return;
+  }
+
+  event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
+});

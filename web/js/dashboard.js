@@ -2,6 +2,8 @@
 // the numbers and draws four states: loading, error, empty and data.
 // Game names and profile names are set with textContent, never as HTML.
 
+import { weekExportName, weekExportText } from './week-export.js';
+
 (() => {
   'use strict';
 
@@ -26,6 +28,7 @@
     bars: document.getElementById('bars'),
     games: document.getElementById('games'),
     signOut: document.getElementById('sign-out'),
+    exportWeek: document.getElementById('export-week'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -253,7 +256,10 @@
     }
   }
 
+  let lastData = null;
+
   function render(data) {
+    lastData = data;
     const name = String((data.profile && data.profile.name) || '');
     els.who.textContent = name ? `Signed in as ${name}` : 'Signed in';
     showDuration(els.week, data.weekSeconds, 'week');
@@ -339,6 +345,19 @@
     load();
   });
   els.again.addEventListener('click', load);
+
+  els.exportWeek.addEventListener('click', () => {
+    if (!lastData) return;
+    const blob = new Blob([weekExportText(lastData)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = weekExportName(lastData);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   load();
 })();

@@ -1,0 +1,370 @@
+// Tests for the PWA pieces: manifest, icons, service worker, update reload and
+// the weekly export link.
+// Run with: node --test tests/pwa.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import vm from 'node:vm';
+
+const ORIGIN = 'https://gamehours.pages.dev';
+const webUrl = (path) => new URL(`../web${path}`, import.meta.url);
+const readWeb = (path) => readFileSync(webUrl(path), 'utf8');
+
+function pngSize(file) {
+  const bytes = readFileSync(file);
+  assert.equal(bytes.toString('ascii', 1, 4), 'PNG', 'not a PNG file');
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function requestKey(request, ignoreSearch = false) {
+  const url = new URL(typeof request === 'string' ? request : request.url, ORIGIN);
+  return ignoreSearch ? url.pathname : url.pathname + url.search;
+}
+
+function runWorker() {
+  const listeners = new Map();
+  const cacheStore = new Map();
+  const events = { skipped: 0, claimed: 0 };
+  const fetchCalls = [];
+
+  function cacheFor(name) {
+    if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+    const entries = cacheStore.get(name);
+    return {
+      async addAll(list) {
+        for (const item of list) entries.set(requestKey(item), new Response(`cached:${item}`));
+      },
+      async put(request, response) {
+        entries.set(requestKey(request), response);
+      },
+      async match(request, options = {}) {
+        return entries.get(requestKey(request, Boolean(options.ignoreSearch)));
+      },
+    };
+  }
+
+  const caches = {
+    async open(name) {
+      return cacheFor(name);
+    },
+    async keys() {
+      return [...cacheStore.keys()];
+    },
+    async delete(name) {
+      return cacheStore.delete(name);
+    },
+    async match(request, options = {}) {
+      for (const entries of cacheStore.values()) {
+        const hit = entries.get(requestKey(request, Boolean(options.ignoreSearch)));
+        if (hit) return hit;
+      }
+      return undefined;
+    },
+  };
+
+  const sandbox = {
+    self: null,
+    caches,
+    fetch: async (request) => {
+      fetchCalls.push(typeof request === 'string' ? request : request.url);
+      throw new Error('offline');
+    },
+    Response,
+    URL,
+    console,
+  };
+  sandbox.self = {
+    location: { origin: ORIGIN },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    skipWaiting() {
+      events.skipped += 1;
+      return Promise.resolve();
+    },
+    clients: {
+      claim() {
+        events.claimed += 1;
+        return Promise.resolve();
+      },
+    },
+  };
+  vm.runInNewContext(readWeb('/sw.js'), sandbox, { filename: 'sw.js' });
+
+  async function dispatch(type, event = {}) {
+    for (const fn of listeners.get(type) || []) fn(event);
+    if (event.waited) await event.waited;
+  }
+  function dispatchEvent(type, props = {}) {
+    let waited = null;
+    let responded = null;
+    const event = {
+      ...props,
+      waitUntil(promise) {
+        waited = promise;
+      },
+      respondWith(promise) {
+        responded = promise;
+      },
+    };
+    for (const fn of listeners.get(type) || []) fn(event);
+    return { waited, responded };
+  }
+
+  return { listeners, cacheStore, events, fetchCalls, dispatch, dispatchEvent, sandbox };
+}
+
+test('manifest lists icons that exist at the size it says', () => {
+  const manifest = JSON.parse(readWeb('/manifest.webmanifest'));
+  assert.equal(manifest.name, 'Game Hours');
+  assert.equal(manifest.short_name, 'Game Hours');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/dashboard.html');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+  for (const icon of manifest.icons) {
+    const file = webUrl(icon.src);
+    assert.ok(existsSync(file), `missing icon ${icon.src}`);
+    const actual = pngSize(file);
+    assert.equal(icon.sizes, `${actual.width}x${actual.height}`);
+    assert.equal(icon.type, 'image/png');
+  }
+});
+
+test('all web pages link the manifest and the service worker script', () => {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html']) {
+    const html = readWeb(page);
+    assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
+    assert.match(html, /<script src="\/js\/pwa\.js" defer><\/script>/, page);
+  }
+  assert.match(readWeb('/index.html'), /Made by Parth and Aaradhya/);
+  assert.match(readWeb('/dashboard.html'), /id="export-week"/);
+  assert.match(readWeb('/dashboard.html'), /<script type="module" src="\/js\/dashboard\.js"><\/script>/);
+});
+
+test('the service worker version stamp matches Cargo.toml and every shell file exists', () => {
+  const cargo = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+  const version = cargo.match(/^version\s*=\s*"([^"]+)"/m);
+  assert.ok(version, 'version missing from Cargo.toml');
+  const source = readWeb('/sw.js');
+  const stamp = source.match(/const VERSION = '([^']+)';/);
+  assert.ok(stamp, 'version stamp missing from sw.js');
+  assert.equal(stamp[1], version[1]);
+
+  const shell = source.match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(shell, 'SHELL missing from sw.js');
+  const paths = [...shell[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.ok(paths.includes('/dashboard.html'));
+  assert.ok(paths.includes('/js/dashboard.js'));
+  for (const path of paths) {
+    const file = path === '/' ? '/index.html' : path;
+    assert.ok(existsSync(webUrl(file)), `shell file missing: ${path}`);
+  }
+});
+
+test('install caches the shell and skips waiting; activate removes old caches and claims pages', async () => {
+  const worker = runWorker();
+  const install = worker.dispatchEvent('install');
+  await install.waited;
+  assert.equal(worker.events.skipped, 1);
+  const cacheName = [...worker.cacheStore.keys()][0];
+  assert.match(cacheName, /^gamehours-shell-/);
+  assert.ok(worker.cacheStore.get(cacheName).has('/dashboard.html'));
+  assert.ok(worker.cacheStore.get(cacheName).has('/js/week-export.js'));
+
+  worker.cacheStore.set('gamehours-shell-old', new Map([['/old', new Response('old')]]));
+  worker.cacheStore.set('unrelated-cache', new Map());
+  const activate = worker.dispatchEvent('activate');
+  await activate.waited;
+  assert.equal(worker.events.claimed, 1);
+  assert.ok(!worker.cacheStore.has('gamehours-shell-old'));
+  assert.ok(worker.cacheStore.has('unrelated-cache'));
+  assert.ok(worker.cacheStore.has(cacheName));
+});
+
+test('the service worker never caches API answers or non-GET requests', async () => {
+  const worker = runWorker();
+  const install = worker.dispatchEvent('install');
+  await install.waited;
+  const before = worker.fetchCalls.length;
+
+  const api = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/api/summary`, mode: 'cors' },
+  });
+  assert.equal(api.responded, null, 'API request must go to the network untouched');
+  const post = worker.dispatchEvent('fetch', {
+    request: { method: 'POST', url: `${ORIGIN}/api/summary`, mode: 'cors' },
+  });
+  assert.equal(post.responded, null, 'POST must go to the network untouched');
+  const other = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: 'https://example.test/app.js', mode: 'cors' },
+  });
+  assert.equal(other.responded, null, 'other origins are untouched');
+  assert.equal(worker.fetchCalls.length, before);
+
+  const cacheName = [...worker.cacheStore.keys()][0];
+  assert.ok(!worker.cacheStore.get(cacheName).has('/api/summary'));
+});
+
+test('static shell files come from cache and pages fall back to cache when offline', async () => {
+  const worker = runWorker();
+  const install = worker.dispatchEvent('install');
+  await install.waited;
+
+  const before = worker.fetchCalls.length;
+  const asset = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/css/site.css`, mode: 'cors' },
+  });
+  const cached = await asset.responded;
+  assert.match(await cached.text(), /^cached:\/css\/site\.css$/);
+  assert.equal(worker.fetchCalls.length, before, 'a cached asset does not hit the network');
+
+  const offline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard.html`, mode: 'navigate' },
+  });
+  const fallback = await offline.responded;
+  assert.match(await fallback.text(), /^cached:\/dashboard\.html$/);
+
+  worker.sandbox.fetch = async () => new Response('fresh page', { status: 200 });
+  const online = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard.html`, mode: 'navigate' },
+  });
+  const fresh = await online.responded;
+  assert.equal(await fresh.text(), 'fresh page');
+  worker.sandbox.fetch = async () => {
+    throw new Error('offline');
+  };
+  const again = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard.html?tab=week`, mode: 'navigate' },
+  });
+  assert.equal(await (await again.responded).text(), 'fresh page');
+
+  const unknown = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/not-cached.html`, mode: 'navigate' },
+  });
+  assert.match(await (await unknown.responded).text(), /^cached:\/index\.html$/);
+
+  const cacheName = [...worker.cacheStore.keys()][0];
+  assert.ok(!worker.cacheStore.get(cacheName).has('/api/downloads'));
+});
+
+function runPwa({ controller, input, formStore }) {
+  const swListeners = new Map();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const reloads = [];
+  const storage = {
+    getItem(key) {
+      return formStore.has(key) ? formStore.get(key) : null;
+    },
+    setItem(key, value) {
+      formStore.set(key, String(value));
+    },
+    removeItem(key) {
+      formStore.delete(key);
+    },
+  };
+  const document = {
+    visibilityState: 'visible',
+    activeElement: null,
+    querySelectorAll() {
+      return input ? [input] : [];
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+  };
+  const registration = {
+    waiting: null,
+    installing: null,
+    addEventListener() {},
+    update: async () => ({}),
+  };
+  const navigator = {
+    serviceWorker: {
+      controller: controller ? {} : null,
+      addEventListener(type, fn) {
+        swListeners.set(type, fn);
+      },
+      register: async () => registration,
+    },
+  };
+  const sandbox = {
+    window: {
+      sessionStorage: storage,
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+    },
+    document,
+    navigator,
+    location: {
+      reload() {
+        reloads.push(true);
+      },
+    },
+    setInterval: () => 0,
+    console,
+  };
+  vm.runInNewContext(readWeb('/js/pwa.js'), sandbox, { filename: 'pwa.js' });
+  return {
+    document,
+    reloads,
+    fireControllerChange() {
+      const fn = swListeners.get('controllerchange');
+      assert.ok(fn, 'controllerchange listener missing');
+      fn();
+    },
+  };
+}
+
+test('a new worker reloads the page once and an open form keeps what was typed', () => {
+  const formStore = new Map();
+  const firstInput = {
+    id: 'key',
+    name: 'key',
+    type: 'text',
+    value: 'an-open-key',
+    selectionStart: 4,
+    selectionEnd: 11,
+    focus() {},
+    setSelectionRange() {},
+  };
+  const first = runPwa({ controller: true, input: firstInput, formStore });
+  first.document.activeElement = firstInput;
+  first.fireControllerChange();
+  first.fireControllerChange();
+  assert.equal(first.reloads.length, 1, 'reload only once per takeover');
+  assert.ok(formStore.has('gamehours.open-form'));
+
+  const secondInput = {
+    id: 'key',
+    name: 'key',
+    type: 'text',
+    value: '',
+    selectionStart: 0,
+    selectionEnd: 0,
+    focus() {},
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+  };
+  const second = runPwa({ controller: true, input: secondInput, formStore });
+  assert.equal(secondInput.value, 'an-open-key');
+  assert.equal(secondInput.selectionStart, 4);
+  assert.equal(secondInput.selectionEnd, 11);
+  assert.ok(!formStore.has('gamehours.open-form'), 'saved form is used only once');
+  assert.equal(second.reloads.length, 0);
+});
+
+test('the first visit does not reload when the new worker claims the page', () => {
+  const formStore = new Map();
+  const input = { id: 'key', name: 'key', type: 'text', value: '', focus() {}, setSelectionRange() {} };
+  const page = runPwa({ controller: false, input, formStore });
+  page.fireControllerChange();
+  assert.equal(page.reloads.length, 0);
+  assert.ok(!formStore.has('gamehours.open-form'));
+});

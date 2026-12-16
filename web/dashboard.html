@@ -9,9 +9,12 @@
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
-  <script src="/js/dashboard.js" defer></script>
+  <script src="/js/pwa.js" defer></script>
+  <script type="module" src="/js/dashboard.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -66,6 +69,11 @@
           <p class="stat__note">All recorded sessions</p>
         </div>
       </section>
+
+      <div class="dash__export">
+        <button class="btn btn--quiet" type="button" id="export-week"><span class="btn__text">Download this week</span></button>
+        <p class="dash__export-note">One small JSON file with this week’s sessions.</p>
+      </div>
 
       <section class="trend" aria-labelledby="trend-title">
         <h2 id="trend-title">Last 7 days</h2>
