@@ -50,6 +50,9 @@ pub fn take_save_error() -> Option<String> {
     SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
 }
 
+#[cfg(test)]
+pub(crate) static SAVE_ERROR_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 /// Write the config, and keep it in memory only when the write worked, so the
 /// window keeps showing the last saved values after a failure.
 fn commit_config(slot: &Mutex<Config>, path: &Path, next: Config) -> bool {
@@ -128,7 +131,7 @@ pub struct Shared {
     pub snapshot: Arc<Mutex<Snapshot>>,
     pub sync: SyncHandle,
     pub upload: UploadHandle,
-    pub revision: AtomicU64,
+    pub revision: Arc<AtomicU64>,
     pub stop: AtomicBool,
     pub steam_dirty: AtomicBool,
     pub update: Arc<Mutex<Option<UpdateInfo>>>,
@@ -146,6 +149,36 @@ pub struct Shared {
     /// the optional review prompt after they end.
     pub manual: Arc<Mutex<Option<ManualSession>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
+}
+
+/// Real executable path saved on a session, if known.
+pub fn session_exe_path(record: &Session) -> String {
+    record
+        .extra
+        .get("exePath")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Install folder saved on a session, if known.
+pub fn session_install_dir(record: &Session) -> String {
+    record
+        .extra
+        .get("installDir")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Session key saved as `exe`: steam app id, auto hash, or process name.
+pub fn session_exe_key(record: &Session) -> String {
+    record
+        .extra
+        .get("exe")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string()
 }
 
 pub fn session_store(record: &Session) -> String {
@@ -338,8 +371,14 @@ impl Shared {
     ) -> Arc<Self> {
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
+        let revision = Arc::new(AtomicU64::new(1));
         let sync = SyncHandle::start(sessions.clone(), config.clone());
-        let upload = UploadHandle::start(&paths.root, sessions.clone());
+        let upload = UploadHandle::start(
+            &paths.root,
+            sessions.clone(),
+            config.clone(),
+            revision.clone(),
+        );
         let cover_titles = Arc::new(Mutex::new(crate::covers::load_index(&paths.root)));
         let poster_index = Arc::new(Mutex::new(crate::posters::PosterIndex::load(
             paths.root.join("posters.json"),
@@ -352,7 +391,7 @@ impl Shared {
             snapshot: Arc::new(Mutex::new(Snapshot::default())),
             sync,
             upload,
-            revision: AtomicU64::new(1),
+            revision,
             stop: AtomicBool::new(false),
             steam_dirty: AtomicBool::new(false),
             update: Arc::new(Mutex::new(None)),
@@ -407,14 +446,97 @@ impl Shared {
     }
 
     pub fn tracked_games(&self) -> BTreeMap<String, String> {
+        let config = self.config();
         self.snapshot()
             .tracked
             .into_iter()
             .filter(|(_, name)| {
                 !crate::nongames::is_non_game_title(name)
                     && !crate::nongames::is_non_game_process(name)
+                    && !config.is_app_ignored(name, "", "")
+                    && !config.is_app_removed(name, "", "")
             })
             .collect()
+    }
+
+    /// Mark one app as "not a game": save the account rule, stop tracking
+    /// it now, hide it from the library and leave its saved sessions out of
+    /// the totals. The sessions are kept so an undo restores them.
+    pub fn mark_not_a_game(&self, name: &str, exe_path: &str, install_dir: &str) {
+        let rule = crate::apprules::AppRule::new(name, exe_path, install_dir);
+        self.update_config(|config| {
+            config.set_app_ignored(rule.clone(), true);
+            config.removed_apps.retain(|item| item.key() != rule.key());
+        });
+        self.remove_manual_app(&rule);
+        self.steam_dirty.store(true, Ordering::SeqCst);
+        self.bump();
+        self.upload.request_rules();
+    }
+
+    /// Undo one "not a game" rule. The app comes back in the library, search
+    /// and totals at once, and the undo syncs to every device.
+    pub fn undo_app_rule(&self, rule: &crate::apprules::AppRule) {
+        let mut rule = rule.clone();
+        rule.deleted = true;
+        self.update_config(|config| {
+            config.set_app_ignored(rule, false);
+        });
+        self.steam_dirty.store(true, Ordering::SeqCst);
+        self.bump();
+        self.upload.request_rules();
+    }
+
+    /// Delete an app and its sessions for good. One confirm in the UI calls
+    /// this. The app also goes on the local removed list so a rescan does not
+    /// add it back.
+    pub fn delete_app(&self, name: &str, exe_path: &str, install_dir: &str) -> usize {
+        let rule = crate::apprules::AppRule::new(name, exe_path, install_dir);
+        let removed_ids = self.sessions.purge_app(name, exe_path);
+        self.update_config(|config| {
+            for existing in config.ignored_apps.clone() {
+                if existing.key() == rule.key() || existing.matches_app(name, exe_path, install_dir)
+                {
+                    config.set_app_ignored(existing, false);
+                }
+            }
+            let removed_dir = install_dir.trim().to_lowercase();
+            if !removed_dir.is_empty() {
+                config.game_folders.retain(|folder| {
+                    folder
+                        .trim()
+                        .replace('/', "\\")
+                        .trim_end_matches('\\')
+                        .to_lowercase()
+                        != removed_dir
+                });
+            }
+            config.mark_app_removed(rule.clone());
+        });
+        self.remove_manual_app(&rule);
+        self.steam_dirty.store(true, Ordering::SeqCst);
+        if !removed_ids.is_empty() {
+            self.sync.request_push();
+        }
+        self.bump();
+        self.upload.request_app_delete(name, &removed_ids);
+        removed_ids.len()
+    }
+
+    fn remove_manual_app(&self, rule: &crate::apprules::AppRule) {
+        if let Ok(mut games) = self.games.lock() {
+            let keys = games
+                .games
+                .iter()
+                .filter(|(key, name)| {
+                    key.eq_ignore_ascii_case(&rule.exe) || name.eq_ignore_ascii_case(&rule.name)
+                })
+                .map(|(key, _)| key.clone())
+                .collect::<Vec<_>>();
+            for key in keys {
+                games.remove(&key);
+            }
+        }
     }
 
     pub fn reload_local(&self) {

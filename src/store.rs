@@ -67,6 +67,27 @@ impl Session {
             .insert("updated".into(), Value::from(now_timestamp()));
     }
 
+    /// Active play intervals saved by the detector for a session with a pause.
+    pub fn segment_spans(
+        &self,
+    ) -> Option<Vec<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)>> {
+        let items = self.extra.get("segments")?.as_array()?;
+        let mut spans = Vec::with_capacity(items.len());
+        for item in items {
+            let start = parse_iso(item.get("start")?.as_str()?)?;
+            let end = parse_iso(item.get("end")?.as_str()?)?;
+            if end < start {
+                return None;
+            }
+            spans.push((start, end));
+        }
+        if spans.is_empty() {
+            return None;
+        }
+        spans.sort_by_key(|(start, _)| *start);
+        Some(spans)
+    }
+
     pub fn normalize(mut self) -> Option<Self> {
         if self.id.trim().is_empty() {
             self.id = Uuid::new_v4().simple().to_string();
@@ -81,9 +102,33 @@ impl Session {
         if end < start {
             std::mem::swap(&mut start, &mut end);
         }
+        if let Some(spans) = self.segment_spans() {
+            start = spans.first().map(|(start, _)| *start).unwrap_or(start);
+            end = spans.last().map(|(_, end)| *end).unwrap_or(end);
+            self.duration = spans
+                .iter()
+                .map(|(start, end)| (*end - *start).num_seconds().max(0))
+                .sum();
+            self.extra.insert(
+                "segments".into(),
+                Value::Array(
+                    spans
+                        .iter()
+                        .map(|(start, end)| {
+                            serde_json::json!({
+                                "start": format_iso(*start),
+                                "end": format_iso(*end),
+                            })
+                        })
+                        .collect(),
+                ),
+            );
+        } else {
+            self.extra.remove("segments");
+            self.duration = (end - start).num_seconds().max(0);
+        }
         self.start = format_iso(start);
         self.end = format_iso(end);
-        self.duration = (end - start).num_seconds().max(0);
         // Freebuff is a desktop tool, not a game: never keep its sessions.
         if self.game.to_lowercase().contains("freebuff") {
             self.deleted = true;
@@ -311,6 +356,9 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
         )?;
         let tx = conn.transaction()?;
         {
+            // Rows removed from the list must leave the database too; an
+            // INSERT OR REPLACE alone would keep a deleted row forever.
+            tx.execute("DELETE FROM sessions", [])?;
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO sessions (id, game, start, end, duration, deleted, store, appid, payload)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -483,11 +531,23 @@ impl SessionStore {
             if let Some(game) = game {
                 next.game = game;
             }
+            let mut bounds_changed = false;
             if let Some(start) = start {
-                next.start = start;
+                if start != next.start {
+                    next.start = start;
+                    bounds_changed = true;
+                }
             }
             if let Some(end) = end {
-                next.end = end;
+                if end != next.end {
+                    next.end = end;
+                    bounds_changed = true;
+                }
+            }
+            // A manual time edit replaces the recorded play segments with the
+            // new full span.
+            if bounds_changed {
+                next.extra.remove("segments");
             }
             next.deleted = false;
             next.touch();
@@ -541,6 +601,41 @@ impl SessionStore {
             }
         }
         false
+    }
+
+    /// Remove every row for one app for good. Matches the title (ignoring
+    /// case and punctuation) and the executable path saved on new sessions.
+    /// Returns the ids that were removed.
+    pub fn purge_app(&self, name: &str, exe_path: &str) -> Vec<String> {
+        let target_name = crate::nongames::norm(name);
+        let target_exe = crate::apprules::normalize_path(exe_path);
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return Vec::new(),
+        };
+        let mut removed = Vec::new();
+        guard.retain(|record| {
+            let same_name =
+                !target_name.is_empty() && crate::nongames::norm(&record.game) == target_name;
+            let record_exe = record
+                .extra
+                .get("exePath")
+                .and_then(Value::as_str)
+                .map(crate::apprules::normalize_path)
+                .unwrap_or_default();
+            let same_exe =
+                !target_exe.is_empty() && !record_exe.is_empty() && record_exe == target_exe;
+            if same_name || same_exe {
+                removed.push(record.id.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if !removed.is_empty() {
+            self.save_locked(&mut guard);
+        }
+        removed
     }
 
     pub fn merge(&self, incoming: Vec<Session>) -> bool {
@@ -707,23 +802,34 @@ fn csv_escape(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
 }
 
+fn atomic_temp_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    path.with_file_name(format!("{name}.{}.tmp", Uuid::new_v4().simple()))
+}
+
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "file".into())
-    ));
-    {
-        let mut handle = fs::File::create(&tmp)?;
-        handle.write_all(text.as_bytes())?;
-        handle.flush()?;
-        handle.sync_all()?;
+    // A unique temp name keeps two devices from writing the same temp file
+    // in a shared sync folder.
+    let tmp = atomic_temp_path(path);
+    let result = (|| {
+        {
+            let mut handle = fs::File::create(&tmp)?;
+            handle.write_all(text.as_bytes())?;
+            handle.flush()?;
+            handle.sync_all()?;
+        }
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(tmp, path)
+    result
 }
 
 #[cfg(test)]
@@ -732,6 +838,20 @@ mod tests {
 
     fn temp_path() -> PathBuf {
         std::env::temp_dir().join(format!("gh-store-{}.json", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn atomic_temp_names_are_unique() {
+        let path = temp_path();
+        let first = atomic_temp_path(&path);
+        let second = atomic_temp_path(&path);
+        assert_ne!(first, second);
+        assert!(first.to_string_lossy().ends_with(".tmp"));
+        assert!(first
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("gh-store-"));
     }
 
     #[test]
@@ -840,6 +960,33 @@ mod tests {
     }
 
     #[test]
+    fn segmented_session_keeps_duration_and_segments() {
+        let mut extra = Map::new();
+        extra.insert(
+            "segments".into(),
+            serde_json::json!([
+                {"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:00:10Z"},
+                {"start": "2026-01-01T00:00:30Z", "end": "2026-01-01T00:00:40Z"}
+            ]),
+        );
+        let session = Session {
+            id: "seg1".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T00:00:40Z".into(),
+            duration: 40,
+            deleted: false,
+            extra,
+        }
+        .normalize()
+        .expect("session");
+        assert_eq!(session.duration, 20, "the pause gap is not counted");
+        assert_eq!(session.start, "2026-01-01T00:00:00Z");
+        assert_eq!(session.end, "2026-01-01T00:00:40Z");
+        assert_eq!(session.segment_spans().map(|spans| spans.len()), Some(2));
+    }
+
+    #[test]
     fn freebuff_sessions_are_tombstoned() {
         let session = Session {
             id: "fb1".into(),
@@ -914,6 +1061,58 @@ mod tests {
         assert_eq!(store.records()[0].game, "Theirs");
         let _ = fs::remove_file(db_path(&path));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn purge_app_removes_rows_from_memory_json_and_database() {
+        let dir = std::env::temp_dir().join(format!("gh-purge-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        let mut game = Session {
+            id: "keep".into(),
+            game: "Elden Ring".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        };
+        game.extra.insert(
+            "exePath".into(),
+            serde_json::json!(r"D:\Games\EldenRing.exe"),
+        );
+        store.add_session(game);
+        store.add_session(Session {
+            id: "drop1".into(),
+            game: "VLC media player".into(),
+            start: "2026-01-01T02:00:00Z".into(),
+            end: "2026-01-01T03:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        store.add_session(Session {
+            id: "drop2".into(),
+            game: "Some Title".into(),
+            start: "2026-01-01T04:00:00Z".into(),
+            end: "2026-01-01T05:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        let removed = store.purge_app("VLC media player", r"C:\Program Files\VideoLAN\VLC\vlc.exe");
+        assert!(removed.contains(&"drop1".to_string()));
+        assert!(!removed.contains(&"keep".to_string()));
+        let reloaded = SessionStore::load(path.clone());
+        let ids = reloaded
+            .records()
+            .into_iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>();
+        assert!(ids.contains(&"keep".to_string()));
+        assert!(!ids.contains(&"drop1".to_string()));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

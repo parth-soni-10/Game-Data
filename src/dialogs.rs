@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::NaiveDateTime;
-use eframe::egui::{self, Align2, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, Align2, Color32, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::shared::Shared;
 use crate::store::Session;
@@ -20,6 +20,7 @@ pub enum Dialog {
     Track(TrackProcess),
     Review(ReviewDialog),
     Confirm(ConfirmDialog),
+    KeyQr(KeyQrDialog),
 }
 
 impl Dialog {
@@ -30,6 +31,7 @@ impl Dialog {
             Self::Track(dialog) => dialog.show(ctx, shared),
             Self::Review(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
+            Self::KeyQr(dialog) => dialog.show(ctx),
         }
     }
 }
@@ -327,7 +329,13 @@ impl TrackProcess {
                             ));
                         }
                         let needle = self.search.trim().to_lowercase();
+                        let config = shared.config();
                         for entry in &self.entries {
+                            if config.is_app_ignored(&entry.name, &entry.path, "")
+                                || config.is_app_removed(&entry.name, &entry.path, "")
+                            {
+                                continue;
+                            }
                             if !needle.is_empty()
                                 && !entry.name.to_lowercase().contains(&needle)
                                 && !entry.path.to_lowercase().contains(&needle)
@@ -786,9 +794,87 @@ impl ReviewDialog {
     }
 }
 
+// -------------------------------------------------------------------- key qr
+pub struct KeyQrDialog {
+    qr: Result<crate::qr::QrMatrix, String>,
+    pub open: bool,
+}
+
+impl KeyQrDialog {
+    pub fn new(key: &str) -> Self {
+        Self {
+            qr: crate::qr::login_qr(key),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let mut keep = self.open;
+        let mut window_open = self.open;
+        window("Sign in on your phone")
+            .default_width(360.0)
+            .open(&mut window_open)
+            .show(ctx, |ui| {
+                match &self.qr {
+                    Ok(matrix) => draw_qr(ui, matrix),
+                    Err(err) => invalid(ui, err),
+                }
+                ui.add_space(8.0);
+                ui.label(muted(
+                    "Scan with your phone camera to open Game Hours and sign in to this account.",
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button("Close").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+        if !window_open {
+            keep = false;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+fn draw_qr(ui: &mut Ui, matrix: &crate::qr::QrMatrix) {
+    const QUIET: usize = 4;
+    const SIZE: f32 = 264.0;
+    let total = (matrix.size + QUIET * 2) as f32;
+    let cell = (SIZE / total).max(1.0).floor();
+    let side = cell * total;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, 4.0, Color32::WHITE);
+        let dark = Color32::from_rgb(16, 18, 14);
+        for row in 0..matrix.size {
+            for col in 0..matrix.size {
+                if matrix.is_dark(row, col) {
+                    let x = rect.left() + (col + QUIET) as f32 * cell;
+                    let y = rect.top() + (row + QUIET) as f32 * cell;
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::pos2(x, y),
+                            egui::vec2(cell + 0.5, cell + 0.5),
+                        ),
+                        0.0,
+                        dark,
+                    );
+                }
+            }
+        }
+    });
+}
+
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
+    App {
+        name: String,
+        exe_path: String,
+        install_dir: String,
+    },
 }
 
 pub struct ConfirmDialog {
@@ -828,6 +914,13 @@ impl ConfirmDialog {
             match &self.pending {
                 PendingDelete::Session(id) => {
                     shared.delete_session(id);
+                }
+                PendingDelete::App {
+                    name,
+                    exe_path,
+                    install_dir,
+                } => {
+                    shared.delete_app(name, exe_path, install_dir);
                 }
             }
             keep = false;

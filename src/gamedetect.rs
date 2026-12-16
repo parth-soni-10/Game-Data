@@ -362,7 +362,12 @@ impl AutoDetector {
         if !path.is_empty() && uwp && !self.windows_game(&path) && !aggressive {
             return;
         }
-        let path_hint = !path.is_empty() && (path_hint(&path) || self.windows_game(&path));
+        let windows_game = !path.is_empty() && self.windows_game(&path);
+        let launcher = !path.is_empty()
+            && (crate::nongames::launcher_game_folder(&path).is_some()
+                || crate::nongames::launcher_manifest(&path).is_some()
+                || windows_game);
+        let path_hint = !path.is_empty() && (path_hint(&path) || windows_game);
         let crack_hint = !path.is_empty() && crack_hint(&path);
         if !path.is_empty() && self.is_chromium(&path) && !(path_hint || crack_hint) {
             return;
@@ -421,6 +426,10 @@ impl AutoDetector {
 
         let mut score = 0;
         let mut reasons = Vec::new();
+        if launcher {
+            score += 5;
+            reasons.push("launcher game folder".to_string());
+        }
         if path_hint {
             score += 5;
             reasons.push("game folder".to_string());
@@ -527,7 +536,11 @@ impl AutoDetector {
             }
         }
 
-        let strong = path_hint
+        // Keep the heuristic when no launcher is present, but downweight it:
+        // only a strong score from other evidence passes without a launcher.
+        score = downweight_without_launcher(score, launcher);
+        let strong = launcher
+            || path_hint
             || crack_hint
             || game_files
             || fullscreen
@@ -729,6 +742,14 @@ impl AutoDetector {
 }
 
 // ------------------------------------------------------------------ helpers
+fn downweight_without_launcher(score: i32, launcher: bool) -> i32 {
+    if launcher {
+        score
+    } else {
+        score * 2 / 3
+    }
+}
+
 fn norm_path(path: &str) -> String {
     path.replace('/', "\\")
         .trim_end_matches('\\')
@@ -1297,6 +1318,57 @@ mod tests {
         ));
         assert!(crack_hint(r"D:\FitGirl Repacks\Setup.exe"));
         assert!(!path_hint(r"C:\Program Files\Google\Chrome\chrome.exe"));
+    }
+
+    #[test]
+    fn a_real_steam_game_has_launcher_evidence_but_a_tool_does_not() {
+        assert_eq!(
+            crate::nongames::launcher_game_folder(
+                r"D:\SteamLibrary\steamapps\common\Elden Ring\eldenring.exe"
+            ),
+            Some("Steam")
+        );
+        assert_eq!(
+            crate::nongames::launcher_game_folder(
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+            ),
+            None
+        );
+        assert_eq!(downweight_without_launcher(15, true), 15);
+        assert_eq!(downweight_without_launcher(15, false), 10);
+        assert!(downweight_without_launcher(8, false) < 8);
+    }
+
+    #[test]
+    fn a_deny_listed_or_helper_exe_is_refused_even_in_a_game_folder() {
+        for (name, path) in [
+            ("vlc.exe", r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+            (
+                "chrome.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ),
+            (
+                "MyGame Helper.exe",
+                r"D:\SteamLibrary\steamapps\common\MyGame\MyGame Helper.exe",
+            ),
+            (
+                "electron.exe",
+                r"D:\SteamLibrary\steamapps\common\MyGame\electron.exe",
+            ),
+        ] {
+            assert!(
+                crate::nongames::reason_for_install(name, "", path).is_some(),
+                "{name} must be refused"
+            );
+        }
+        assert_eq!(
+            crate::nongames::reason_for_install(
+                "eldenring.exe",
+                "FromSoftware",
+                r"D:\SteamLibrary\steamapps\common\Elden Ring\Game\eldenring.exe"
+            ),
+            None
+        );
     }
 
     #[test]

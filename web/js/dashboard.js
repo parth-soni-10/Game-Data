@@ -1,6 +1,8 @@
 // Recap dashboard: read only. Reads the key from localStorage, asks
 // /api/summary for the numbers and draws loading, error, empty and data states.
-// Game names and profile names are set with textContent, never as HTML.
+// Each game in the manage list can mark an app as not a game (POST /api/app-rule)
+// or delete it behind one confirm. Game names and profile names are set with
+// textContent, never as HTML.
 
 import { weekExportName, weekExportText } from './week-export.js';
 
@@ -44,6 +46,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     busiest: document.getElementById('busiest-label'),
     gameCount: document.getElementById('game-count'),
     posterGrid: document.getElementById('recap-games'),
+    gameList: document.getElementById('games'),
     moodChart: document.getElementById('mood-chart'),
     moodLegend: document.getElementById('mood-legend'),
     moodNote: document.getElementById('mood-note'),
@@ -51,6 +54,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     starsNote: document.getElementById('stars-note'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
+    actionNote: document.getElementById('action-note'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -261,6 +265,60 @@ import { weekExportName, weekExportText } from './week-export.js';
     });
   }
 
+  function renderManageGames(games) {
+    if (!els.gameList) return;
+    els.gameList.textContent = '';
+    games.forEach((game, index) => {
+      const name = String(game.name || 'Unnamed game');
+      const source = String(game.source || '');
+      const li = document.createElement('li');
+      li.className = 'game';
+      li.style.setProperty('--i', String(index));
+
+      const main = document.createElement('div');
+      main.className = 'game__main';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'game__name';
+      nameEl.textContent = name;
+      nameEl.title = name;
+      main.appendChild(nameEl);
+      if (source) {
+        const sourceEl = document.createElement('span');
+        sourceEl.className = 'game__source';
+        sourceEl.textContent = source;
+        main.appendChild(sourceEl);
+      }
+      li.appendChild(main);
+
+      const hours = document.createElement('span');
+      hours.className = 'game__hours';
+      hours.textContent = formatDuration(game.seconds);
+      li.appendChild(hours);
+
+      const actions = document.createElement('div');
+      actions.className = 'game__actions';
+      const ignoreButton = document.createElement('button');
+      ignoreButton.type = 'button';
+      ignoreButton.className = 'game__action';
+      ignoreButton.textContent = 'This is not a game';
+      ignoreButton.setAttribute('aria-label', `Mark ${name} as not a game`);
+      ignoreButton.addEventListener('click', () => sendRule('ignore', game, ignoreButton));
+      actions.appendChild(ignoreButton);
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'game__action game__action--danger';
+      deleteButton.textContent = 'Delete from library';
+      deleteButton.setAttribute('aria-label', `Delete ${name} from library`);
+      deleteButton.addEventListener('click', () => {
+        if (!window.confirm(`Delete ${name} and all of its sessions for good? This cannot be undone.`)) return;
+        sendRule('delete', game, deleteButton);
+      });
+      actions.appendChild(deleteButton);
+      li.appendChild(actions);
+      els.gameList.appendChild(li);
+    });
+  }
+
   function polar(cx, cy, radius, index, count) {
     const angle = ((-90 + (360 / count) * index) * Math.PI) / 180;
     return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)];
@@ -423,6 +481,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
     renderHero(period);
+    renderManageGames(Array.isArray(data.games) ? data.games : []);
     els.content.hidden = !period.hasSessions;
     els.periodEmpty.hidden = Boolean(period.hasSessions);
     if (period.hasSessions) {
@@ -430,6 +489,51 @@ import { weekExportName, weekExportText } from './week-export.js';
       renderGames(period);
       renderMood(period);
       renderFiveStar(period);
+    }
+  }
+
+  let actionBusy = false;
+
+  async function sendRule(action, game, button) {
+    if (actionBusy) return;
+    const key = getKey();
+    if (!key) {
+      location.replace('login.html');
+      return;
+    }
+    actionBusy = true;
+    if (els.actionNote) els.actionNote.hidden = true;
+    if (button) button.disabled = true;
+    try {
+      const res = await fetch('/api/app-rule', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          key,
+          action,
+          name: String(game.name || ''),
+          exe: String(game.exe || ''),
+          pathPattern: String(game.pathPattern || ''),
+        }),
+      });
+      if (res.status === 401) {
+        clearKey();
+        location.assign('login.html');
+        return;
+      }
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      await load();
+    } catch (_) {
+      if (els.actionNote) {
+        els.actionNote.textContent =
+          action === 'delete'
+            ? 'Could not delete the app. Try again.'
+            : 'Could not save the rule. Try again.';
+        els.actionNote.hidden = false;
+      }
+    } finally {
+      actionBusy = false;
+      if (button && button.isConnected) button.disabled = false;
     }
   }
 
@@ -471,6 +575,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       const payload = {
         key,
         tzOffset: new Date().getTimezoneOffset(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
       };
       if (anchor) payload.anchor = anchor;
       const res = await fetch('/api/summary', {

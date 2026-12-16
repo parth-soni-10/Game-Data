@@ -27,6 +27,19 @@ pub struct SyncHandle {
 
 impl SyncHandle {
     pub fn start(sessions: Arc<SessionStore>, config: Arc<Mutex<Config>>) -> Self {
+        Self::start_with_spawn(sessions, config, |job| {
+            thread::Builder::new().name("sync".into()).spawn(job)
+        })
+    }
+
+    fn start_with_spawn<F>(
+        sessions: Arc<SessionStore>,
+        config: Arc<Mutex<Config>>,
+        spawn: F,
+    ) -> Self
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<thread::JoinHandle<()>>,
+    {
         let mode = config
             .lock()
             .map(|guard| guard.sync_mode.clone())
@@ -65,10 +78,18 @@ impl SyncHandle {
                     .user_agent(USER_AGENT)
                     .build(),
             };
-            thread::Builder::new()
-                .name("sync".into())
-                .spawn(move || run_worker(worker, rx))
-                .ok();
+            let job: Box<dyn FnOnce() + Send> = Box::new(move || run_worker(worker, rx));
+            if let Err(err) = spawn(job) {
+                warn!("sync worker did not start: {err}");
+                if let Ok(mut guard) = status.lock() {
+                    *guard = format!("Sync unavailable: could not start the sync worker ({err})");
+                }
+                return Self {
+                    tx,
+                    status,
+                    enabled: false,
+                };
+            }
         }
         Self {
             tx,
@@ -344,6 +365,13 @@ impl Worker {
         }
     }
 
+    fn refuse_corrupt(&self, err: &str) -> bool {
+        let message = format!("Sync refused: {err}");
+        warn!("{message}");
+        self.set_status(message);
+        false
+    }
+
     fn github_pull_sessions(&self, config: &Config) -> bool {
         let path = if config.github.path.trim().is_empty() {
             "sessions.json"
@@ -352,7 +380,10 @@ impl Worker {
         };
         match self.github_fetch(&config.github, path) {
             Ok(remote) if !remote.missing => {
-                let sessions = parse_sessions(&remote.value);
+                let sessions = match parse_remote_sessions(&remote.value) {
+                    Ok(sessions) => sessions,
+                    Err(err) => return self.refuse_corrupt(&err),
+                };
                 if self.sessions.merge(sessions) {
                     info!("pulled remote sessions");
                 }
@@ -364,7 +395,11 @@ impl Worker {
                 true
             }
             Err(err) => {
-                warn!("session pull failed: {err}");
+                if err.contains("not JSON") || err.contains("base64") {
+                    self.refuse_corrupt(&err);
+                } else {
+                    warn!("session pull failed: {err}");
+                }
                 false
             }
         }
@@ -379,9 +414,23 @@ impl Worker {
         for attempt in 0..3 {
             let remote = match self.github_fetch(&config.github, path) {
                 Ok(remote) => remote,
-                Err(_) => return false,
+                Err(err) => {
+                    if err.contains("not JSON") || err.contains("base64") {
+                        self.refuse_corrupt(&err);
+                    } else {
+                        warn!("session push failed: {err}");
+                    }
+                    return false;
+                }
             };
-            let remote_sessions = parse_sessions(&remote.value);
+            let remote_sessions = if remote.missing {
+                Vec::new()
+            } else {
+                match parse_remote_sessions(&remote.value) {
+                    Ok(sessions) => sessions,
+                    Err(err) => return self.refuse_corrupt(&err),
+                }
+            };
             self.sessions.merge(remote_sessions.clone());
             if !self.sessions.conflicts().is_empty() {
                 self.refresh_conflict_status();
@@ -484,17 +533,30 @@ impl Worker {
         std::path::PathBuf::from(config.sync_folder.trim()).join("sessions.json")
     }
 
-    fn folder_pull(&self, config: &Config) -> bool {
+    fn folder_remote(&self, config: &Config) -> Result<Option<Vec<Session>>, String> {
         let path = self.folder_path(config);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return false;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(format!("could not read sessions.json: {err}")),
         };
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if self.sessions.merge(parse_sessions(&value)) {
-            info!("pulled folder sessions");
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|err| format!("remote sessions.json is not valid JSON: {err}"))?;
+        parse_remote_sessions(&value).map(Some)
+    }
+
+    fn folder_pull(&self, config: &Config) -> bool {
+        match self.folder_remote(config) {
+            Ok(Some(sessions)) => {
+                if self.sessions.merge(sessions) {
+                    info!("pulled folder sessions");
+                }
+                self.synced();
+                true
+            }
+            Ok(None) => true,
+            Err(err) => self.refuse_corrupt(&err),
         }
-        self.synced();
-        true
     }
 
     fn folder_push(&self, config: &Config) -> bool {
@@ -502,8 +564,16 @@ impl Worker {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        // Merge first so two devices do not clobber each other.
-        let _ = self.folder_pull(config);
+        // Read and merge first so two devices do not clobber each other. A
+        // damaged remote file is left untouched and nothing is pushed over it.
+        let remote_sessions = match self.folder_remote(config) {
+            Ok(Some(sessions)) => sessions,
+            Ok(None) => Vec::new(),
+            Err(err) => return self.refuse_corrupt(&err),
+        };
+        if self.sessions.merge(remote_sessions) {
+            info!("pulled folder sessions before push");
+        }
         if !self.sessions.conflicts().is_empty() {
             self.refresh_conflict_status();
             return true;
@@ -528,6 +598,26 @@ struct RemoteFile {
     value: Value,
     sha: Option<String>,
     missing: bool,
+}
+
+/// Strict parser for sync files. A damaged file must stop the sync, not turn
+/// into an empty list that the next push overwrites.
+fn parse_remote_sessions(value: &Value) -> Result<Vec<Session>, String> {
+    let items = value
+        .as_array()
+        .or_else(|| value.get("sessions").and_then(Value::as_array));
+    let Some(items) = items else {
+        return Err("remote sessions.json has no session list".into());
+    };
+    let mut sessions = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let session: Session = serde_json::from_value(item.clone())
+            .map_err(|err| format!("remote session {} is invalid: {err}", index + 1))?;
+        let session = Session::normalize(session)
+            .ok_or_else(|| format!("remote session {} has invalid start or end", index + 1))?;
+        sessions.push(session);
+    }
+    Ok(sessions)
 }
 
 fn parse_sessions(value: &Value) -> Vec<Session> {
@@ -606,6 +696,29 @@ mod tests {
     use crate::store::SessionStore;
 
     #[test]
+    fn failed_sync_thread_start_shows_error_and_disables_sync() {
+        let dir = std::env::temp_dir().join(format!("gh-sync-fail-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let config = Arc::new(Mutex::new(Config {
+            sync_mode: "folder".into(),
+            sync_folder: dir.to_string_lossy().to_string(),
+            ..Config::default()
+        }));
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        let handle = SyncHandle::start_with_spawn(sessions, config, |_job| {
+            Err(std::io::Error::other("no threads"))
+        });
+        assert!(!handle.enabled, "a failed worker must not look enabled");
+        let status = handle.status();
+        assert!(
+            status.to_lowercase().contains("could not start"),
+            "{status}"
+        );
+        assert!(status.to_lowercase().contains("unavailable"), "{status}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn folder_sync_round_trip() {
         let dir = std::env::temp_dir().join(format!("gh-folder-sync-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -644,5 +757,58 @@ mod tests {
         assert_eq!(other.records().len(), 1);
         assert_eq!(other.records()[0].game, "Game");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn folder_sync_refuses_a_corrupt_remote_and_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("gh-corrupt-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let remote = dir.join("sessions.json");
+        let config = Arc::new(Mutex::new(Config {
+            sync_mode: "folder".into(),
+            sync_folder: dir.to_string_lossy().to_string(),
+            ..Config::default()
+        }));
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        sessions.add_session(Session {
+            id: "s1".into(),
+            game: "Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        let status = Arc::new(Mutex::new(String::new()));
+        let worker = Worker {
+            sessions: sessions.clone(),
+            config: config.clone(),
+            status: status.clone(),
+            agent: ureq::AgentBuilder::new().build(),
+        };
+
+        for corrupt in ["{ not json", r#"{"unexpected": true}"#] {
+            std::fs::write(&remote, corrupt).expect("seed corrupt remote");
+            assert!(!worker.folder_pull(&worker.config()));
+            assert!(!worker.folder_push(&worker.config()));
+            assert_eq!(std::fs::read_to_string(&remote).expect("remote"), corrupt);
+            assert!(status.lock().unwrap().to_lowercase().contains("refused"));
+            assert_eq!(sessions.records().len(), 1);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn remote_sessions_must_be_a_valid_list() {
+        assert!(parse_remote_sessions(&json!([])).unwrap().is_empty());
+        assert_eq!(
+            parse_remote_sessions(&json!({ "sessions": [] }))
+                .unwrap()
+                .len(),
+            0
+        );
+        assert!(parse_remote_sessions(&Value::Null).is_err());
+        assert!(parse_remote_sessions(&json!({ "other": [] })).is_err());
+        assert!(parse_remote_sessions(&json!([{ "id": "bad" }])).is_err());
     }
 }

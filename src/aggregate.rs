@@ -128,13 +128,10 @@ pub fn bucket_label(kind: PeriodKind, day: NaiveDate) -> String {
     }
 }
 
-fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
-    let Some(start) = parse_iso(start_iso) else {
-        return Vec::new();
-    };
-    let Some(end) = parse_iso(end_iso) else {
-        return Vec::new();
-    };
+fn day_chunks_between(
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> Vec<(NaiveDate, i64)> {
     if end <= start {
         return Vec::new();
     }
@@ -161,6 +158,25 @@ fn day_chunks(start_iso: &str, end_iso: &str) -> Vec<(NaiveDate, i64)> {
         cursor = segment_end;
     }
     chunks
+}
+
+/// Play time per local day, using the recorded play segments when a pause
+/// gap sits inside the session.
+fn session_day_chunks(record: &Session) -> Vec<(NaiveDate, i64)> {
+    if let Some(spans) = record.segment_spans() {
+        let mut chunks = Vec::new();
+        for (start, end) in spans {
+            chunks.extend(day_chunks_between(start, end));
+        }
+        return chunks;
+    }
+    let Some(start) = parse_iso(&record.start) else {
+        return Vec::new();
+    };
+    let Some(end) = parse_iso(&record.end) else {
+        return Vec::new();
+    };
+    day_chunks_between(start, end)
 }
 
 pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
@@ -247,7 +263,7 @@ pub fn build_period(
         if record.deleted {
             continue;
         }
-        for (day, seconds) in day_chunks(&record.start, &record.end) {
+        for (day, seconds) in session_day_chunks(record) {
             if let Some(position) = locate(day) {
                 per_bucket[position] += seconds;
                 total_seconds += seconds;

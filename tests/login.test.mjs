@@ -1,0 +1,168 @@
+// Tests for signing in from a QR login link: the login page reads the key from
+// the URL, removes it from the address bar and history, and keeps the normal
+// form and saved-session paths working.
+// Run with: node --test tests/login.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../web/js/login.js', import.meta.url), 'utf8');
+
+function element(extra = {}) {
+  const attrs = new Map();
+  return {
+    textContent: '',
+    hidden: false,
+    value: '',
+    readOnly: false,
+    disabled: false,
+    focused: false,
+    listeners: new Map(),
+    addEventListener(type, fn) {
+      this.listeners.set(type, fn);
+    },
+    setAttribute(name, value) {
+      attrs.set(name, String(value));
+    },
+    removeAttribute(name) {
+      attrs.delete(name);
+    },
+    hasAttribute(name) {
+      return attrs.has(name);
+    },
+    focus() {
+      this.focused = true;
+    },
+    ...extra,
+  };
+}
+
+function runLogin({ href = 'https://gamehours.pages.dev/login.html', storedKey = '', status = 200 } = {}) {
+  const label = element({ textContent: 'Sign in' });
+  const submit = element({ querySelector: () => label });
+  const input = element();
+  const error = element({ hidden: true });
+  const form = element();
+  const calls = { assign: [], replace: [], replaceState: [], fetch: [], storage: new Map() };
+  if (storedKey) calls.storage.set('gamehours.key', storedKey);
+
+  const location = {
+    href,
+    assign(url) {
+      calls.assign.push(url);
+    },
+    replace(url) {
+      calls.replace.push(url);
+    },
+  };
+  const history = {
+    state: null,
+    replaceState(state, title, url) {
+      calls.replaceState.push(url);
+      const next = new URL(url, location.href);
+      location.href = next.href;
+    },
+  };
+  const document = {
+    getElementById(id) {
+      return { 'login-form': form, key: input, submit, 'key-error': error }[id] || null;
+    },
+  };
+  const window = {};
+  const localStorage = {
+    getItem(key) {
+      return calls.storage.has(key) ? calls.storage.get(key) : null;
+    },
+    setItem(key, value) {
+      calls.storage.set(key, String(value));
+    },
+    removeItem(key) {
+      calls.storage.delete(key);
+    },
+  };
+  const sandbox = {
+    window,
+    document,
+    location,
+    history,
+    localStorage,
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Intl,
+    console,
+    fetch: async (url, init) => {
+      calls.fetch.push({ url, init, body: JSON.parse(init.body) });
+      return { status, ok: status >= 200 && status < 300 };
+    },
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'login.js' });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { calls, input, error, form, label, submit, location, settle };
+}
+
+test('a QR hash link signs in and removes the key from the URL and history', async () => {
+  const page = runLogin({
+    href: 'https://gamehours.pages.dev/login.html#key=abcd-efgh-jkmn-pqrs',
+  });
+  assert.deepEqual(page.calls.replaceState, ['/login.html']);
+  assert.equal(page.location.href, 'https://gamehours.pages.dev/login.html');
+  await page.settle();
+  assert.equal(page.calls.fetch.length, 1);
+  assert.equal(page.calls.fetch[0].url, '/api/summary');
+  assert.equal(page.calls.fetch[0].body.key, 'abcd-efgh-jkmn-pqrs');
+  assert.equal(page.calls.storage.get('gamehours.key'), 'abcd-efgh-jkmn-pqrs');
+  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+  assert.equal(page.input.value, 'abcd-efgh-jkmn-pqrs');
+});
+
+test('a query link is cleaned too and keeps other link parts', async () => {
+  const page = runLogin({
+    href: 'https://gamehours.pages.dev/login.html?key=Lime%20Otter-42&from=qr#tab=week',
+  });
+  assert.deepEqual(page.calls.replaceState, ['/login.html?from=qr#tab=week']);
+  assert.equal(page.location.href, 'https://gamehours.pages.dev/login.html?from=qr#tab=week');
+  await page.settle();
+  assert.equal(page.calls.fetch[0].body.key, 'Lime Otter-42');
+  assert.equal(page.calls.storage.get('gamehours.key'), 'Lime Otter-42');
+  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+});
+
+test('a bad key from a link is reported after the URL is cleaned', async () => {
+  const page = runLogin({
+    href: 'https://gamehours.pages.dev/login.html#key=wrong-key',
+    status: 401,
+  });
+  assert.deepEqual(page.calls.replaceState, ['/login.html']);
+  await page.settle();
+  assert.equal(page.error.hidden, false);
+  assert.match(page.error.textContent, /did not work/);
+  assert.deepEqual(page.calls.assign, []);
+  assert.equal(page.calls.storage.has('gamehours.key'), false);
+});
+
+test('a saved session still goes to the dashboard without a link key', () => {
+  const page = runLogin({ storedKey: 'saved-key' });
+  assert.deepEqual(page.calls.replaceState, []);
+  assert.deepEqual(page.calls.replace, ['dashboard.html']);
+  assert.deepEqual(page.calls.assign, []);
+  assert.equal(page.calls.fetch.length, 0);
+});
+
+test('the form still signs in with a typed key', async () => {
+  const page = runLogin();
+  assert.deepEqual(page.calls.replaceState, []);
+  assert.deepEqual(page.calls.replace, []);
+  assert.equal(page.calls.fetch.length, 0);
+  page.input.value = 'typed-key';
+  page.form.listeners.get('submit')({ preventDefault() {} });
+  await page.settle();
+  assert.equal(page.calls.fetch.length, 1);
+  assert.equal(page.calls.fetch[0].body.key, 'typed-key');
+  assert.equal(page.calls.storage.get('gamehours.key'), 'typed-key');
+  assert.deepEqual(page.calls.assign, ['dashboard.html']);
+});

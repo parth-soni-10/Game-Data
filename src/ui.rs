@@ -13,7 +13,8 @@ use crate::aggregate::{
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    ConfirmDialog, Dialog, PendingDelete, RemoveGames, ReviewDialog, SessionEditor, TrackProcess,
+    ConfirmDialog, Dialog, KeyQrDialog, PendingDelete, RemoveGames, ReviewDialog, SessionEditor,
+    TrackProcess,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -305,6 +306,7 @@ impl GameHoursApp {
 
     fn open_dashboard(&mut self, ctx: &egui::Context) {
         self.shared.reload_local();
+        self.shared.upload.request_rules();
         self.rebuild();
         self.screen = Screen::Home;
         self.show_window(ctx);
@@ -451,6 +453,7 @@ impl GameHoursApp {
             return;
         };
         let mut copy = false;
+        let mut show_qr = false;
         let mut dismiss = false;
         card_frame()
             .stroke(Stroke::new(1.0_f32, accent()))
@@ -479,6 +482,9 @@ impl GameHoursApp {
                     if primary_button(ui, "Copy key").clicked() {
                         copy = true;
                     }
+                    if quiet_button(ui, "Show QR").clicked() {
+                        show_qr = true;
+                    }
                     if quiet_button(ui, "I saved it").clicked() {
                         dismiss = true;
                     }
@@ -486,6 +492,9 @@ impl GameHoursApp {
             });
         if copy {
             self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+        }
+        if show_qr {
+            self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
         }
         if dismiss {
             self.key_notice = None;

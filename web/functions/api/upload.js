@@ -2,15 +2,21 @@
 //   "keyHash": "<64 lower-case hex>",
 //   "device": { "id": "<uuid>", "name": "<computer name>" },
 //   "games": [{ "name": "...", "source": "...",
+//               "exe": "vlc.exe", "pathPattern": "*\\...\\vlc.exe",
 //               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123 }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
 //                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600,
 //                 "rating": 4, "moods": ["cozy"], "finished": true }],
-//   "deletedSessions": ["<local id>"]
+//   "deletedSessions": ["<local id>"],
+//   "deletedGames": ["<game name>"],
+//   "ignoredApps": [{ "exe": "vlc.exe", "pathPattern": "*\\...", "name": "VLC",
+//                     "deleted": false, "updated": 1700000000000 }]
 // }
 //
-// Poster fields and the rating, moods and finished entry are optional. Games
-// without them keep the metadata already stored.
+// Poster fields, app-rule metadata and the rating, moods and finished entry are
+// optional. Games without them keep the metadata already stored. The reply
+// carries the full merged ignoredApps rule list for the account, so every
+// laptop and the phone dashboard agree.
 //
 // The desktop app hashes its key the same way as summary.js (trim, lower
 // case, single spaces, SHA-256, lower-case hex) and sends only that hash.
@@ -34,10 +40,49 @@ const PAGE_SIZE = 1000;
 const MAX_GAMES = 2000;
 const MAX_SESSIONS = 20000;
 const MAX_DELETES = 5000;
+const MAX_RULES = 500;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
 const MAX_POSTER_URL = 2000000;
+const UPLOAD_WINDOW_MS = 60 * 1000;
+const MAX_UPLOADS_PER_WINDOW = 60;
+const PROFILE_WINDOW_MS = 60 * 60 * 1000;
+const MAX_NEW_PROFILES_PER_WINDOW = 5;
+const uploadLimits = new Map();
+const profileLimits = new Map();
+
+// Tests call this between cases; each isolate keeps its own counters.
+export function resetUploadLimits() {
+  uploadLimits.clear();
+  profileLimits.clear();
+}
+
+function clientAddress(request) {
+  const headers = request && request.headers;
+  if (!headers || typeof headers.get !== 'function') return 'unknown';
+  const raw = headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || '';
+  return String(raw).split(',')[0].trim().slice(0, 80) || 'unknown';
+}
+
+function takeRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const hits = (map.get(key) || []).filter((time) => time > cutoff);
+  if (hits.length >= max) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
+    map.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  map.set(key, hits);
+  if (map.size > 500) {
+    for (const [bucket, times] of map) {
+      if (!times.some((time) => time > cutoff)) map.delete(bucket);
+    }
+  }
+  return { allowed: true, retryAfter: 0 };
+}
 
 class HttpError extends Error {
   constructor(status) {
@@ -251,28 +296,68 @@ async function ensureGames(env, profileId, games) {
   for (const game of games) {
     const name = cleanText(game.name, 200);
     if (!name) continue;
-    const fields = posterFields(game);
-    wanted.set(name, fields);
+    wanted.set(name, posterFields(game));
   }
-  for (let index = 0; index < games.length; index += 500) {
-    const chunk = games.slice(index, index + 500).map((game) => {
-      const fields = posterFields(game);
-      return {
-        profile_id: profileId,
-        name: cleanText(game.name, 200),
-        source: cleanText(game.source, 40) || null,
-        ...fields,
-      };
-    });
+  async function push(chunk, prefer) {
     const res = await rest(env, 'games?on_conflict=profile_id,name', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        prefer: 'resolution=ignore-duplicates,return=minimal',
-      },
+      headers: { 'content-type': 'application/json', prefer },
       body: JSON.stringify(chunk),
     });
-    if (!res.ok) throw new HttpError(502);
+    return res.ok;
+  }
+  for (let index = 0; index < games.length; index += 500) {
+    const fullChunk = [];
+    const posterChunk = [];
+    const plainChunk = [];
+    for (const game of games.slice(index, index + 500)) {
+      const name = cleanText(game.name, 200);
+      if (!name) continue;
+      const base = {
+        profile_id: profileId,
+        name,
+        source: cleanText(game.source, 40) || null,
+      };
+      const poster = posterFields(game);
+      const exe = cleanText(game.exe, 200).toLowerCase();
+      const pattern = cleanText(
+        game.pathPattern !== undefined ? game.pathPattern : game.path,
+        400,
+      ).toLowerCase();
+      const withPoster = { ...base, ...poster };
+      fullChunk.push({
+        ...withPoster,
+        ...(exe ? { exe } : {}),
+        ...(pattern ? { path_pattern: pattern } : {}),
+      });
+      posterChunk.push(withPoster);
+      plainChunk.push(base);
+    }
+    const hasMeta = fullChunk.some((row) => 'exe' in row || 'path_pattern' in row);
+    const hasPoster = posterChunk.some(
+      (row) => 'poster_url' in row || 'artwork_url' in row || 'igdb_id' in row,
+    );
+    let ok = false;
+    if (hasMeta) {
+      ok = await push(fullChunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    if (!ok && (hasMeta || hasPoster)) {
+      // Older database without the app metadata or poster columns: keep
+      // storing the game without the missing columns.
+      ok = await push(
+        posterChunk,
+        hasMeta
+          ? 'resolution=ignore-duplicates,return=minimal'
+          : 'resolution=merge-duplicates,return=minimal',
+      );
+    }
+    if (!ok && hasPoster) {
+      ok = await push(plainChunk, 'resolution=ignore-duplicates,return=minimal');
+    }
+    if (!ok) {
+      ok = await push(plainChunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    if (!ok) throw new HttpError(502);
   }
   const rows = await fetchGames(env, profileId);
   // An existing game keeps its row. Update only the poster fields that came
@@ -314,6 +399,143 @@ async function existingReviews(env, profileId, ids) {
     for (const row of batch) found.set(String(row.id), row);
   }
   return found;
+}
+
+// One rule in API shape. Keeps the fields small and rejects empty junk.
+function cleanRule(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const exe = cleanText(raw.exe, 200).toLowerCase();
+  const rawPath = raw.pathPattern !== undefined ? raw.pathPattern : raw.path;
+  const pathPattern = cleanText(rawPath, 400).toLowerCase();
+  const name = cleanText(raw.name, 200);
+  if (!exe && !pathPattern && !name) return null;
+  const deleted = raw.deleted === true;
+  let updated = Number(raw.updated);
+  if (!Number.isFinite(updated) || updated < 0) updated = 0;
+  updated = Math.floor(Math.min(updated, Number.MAX_SAFE_INTEGER));
+  return { exe, pathPattern, name, deleted, updated };
+}
+
+function ruleKey(rule) {
+  return `${String(rule.exe || '')}\u001f${String(rule.pathPattern || '')}`;
+}
+
+function publicRule(row) {
+  return {
+    exe: String(row.exe || ''),
+    pathPattern: String(row.path_pattern !== undefined ? row.path_pattern : row.pathPattern || ''),
+    name: String(row.name || ''),
+    deleted: row.deleted === true,
+    updated: Number(row.updated) || 0,
+  };
+}
+
+// All rules for one profile, older tables without gamehours.ignored_apps
+// return null so upload and summary still work before the migration.
+async function fetchIgnoredApps(env, profileId) {
+  const rows = [];
+  for (let page = 0; page < 10; page++) {
+    try {
+      const res = await rest(
+        env,
+        `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${encodeURIComponent(profileId)}&order=exe.asc`,
+        { headers: { range: `${page * PAGE_SIZE}-${page * PAGE_SIZE + PAGE_SIZE - 1}` } },
+      );
+      if (!res.ok) return null;
+      const batch = await res.json();
+      if (!Array.isArray(batch)) return null;
+      for (const row of batch) rows.push(publicRule(row));
+      if (batch.length < PAGE_SIZE) break;
+    } catch {
+      return null;
+    }
+  }
+  return rows;
+}
+
+function ruleWins(incoming, existing) {
+  if (!existing) return true;
+  return (
+    incoming.updated > existing.updated ||
+    (incoming.updated === existing.updated && incoming.deleted && !existing.deleted)
+  );
+}
+
+async function syncIgnoredApps(env, profileId, rawRules) {
+  const current = await fetchIgnoredApps(env, profileId);
+  if (current === null) return [];
+  const byKey = new Map(current.map((rule) => [ruleKey(rule), rule]));
+  const winners = [];
+  for (const raw of rawRules.slice(0, MAX_RULES)) {
+    const rule = cleanRule(raw);
+    if (!rule) continue;
+    const key = ruleKey(rule);
+    if (ruleWins(rule, byKey.get(key))) {
+      byKey.set(key, rule);
+      winners.push(rule);
+    }
+  }
+  for (let index = 0; index < winners.length; index += 200) {
+    const chunk = winners.slice(index, index + 200).map((rule) => ({
+      profile_id: profileId,
+      exe: rule.exe,
+      path_pattern: rule.pathPattern,
+      name: rule.name,
+      deleted: rule.deleted,
+      updated: rule.updated,
+    }));
+    const res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify(chunk),
+    });
+    if (!res.ok) return null;
+  }
+  return [...byKey.values()];
+}
+
+async function removeDeletedGames(env, profileId, rawNames) {
+  const names = [];
+  const seen = new Set();
+  for (const raw of rawNames.slice(0, MAX_DELETES)) {
+    const name = cleanText(raw, 200);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    names.push(name);
+  }
+  if (names.length === 0) return 0;
+  const rows = await fetchGames(env, profileId);
+  const targets = rows.filter((row) => seen.has(String(row.name || '').toLowerCase()));
+  const pid = encodeURIComponent(profileId);
+  for (const target of targets) {
+    const gid = encodeURIComponent(String(target.id));
+    const sessions = await rest(env, `sessions?game_id=eq.${gid}&profile_id=eq.${pid}`, {
+      method: 'DELETE',
+      headers: { prefer: 'return=minimal' },
+    });
+    if (!sessions.ok) throw new HttpError(502);
+    const games = await rest(env, `games?id=eq.${gid}&profile_id=eq.${pid}`, {
+      method: 'DELETE',
+      headers: { prefer: 'return=minimal' },
+    });
+    if (!games.ok) throw new HttpError(502);
+  }
+  const rules = await fetchIgnoredApps(env, profileId);
+  if (rules) {
+    for (const rule of rules) {
+      if (!seen.has(String(rule.name || '').toLowerCase())) continue;
+      const res = await rest(
+        env,
+        `ignored_apps?profile_id=eq.${pid}&exe=eq.${encodeURIComponent(rule.exe)}&path_pattern=eq.${encodeURIComponent(rule.pathPattern)}`,
+        { method: 'DELETE', headers: { prefer: 'return=minimal' } },
+      );
+      if (!res.ok) throw new HttpError(502);
+    }
+  }
+  return targets.length;
 }
 
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
@@ -447,6 +669,8 @@ export async function onRequest(context) {
   const rawSessions = Array.isArray(body.sessions) ? body.sessions.slice(0, MAX_SESSIONS) : [];
   const rawDeleted = Array.isArray(body.deletedSessions) ? body.deletedSessions : [];
   const rawGames = Array.isArray(body.games) ? body.games : [];
+  const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames : [];
+  const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps : [];
 
   // One row per game name. Games named only by a session are still added.
   // A poster sent with a game is kept with that game.
@@ -455,35 +679,89 @@ export async function onRequest(context) {
     if (!item || typeof item !== 'object') continue;
     const name = cleanText(item.name !== undefined ? item.name : item.game, 200);
     if (!name) continue;
-    if (gameMap.has(name)) {
-      const existing = gameMap.get(name);
-      const fields = posterFields(item);
-      for (const [key, value] of Object.entries(fields)) {
-        if (!(key in existing) || existing[key] === null) existing[key] = value;
-      }
+    const current = gameMap.get(name);
+    if (!current) {
+      gameMap.set(name, {
+        name,
+        source: cleanText(item.source, 40),
+        exe: cleanText(item.exe, 200).toLowerCase(),
+        pathPattern: cleanText(
+          item.pathPattern !== undefined ? item.pathPattern : item.path,
+          400,
+        ).toLowerCase(),
+        ...posterFields(item),
+      });
       continue;
     }
-    gameMap.set(name, {
-      name,
-      source: cleanText(item.source, 40),
-      ...posterFields(item),
-    });
+    if (!current.exe) current.exe = cleanText(item.exe, 200).toLowerCase();
+    if (!current.pathPattern) {
+      current.pathPattern = cleanText(
+        item.pathPattern !== undefined ? item.pathPattern : item.path,
+        400,
+      ).toLowerCase();
+    }
+    const fields = posterFields(item);
+    for (const [key, value] of Object.entries(fields)) {
+      if (!(key in current) || current[key] === null) current[key] = value;
+    }
   }
   const games = [...gameMap.values()].slice(0, MAX_GAMES);
+  const address = clientAddress(request);
+  const requestLimit = takeRateLimit(
+    uploadLimits,
+    address,
+    MAX_UPLOADS_PER_WINDOW,
+    UPLOAD_WINDOW_MS,
+  );
+  if (!requestLimit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(requestLimit.retryAfter),
+    });
+  }
 
   try {
-    const profile = await ensureProfile(env, keyHash);
+    let profile = await findProfile(env, keyHash);
+    if (!profile) {
+      const hasData =
+        games.length > 0 ||
+        rawSessions.length > 0 ||
+        rawDeleted.length > 0 ||
+        rawIgnored.length > 0 ||
+        rawDeletedGames.length > 0;
+      if (!canonicalUuid(rawDevice.id) || !hasData) {
+        // Do not make a profile for an empty or anonymous probe with an
+        // arbitrary valid-looking hash.
+        return json({ error: 'profile_creation_refused' }, 400);
+      }
+      const profileLimit = takeRateLimit(
+        profileLimits,
+        address,
+        MAX_NEW_PROFILES_PER_WINDOW,
+        PROFILE_WINDOW_MS,
+      );
+      if (!profileLimit.allowed) {
+        return json({ error: 'rate_limited' }, 429, {
+          'retry-after': String(profileLimit.retryAfter),
+        });
+      }
+      profile = await ensureProfile(env, keyHash);
+    }
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);
     const gamesByName = await ensureGames(env, profileId, games);
     const saved = await pushSessions(env, profileId, deviceId, rawSessions, gamesByName);
     const removed = await removeSessions(env, profileId, rawDeleted);
+    const synced = await syncIgnoredApps(env, profileId, rawIgnored);
+    const deletedGames = await removeDeletedGames(env, profileId, rawDeletedGames);
+    const rulesNow = await fetchIgnoredApps(env, profileId);
     return json({
       ok: true,
       deviceId,
       games: games.length,
       sessions: saved,
       deleted: removed,
+      deletedGames,
+      ignoredApps: Array.isArray(rulesNow) ? rulesNow : synced || [],
     });
   } catch (err) {
     if (err instanceof HttpError) return json({ error: 'unavailable' }, err.status);

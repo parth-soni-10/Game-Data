@@ -35,8 +35,40 @@ fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     ))
 }
 
-fn current_version() -> (u64, u64, u64) {
-    parse_version(env!("CARGO_PKG_VERSION")).unwrap_or((0, 0, 0))
+/// A release tag carries the Cargo version and a `build.N` suffix from the
+/// workflow run number. Compare both so a newer build of the same version is
+/// offered.
+fn parse_release(text: &str) -> Option<(u64, u64, u64, u64)> {
+    let (major, minor, patch) = parse_version(text)?;
+    let mut build = 0;
+    for part in text.trim().trim_start_matches('v').split('-').skip(1) {
+        let mut pieces = part.split('.');
+        let Some(number) = pieces.next().and_then(|piece| piece.strip_prefix("build")) else {
+            continue;
+        };
+        if number.is_empty() {
+            build = pieces
+                .next()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+        } else {
+            build = number.parse().unwrap_or(0);
+        }
+        break;
+    }
+    Some((major, minor, patch, build))
+}
+
+fn current_release() -> (u64, u64, u64, u64) {
+    let (major, minor, patch) = parse_version(env!("CARGO_PKG_VERSION")).unwrap_or((0, 0, 0));
+    let build = option_env!("GAMEHOURS_BUILD_NUMBER")
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0);
+    (major, minor, patch, build)
+}
+
+fn is_newer(remote: (u64, u64, u64, u64), current: (u64, u64, u64, u64)) -> bool {
+    remote > current
 }
 
 fn agent() -> ureq::Agent {
@@ -70,10 +102,10 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let Some(version) = parse_version(&tag) else {
+    let Some(version) = parse_release(&tag) else {
         return Ok(None);
     };
-    if version <= current_version() {
+    if !is_newer(version, current_release()) {
         return Ok(None);
     }
     let mut exe_url = None;
@@ -99,8 +131,16 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
     let Some(url) = exe_url else {
         return Ok(None);
     };
+    let version = if version.3 > 0 {
+        format!(
+            "{}.{}.{}-build.{}",
+            version.0, version.1, version.2, version.3
+        )
+    } else {
+        format!("{}.{}.{}", version.0, version.1, version.2)
+    };
     Ok(Some(UpdateInfo {
-        version: format!("{}.{}.{}", version.0, version.1, version.2),
+        version,
         url,
         sha_url,
     }))
@@ -191,7 +231,39 @@ mod tests {
         assert_eq!(parse_version("v2.1.0-build.4"), Some((2, 1, 0)));
         assert_eq!(parse_version("2.0.1"), Some((2, 0, 1)));
         assert_eq!(parse_version("junk"), None);
+        assert_eq!(parse_release("v2.1.0-build.4"), Some((2, 1, 0, 4)));
+        assert_eq!(parse_release("2.0.1"), Some((2, 0, 1, 0)));
+        assert_eq!(parse_release("v2.1.0-build.12"), Some((2, 1, 0, 12)));
+        assert_eq!(parse_release("v2.1.0"), Some((2, 1, 0, 0)));
+        assert_eq!(parse_release("junk"), None);
         assert!(repo_slug().contains("Game-Data"));
+    }
+
+    #[test]
+    fn new_build_with_the_same_version_is_an_update() {
+        let current = (2, 6, 16, 40);
+        assert!(is_newer(
+            parse_release("v2.6.16-build.41").unwrap(),
+            current
+        ));
+        assert!(!is_newer(
+            parse_release("v2.6.16-build.40").unwrap(),
+            current
+        ));
+        assert!(!is_newer(
+            parse_release("v2.6.16-build.39").unwrap(),
+            current
+        ));
+        assert!(is_newer(parse_release("v2.6.17-build.1").unwrap(), current));
+        assert!(!is_newer(
+            parse_release("v2.6.15-build.99").unwrap(),
+            current
+        ));
+        assert!(is_newer(
+            parse_release("v2.6.16-build.1").unwrap(),
+            (2, 6, 16, 0)
+        ));
+        assert!(!is_newer(parse_release("v2.6.16").unwrap(), (2, 6, 16, 0)));
     }
 
     #[test]

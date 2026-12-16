@@ -42,8 +42,9 @@ function rest(env, path, init = {}) {
 }
 
 // Reads every row of a PostgREST query, 1000 at a time, because Supabase caps
-// one response at 1000 rows by default.
-async function fetchAll(env, path) {
+// one response at 1000 rows by default. `truncated` is true when there are
+// more rows than the 40,000-row cap.
+export async function fetchAll(env, path) {
   const rows = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE;
@@ -52,9 +53,45 @@ async function fetchAll(env, path) {
     const batch = await res.json();
     if (!Array.isArray(batch)) throw new Error('supabase shape');
     for (const row of batch) rows.push(row);
-    if (batch.length < PAGE_SIZE) break;
+    if (batch.length < PAGE_SIZE) return { rows, truncated: false };
   }
-  return rows;
+  // All 40,000 slots are full. Check one more row instead of stopping
+  // silently.
+  let truncated = false;
+  try {
+    const from = MAX_PAGES * PAGE_SIZE;
+    const probe = await rest(env, path, { headers: { range: `${from}-${from}` } });
+    if (probe.ok) {
+      const extra = await probe.json();
+      if (Array.isArray(extra) && extra.length > 0) truncated = true;
+    }
+  } catch {
+    truncated = true;
+  }
+  return { rows, truncated };
+}
+
+// Older databases may lack the exe/path_pattern columns or the ignored_apps
+// table. Fall back to the old shape instead of failing the dashboard.
+async function fetchGames(env, pid) {
+  // select=* keeps old databases working before the optional poster, entry and
+  // app-rule columns are added. Missing columns simply stay undefined.
+  try {
+    return await fetchAll(env, `games?select=*&profile_id=eq.${pid}&order=id.asc`);
+  } catch {
+    return fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`);
+  }
+}
+
+async function fetchIgnoredApps(env, pid) {
+  try {
+    return await fetchAll(
+      env,
+      `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${pid}&order=exe.asc`,
+    );
+  } catch {
+    return { rows: [], truncated: false };
+  }
 }
 
 function normalizeKey(value) {
@@ -75,6 +112,80 @@ function pad2(n) {
 // tzOffset is Date.prototype.getTimezoneOffset(): minutes from local to UTC.
 function localDate(ms, tzOffset) {
   return new Date(ms - tzOffset * 60000);
+}
+
+function normalizeTimeZone(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const zone = value.trim();
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return '';
+  }
+}
+
+const ZONE_FORMATTERS = new Map();
+
+function zoneFormatter(timeZone) {
+  let formatter = ZONE_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    ZONE_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function zonedParts(ms, timeZone) {
+  const formatter = zoneFormatter(timeZone);
+  const parts = {};
+  for (const part of formatter.formatToParts(new Date(ms))) parts[part.type] = part.value;
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  };
+}
+
+function zoneDay(ms, timeZone) {
+  const p = zonedParts(ms, timeZone);
+  return Math.floor(Date.UTC(p.year, p.month - 1, p.day) / DAY_MS);
+}
+
+// getTimezoneOffset-style minutes at this instant in the given time zone.
+function zoneOffset(ms, timeZone) {
+  const p = zonedParts(ms, timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return Math.round((Math.floor(ms / 1000) * 1000 - asUtc) / 60000);
+}
+
+// UTC instant when a local day starts. With a time zone, each day gets its
+// own offset, so DST changes do not move sessions to the wrong day or week.
+function dayStartMs(dayNum, tz) {
+  if (!tz.timeZone) return dayNum * DAY_MS + tz.tzOffset * 60000;
+  const utcMidnight = dayNum * DAY_MS;
+  const offset = zoneOffset(utcMidnight, tz.timeZone);
+  let start = utcMidnight + offset * 60000;
+  const refined = zoneOffset(start, tz.timeZone);
+  if (refined !== offset) start = utcMidnight + refined * 60000;
+  return start;
+}
+
+function localDayNumber(ms, tz) {
+  if (tz.timeZone) return zoneDay(ms, tz.timeZone);
+  return dayNumber(localDate(ms, tz.tzOffset));
 }
 
 function dayNumber(date) {
@@ -101,13 +212,14 @@ function sessionSeconds(row) {
 
 // Split one session into pieces at local midnights, so a session that runs
 // past midnight counts on both days and the week total clips at Monday.
-function splitByLocalDay(startMs, seconds, tzOffset) {
+function splitByLocalDay(startMs, seconds, tz) {
   const chunks = [];
   let cursor = Math.floor(startMs / 1000) * 1000;
   let remainingMs = seconds * 1000;
   for (let guard = 0; remainingMs > 0 && guard < 4000; guard++) {
-    const day = dayNumber(localDate(cursor, tzOffset));
-    const boundary = (day + 1) * DAY_MS + tzOffset * 60000;
+    const day = localDayNumber(cursor, tz);
+    let boundary = dayStartMs(day + 1, tz);
+    if (!(boundary > cursor)) boundary = cursor + DAY_MS;
     const take = Math.min(remainingMs, boundary - cursor);
     if (take <= 0) break;
     chunks.push({ day, seconds: take / 1000 });
@@ -130,12 +242,91 @@ function numberOrNull(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(n) ? n : null;
 }
 
-// The original seven-day summary and weekly export. Existing clients depend on
-// these exact fields.
-export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDate) {
-  const todayLocal = localDate(nowMs, tzOffset);
-  const todayNum = dayNumber(todayLocal);
+function normalizeRuleName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9+#]+/g, ' ')
+    .trim();
+}
 
+function wildcardMatch(pattern, text) {
+  const p = String(pattern || '').toLowerCase();
+  const t = String(text || '').toLowerCase();
+  let pi = 0;
+  let ti = 0;
+  let star = -1;
+  let mark = 0;
+  while (ti < t.length) {
+    if (pi < p.length && (p[pi] === '?' || p[pi] === t[ti])) {
+      pi += 1;
+      ti += 1;
+    } else if (pi < p.length && p[pi] === '*') {
+      star = pi;
+      pi += 1;
+      mark = ti;
+    } else if (star !== -1) {
+      pi = star + 1;
+      mark += 1;
+      ti = mark;
+    } else {
+      return false;
+    }
+  }
+  while (pi < p.length && p[pi] === '*') pi += 1;
+  return pi === p.length;
+}
+
+// One rule hides an app by display name, or by executable name plus path
+// pattern. Missing identity still matches by name.
+function ruleMatches(rule, name, exe, pathPattern) {
+  if (!rule || rule.deleted) return false;
+  const ruleName = normalizeRuleName(rule.name);
+  const gameName = normalizeRuleName(name);
+  if (ruleName && gameName && ruleName === gameName) return true;
+  const ruleExe = String(rule.exe || '').trim().toLowerCase();
+  const gameExe = String(exe || '').trim().toLowerCase();
+  if (!ruleExe || !gameExe || ruleExe !== gameExe) return false;
+  const pattern = String(rule.pathPattern || rule.path || '').trim().toLowerCase();
+  if (!pattern) return true;
+  const saved = String(pathPattern || '').trim().toLowerCase();
+  return Boolean(saved) && wildcardMatch(pattern, saved);
+}
+
+function ignoredRuleList(ignoredApps) {
+  return (Array.isArray(ignoredApps) ? ignoredApps : [])
+    .filter((rule) => rule && typeof rule === 'object' && rule.deleted !== true)
+    .map((rule) => ({
+      name: String(rule.name || ''),
+      exe: String(rule.exe || ''),
+      pathPattern: String(rule.pathPattern !== undefined ? rule.pathPattern : rule.path || ''),
+      deleted: false,
+    }));
+}
+
+// The original seven-day summary and weekly export. Existing clients depend on
+// these exact fields. `anchorDate` adds the Week, Month and Year recap.
+export function buildSummary(
+  profile,
+  games,
+  sessions,
+  tzOffset,
+  nowMs,
+  ignoredApps = [],
+  timeZone = '',
+  anchorDate = undefined,
+) {
+  const tz = { tzOffset, timeZone: normalizeTimeZone(timeZone) };
+  const todayNum = localDayNumber(nowMs, tz);
+  const todayLocal = new Date(todayNum * DAY_MS);
+  const activeRules = ignoredRuleList(ignoredApps);
+  const ignoredIds = new Set();
+  for (const g of games) {
+    if (activeRules.some((rule) => ruleMatches(rule, g.name, g.exe, g.path_pattern))) {
+      const id = g.id === null || g.id === undefined ? '' : String(g.id);
+      if (id) ignoredIds.add(id);
+    }
+  }
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const num = todayNum - i;
@@ -149,13 +340,14 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDa
 
   let totalSeconds = 0;
   let weekSeconds = 0;
-  const weekStartMs = weekStartNum * DAY_MS + tzOffset * 60000;
-  const weekEndMs = (todayNum + 1) * DAY_MS + tzOffset * 60000;
+  const weekStartMs = dayStartMs(weekStartNum, tz);
+  const weekEndMs = dayStartMs(todayNum + 1, tz);
   const weekSessions = [];
 
   const byGame = new Map();
   for (const g of games) {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
+    if (ignoredIds.has(id)) continue;
     byGame.set(id, {
       id: g.id ?? null,
       name: String(g.name || 'Unnamed game'),
@@ -175,6 +367,7 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDa
     if (secs <= 0) continue;
 
     const gameId = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
+    if (ignoredIds.has(gameId)) continue;
     let bucket = byGame.get(gameId);
     if (!bucket) {
       // A session whose game row is gone still counts toward the totals.
@@ -188,10 +381,14 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDa
         seconds: 0,
         days: [0, 0, 0, 0, 0, 0, 0],
       };
+      if (activeRules.some((rule) => ruleMatches(rule, bucket.name, '', ''))) {
+        byGame.set(gameId, bucket);
+        continue;
+      }
       byGame.set(gameId, bucket);
     }
 
-    for (const chunk of splitByLocalDay(start, secs, tzOffset)) {
+    for (const chunk of splitByLocalDay(start, secs, tz)) {
       totalSeconds += chunk.seconds;
       if (chunk.day >= weekStartNum && chunk.day <= todayNum) weekSeconds += chunk.seconds;
       const idx = dayIndex.get(chunk.day);
@@ -221,7 +418,15 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDa
   const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
   weekSessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.game.localeCompare(b.game));
 
-  const recap = buildRecap(games, sessions, tzOffset, nowMs, anchorDate);
+  const recapGames = games.filter((g) => {
+    const id = g.id === null || g.id === undefined ? '' : String(g.id);
+    return !ignoredIds.has(id);
+  });
+  const recapSessions = sessions.filter((s) => {
+    const id = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
+    return !ignoredIds.has(id);
+  });
+  const recap = buildRecap(recapGames, recapSessions, tzOffset, nowMs, anchorDate);
 
   return {
     app: 'Game Hours',
@@ -234,6 +439,7 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDa
     games: gameList,
     weekSessions,
     recap,
+    truncated: false,
   };
 }
 
@@ -260,6 +466,7 @@ export async function onRequest(context) {
   let tzOffset = Number(body && body.tzOffset);
   if (!Number.isFinite(tzOffset) || Math.abs(tzOffset) > 900) tzOffset = 0;
   const anchor = typeof body.anchor === 'string' ? body.anchor.trim() : '';
+  const timeZone = normalizeTimeZone(body && body.timeZone);
 
   try {
     const hash = await hashKey(key);
@@ -270,14 +477,23 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    // select=* keeps old databases working before the optional poster and
-    // entry columns are added. Missing columns simply stay undefined.
-    const [games, sessions] = await Promise.all([
-      fetchAll(env, `games?select=*&profile_id=eq.${pid}&order=id.asc`),
+    const [games, sessions, ignoredApps] = await Promise.all([
+      fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
+      fetchIgnoredApps(env, pid),
     ]);
-
-    return json(buildSummary(profile, games, sessions, tzOffset, Date.now(), anchor));
+    const summary = buildSummary(
+      profile,
+      games.rows,
+      sessions.rows,
+      tzOffset,
+      Date.now(),
+      ignoredApps.rows,
+      timeZone,
+      anchor,
+    );
+    summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated;
+    return json(summary);
   } catch {
     return json({ error: 'unavailable' }, 502);
   }

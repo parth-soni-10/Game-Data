@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod aggregate;
+mod apprules;
 mod autostart;
 mod config;
 mod covers;
@@ -13,6 +14,7 @@ mod notify;
 mod picker;
 mod posters;
 mod procs;
+mod qr;
 mod recap;
 mod scan;
 mod shared;

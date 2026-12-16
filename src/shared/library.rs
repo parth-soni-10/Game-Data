@@ -2,6 +2,13 @@ use super::*;
 
 impl Shared {
     pub fn start_scan(self: &Arc<Self>) {
+        self.start_scan_with(|job| thread::Builder::new().name("game-scan".into()).spawn(job));
+    }
+
+    pub(super) fn start_scan_with<F>(self: &Arc<Self>, spawn: F)
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<thread::JoinHandle<()>>,
+    {
         {
             let mut guard = match self.scan.lock() {
                 Ok(guard) => guard,
@@ -14,70 +21,76 @@ impl Shared {
             guard.status = "Scanning this PC…".into();
         }
         let shared = self.clone();
-        let _ = thread::Builder::new()
-            .name("game-scan".into())
-            .spawn(move || {
-                let config = shared.config();
-                let results = crate::scan::scan_system(&config);
-                let by_source = crate::scan::by_source(&results);
-                // Every game the scan finds is followed once, unless it is
-                // switched off later. That is what "scan the whole PC" means.
-                let discovered: Vec<String> = results
-                    .iter()
-                    .filter(|game| game.kind != crate::scan::ScanKind::Running)
-                    .map(|game| game.install_dir.clone())
-                    .collect();
-                let mut added = 0usize;
-                shared.update_config(|config| {
-                    for dir in &discovered {
-                        let norm = crate::scan::normalize_dir(dir);
-                        if dir.trim().is_empty()
-                            || config
-                                .game_folders
-                                .iter()
-                                .any(|folder| crate::scan::normalize_dir(folder) == norm)
-                        {
-                            continue;
-                        }
-                        config.game_folders.push(dir.clone());
-                        added += 1;
+        let job: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let config = shared.config();
+            let results = crate::scan::scan_system(&config);
+            let by_source = crate::scan::by_source(&results);
+            // Every game the scan finds is followed once, unless it is
+            // switched off later. That is what "scan the whole PC" means.
+            let discovered: Vec<String> = results
+                .iter()
+                .filter(|game| game.kind != crate::scan::ScanKind::Running)
+                .map(|game| game.install_dir.clone())
+                .collect();
+            let mut added = 0usize;
+            shared.update_config(|config| {
+                for dir in &discovered {
+                    let norm = crate::scan::normalize_dir(dir);
+                    if dir.trim().is_empty()
+                        || config
+                            .game_folders
+                            .iter()
+                            .any(|folder| crate::scan::normalize_dir(folder) == norm)
+                    {
+                        continue;
                     }
-                });
-                if added > 0 {
-                    shared.steam_dirty.store(true, Ordering::SeqCst);
+                    config.game_folders.push(dir.clone());
+                    added += 1;
                 }
-                let config = shared.config();
-                let manual = shared
-                    .games
-                    .lock()
-                    .map(|games| games.normalized())
-                    .unwrap_or_default();
-                let detected = shared.snapshot().detected;
-                let tracked = results
-                    .iter()
-                    .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
-                    .count();
-                let breakdown = by_source
-                    .iter()
-                    .map(|(source, count)| format!("{source} {count}"))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                let status = if breakdown.is_empty() {
-                    format!("Found {} game(s) · {tracked} tracked", results.len())
-                } else {
-                    format!(
-                        "Found {} game(s) · {tracked} tracked · {breakdown}",
-                        results.len()
-                    )
-                };
-                if let Ok(mut guard) = shared.scan.lock() {
-                    guard.status = status;
-                    guard.by_source = by_source;
-                    guard.results = results;
-                    guard.scanning = false;
-                }
-                shared.bump();
             });
+            if added > 0 {
+                shared.steam_dirty.store(true, Ordering::SeqCst);
+            }
+            let config = shared.config();
+            let manual = shared
+                .games
+                .lock()
+                .map(|games| games.normalized())
+                .unwrap_or_default();
+            let detected = shared.snapshot().detected;
+            let tracked = results
+                .iter()
+                .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
+                .count();
+            let breakdown = by_source
+                .iter()
+                .map(|(source, count)| format!("{source} {count}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let status = if breakdown.is_empty() {
+                format!("Found {} game(s) · {tracked} tracked", results.len())
+            } else {
+                format!(
+                    "Found {} game(s) · {tracked} tracked · {breakdown}",
+                    results.len()
+                )
+            };
+            if let Ok(mut guard) = shared.scan.lock() {
+                guard.status = status;
+                guard.by_source = by_source;
+                guard.results = results;
+                guard.scanning = false;
+            }
+            shared.bump();
+        });
+        if let Err(err) = spawn(job) {
+            warn!("game scan did not start: {err}");
+            if let Ok(mut guard) = self.scan.lock() {
+                guard.scanning = false;
+                guard.status = format!("Scan failed: could not start the scan ({err})");
+            }
+            self.bump();
+        }
     }
 
     pub fn scan_snapshot(&self) -> crate::scan::ScanState {

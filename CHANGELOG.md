@@ -27,6 +27,15 @@
   and Client Secret stored only as Cloudflare Pages environment variables.
   Desktop poster search uses that proxy too. Run `web/supabase/recap.sql` once
   to add the optional columns.
+## 2.6.17
+
+- **Sign in on a phone by QR code.** The account key card in Settings and the
+  first-run key card have a **Show QR** button next to **Copy key**. It opens a
+  plain dialog with a QR code for the web login link with the same account key.
+  The QR code is made in the app with the small `fast_qr` crate.
+- The web login page reads the key from the link, removes it from the address
+  bar and history with `history.replaceState`, and signs in with the same
+  `/api/summary` check and browser storage as the form. A typed key works   the same way as before.
 
 ## 2.6.11
 

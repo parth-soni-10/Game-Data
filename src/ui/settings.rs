@@ -1,4 +1,4 @@
-use super::sessions::session_range;
+use super::sessions::{session_range, text_action};
 use super::widgets::*;
 use super::*;
 
@@ -159,7 +159,11 @@ impl GameHoursApp {
                     self.settings_pair(ui, Self::advanced_detection_card, Self::tracking_card);
                 }
                 ui.add_space(GAP_LG);
+                self.ignored_apps_card(ui);
+                ui.add_space(GAP_LG);
                 self.data_card(ui);
+                ui.add_space(GAP_LG);
+                self.account_card(ui);
                 ui.add_space(GAP_LG);
                 self.left_out_card(ui);
                 ui.add_space(GAP_LG);
@@ -675,6 +679,72 @@ impl GameHoursApp {
         });
     }
 
+    /// The apps marked "This is not a game", with a one-click Undo. This is
+    /// the only new place in the app apart from the button on each app row.
+    fn ignored_apps_card(&mut self, ui: &mut Ui) {
+        let rules = self.shared.config().active_ignored_apps();
+        let mut undo: Option<crate::apprules::AppRule> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "Ignored apps", Some(&format!("{} apps", rules.len())));
+            ui.label(
+                RichText::new(
+                    "Apps marked not a game. They stay out of the library, search and totals until you undo.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            if rules.is_empty() {
+                ui.label(mono_label("NO IGNORED APPS YET", 8.0));
+                return;
+            }
+            for rule in &rules {
+                let note = if !rule.path.is_empty() {
+                    format!("{} · {}", rule.exe, rule.path)
+                } else {
+                    rule.exe.clone()
+                };
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 64.0).max(120.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 34.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&rule.name)
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            if !note.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(truncate(&note, 88))
+                                            .font(mono(8.0))
+                                            .color(faint_color()),
+                                    )
+                                    .truncate(),
+                                );
+                            }
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if text_action(ui, "UNDO", accent()) {
+                            undo = Some(rule.clone());
+                        }
+                    });
+                });
+            }
+        });
+        if let Some(rule) = undo {
+            self.shared.undo_app_rule(&rule);
+            self.status_message = format!("{} is back in the library", rule.name);
+        }
+    }
+
     fn data_card(&mut self, ui: &mut Ui) {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -777,6 +847,48 @@ impl GameHoursApp {
                     .color(faint_color()),
             );
         });
+    }
+
+    /// The account key for the web dashboard, with copy and QR actions.
+    fn account_card(&mut self, ui: &mut Ui) {
+        let key = self.shared.upload.key().to_string();
+        let mut copy = false;
+        let mut show_qr = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "Web sign-in", Some("Phone"));
+            ui.label(
+                RichText::new(
+                    "Use this key on gamehours.pages.dev, or scan the QR code to sign in on your phone.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&key)
+                        .font(mono_semibold(13.0))
+                        .color(text_color()),
+                )
+                .selectable(true),
+            );
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Copy key").clicked() {
+                    copy = true;
+                }
+                if quiet_button(ui, "Show QR").clicked() {
+                    show_qr = true;
+                }
+            });
+        });
+        if copy {
+            self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+        }
+        if show_qr {
+            self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
+        }
     }
 
     fn conflicts_card(&mut self, ui: &mut Ui) {

@@ -7,6 +7,7 @@
 //! Rule of thumb: when a title is only *similar* to an entry here, keep it and
 //! report it. A wrong poster or a deleted game is worse than a stray title.
 
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 /// Program names (lowercase, no `.exe`) that are never games.
@@ -421,6 +422,127 @@ pub const KNOWN: &[&str] = &[
     // This tool and its upstream
     "gamehours",
     "freebuff",
+];
+
+/// The small built-in deny list of clearly non-games that must never reach
+/// the score: browsers, Office, media players, chat, antivirus, system
+/// tools, Explorer/shell helpers and Electron helpers.
+pub const DENY: &[&str] = &[
+    // Browsers
+    "chrome",
+    "msedge",
+    "firefox",
+    "brave",
+    "opera",
+    "vivaldi",
+    "chromium",
+    "msedgewebview2",
+    // Office
+    "winword",
+    "powerpnt",
+    "excel",
+    "outlook",
+    "olk",
+    "onenote",
+    "msaccess",
+    "mspub",
+    "visio",
+    "teams",
+    "ms-teams",
+    "msteams",
+    // Media players
+    "vlc",
+    "mpv",
+    "wmplayer",
+    "mpc-hc",
+    "mpc-hc64",
+    "mpc-be",
+    "mpc-be64",
+    "potplayer",
+    "potplayermini",
+    "potplayermini64",
+    "smplayer",
+    "mediaplayer",
+    "video.ui",
+    "spotify",
+    "itunes",
+    // Chat and calls
+    "discord",
+    "slack",
+    "zoom",
+    "skype",
+    "telegram",
+    "whatsapp",
+    "signal",
+    // Antivirus and security
+    "avastui",
+    "avast",
+    "avgui",
+    "avp",
+    "avpui",
+    "ekrn",
+    "egui",
+    "msmpeng",
+    "msseces",
+    "securityhealthsystray",
+    "securityhealthservice",
+    "mbam",
+    "nortonsecurity",
+    "bdagent",
+    // System utilities and shell helpers
+    "explorer",
+    "cmd",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "taskmgr",
+    "regedit",
+    "control",
+    "msconfig",
+    "services",
+    "perfmon",
+    "resmon",
+    "msinfo32",
+    "dxdiag",
+    "eventvwr",
+    "compmgmt",
+    "taskhostw",
+    "shellexperiencehost",
+    "startmenuexperiencehost",
+    "textinputhost",
+    "searchhost",
+    "searchapp",
+    "runtimebroker",
+    "backgroundtaskhost",
+    "crossdeviceresume",
+    "smartscreen",
+    "securityhealthhost",
+    "securityhealthui",
+    "comsurrogate",
+    "dllhost",
+    "rundll32",
+    "regsvr32",
+    "mshta",
+    "wscript",
+    "cscript",
+    "notepad",
+    "notepad++",
+    "wordpad",
+    "mspaint",
+    "snippingtool",
+    "calculator",
+    "systemsettings",
+    "cleanmgr",
+    "dfrgui",
+    // Electron and generic helpers
+    "electron",
+    "chrome_crashpad_handler",
+    "crashpad_handler",
+    "crashreporter",
+    "werfault",
+    "conhost",
 ];
 
 /// Names that are only non-games when they come from a system or Windows-app
@@ -939,6 +1061,36 @@ pub(crate) fn stem(name: &str) -> String {
         .unwrap_or_else(|| name.to_lowercase())
 }
 
+/// A helper process that runs beside an app or a game: Electron, crash
+/// handlers, renderer/GPU helpers, web views. These stay out even inside a
+/// launcher's game folder, because they are not the game exe itself.
+pub fn helper_process(name: &str) -> bool {
+    let stem = stem(name);
+    if stem.is_empty() {
+        return false;
+    }
+    let lower = stem.to_lowercase();
+    lower == "electron"
+        || lower.starts_with("electron ")
+        || lower == "helper"
+        || lower.ends_with("helper")
+        || lower.contains(" helper")
+        || lower.contains("helper(")
+        || lower.contains("helper_")
+        || lower.contains("helper-")
+        || lower.contains("webhelper")
+        || lower.contains("crashpad")
+        || lower.contains("crashhandler")
+        || lower.contains("crashreporter")
+        || lower.contains("gpu-process")
+        || lower.contains("utility-sub-type")
+        || lower.contains("renderer")
+        || lower == "msedgewebview2"
+        || lower == "webviewhost"
+        || lower == "conhost"
+        || lower == "werfault"
+}
+
 /// A program name that is on the list, or that carries a helper fragment.
 pub fn is_non_game_process(name: &str) -> bool {
     reason_for_process(name).is_some()
@@ -950,7 +1102,10 @@ pub fn reason_for_process(name: &str) -> Option<&'static str> {
     if stem.is_empty() {
         return Some("empty name");
     }
-    if KNOWN.contains(&stem.as_str()) {
+    if helper_process(name) {
+        return Some("helper process");
+    }
+    if KNOWN.contains(&stem.as_str()) || DENY.contains(&stem.as_str()) {
         return Some("known app");
     }
     if SUBSTRINGS.iter().any(|part| stem.contains(part)) {
@@ -1127,6 +1282,157 @@ pub fn is_program_path(path: &str) -> bool {
         || lower.contains("\\appdata\\roaming\\")
 }
 
+/// Launcher install folders that hold games. The marker must be followed by
+/// at least one game folder, so the launcher's own client folder does not
+/// count. Returns the launcher name.
+const LAUNCHER_DIRS: &[(&str, &str)] = &[
+    ("\\steamapps\\common\\", "Steam"),
+    ("\\epic games\\", "Epic Games"),
+    ("\\gog games\\", "GOG Galaxy"),
+    ("\\gog galaxy\\games\\", "GOG Galaxy"),
+    ("\\xboxgames\\", "Xbox"),
+    ("\\modifiablewindowsapps\\", "Xbox"),
+    ("\\ea games\\", "EA app"),
+    ("\\origin games\\", "EA app"),
+    ("\\ubisoft game launcher\\games\\", "Ubisoft Connect"),
+    ("\\battle.net\\", "Battle.net"),
+    ("\\riot games\\", "Riot"),
+    ("\\itch.io\\", "itch"),
+    ("\\itch\\apps\\", "itch"),
+];
+
+/// The launcher's own client install, never a game folder.
+fn is_launcher_client_path(lower: &str) -> bool {
+    [
+        "\\epic games\\launcher\\",
+        "\\riot games\\riot client\\",
+        "\\battle.net\\battle.net\\",
+        "\\battle.net\\battle.net launcher\\",
+        "\\steam\\bin\\",
+        "\\gog galaxy\\",
+        "\\ubisoft\\ubisoft game launcher\\",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn lower_path(path: &str) -> String {
+    let lower = path.replace('/', "\\").to_lowercase();
+    lower.strip_prefix(r"\\?\").unwrap_or(&lower).to_string()
+}
+
+/// Positive evidence from the path: the exe or folder sits under a known
+/// launcher's game folder.
+pub fn launcher_game_folder(path: &str) -> Option<&'static str> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let lower = lower_path(path);
+    if is_launcher_client_path(&lower) {
+        return None;
+    }
+    for (marker, launcher) in LAUNCHER_DIRS {
+        if let Some(index) = lower.find(marker) {
+            let rest = &lower[index + marker.len()..];
+            let rest = rest.trim_matches('\\');
+            if rest.is_empty() {
+                continue;
+            }
+            // An exe directly in the launcher root is not inside a game folder.
+            if rest.ends_with(".exe") && !rest.contains('\\') {
+                continue;
+            }
+            return Some(*launcher);
+        }
+    }
+    None
+}
+
+/// Positive evidence from a launcher library manifest next to the install.
+/// Checks the install folder and its parents for known manifest files.
+/// Missing paths simply return `None`.
+pub fn launcher_manifest(path: &str) -> Option<&'static str> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let candidate = Path::new(path.trim().trim_matches('"'));
+    let mut current = if candidate.is_file() || path.to_lowercase().ends_with(".exe") {
+        candidate.parent()?.to_path_buf()
+    } else {
+        candidate.to_path_buf()
+    };
+    for _ in 0..4 {
+        if let Some(launcher) = manifest_in_dir(&current) {
+            return Some(launcher);
+        }
+        match current.parent() {
+            Some(parent) if parent != current => current = parent.to_path_buf(),
+            _ => break,
+        }
+    }
+    None
+}
+
+fn manifest_in_dir(dir: &Path) -> Option<&'static str> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return None;
+    };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        names.push((
+            entry.file_name().to_string_lossy().to_lowercase(),
+            entry.path(),
+        ));
+    }
+    if names.iter().any(|(name, _)| name == ".egstore") {
+        return Some("Epic Games");
+    }
+    if names
+        .iter()
+        .any(|(name, _)| name.starts_with("goggame-") && name.ends_with(".info"))
+    {
+        return Some("GOG Galaxy");
+    }
+    if names.iter().any(|(name, _)| name == "microsoftgame.config") {
+        return Some("Xbox");
+    }
+    if names.iter().any(|(name, _)| name == "__installer") {
+        return Some("EA app");
+    }
+    if names
+        .iter()
+        .any(|(name, _)| name == ".itch.toml" || name == "itch.json")
+    {
+        return Some("itch");
+    }
+    if names
+        .iter()
+        .any(|(name, _)| name == "uplay_install.state" || name == "uplay_install.manifest")
+    {
+        return Some("Ubisoft Connect");
+    }
+    if names.iter().any(|(name, path)| {
+        name.starts_with("appmanifest_") && name.ends_with(".acf") && path.is_file()
+    }) {
+        return Some("Steam");
+    }
+    if let Some(steamapps) = names
+        .iter()
+        .find(|(name, _)| name == "steamapps")
+        .map(|(_, path)| path)
+    {
+        if let Ok(inner) = std::fs::read_dir(steamapps) {
+            if inner.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                name.starts_with("appmanifest_") && name.ends_with(".acf")
+            }) {
+                return Some("Steam");
+            }
+        }
+    }
+    None
+}
+
 /// A folder that is a game library or a games folder.
 pub fn is_game_library_path(path: &str) -> bool {
     let lower = path.replace('/', "\\").to_lowercase();
@@ -1260,15 +1566,24 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
     if name.is_empty() {
         return None;
     }
-    // Hard stops. A known app stays out even inside a game library.
-    if name_looks_non_game(name) {
-        return Some("app type in its name");
+    // Helper processes (Electron, crash handlers, renderers, web views) stay
+    // out even inside a launcher game folder: they are not the game exe.
+    if helper_process(name) {
+        return Some("helper process");
     }
-    if is_non_game_title(name) {
-        return Some("known non-game title");
-    }
-    if is_non_game_process(name) {
-        return Some("known non-game program");
+    let launcher = launcher_game_folder(install_dir);
+    // The deny list wins over a game match, except when the exe sits in a
+    // launcher's own game folder.
+    if launcher.is_none() {
+        if name_looks_non_game(name) {
+            return Some("app type in its name");
+        }
+        if is_non_game_title(name) {
+            return Some("known non-game title");
+        }
+        if is_non_game_process(name) {
+            return Some("known non-game program");
+        }
     }
     if let Some(reason) = system_path_reason(install_dir) {
         return Some(reason);
@@ -1277,7 +1592,9 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
         return Some(reason);
     }
     let lower = install_dir.replace('/', "\\").to_lowercase();
-    let in_library = is_game_library_path(&lower);
+    let in_library = is_game_library_path(&lower)
+        || launcher.is_some()
+        || launcher_manifest(install_dir).is_some();
     let game_name = game_style_name(name);
     // "Server", "editor" and "console" need a tool signal. They do not
     // clear a tool folder, and they do not refuse a title on their own.
@@ -1310,15 +1627,18 @@ pub fn reason_for_install(name: &str, publisher: &str, install_dir: &str) -> Opt
 /// The four negative checks run before this gate. The hard name and tool-folder
 /// checks are repeated here, so a tool cannot win with a library path.
 pub fn looks_like_game(name: &str, publisher: &str, install_dir: &str, trusted: bool) -> bool {
-    if name_looks_non_game(name)
-        || is_non_game_title(name)
-        || is_non_game_process(name)
-        || tool_path_reason(install_dir).is_some()
-    {
+    if helper_process(name) || tool_path_reason(install_dir).is_some() {
         return false;
     }
     let lower = install_dir.replace('/', "\\").to_lowercase();
-    if trusted || is_game_library_path(&lower) {
+    let launcher = launcher_game_folder(install_dir);
+    // A regular deny-list name still wins outside a launcher game folder.
+    if launcher.is_none()
+        && (name_looks_non_game(name) || is_non_game_title(name) || is_non_game_process(name))
+    {
+        return false;
+    }
+    if trusted || launcher.is_some() || is_game_library_path(&lower) {
         return true;
     }
     if !game_style_name(name) {
@@ -1352,7 +1672,9 @@ pub fn looks_like_game_with_id(
 ) -> bool {
     let store_owned = trusted
         || appid.is_some_and(crate::stores::is_store_appid)
-        || crate::stores::has_store_manifest(std::path::Path::new(install_dir));
+        || crate::stores::has_store_manifest(std::path::Path::new(install_dir))
+        || launcher_game_folder(install_dir).is_some()
+        || launcher_manifest(install_dir).is_some();
     looks_like_game(name, publisher, install_dir, store_owned)
 }
 
@@ -1459,6 +1781,7 @@ mod tests {
             NON_GAME_DIRS,
             GAME_PUBLISHERS,
             TOOL_DIRS,
+            DENY,
         ] {
             assert!(unique(list), "a list holds a duplicate entry");
         }
@@ -1700,7 +2023,7 @@ mod tests {
         assert!(!looks_like_game(
             "qBittorrent",
             "qBittorrent",
-            r"D:\SteamLibrary\steamapps\common\qBittorrent",
+            r"D:\Games\qBittorrent",
             true
         ));
         // A game-looking publisher does not make a tool name a game.
@@ -1710,6 +2033,104 @@ mod tests {
             r"C:\Program Files\Some Tool",
             false
         ));
+    }
+
+    #[test]
+    fn a_launcher_game_folder_is_the_exception_to_the_deny_list() {
+        // A game exe whose name is on the deny list still wins in a launcher
+        // game folder. A helper process inside the same folder never does.
+        assert_eq!(
+            launcher_game_folder(r"D:\SteamLibrary\steamapps\common\Some Game\explorer.exe"),
+            Some("Steam")
+        );
+        assert_eq!(
+            launcher_game_folder(r"D:\SteamLibrary\steamapps\common\Some Game\SomeGame Helper.exe"),
+            Some("Steam")
+        );
+        assert_eq!(
+            reason_for_install(
+                "explorer",
+                "",
+                r"D:\SteamLibrary\steamapps\common\Some Game\explorer.exe"
+            ),
+            None
+        );
+        assert_eq!(
+            reason_for_install(
+                "SomeGame Helper",
+                "",
+                r"D:\SteamLibrary\steamapps\common\Some Game\SomeGame Helper.exe"
+            ),
+            Some("helper process")
+        );
+        assert_eq!(
+            reason_for_install(
+                "electron",
+                "",
+                r"D:\SteamLibrary\steamapps\common\Some Game\electron.exe"
+            ),
+            Some("helper process")
+        );
+        // The launcher's own client folder is not a game folder.
+        assert_eq!(
+            launcher_game_folder(
+                r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"
+            ),
+            None
+        );
+        assert_eq!(
+            launcher_game_folder(r"C:\Program Files (x86)\Steam\steamapps\common\Game\game.exe"),
+            Some("Steam")
+        );
+    }
+
+    #[test]
+    fn a_deny_listed_app_outside_a_launcher_is_refused() {
+        for (name, path) in [
+            ("vlc.exe", r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+            (
+                "chrome.exe",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ),
+            (
+                "powerpnt.exe",
+                r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE",
+            ),
+            ("explorer.exe", r"C:\Windows\explorer.exe"),
+            (
+                "MyGame Helper.exe",
+                r"D:\SteamLibrary\steamapps\common\MyGame\MyGame Helper.exe",
+            ),
+        ] {
+            assert!(
+                reason_for_install(name, "", path).is_some(),
+                "{name} in {path} must be refused"
+            );
+            assert!(!looks_like_game_with_id(name, "", path, false, None));
+        }
+    }
+
+    #[test]
+    fn launcher_manifests_are_positive_evidence() {
+        let base = std::env::temp_dir().join(format!("gh-manifest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("Games").join("My Game");
+        std::fs::create_dir_all(game.join(".egstore")).expect("temp dir");
+        let exe = game.join("MyGame.exe");
+        std::fs::write(&exe, b"stub").expect("temp exe");
+        assert_eq!(
+            launcher_manifest(&exe.to_string_lossy()),
+            Some("Epic Games")
+        );
+        let lower = exe.to_string_lossy().to_lowercase();
+        assert!(looks_like_game_with_id(
+            "Console Wars",
+            "Some Studio",
+            &lower,
+            false,
+            None
+        ));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -1927,24 +2348,30 @@ mod tests {
     }
 
     #[test]
-    fn a_known_non_game_stays_refused_inside_a_game_library() {
+    fn a_known_non_game_stays_refused_inside_a_games_folder_but_not_a_launcher() {
         for (name, publisher, path) in [
-            (
-                "VLC media player",
-                "",
-                r"D:\SteamLibrary\steamapps\common\VLC\vlc.exe",
-            ),
+            ("VLC media player", "", r"D:\Games\VLC\vlc.exe"),
             (
                 "Avast Free Antivirus",
                 "Avast Software",
-                r"D:\SteamLibrary\steamapps\common\Avast\AvastUI.exe",
+                r"D:\Games\Avast\AvastUI.exe",
             ),
         ] {
             assert!(
                 reason_for_install(name, publisher, path).is_some(),
-                "{name} must stay refused inside a game library"
+                "{name} must stay refused in a plain games folder"
             );
         }
+        // Inside a launcher's own game folder the game match wins, except
+        // for helper processes (checked above).
+        assert_eq!(
+            reason_for_install(
+                "VLC media player",
+                "",
+                r"D:\SteamLibrary\steamapps\common\VLC\vlc.exe"
+            ),
+            None
+        );
     }
 
     #[test]
@@ -1969,14 +2396,15 @@ mod tests {
             ),
             None
         );
-        // Without a game-style name, the tool folder still refuses.
+        // Without a game-style name, the tool folder still refuses. A
+        // helper exe is caught by the helper rule first.
         assert_eq!(
             reason_for_install(
                 "Adobe Helper",
                 "",
                 r"C:\Program Files\Adobe\Helper\helper.exe"
             ),
-            Some("utility publisher folder")
+            Some("helper process")
         );
     }
 

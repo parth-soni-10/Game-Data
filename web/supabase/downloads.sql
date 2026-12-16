@@ -6,8 +6,10 @@
 -- Service role grants: the web Functions read the four app tables. The laptop
 -- upload (/api/upload) also creates profiles, devices and games, updates a
 -- device's last-seen time and upserts sessions. It deletes a session only when
--- the laptop deleted it. Run this file to add those grants to the live
--- database; it grants nothing on downloads beyond select, insert and update.
+-- the laptop deleted it, and deletes a game only for Delete from library. The
+-- ignored_apps table and the games.exe / games.path_pattern columns are in
+-- ignored-apps.sql. Run this file to add those grants to the live database;
+-- it grants nothing on downloads beyond select, insert and update.
 
 create table if not exists gamehours.downloads (
   day date primary key,
@@ -24,8 +26,23 @@ grant select, insert, update on gamehours.downloads to service_role;
 -- The web Functions and the laptop upload use the service role.
 grant select, insert on gamehours.profiles to service_role;
 grant select, insert, update on gamehours.devices to service_role;
-grant select, insert on gamehours.games to service_role;
+grant select, insert, update, delete on gamehours.games to service_role;
 grant select, insert, update, delete on gamehours.sessions to service_role;
+
+alter table gamehours.games add column if not exists exe text;
+alter table gamehours.games add column if not exists path_pattern text;
+
+create table if not exists gamehours.ignored_apps (
+  profile_id uuid not null references gamehours.profiles(id) on delete cascade,
+  exe text not null default '',
+  path_pattern text not null default '',
+  name text not null default '',
+  deleted boolean not null default false,
+  updated bigint not null default 0,
+  primary key (profile_id, exe, path_pattern)
+);
+alter table gamehours.ignored_apps enable row level security;
+grant select, insert, update, delete on gamehours.ignored_apps to service_role;
 
 create or replace function gamehours.bump_download()
 returns bigint

@@ -12,9 +12,10 @@
 //! twice updates the same row. Sessions that could not be sent stay in
 //! `upload_queue.json` on disk and are sent again at the next start.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -26,14 +27,16 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::config::write_json;
-use crate::shared::session_store;
+use crate::apprules::{dir_pattern, exe_name, path_pattern, AppRule};
+use crate::config::{write_json, Config};
+use crate::shared::{session_exe_path, session_install_dir, session_store};
 use crate::store::{write_atomic, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
 const DEFAULT_ENDPOINT: &str = "https://gamehours.pages.dev/api/upload";
 const IDENTITY_FILE: &str = "identity.json";
 const QUEUE_FILE: &str = "upload_queue.json";
+const DELETED_GAMES_FILE: &str = "upload_deleted_games.json";
 /// No 0, 1, i, l or o, so a key is easy to read from one screen and type on
 /// a phone.
 const KEY_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
@@ -154,6 +157,10 @@ pub fn endpoint() -> String {
 struct Queue {
     path: PathBuf,
     ids: Vec<String>,
+    /// Per-id version. A new edit bumps it, so an upload that was already in
+    /// flight cannot remove the id when it finishes.
+    versions: HashMap<String, u64>,
+    next_version: u64,
 }
 
 impl Queue {
@@ -162,7 +169,13 @@ impl Queue {
             .ok()
             .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
             .unwrap_or_default();
-        Self { path, ids }
+        let versions = ids.iter().map(|id| (id.clone(), 0)).collect();
+        Self {
+            path,
+            ids,
+            versions,
+            next_version: 1,
+        }
     }
 
     fn save(&self) {
@@ -172,18 +185,84 @@ impl Queue {
         }
     }
 
+    /// Add a new id, or mark an id already in the queue as changed. Returns
+    /// true whenever the id needs another upload.
     fn add(&mut self, id: &str) -> bool {
-        if id.trim().is_empty() || self.ids.iter().any(|item| item == id) {
+        if id.trim().is_empty() {
             return false;
         }
-        self.ids.push(id.to_string());
+        if !self.ids.iter().any(|item| item == id) {
+            self.ids.push(id.to_string());
+        }
+        let version = self.next_version;
+        self.next_version = self.next_version.saturating_add(1);
+        self.versions.insert(id.to_string(), version);
         true
     }
 
-    fn remove(&mut self, done: &HashSet<String>) -> bool {
+    fn snapshot(&self) -> Vec<(String, u64)> {
+        self.ids
+            .iter()
+            .map(|id| (id.clone(), self.versions.get(id).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    /// Remove only the ids that did not change after the upload started.
+    fn finish(&mut self, done: &[(String, u64)]) -> bool {
         let before = self.ids.len();
-        self.ids.retain(|id| !done.contains(id));
+        let mut removed = HashSet::new();
+        for (id, version) in done {
+            if self.versions.get(id).copied().unwrap_or(0) == *version {
+                removed.insert(id.clone());
+            }
+        }
+        self.ids.retain(|id| !removed.contains(id));
+        for id in &removed {
+            self.versions.remove(id);
+        }
         self.ids.len() != before
+    }
+}
+
+/// Names of apps deleted from the library for good, waiting to reach the
+/// server. Kept on disk so an offline delete is sent at the next start.
+struct DeletedGames {
+    path: PathBuf,
+    names: Vec<String>,
+}
+
+impl DeletedGames {
+    fn load(path: PathBuf) -> Self {
+        let names = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+            .unwrap_or_default();
+        Self { path, names }
+    }
+
+    fn save(&self) {
+        let text = serde_json::to_string_pretty(&self.names).unwrap_or_else(|_| "[]".into()) + "\n";
+        if let Err(err) = write_atomic(&self.path, &text) {
+            warn!("could not save {}: {err}", self.path.display());
+        }
+    }
+
+    fn add(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        self.names.retain(|item| !item.eq_ignore_ascii_case(name));
+        self.names.push(name.to_string());
+        self.save();
+        true
+    }
+
+    fn clear(&mut self) {
+        if !self.names.is_empty() {
+            self.names.clear();
+            self.save();
+        }
     }
 }
 
@@ -197,36 +276,52 @@ enum Request {
 pub struct UploadHandle {
     tx: Option<Sender<Request>>,
     queue: Arc<Mutex<Queue>>,
+    deleted_games: Arc<Mutex<DeletedGames>>,
     new_key: Arc<Mutex<Option<String>>>,
     key_hash: String,
     device_name: String,
+    key: String,
 }
 
 impl UploadHandle {
-    pub fn start(root: &Path, sessions: Arc<SessionStore>) -> Self {
+    pub fn start(
+        root: &Path,
+        sessions: Arc<SessionStore>,
+        config: Arc<Mutex<Config>>,
+        revision: Arc<AtomicU64>,
+    ) -> Self {
         let (identity, created) = Identity::load_or_create(&root.join(IDENTITY_FILE));
+        let key = identity.key.clone();
         let identity = Arc::new(identity);
         let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
         let key_hash = hash_key(&identity.key);
         let device_name = identity.device_name.clone();
+        let deleted_games = Arc::new(Mutex::new(DeletedGames::load(
+            root.join(DELETED_GAMES_FILE),
+        )));
         // Unit tests never call the real site. They drive `Worker` directly
         // against a local mock server.
         if cfg!(test) {
             return Self {
                 tx: None,
                 queue,
+                deleted_games,
                 new_key,
                 key_hash,
                 device_name,
+                key,
             };
         }
         let worker = Worker {
+            root: root.to_path_buf(),
             sessions,
+            config,
+            revision,
             identity: identity.clone(),
             queue: queue.clone(),
+            deleted_games: deleted_games.clone(),
             endpoint: endpoint(),
-            root: root.to_path_buf(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(20))
                 .user_agent(USER_AGENT)
@@ -240,9 +335,11 @@ impl UploadHandle {
         Self {
             tx: started.then_some(tx),
             queue,
+            deleted_games,
             new_key,
             key_hash,
             device_name,
+            key,
         }
     }
 
@@ -276,6 +373,11 @@ impl UploadHandle {
         self.new_key.lock().ok().and_then(|mut guard| guard.take())
     }
 
+    /// The account key for the web dashboard, kept local to this machine.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
     /// Queue one session id on disk, then ask the worker to send it now.
     pub fn request_session(&self, id: &str) {
         if id.trim().is_empty() {
@@ -285,6 +387,35 @@ impl UploadHandle {
             if queue.add(id) {
                 queue.save();
             }
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
+    /// Send the per-app rules now (a mark, an undo or a delete).
+    pub fn request_rules(&self) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
+    /// Queue a deleted app's session ids and name, then send them now. The
+    /// server removes the game row, its sessions and its rules.
+    pub fn request_app_delete(&self, name: &str, session_ids: &[String]) {
+        if let Ok(mut queue) = self.queue.lock() {
+            let mut changed = false;
+            for id in session_ids {
+                if queue.add(id) {
+                    changed = true;
+                }
+            }
+            if changed {
+                queue.save();
+            }
+        }
+        if let Ok(mut deleted) = self.deleted_games.lock() {
+            deleted.add(name);
         }
         if let Some(tx) = &self.tx {
             let _ = tx.send(Request::Flush);
@@ -305,11 +436,14 @@ impl UploadHandle {
 }
 
 struct Worker {
+    root: PathBuf,
     sessions: Arc<SessionStore>,
+    config: Arc<Mutex<Config>>,
+    revision: Arc<AtomicU64>,
     identity: Arc<Identity>,
     queue: Arc<Mutex<Queue>>,
+    deleted_games: Arc<Mutex<DeletedGames>>,
     endpoint: String,
-    root: PathBuf,
     agent: ureq::Agent,
 }
 
@@ -323,19 +457,47 @@ impl Worker {
         }
     }
 
-    fn queue_ids(&self) -> Vec<String> {
+    fn queue_snapshot(&self) -> Vec<(String, u64)> {
         self.queue
             .lock()
-            .map(|guard| guard.ids.clone())
+            .map(|guard| guard.snapshot())
             .unwrap_or_default()
     }
 
-    fn finish(&self, done: &HashSet<String>) {
+    #[cfg(test)]
+    fn queue_ids(&self) -> Vec<String> {
+        self.queue_snapshot()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn finish(&self, done: &[(String, u64)]) {
         if let Ok(mut queue) = self.queue.lock() {
-            if queue.remove(done) {
+            if queue.finish(done) {
                 queue.save();
             }
         }
+    }
+
+    fn deleted_names(&self) -> Vec<String> {
+        self.deleted_games
+            .lock()
+            .map(|guard| guard.names.clone())
+            .unwrap_or_default()
+    }
+
+    fn clear_deleted_games(&self) {
+        if let Ok(mut guard) = self.deleted_games.lock() {
+            guard.clear();
+        }
+    }
+
+    fn ignored_rules(&self) -> Vec<AppRule> {
+        self.config
+            .lock()
+            .map(|guard| guard.ignored_apps.clone())
+            .unwrap_or_default()
     }
 
     /// App start: send every local session and game, so a session that missed
@@ -352,32 +514,45 @@ impl Worker {
             .iter()
             .map(|record| record.id.clone())
             .collect::<HashSet<_>>();
-        let queued = self.queue_ids();
+        let snapshot = self.queue_snapshot();
+        let queued = snapshot
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
         let deleted = queued
             .iter()
             .filter(|id| !live_ids.contains(*id))
             .cloned()
             .collect::<Vec<_>>();
-        let done = queued.into_iter().collect::<HashSet<_>>();
-        if self.send(&live, &deleted) {
-            self.finish(&done);
+        let deleted_games = self.deleted_names();
+        if self.send(&live, &deleted, &deleted_games) {
+            self.finish(&snapshot);
+            self.clear_deleted_games();
             true
         } else {
             false
         }
     }
 
-    /// Send only what is waiting in the queue, used after a session ends.
+    /// Send only what is waiting in the queue, used after a session ends or
+    /// when a rule changes. Rules go along every time so account sync works
+    /// even when no session is waiting.
     fn flush_pending(&self) -> bool {
-        let pending = self.queue_ids();
-        if pending.is_empty() {
+        let snapshot = self.queue_snapshot();
+        let pending = snapshot
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        let deleted_games = self.deleted_names();
+        let has_rules = !self.ignored_rules().is_empty();
+        if pending.is_empty() && deleted_games.is_empty() && !has_rules {
             return true;
         }
         let records = self.sessions.records();
         let by_id = records
             .iter()
             .map(|record| (record.id.as_str(), record))
-            .collect::<std::collections::HashMap<_, _>>();
+            .collect::<HashMap<_, _>>();
         let mut live = Vec::new();
         let mut deleted = Vec::new();
         for id in &pending {
@@ -386,17 +561,17 @@ impl Worker {
                 _ => deleted.push(id.clone()),
             }
         }
-        let done = pending.into_iter().collect::<HashSet<_>>();
-        if self.send(&live, &deleted) {
-            self.finish(&done);
+        if self.send(&live, &deleted, &deleted_games) {
+            self.finish(&snapshot);
+            self.clear_deleted_games();
             true
         } else {
             false
         }
     }
 
-    fn payload(&self, sessions: &[Session], deleted: &[String]) -> Value {
-        let mut games: BTreeMap<String, String> = BTreeMap::new();
+    fn payload(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> Value {
+        let mut games: BTreeMap<String, (String, String, String)> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
         let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
         for record in sessions {
@@ -405,9 +580,30 @@ impl Worker {
                 continue;
             }
             let source = session_store(record);
-            games
+            let exe_path = session_exe_path(record);
+            let install_dir = session_install_dir(record);
+            let is_exe = exe_path.to_lowercase().ends_with(".exe");
+            let exe = if is_exe {
+                exe_name(&exe_path)
+            } else {
+                String::new()
+            };
+            let pattern = if is_exe {
+                path_pattern(&exe_path)
+            } else if !install_dir.is_empty() {
+                dir_pattern(&install_dir)
+            } else {
+                String::new()
+            };
+            let slot = games
                 .entry(name.to_string())
-                .or_insert_with(|| source.clone());
+                .or_insert_with(|| (source.clone(), String::new(), String::new()));
+            if slot.1.is_empty() && !exe.is_empty() {
+                slot.1 = exe;
+            }
+            if slot.2.is_empty() && !pattern.is_empty() {
+                slot.2 = pattern;
+            }
             let mut row = Map::new();
             row.insert("id".into(), json!(record.id));
             row.insert("game".into(), json!(name));
@@ -425,10 +621,16 @@ impl Worker {
         }
         let game_rows = games
             .iter()
-            .map(|(name, source)| {
+            .map(|(name, (source, exe, pattern))| {
                 let mut row = Map::new();
                 row.insert("name".into(), json!(name));
                 row.insert("source".into(), json!(source));
+                if !exe.is_empty() {
+                    row.insert("exe".into(), json!(exe));
+                }
+                if !pattern.is_empty() {
+                    row.insert("pathPattern".into(), json!(pattern));
+                }
                 if let Some(choice) = posters.get(name) {
                     if !choice.poster_url.is_empty() {
                         row.insert("posterUrl".into(), json!(choice.poster_url));
@@ -443,6 +645,19 @@ impl Worker {
                 Value::Object(row)
             })
             .collect::<Vec<_>>();
+        let rule_rows = self
+            .ignored_rules()
+            .iter()
+            .map(|rule| {
+                json!({
+                    "exe": rule.exe,
+                    "pathPattern": rule.path,
+                    "name": rule.name,
+                    "deleted": rule.deleted,
+                    "updated": rule.updated,
+                })
+            })
+            .collect::<Vec<_>>();
         json!({
             "keyHash": hash_key(&self.identity.key),
             "device": {
@@ -452,22 +667,51 @@ impl Worker {
             "games": game_rows,
             "sessions": rows,
             "deletedSessions": deleted,
+            "deletedGames": deleted_games,
+            "ignoredApps": rule_rows,
         })
     }
 
-    fn send(&self, sessions: &[Session], deleted: &[String]) -> bool {
-        let payload = self.payload(sessions, deleted);
+    fn send(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> bool {
+        let payload = self.payload(sessions, deleted, deleted_games);
         match self
             .agent
             .post(&self.endpoint)
             .set("Accept", "application/json")
             .send_json(payload)
         {
-            Ok(_) => {
+            Ok(response) => {
+                let body = response.into_string().unwrap_or_default();
+                if let Ok(value) = serde_json::from_str::<Value>(&body) {
+                    if let Some(rules) = value.get("ignoredApps").and_then(Value::as_array) {
+                        let remote = rules
+                            .iter()
+                            .filter_map(|item| serde_json::from_value::<AppRule>(item.clone()).ok())
+                            .collect::<Vec<_>>();
+                        let changed = self
+                            .config
+                            .lock()
+                            .map(|mut config| {
+                                let changed = config.merge_ignored_apps(&remote);
+                                if changed {
+                                    let path = self.root.join("config.json");
+                                    if let Err(err) = config.save(&path) {
+                                        warn!("could not save synced app rules: {err}");
+                                    }
+                                }
+                                changed
+                            })
+                            .unwrap_or(false);
+                        if changed {
+                            self.revision.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                }
                 info!(
-                    "upload ok: {} session(s), {} delete(s)",
+                    "upload ok: {} session(s), {} delete(s), {} deleted game(s)",
                     sessions.len(),
-                    deleted.len()
+                    deleted.len(),
+                    deleted_games.len()
                 );
                 true
             }
@@ -526,17 +770,60 @@ mod tests {
     fn worker(dir: &Path, sessions: Arc<SessionStore>, endpoint: String) -> Worker {
         let (identity, _) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
         let queue = Arc::new(Mutex::new(Queue::load(dir.join(QUEUE_FILE))));
+        let deleted_games = Arc::new(Mutex::new(DeletedGames::load(dir.join(DELETED_GAMES_FILE))));
         Worker {
+            root: dir.to_path_buf(),
             sessions,
+            config: Arc::new(Mutex::new(Config::default())),
+            revision: Arc::new(AtomicU64::new(1)),
             identity: Arc::new(identity),
             queue,
+            deleted_games,
             endpoint,
-            root: dir.to_path_buf(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(5))
                 .user_agent(USER_AGENT)
                 .build(),
         }
+    }
+
+    fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            let read = stream.read(&mut buf).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..read]);
+            if header_end.is_none() {
+                if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                    for line in headers.lines() {
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            content_len = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if data.len() >= end + content_len {
+                    break;
+                }
+            }
+        }
+        data
+    }
+
+    fn write_response(stream: &mut std::net::TcpStream, status: u16, body: &str) {
+        let response = format!(
+            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
     }
 
     /// One-shot HTTP server. Returns its URL and a handle that gives the raw
@@ -549,41 +836,45 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("timeout");
-            let mut data = Vec::new();
-            let mut buf = [0u8; 4096];
-            let mut header_end = None;
-            let mut content_len = 0usize;
-            loop {
-                let read = stream.read(&mut buf).unwrap_or(0);
-                if read == 0 {
-                    break;
-                }
-                data.extend_from_slice(&buf[..read]);
-                if header_end.is_none() {
-                    if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
-                        header_end = Some(pos + 4);
-                        let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
-                        for line in headers.lines() {
-                            if let Some(value) = line.strip_prefix("content-length:") {
-                                content_len = value.trim().parse().unwrap_or(0);
-                            }
-                        }
-                    }
-                }
-                if let Some(end) = header_end {
-                    if data.len() >= end + content_len {
-                        break;
-                    }
-                }
-            }
-            let response = format!(
-                "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
+            let data = read_request(&mut stream);
+            write_response(&mut stream, status, body);
             data
         });
         (format!("http://{addr}/api/upload"), handle)
+    }
+
+    /// HTTP server that pauses after reading the request, so a test can edit a
+    /// session while the first upload is still in flight.
+    fn delayed_mock_server(
+        status: u16,
+        body: &'static str,
+    ) -> (
+        String,
+        Receiver<()>,
+        Sender<()>,
+        thread::JoinHandle<Vec<u8>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("timeout");
+            let data = read_request(&mut stream);
+            let _ = seen_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            write_response(&mut stream, status, body);
+            data
+        });
+        (
+            format!("http://{addr}/api/upload"),
+            seen_rx,
+            release_tx,
+            handle,
+        )
     }
 
     fn sent_payload(raw: Vec<u8>) -> (String, Value) {
@@ -619,9 +910,12 @@ mod tests {
     fn first_run_makes_one_key_and_shows_it_once() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
-        let first = UploadHandle::start(&dir, sessions.clone());
+        let config = Arc::new(Mutex::new(Config::default()));
+        let revision = Arc::new(AtomicU64::new(1));
+        let first = UploadHandle::start(&dir, sessions.clone(), config.clone(), revision.clone());
         assert!(first.has_new_key());
         let key = first.take_new_key().expect("key on first run");
+        assert_eq!(first.key(), key);
         assert_eq!(key.len(), 19);
         assert_eq!(key.matches('-').count(), 3);
         assert!(key
@@ -635,7 +929,7 @@ mod tests {
         assert_eq!(saved.key, key);
         assert!(Uuid::parse_str(&saved.device_id).is_ok());
 
-        let second = UploadHandle::start(&dir, sessions);
+        let second = UploadHandle::start(&dir, sessions, config, revision);
         assert!(!second.has_new_key());
         assert!(second.take_new_key().is_none());
         let (again, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
@@ -723,6 +1017,116 @@ mod tests {
         assert_eq!(payload["sessions"], json!([]));
         assert_eq!(payload["games"], json!([]));
         assert_eq!(payload["deletedSessions"], json!(["gone"]));
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rules_are_sent_and_remote_rules_are_merged_and_saved() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let response = r#"{"ok":true,"ignoredApps":[{"exe":"vlc.exe","pathPattern":"*\\program files\\videolan\\vlc\\vlc.exe","name":"VLC","deleted":false,"updated":50}]}"#;
+        let (url, handle) = mock_server(200, response);
+        let worker = worker(&dir, sessions.clone(), url);
+        worker.config.lock().expect("config").set_app_ignored(
+            AppRule::new(
+                "Discord",
+                r"C:\Users\A\AppData\Local\Discord\app-1.0.9\Discord.exe",
+                "",
+            ),
+            true,
+        );
+        assert!(worker.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["ignoredApps"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["ignoredApps"][0]["exe"], "discord.exe");
+        assert_eq!(
+            payload["ignoredApps"][0]["pathPattern"],
+            r"*\users\*\appdata\local\discord\app-*\discord.exe"
+        );
+        let saved = Config::load(&dir.join("config.json"));
+        assert!(saved.is_app_ignored("VLC", "", ""));
+        assert!(saved.is_app_ignored(
+            "Discord",
+            r"E:\Users\B\AppData\Local\Discord\app-2.0\Discord.exe",
+            ""
+        ));
+        assert!(worker
+            .config
+            .lock()
+            .expect("config")
+            .is_app_ignored("VLC", "", ""));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn game_metadata_and_deleted_games_are_sent() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut saved = record("s1", "VLC media player");
+        saved.extra.insert(
+            "exePath".into(),
+            json!(r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+        );
+        sessions.add_session(saved);
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let worker = worker(&dir, sessions.clone(), url);
+        worker.enqueue("s1");
+        worker
+            .deleted_games
+            .lock()
+            .expect("queue")
+            .add("VLC media player");
+        assert!(worker.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["deletedGames"], json!(["VLC media player"]));
+        assert_eq!(payload["games"][0]["exe"], "vlc.exe");
+        assert_eq!(
+            payload["games"][0]["pathPattern"],
+            r"*\program files\videolan\vlc\vlc.exe"
+        );
+        assert!(DeletedGames::load(dir.join(DELETED_GAMES_FILE))
+            .names
+            .is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_edit_during_upload_is_queued_again() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Old Name"));
+        let (url, seen, release, server) = delayed_mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        sender.enqueue("s1");
+        let queue = sender.queue.clone();
+        let sessions_for_edit = sessions.clone();
+        let flush = thread::spawn(move || sender.flush_pending());
+        seen.recv_timeout(Duration::from_secs(5))
+            .expect("server saw the first upload");
+
+        // Edit and requeue the same id while its first upload is in flight.
+        assert!(sessions_for_edit.update_session("s1", Some("New Name".into()), None, None));
+        {
+            let mut queue = queue.lock().expect("queue");
+            assert!(queue.add("s1"));
+            queue.save();
+        }
+        release.send(()).expect("release server");
+        assert!(flush.join().expect("flush thread"));
+        let (_, first) = sent_payload(server.join().expect("first server"));
+        assert_eq!(first["sessions"][0]["game"], "Old Name");
+        assert_eq!(
+            Queue::load(dir.join(QUEUE_FILE)).ids,
+            vec!["s1".to_string()],
+            "the edited id must stay queued after the first upload finishes"
+        );
+
+        let (url, second_server) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        assert!(sender.flush_pending());
+        let (_, second) = sent_payload(second_server.join().expect("second server"));
+        assert_eq!(second["sessions"][0]["game"], "New Name");
         assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
         let _ = fs::remove_dir_all(dir);
     }

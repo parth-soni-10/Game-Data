@@ -1,10 +1,11 @@
 // Game Hours service worker: keeps the app shell available offline.
 //
-// VERSION is the version stamp. It must match Cargo.toml. Bump it when a web
-// file changes: the browser sees new sw.js bytes, installs this worker, the
-// old cache is removed and the new worker takes over open pages.
+// VERSION is the build stamp. `node scripts/stamp-sw.mjs` writes it from the
+// Cargo version plus a hash of every file in web/, so a web change gives the
+// browser new sw.js bytes, installs this worker, removes the old cache and
+// takes over open pages.
 
-const VERSION = '2.7.0';
+const VERSION = '2.7.0-cf6f8c5d51fd';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',

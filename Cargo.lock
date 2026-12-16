@@ -1179,6 +1179,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
+name = "fast_qr"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d86895768c8d590f712273beb892faf27e847c2ffbd478170f113805c4a7be52"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1392,6 +1398,7 @@ dependencies = [
  "chrono",
  "eframe",
  "egui-winit",
+ "fast_qr",
  "image",
  "log",
  "open",

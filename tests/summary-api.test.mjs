@@ -2,7 +2,7 @@
 // Run with: node --test tests/summary-api.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSummary } from '../web/functions/api/summary.js';
+import { buildSummary, fetchAll, onRequest } from '../web/functions/api/summary.js';
 
 const GAME = { id: 'g1', name: 'Test Game', source: 'steam' };
 const NOW = Date.parse('2026-12-16T12:00:00Z'); // Wednesday, UTC
@@ -29,6 +29,39 @@ test('a session across local midnight counts on both days and clips at the week 
   assert.equal(byDate['2026-12-14'], 3600);
   assert.equal(summary.games[0].seconds, 7200);
   assert.equal(summary.games[0].days.reduce((sum, value) => sum + value, 0), 7200);
+});
+
+test('a DST change uses the offset of each local day for days, week and export', () => {
+  // America/New_York changes from EST (UTC-5) to EDT (UTC-4) on 8 March 2026.
+  // Sunday 8 March 2026, 08:00 local; the week starts Monday 2 March.
+  const nowDst = Date.parse('2026-03-08T12:00:00Z');
+  const summary = buildSummary(
+    { name: 'Parth' },
+    [GAME],
+    [
+      {
+        // 23:30 Sunday 1 March EST to 00:30 Monday 2 March EST.
+        game_id: 'g1',
+        started_at: '2026-03-02T04:30:00Z',
+        ended_at: '2026-03-02T05:30:00Z',
+        seconds: 3600,
+      },
+    ],
+    240, // current offset on 8 March is EDT
+    nowDst,
+    [],
+    'America/New_York',
+  );
+  assert.equal(summary.totalSeconds, 3600);
+  assert.equal(summary.weekSeconds, 1800);
+  assert.equal(summary.weekStart, '2026-03-02');
+  const byDate = Object.fromEntries(summary.days.map((day) => [day.date, day.seconds]));
+  assert.equal(byDate['2026-03-02'], 1800);
+  assert.equal(summary.games[0].seconds, 3600);
+  assert.equal(summary.weekSessions.length, 1);
+  assert.equal(summary.weekSessions[0].startedAt, '2026-03-02T05:00:00.000Z');
+  assert.equal(summary.weekSessions[0].endedAt, '2026-03-02T05:30:00.000Z');
+  assert.equal(summary.weekSessions[0].seconds, 1800);
 });
 
 test('the split uses the visitor timezone, not UTC', () => {
@@ -139,4 +172,134 @@ test('the weekly export has this week only, clipped at Monday and sorted', () =>
   assert.equal(summary.weekSessions[1].seconds, 1800);
   const exported = summary.weekSessions.reduce((sum, item) => sum + item.seconds, 0);
   assert.equal(exported, summary.weekSeconds);
+});
+
+test('an ignored app rule hides the game and its sessions from every total', () => {
+  const games = [
+    { id: 'g1', name: 'VLC media player', source: 'Other', exe: 'vlc.exe', path_pattern: '*\\program files\\videolan\\vlc\\vlc.exe' },
+    { ...GAME, id: 'g2' },
+  ];
+  // BuildSummary uses the game row id; keep the two games distinct.
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', ended_at: '2026-12-16T10:00:00Z', seconds: 3600 },
+    { game_id: 'g2', started_at: '2026-12-16T10:00:00Z', ended_at: '2026-12-16T10:30:00Z', seconds: 1800 },
+  ];
+  const rules = [
+    {
+      exe: 'vlc.exe',
+      pathPattern: '*\\program files\\videolan\\vlc\\vlc.exe',
+      name: 'VLC media player',
+      deleted: false,
+      updated: 100,
+    },
+  ];
+  const summary = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, rules);
+  assert.equal(summary.totalSeconds, 1800);
+  assert.equal(summary.weekSeconds, 1800);
+  assert.equal(summary.games.length, 1);
+  assert.equal(summary.games[0].name, 'Test Game');
+  assert.equal(summary.weekSessions.length, 1);
+  assert.equal(summary.weekSessions[0].game, 'Test Game');
+});
+
+test('fetchAll returns a truncated flag when there are more than 40,000 rows', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async (_url, init = {}) => {
+      calls += 1;
+      const range = String((init.headers && init.headers.range) || '0-999');
+      const start = Number(range.split('-')[0]);
+      const rows = start >= 40000
+        ? [{ id: 'extra' }]
+        : Array.from({ length: 1000 }, (_, i) => ({ id: start + i }));
+      return new Response(JSON.stringify(rows), { status: 200 });
+    };
+    const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+    const cut = await fetchAll(env, 'sessions?x=1');
+    assert.equal(cut.rows.length, 40000);
+    assert.equal(cut.truncated, true);
+    assert.equal(calls, 41);
+
+    globalThis.fetch = async (_url, init = {}) => {
+      const range = String((init.headers && init.headers.range) || '0-999');
+      const start = Number(range.split('-')[0]);
+      const rows = start >= 40000
+        ? []
+        : Array.from({ length: 1000 }, (_, i) => ({ id: start + i }));
+      return new Response(JSON.stringify(rows), { status: 200 });
+    };
+    const exact = await fetchAll(env, 'sessions?x=1');
+    assert.equal(exact.rows.length, 40000);
+    assert.equal(exact.truncated, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a cut session list sets the truncated flag in the summary response', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      const reply = (rows) => new Response(JSON.stringify(rows), { status: 200 });
+      if (target.includes('/profiles?')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.includes('/games?')) return reply([{ id: 'g1', name: 'Test Game', source: 'Other' }]);
+      if (target.includes('/ignored_apps?')) return reply([]);
+      if (target.includes('/sessions?')) {
+        const range = String((init.headers && init.headers.range) || '0-999');
+        const start = Number(range.split('-')[0]);
+        const rows = start >= 40000
+          ? [{ game_id: 'g1', started_at: '2026-12-16T09:00:00Z', seconds: 60 }]
+          : Array.from({ length: 1000 }, () => ({
+              game_id: 'g1',
+              started_at: '2026-12-16T09:00:00Z',
+              seconds: 1,
+            }));
+        return reply(rows);
+      }
+      return reply([]);
+    };
+    const request = new Request('https://example.test/api/summary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+    });
+    const response = await onRequest({
+      request,
+      env: { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' },
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.truncated, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a rule matches by exe and path pattern, and an undo tombstone brings the app back', () => {
+  const games = [
+    { id: 'g1', name: 'Some App', source: 'Other', exe: 'someapp.exe', path_pattern: '*\\users\\*\\appdata\\local\\someapp\\app-*\\someapp.exe' },
+    { id: 'g2', name: 'Other App', source: 'Other', exe: 'other.exe', path_pattern: '*\\program files\\other\\other.exe' },
+  ];
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', seconds: 600 },
+    { game_id: 'g2', started_at: '2026-12-16T09:10:00Z', seconds: 300 },
+  ];
+  const rule = {
+    exe: 'someapp.exe',
+    pathPattern: '*\\users\\*\\appdata\\local\\someapp\\app-*\\someapp.exe',
+    name: 'Renamed App',
+    deleted: false,
+    updated: 100,
+  };
+  const hidden = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, [rule]);
+  assert.equal(hidden.totalSeconds, 300);
+  assert.deepEqual(hidden.games.map((game) => game.name), ['Other App']);
+
+  const undone = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, [
+    { ...rule, deleted: true, updated: 200 },
+  ]);
+  assert.equal(undone.totalSeconds, 900);
+  assert.equal(undone.games.length, 2);
 });

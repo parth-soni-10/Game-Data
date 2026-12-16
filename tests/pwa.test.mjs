@@ -3,8 +3,12 @@
 // Run with: node --test tests/pwa.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { computeStamp, stampWeb } from '../scripts/stamp-sw.mjs';
 
 const ORIGIN = 'https://gamehours.pages.dev';
 const webUrl = (path) => new URL(`../web${path}`, import.meta.url);
@@ -142,14 +146,17 @@ test('all web pages link the manifest and the service worker script', () => {
   assert.match(readWeb('/dashboard.html'), /<script type="module" src="\/js\/dashboard\.js"><\/script>/);
 });
 
-test('the service worker version stamp matches Cargo.toml and every shell file exists', () => {
+test('the service worker version stamp comes from Cargo.toml and web content', () => {
   const cargo = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
   const version = cargo.match(/^version\s*=\s*"([^"]+)"/m);
   assert.ok(version, 'version missing from Cargo.toml');
   const source = readWeb('/sw.js');
   const stamp = source.match(/const VERSION = '([^']+)';/);
   assert.ok(stamp, 'version stamp missing from sw.js');
-  assert.equal(stamp[1], version[1]);
+  assert.match(stamp[1], new RegExp(`^${version[1].replaceAll('.', '\\.')}-[0-9a-f]{12}$`));
+  const webDir = fileURLToPath(new URL('../web/', import.meta.url)).replace(/[\\/]$/, '');
+  assert.equal(stamp[1], computeStamp(webDir, version[1]));
+  assert.equal(stampWeb(webDir, version[1], { check: true }).ok, true);
 
   const shell = source.match(/const SHELL = \[([\s\S]*?)\];/);
   assert.ok(shell, 'SHELL missing from sw.js');
@@ -159,6 +166,30 @@ test('the service worker version stamp matches Cargo.toml and every shell file e
   for (const path of paths) {
     const file = path === '/' ? '/index.html' : path;
     assert.ok(existsSync(webUrl(file)), `shell file missing: ${path}`);
+  }
+});
+
+test('a web file change changes the build stamp and check fails until the stamp is refreshed', () => {
+  const version = '9.9.9';
+  const dir = mkdtempSync(join(tmpdir(), 'gamehours-sw-'));
+  try {
+    const webDir = join(dir, 'web');
+    cpSync(fileURLToPath(new URL('../web/', import.meta.url)), webDir, { recursive: true });
+    const first = computeStamp(webDir, version);
+    assert.match(first, /^9\.9\.9-[0-9a-f]{12}$/);
+    const fresh = stampWeb(webDir, version);
+    assert.equal(fresh.stamp, first);
+    assert.ok(readFileSync(join(webDir, 'sw.js'), 'utf8').includes(`const VERSION = '${first}';`));
+
+    writeFileSync(join(webDir, 'index.html'), readFileSync(join(webDir, 'index.html'), 'utf8') + '<!-- change -->');
+    const second = computeStamp(webDir, version);
+    assert.notEqual(second, first);
+    assert.equal(stampWeb(webDir, version, { check: true }).ok, false);
+    assert.equal(stampWeb(webDir, version).stamp, second);
+    assert.ok(readFileSync(join(webDir, 'sw.js'), 'utf8').includes(`const VERSION = '${second}';`));
+    assert.equal(stampWeb(webDir, version, { check: true }).ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
