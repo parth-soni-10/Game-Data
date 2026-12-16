@@ -136,6 +136,9 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
 
   let totalSeconds = 0;
   let weekSeconds = 0;
+  const weekStartMs = weekStartNum * DAY_MS + tzOffset * 60000;
+  const weekEndMs = (todayNum + 1) * DAY_MS + tzOffset * 60000;
+  const weekSessions = [];
 
   const byGame = new Map();
   for (const g of games) {
@@ -171,9 +174,27 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
       bucket.seconds += chunk.seconds;
       if (idx !== undefined) bucket.days[idx] += chunk.seconds;
     }
+
+    // The export keeps the part of the session inside this week, so a session
+    // that starts before Monday is clipped at the week start.
+    const from = Math.max(start, weekStartMs);
+    const to = Math.min(start + secs * 1000, weekEndMs);
+    if (to > from) {
+      const inWeek = Math.round((to - from) / 1000);
+      if (inWeek > 0) {
+        weekSessions.push({
+          game: bucket.name,
+          source: bucket.source,
+          startedAt: new Date(from).toISOString(),
+          endedAt: new Date(to).toISOString(),
+          seconds: inWeek,
+        });
+      }
+    }
   }
 
   const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+  weekSessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.game.localeCompare(b.game));
 
   return {
     profile: { name: String(profile.name || '') },
@@ -183,6 +204,7 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
     weekSeconds,
     days: days.map((d) => ({ date: d.date, seconds: d.seconds })),
     games: gameList,
+    weekSessions,
   };
 }
 
