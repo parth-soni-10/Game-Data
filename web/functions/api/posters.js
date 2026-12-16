@@ -3,6 +3,8 @@
 // Searches IGDB on the server and returns poster and hero-art matches. The
 // Twitch Client ID and Client Secret live only in Cloudflare Pages environment
 // variables. They never go to the browser, the desktop app, logs or JSON.
+// When the Twitch keys are not set, it uses Steam's public store search and
+// Steam CDN art, which needs no key and no account.
 //
 // The caller must own an existing Game Hours profile. Only the key hash is
 // sent, the same hash the laptop upload already uses.
@@ -10,6 +12,8 @@
 const SCHEMA = 'gamehours';
 const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games';
+const STEAM_SEARCH_URL = 'https://store.steampowered.com/api/storesearch/';
+const STEAM_CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
 const MAX_QUERY = 120;
 
 // A server-side token cache. Cloudflare may reuse one isolate for several
@@ -156,6 +160,72 @@ export async function searchIgdb(env, rawName, fetchImpl = fetch, nowMs = Date.n
   return parseIgdbResults(await res.json());
 }
 
+export function parseSteamResults(items) {
+  if (!Array.isArray(items)) return [];
+  const out = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const name = String(item.name || '').trim();
+    const steamId = Number(item.id);
+    if (!name || !Number.isFinite(steamId) || steamId <= 0) continue;
+    const platforms = [];
+    const raw = item.platforms || {};
+    if (raw.windows) platforms.push('PC');
+    if (raw.mac) platforms.push('macOS');
+    if (raw.linux) platforms.push('Linux');
+    out.push({
+      igdbId: steamId,
+      name,
+      year: null,
+      platforms,
+      posterUrl: `${STEAM_CDN}/${steamId}/library_600x900.jpg`,
+      artworkUrl: `${STEAM_CDN}/${steamId}/library_hero.jpg`,
+    });
+  }
+  return out;
+}
+
+async function steamArtworkUrl(steamId, fetchImpl = fetch) {
+  const hero = `${STEAM_CDN}/${steamId}/library_hero.jpg`;
+  try {
+    const res = await fetchImpl(hero, { method: 'HEAD' });
+    if (res && res.ok) return hero;
+  } catch (_) {
+    // Fall back to the smaller header art below.
+  }
+  return `${STEAM_CDN}/${steamId}/header.jpg`;
+}
+
+export async function searchSteam(rawName, fetchImpl = fetch) {
+  const query = cleanGameName(rawName);
+  if (!query) return [];
+  const url = new URL(STEAM_SEARCH_URL);
+  url.searchParams.set('term', query);
+  url.searchParams.set('cc', 'us');
+  url.searchParams.set('l', 'en');
+  let rows;
+  try {
+    const res = await fetchImpl(url.toString(), { headers: { accept: 'application/json' } });
+    if (!res.ok) return [];
+    const data = await res.json();
+    rows = parseSteamResults(data && data.items);
+  } catch (_) {
+    return [];
+  }
+  if (rows.length === 0) return [];
+  const artworks = await Promise.all(rows.map((row) => steamArtworkUrl(row.igdbId, fetchImpl)));
+  rows.forEach((row, index) => {
+    row.artworkUrl = artworks[index];
+  });
+  return rows;
+}
+
+function hasTwitchKeys(env) {
+  return Boolean(
+    String(env.TWITCH_CLIENT_ID || '').trim() && String(env.TWITCH_CLIENT_SECRET || '').trim(),
+  );
+}
+
 async function profileExists(env, keyHash, fetchImpl = fetch) {
   const res = await rest(env, `profiles?select=id&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`, {}, fetchImpl);
   if (!res.ok) throw new Error('db_unavailable');
@@ -166,7 +236,6 @@ async function profileExists(env, keyHash, fetchImpl = fetch) {
 export async function handlePosterRequest(request, env, fetchImpl = fetch) {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return json({ error: 'unavailable' }, 503);
-  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) return json({ error: 'posters_not_configured' }, 503);
 
   let body;
   try {
@@ -182,7 +251,9 @@ export async function handlePosterRequest(request, env, fetchImpl = fetch) {
 
   try {
     if (!(await profileExists(env, keyHash, fetchImpl))) return json({ error: 'invalid_key' }, 401);
-    const results = await searchIgdb(env, rawName, fetchImpl);
+    const results = hasTwitchKeys(env)
+      ? await searchIgdb(env, rawName, fetchImpl)
+      : await searchSteam(rawName, fetchImpl);
     return json({ query: cleaned, results });
   } catch (err) {
     if (String(err && err.message) === 'missing_credentials') {
