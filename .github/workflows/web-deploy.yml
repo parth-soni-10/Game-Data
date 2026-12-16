@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - 'scripts/stamp-sw.mjs'
+      - 'scripts/check-supabase-schema.mjs'
       - 'Cargo.toml'
       - '.github/workflows/web-deploy.yml'
   workflow_dispatch:
