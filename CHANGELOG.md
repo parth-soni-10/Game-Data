@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.7.0
+
+- **New recap screen.** The desktop Home screen and the browser dashboard now
+  follow the same dark recap design for Week, Month and Year: hero background
+  art, big total hours, games, finished count, average rating, a one-line mood
+  headline, the change from the previous period, one bar per day (months for
+  the year view) with the busiest day highlighted and labelled, a dense poster
+  grid of every game played, a "How it felt" radar chart and the five-star game
+  strip. An empty period says so and explains how to start a session.
+- **Tracking on its own screen.** Start/Stop and the live timer moved to the
+  Track screen. A manual session pauses automatic detection while it runs, and
+  finished sessions open an optional review prompt. The desktop app still
+  starts and stops automatic sessions by itself.
+- **Optional session ratings, finished marks and mood tags.** After a session,
+  rate it 1–5, mark it finished and tag `funny`, `scary`, `cozy`, `tense` or
+  `emotional`. Stats use only these entries. Old data is kept: existing
+  sessions become unrated, not finished and untagged, and `sessions.json` keeps
+  its format.
+- **Poster and artwork choices.** Poster matching cleans exe and folder names,
+  searches IGDB through the web poster proxy, and lets you pick a match or
+  upload a JPG/PNG poster. Choices are saved per game in `posters.json` so they
+  are not fetched again; uploaded posters are cropped to 2:3 and saved as
+  600x900 JPEG. A game with no choice shows a named placeholder.
+- **IGDB stays server-side.** `/api/posters` calls IGDB with Twitch Client ID
+  and Client Secret stored only as Cloudflare Pages environment variables.
+  Desktop poster search uses that proxy too. Run `web/supabase/recap.sql` once
+  to add the optional columns.
+
 ## 2.6.11
 
 - **The window runs on egui and eframe 0.38.** The move changes how the app

@@ -5,13 +5,6 @@ pub(super) const SIDEBAR_W: f32 = 224.0;
 
 pub(super) const PAGE_PAD: f32 = GAP_XL;
 
-/// Poster tiles keep a 3:4 shape at every window size and fill the width.
-pub(super) const TILE_MIN_W: f32 = 132.0;
-
-pub(super) const TILE_MAX_W: f32 = 260.0;
-
-pub(super) const TILE_MAX_COLS: usize = 10;
-
 pub(super) const TILE_NAME_H: f32 = 20.0;
 
 // ------------------------------------------------------------------- drawing
@@ -40,25 +33,6 @@ pub(super) fn paint_grid(ui: &Ui) {
         );
         y += step;
     }
-}
-
-/// Poster columns and the width each tile gets. The tiles fill the grid, so
-/// the right edge matches the side column at every window width. A short last
-/// row is avoided when two even rows fit at a readable poster size.
-pub(super) fn grid_layout(width: f32, count: usize) -> (usize, f32) {
-    let fit = (((width + GAP_LG) / (TILE_MIN_W + GAP_LG)).floor() as usize).clamp(2, TILE_MAX_COLS);
-    let mut cols = fit.min(count.max(2));
-    if count > cols && count <= cols * 2 {
-        let two_rows = count.div_ceil(2);
-        if two_rows < cols {
-            let tile = (width - GAP_LG * (two_rows as f32 - 1.0)) / two_rows as f32;
-            if tile <= TILE_MAX_W {
-                cols = two_rows;
-            }
-        }
-    }
-    let tile = ((width - GAP_LG * (cols as f32 - 1.0)) / cols as f32).clamp(TILE_MIN_W, TILE_MAX_W);
-    (cols, tile)
 }
 
 /// The page width inside the sidebar. The scroll clip is wider than this, so
@@ -218,24 +192,6 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
     }
 }
 
-/// Day letters under the week bars, on the same rhythm as the bars.
-pub(super) fn bucket_labels(ui: &mut Ui, buckets: &[Bucket]) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
-    let slot = rect.width() / buckets.len().max(1) as f32;
-    for (index, bucket) in buckets.iter().enumerate() {
-        ui.painter().text(
-            egui::pos2(
-                rect.left() + index as f32 * slot + slot / 2.0,
-                rect.center().y,
-            ),
-            Align2::CENTER_CENTER,
-            truncate(&bucket.label, 2).to_uppercase(),
-            mono(7.0),
-            faint_color(),
-        );
-    }
-}
-
 /// Section label at the left, small count or unit at the right, on one fixed
 /// height so two columns always start their content on the same line.
 pub(super) fn section_meta(ui: &mut Ui, left: &str, right: &str) {
@@ -321,51 +277,6 @@ pub(super) fn fit_text(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> St
         out = next;
     }
     format!("{}…", out.trim_end())
-}
-
-pub(super) fn draw_heatmap(ui: &mut Ui, days: &[(NaiveDate, i64)]) {
-    let cols = 12usize;
-    let rows = 7usize;
-    let gap = GAP_XS;
-    let width = ui.available_width();
-    let cell = ((width - gap * (cols as f32 - 1.0)) / cols as f32).clamp(4.0, 26.0);
-    let height = rows as f32 * cell + gap * (rows as f32 - 1.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    if days.is_empty() {
-        return;
-    }
-    let max = days
-        .iter()
-        .map(|(_, seconds)| *seconds)
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    let start = egui::pos2(rect.left(), rect.top());
-    let today = local_date(utcnow());
-    for (index, (day, seconds)) in days.iter().enumerate() {
-        let column = index / rows;
-        let row = index % rows;
-        let min = egui::pos2(
-            start.x + column as f32 * (cell + gap),
-            start.y + row as f32 * (cell + gap),
-        );
-        let cell_rect = Rect::from_min_size(min, Vec2::splat(cell));
-        let color = if *seconds <= 0 {
-            panel_soft()
-        } else {
-            let intensity = (*seconds as f32 / max as f32).clamp(0.0, 1.0);
-            with_alpha(accent(), (50.0 + intensity * 200.0) as u8)
-        };
-        ui.painter().rect_filled(cell_rect, 2.0, color);
-        if *day == today {
-            ui.painter().rect_stroke(
-                cell_rect,
-                2.0,
-                Stroke::new(1.0_f32, accent()),
-                StrokeKind::Inside,
-            );
-        }
-    }
 }
 
 pub(super) fn empty_state(ui: &mut Ui, heading: &str, note: &str) {

@@ -86,7 +86,6 @@ pub struct TickResult {
 #[derive(Clone, Debug)]
 pub struct LiveSession {
     pub game: String,
-    pub store: String,
     pub start: String,
 }
 
@@ -334,7 +333,6 @@ impl DetectionEngine {
             .values()
             .map(|session| LiveSession {
                 game: session.game.clone(),
-                store: session.store.clone(),
                 start: format_iso(session.start),
             })
             .collect::<Vec<_>>();

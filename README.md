@@ -118,10 +118,30 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   cannot be created, notifications fall back to the PowerShell app id.
 - **Local dashboard:** open it from the tray's **Open dashboard** item, by
   double-clicking the tray icon, or by launching the app again. It re-reads
-  `sessions.json` and `games.json` from disk every time it opens, and the
-  **Refresh** button reloads them while it is open. Weekly/monthly/yearly charts,
-  time totals, session history and a live "currently playing" card. It works
+  `sessions.json`, `games.json` and `posters.json` from disk every time it
+  opens, and the **Refresh** button reloads them while it is open. It works
   offline.
+- **Recap screen:** Home is a dark recap view for Week, Month or Year (year
+  bars are monthly). It shows hero artwork, the total hours, games, finished
+  count, average rating, a one-line mood headline, the change from the previous
+  period, one bar per day with the busiest day highlighted, a poster grid of
+  every game played, a "How it felt" radar chart and the five-star game strip.
+  An empty period says so and explains how to start a session.
+- **Track screen:** Start/Stop and the live timer sit on their own screen. A
+  manual session pauses automatic detection while it runs. The desktop app
+  still starts and stops automatic sessions by itself.
+- **Ratings, finished marks and moods:** after a session, optionally give it
+  1–5 stars, mark it finished,
+  and tag it `funny`, `scary`, `cozy`, `tense` or `emotional`. These fields are
+  stored on the session (`rating`, `finished`, `moods`) and all recap stats use
+  only real entries. Old data is kept: no field means unrated, not finished and
+  untagged.
+- **Posters and artwork:** the poster picker cleans messy exe and folder names
+  and searches IGDB through the web poster proxy. Pick a match when adding a
+  game, or upload a JPG/PNG poster (cropped to 2:3, saved as 600x900). The
+  choice is saved per game in `posters.json`, so it is not fetched again. A game
+  with no choice shows a named placeholder until you pick one. Chosen IGDB art
+  is downloaded into `covers/` for offline use; Steam art stays the fallback.
 - **Detection:**
   - Steam libraries from `steamapps/libraryfolders.vdf` and app manifests.
   - Store install records and app ids: Epic, GOG, Ubisoft, EA and Xbox.
@@ -194,6 +214,34 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
 - **Single instance:** launching the exe again focuses the existing dashboard
   instead of starting a second tracker.
 
+## Web dashboard
+
+The browser recap at `/dashboard.html` uses the same dark design and reads
+`/api/summary`. It has no tracking controls; tracking stays in the desktop app.
+
+Poster search runs on the server. The Twitch Client ID and Client Secret are
+Cloudflare Pages environment variables and never go to the browser, the desktop
+app, logs or the repository:
+
+- `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`: already used by the summary and
+  upload Functions.
+- `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`: from a Twitch developer app,
+  used only by `/api/posters` to get an app token and call IGDB.
+
+Setup steps:
+
+1. Run `web/supabase/recap.sql` once in the Supabase SQL editor. It adds the
+   optional poster columns to `gamehours.games` and the optional `rating`,
+   `moods` and `finished` columns to `gamehours.sessions`. Existing rows keep
+   their values.
+2. Add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the Cloudflare Pages
+   project (Settings → Environment variables) and redeploy. The desktop poster
+   search calls `/api/posters` on the deployed site, so it also needs this
+   step.
+3. The desktop poster picker accepts JPG or PNG, crops to 2:3 and saves a
+   600x900 JPEG (up to 1.4 MB). The upload stores that small data URL or an
+   `https` image URL.
+
 ## Local files
 
 Data lives next to the executable when that folder is writable, otherwise in
@@ -207,9 +255,13 @@ force a folder. Debug builds use `data/` in the project folder.
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
 | `active_sessions.json` | open sessions for crash recovery |
+| `posters.json` | chosen poster and artwork per game (keyed by lowercase name) |
 | `covers/<appid>.jpg` | Steam cover art cache |
 | `covers/title-<hash>.jpg` | poster for a game matched by title |
 | `covers/titles.json` | title -> Steam app id, including "no match" |
+| `covers/igdb-<id>.jpg` | chosen IGDB poster, downloaded for offline use |
+| `covers/igdb-<id>-art.jpg` | chosen IGDB hero artwork |
+| `covers/custom-<hash>.jpg` | uploaded poster, cropped to 600x900 |
 | `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |

@@ -1,15 +1,13 @@
-// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes> }
+// POST /api/summary   body: { "key": "<key or short phrase>", "tzOffset": <minutes>, "anchor": "YYYY-MM-DD" }
 //
 // Takes the key, finds the profile that owns it and returns that profile's
-// dashboard data: this week's seconds, total seconds, the last 7 days and one
-// row per game with a 7-day sparkline. The key goes in the body, never in the
-// URL, and is never logged or echoed back.
+// dashboard data. The old weekly fields stay for the weekly export and older
+// clients. `recap` adds Week, Month and Year recaps around `anchor`.
 //
-// The key is normalised (trim, lower case, single spaces) and hashed with
-// SHA-256, lower-case hex. That hex must match gamehours.profiles.key_hash.
-//
-// Uses two Cloudflare Pages environment variables: SUPABASE_URL and
-// SUPABASE_SERVICE_KEY.
+// The key goes in the body, never in the URL, and is never logged or echoed.
+// Uses SUPABASE_URL and SUPABASE_SERVICE_KEY from the environment.
+
+import { buildRecap } from '../lib/recap.js';
 
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
@@ -74,7 +72,7 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
-// tzOffset is Date.prototype.getTimezoneOffset(): minutes from local time to UTC.
+// tzOffset is Date.prototype.getTimezoneOffset(): minutes from local to UTC.
 function localDate(ms, tzOffset) {
   return new Date(ms - tzOffset * 60000);
 }
@@ -119,7 +117,22 @@ function splitByLocalDay(startMs, seconds, tzOffset) {
   return chunks;
 }
 
-export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
+function safeUrl(value, allowData) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  if (/^https:\/\//i.test(text)) return text;
+  if (allowData && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(text)) return text;
+  return '';
+}
+
+function numberOrNull(value) {
+  const n = Number(value);
+  return value !== null && value !== undefined && value !== '' && Number.isFinite(n) ? n : null;
+}
+
+// The original seven-day summary and weekly export. Existing clients depend on
+// these exact fields.
+export function buildSummary(profile, games, sessions, tzOffset, nowMs, anchorDate) {
   const todayLocal = localDate(nowMs, tzOffset);
   const todayNum = dayNumber(todayLocal);
 
@@ -144,9 +157,12 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
   for (const g of games) {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
     byGame.set(id, {
-      id: g.id,
+      id: g.id ?? null,
       name: String(g.name || 'Unnamed game'),
       source: String(g.source || ''),
+      posterUrl: safeUrl(g.poster_url ?? g.posterUrl, true),
+      artworkUrl: safeUrl(g.artwork_url ?? g.artworkUrl, false),
+      igdbId: numberOrNull(g.igdb_id ?? g.igdbId),
       seconds: 0,
       days: [0, 0, 0, 0, 0, 0, 0],
     });
@@ -162,7 +178,16 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
     let bucket = byGame.get(gameId);
     if (!bucket) {
       // A session whose game row is gone still counts toward the totals.
-      bucket = { id: s.game_id ?? null, name: 'Removed game', source: '', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0] };
+      bucket = {
+        id: s.game_id ?? null,
+        name: 'Removed game',
+        source: '',
+        posterUrl: '',
+        artworkUrl: '',
+        igdbId: null,
+        seconds: 0,
+        days: [0, 0, 0, 0, 0, 0, 0],
+      };
       byGame.set(gameId, bucket);
     }
 
@@ -196,7 +221,10 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
   const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
   weekSessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.game.localeCompare(b.game));
 
+  const recap = buildRecap(games, sessions, tzOffset, nowMs, anchorDate);
+
   return {
+    app: 'Game Hours',
     profile: { name: String(profile.name || '') },
     today: dateFromNumber(todayNum),
     weekStart: dateFromNumber(weekStartNum),
@@ -205,6 +233,7 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
     days: days.map((d) => ({ date: d.date, seconds: d.seconds })),
     games: gameList,
     weekSessions,
+    recap,
   };
 }
 
@@ -230,6 +259,7 @@ export async function onRequest(context) {
 
   let tzOffset = Number(body && body.tzOffset);
   if (!Number.isFinite(tzOffset) || Math.abs(tzOffset) > 900) tzOffset = 0;
+  const anchor = typeof body.anchor === 'string' ? body.anchor.trim() : '';
 
   try {
     const hash = await hashKey(key);
@@ -240,12 +270,14 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
+    // select=* keeps old databases working before the optional poster and
+    // entry columns are added. Missing columns simply stay undefined.
     const [games, sessions] = await Promise.all([
-      fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`),
-      fetchAll(env, `sessions?select=game_id,started_at,ended_at,seconds&profile_id=eq.${pid}&order=id.asc`),
+      fetchAll(env, `games?select=*&profile_id=eq.${pid}&order=id.asc`),
+      fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
     ]);
 
-    return json(buildSummary(profile, games, sessions, tzOffset, Date.now()));
+    return json(buildSummary(profile, games, sessions, tzOffset, Date.now(), anchor));
   } catch {
     return json({ error: 'unavailable' }, 502);
   }

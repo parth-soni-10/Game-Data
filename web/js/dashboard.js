@@ -1,5 +1,5 @@
-// Dashboard: read only. Reads the key from localStorage, asks /api/summary for
-// the numbers and draws four states: loading, error, empty and data.
+// Recap dashboard: read only. Reads the key from localStorage, asks
+// /api/summary for the numbers and draws loading, error, empty and data states.
 // Game names and profile names are set with textContent, never as HTML.
 
 import { weekExportName, weekExportText } from './week-export.js';
@@ -8,8 +8,9 @@ import { weekExportName, weekExportText } from './week-export.js';
   'use strict';
 
   const STORAGE_KEY = 'gamehours.key';
-  const TIMEOUT_MS = 12000;
+  const TIMEOUT_MS = 15000;
   const NS = 'http://www.w3.org/2000/svg';
+  const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const els = {
@@ -20,17 +21,44 @@ import { weekExportName, weekExportText } from './week-export.js';
     retry: document.getElementById('retry'),
     empty: document.getElementById('state-empty'),
     again: document.getElementById('again'),
-    data: document.getElementById('view-data'),
+    view: document.getElementById('recap-view'),
+    controls: document.getElementById('recap-controls'),
+    tabs: [...document.querySelectorAll('[data-period]')],
+    prev: document.getElementById('period-prev'),
+    next: document.getElementById('period-next'),
+    hero: document.getElementById('recap-hero'),
+    art: document.getElementById('hero-art'),
+    periodLabel: document.getElementById('recap-period-label'),
+    total: document.getElementById('recap-total'),
+    exact: document.getElementById('recap-exact'),
+    games: document.getElementById('stat-games'),
+    finished: document.getElementById('stat-finished'),
+    rating: document.getElementById('stat-rating'),
+    mood: document.getElementById('mood-headline'),
+    change: document.getElementById('period-change'),
     who: document.getElementById('profile-name'),
-    week: document.getElementById('stat-week'),
-    weekNote: document.getElementById('stat-week-note'),
-    total: document.getElementById('stat-total'),
-    bars: document.getElementById('bars'),
-    games: document.getElementById('games'),
+    content: document.getElementById('recap-content'),
+    periodEmpty: document.getElementById('period-empty'),
+    againPeriod: document.getElementById('again-period'),
+    bars: document.getElementById('recap-bars'),
+    busiest: document.getElementById('busiest-label'),
+    gameCount: document.getElementById('game-count'),
+    posterGrid: document.getElementById('recap-games'),
+    moodChart: document.getElementById('mood-chart'),
+    moodLegend: document.getElementById('mood-legend'),
+    moodNote: document.getElementById('mood-note'),
+    fiveStar: document.getElementById('five-star'),
+    starsNote: document.getElementById('stars-note'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
+
+  let kind = 'month';
+  let anchor = '';
+  let data = null;
+  let busy = false;
+  let requestId = 0;
 
   function getKey() {
     try {
@@ -55,262 +83,403 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   // ---------- formatting ----------
 
-  function splitMinutes(seconds) {
-    const totalMinutes = Math.round(Math.max(0, Number(seconds) || 0) / 60);
-    return { h: Math.floor(totalMinutes / 60), m: totalMinutes % 60 };
+  function clampSeconds(seconds) {
+    return Math.max(0, Math.round(Number(seconds) || 0));
+  }
+
+  function formatBig(seconds) {
+    const total = clampSeconds(seconds);
+    const hours = Math.floor(total / 3600);
+    if (hours > 0) return `${hours}h`;
+    const minutes = Math.floor(total / 60);
+    if (minutes > 0) return `${minutes}m`;
+    return `${total}s`;
   }
 
   function formatDuration(seconds) {
-    const { h, m } = splitMinutes(seconds);
-    if (h === 0) return `${m}m`;
-    if (m === 0) return `${h}h`;
-    return `${h}h ${m}m`;
+    const total = clampSeconds(seconds);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    if (m > 0) return `${m}m`;
+    return `${s}s`;
   }
 
-  function formatCompact(seconds) {
-    const { h, m } = splitMinutes(seconds);
-    if (h === 0) return `${m}m`;
-    if (m === 0) return `${h}h`;
-    return `${h}h${String(m).padStart(2, '0')}`;
-  }
-
-  function formatLong(seconds) {
-    const { h, m } = splitMinutes(seconds);
+  function formatFull(seconds) {
+    const total = clampSeconds(seconds);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
     const parts = [];
-    if (h > 0) parts.push(`${h} ${h === 1 ? 'hour' : 'hours'}`);
-    if (m > 0 || h === 0) parts.push(`${m} ${m === 1 ? 'minute' : 'minutes'}`);
+    if (h > 0) parts.push(`${h}h`);
+    if (h > 0 || m > 0) parts.push(`${String(m).padStart(2, '0')}m`);
+    parts.push(`${String(s).padStart(2, '0')}s`);
     return parts.join(' ');
   }
 
-  // Count a duration up to its value. Reduced motion prints it at once.
-  let weekFrame = 0;
-  let totalFrame = 0;
-  function showDuration(el, seconds, frameId) {
-    cancelAnimationFrame(frameId === 'week' ? weekFrame : totalFrame);
-    const finalText = formatDuration(seconds);
-    if (reduceMotion.matches || !('requestAnimationFrame' in window)) {
-      el.textContent = finalText;
-      return;
-    }
-    const value = Math.max(0, Number(seconds) || 0);
-    const start = performance.now();
-    const duration = 750;
-    const step = (now) => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      el.textContent = t < 1 ? formatDuration(value * eased) : finalText;
-      if (t < 1) {
-        const next = requestAnimationFrame(step);
-        if (frameId === 'week') weekFrame = next;
-        else totalFrame = next;
-      }
-    };
-    const first = requestAnimationFrame(step);
-    if (frameId === 'week') weekFrame = first;
-    else totalFrame = first;
+  function initials(name) {
+    const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+    const letters = words.slice(0, 2).map((word) => Array.from(word)[0] || '').join('');
+    return (letters || '?').toUpperCase();
   }
 
-  const fullDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-  const narrowDay = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
+  function safeImage(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (/^https:\/\//i.test(text)) return text;
+    if (/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(text)) return text;
+    return '';
+  }
 
   function parseDay(iso) {
     const parts = String(iso || '').split('-').map(Number);
     return new Date(parts[0] || 1970, (parts[1] || 1) - 1, parts[2] || 1);
   }
 
+  function shiftDate(iso, step, delta) {
+    const d = parseDay(iso);
+    if (step === 'week') d.setDate(d.getDate() + delta * 7);
+    else if (step === 'year') d.setFullYear(d.getFullYear() + delta);
+    else {
+      const day = d.getDate();
+      d.setDate(1);
+      d.setMonth(d.getMonth() + delta);
+      const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      d.setDate(Math.min(day, last));
+    }
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function currentPeriod() {
+    return (data && data.recap && data.recap[kind]) || null;
+  }
+
   // ---------- drawing ----------
 
-  function renderBars(days, today) {
+  function makePoster(name, posterUrl, label) {
+    const box = document.createElement('div');
+    box.className = 'poster-tile__art';
+    const src = safeImage(posterUrl);
+    if (src) {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.addEventListener('error', () => {
+        img.remove();
+        box.classList.add('is-placeholder');
+        const fallback = document.createElement('span');
+        fallback.className = 'poster-placeholder';
+        fallback.textContent = initials(name);
+        box.prepend(fallback);
+      });
+      box.appendChild(img);
+    } else {
+      box.classList.add('is-placeholder');
+      const fallback = document.createElement('span');
+      fallback.className = 'poster-placeholder';
+      fallback.textContent = initials(name);
+      box.appendChild(fallback);
+    }
+    const time = document.createElement('span');
+    time.className = 'poster-tile__time';
+    time.textContent = label;
+    box.appendChild(time);
+    return box;
+  }
+
+  function renderBars(period) {
+    const buckets = Array.isArray(period.buckets) ? period.buckets : [];
+    const peak = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
     els.bars.textContent = '';
-    const list = Array.isArray(days) ? days : [];
-    const peak = Math.max(0, ...list.map((d) => Number(d.seconds) || 0));
-    const max = Math.max(1, peak);
+    els.bars.style.setProperty('--count', String(Math.max(1, buckets.length)));
+    els.bars.setAttribute(
+      'aria-label',
+      `Time played by ${period.kind === 'year' ? 'month' : 'day'}. ${
+        period.busiest
+          ? `Busiest: ${period.busiest.label}, ${formatDuration(period.busiest.seconds)}.`
+          : 'No time recorded.'
+      }`,
+    );
+    els.busiest.textContent = period.busiest
+      ? `Busiest: ${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
+      : 'No play time in this period';
 
-    list.forEach((day, i) => {
-      const seconds = Number(day.seconds) || 0;
-      const date = parseDay(day.date);
-      const li = document.createElement('li');
-      li.className = 'bar';
-      if (seconds === 0) li.classList.add('bar--zero');
-      if (day.date === today) li.classList.add('bar--today');
-      else if (peak > 0 && seconds === peak) li.classList.add('bar--peak');
-
-      const spoken = document.createElement('span');
-      spoken.className = 'sr-only';
-      spoken.textContent = `${longDay.format(date)}: ${formatLong(seconds)}`;
-      li.appendChild(spoken);
-
-      const value = document.createElement('span');
-      value.className = 'bar__value';
-      value.setAttribute('aria-hidden', 'true');
-      value.textContent = seconds > 0 ? formatCompact(seconds) : '';
-      li.appendChild(value);
+    buckets.forEach((bucket, index) => {
+      const seconds = Number(bucket.seconds) || 0;
+      const item = document.createElement('div');
+      item.className = 'recap-bar';
+      if (seconds === 0) item.classList.add('is-zero');
+      if (period.busiest && index === period.busiest.index) item.classList.add('is-busiest');
 
       const track = document.createElement('span');
-      track.className = 'bar__track';
-      track.setAttribute('aria-hidden', 'true');
+      track.className = 'recap-bar__track';
       const fill = document.createElement('span');
-      fill.className = 'bar__fill';
-      fill.style.height = seconds > 0 ? `${Math.max(4, (seconds / max) * 100)}%` : '2px';
-      fill.style.setProperty('--i', String(i));
+      fill.className = 'recap-bar__fill';
+      const height = peak > 0 && seconds > 0 ? Math.max(4, (seconds / peak) * 100) : 0;
+      fill.style.height = `${height}%`;
+      fill.style.setProperty('--i', String(index));
       track.appendChild(fill);
-      li.appendChild(track);
+      item.appendChild(track);
 
-      const label = document.createElement('span');
-      label.className = 'bar__day';
-      label.setAttribute('aria-hidden', 'true');
-      label.textContent = narrowDay.format(date);
-      li.appendChild(label);
-
-      els.bars.appendChild(li);
+      const showLabel =
+        buckets.length <= 12 ||
+        index === 0 ||
+        index === buckets.length - 1 ||
+        ((index + 1) % 5 === 0 && index < buckets.length - 2);
+      const day = document.createElement('span');
+      day.className = 'recap-bar__day';
+      day.textContent = showLabel ? (period.kind === 'year' ? bucket.label : String(parseDay(bucket.date).getDate())) : '';
+      day.setAttribute('aria-hidden', showLabel ? 'false' : 'true');
+      item.appendChild(day);
+      item.title = `${bucket.label}: ${formatDuration(seconds)}`;
+      els.bars.appendChild(item);
     });
   }
 
-  function sparkline(values, index) {
-    const nums = Array.isArray(values) ? values : [];
-    const points = nums.map((v, i) => {
-      const max = Math.max(1, ...nums.map((n) => Number(n) || 0));
-      const x = i * (84 / Math.max(1, nums.length - 1));
-      const y = 25 - ((Number(v) || 0) / max) * 21;
-      return [x, y];
+  function renderGames(period) {
+    const games = Array.isArray(period.games) ? period.games : [];
+    els.gameCount.textContent = String(games.length);
+    els.posterGrid.textContent = '';
+    games.forEach((game, index) => {
+      const name = String(game.name || 'Unnamed game');
+      const li = document.createElement('li');
+      li.className = 'poster-tile';
+      li.style.setProperty('--i', String(index));
+      li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
+      li.appendChild(makePoster(name, game.posterUrl, formatDuration(game.seconds)));
+      const caption = document.createElement('p');
+      caption.className = 'poster-tile__name';
+      caption.textContent = name;
+      caption.title = name;
+      li.appendChild(caption);
+      els.posterGrid.appendChild(li);
     });
+  }
+
+  function polar(cx, cy, radius, index, count) {
+    const angle = ((-90 + (360 / count) * index) * Math.PI) / 180;
+    return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)];
+  }
+
+  function renderMood(period) {
+    const breakdown = Array.isArray(period.moodBreakdown) ? period.moodBreakdown : [];
+    const values = MOODS.map((mood) => {
+      const found = breakdown.find((item) => item.mood === mood);
+      return { mood, percent: found ? Number(found.percent) || 0 : 0, count: found ? Number(found.count) || 0 : 0 };
+    });
+    const maxValue = Math.max(0, ...values.map((v) => v.percent));
+    const scaleMax = maxValue <= 20 && maxValue > 0 ? 20 : 100;
 
     const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'game__spark');
-    svg.setAttribute('viewBox', '0 0 84 28');
-    svg.setAttribute('width', '84');
-    svg.setAttribute('height', '28');
+    svg.setAttribute('viewBox', '0 0 300 260');
+    svg.setAttribute('class', 'radar-svg');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
+    const cx = 150;
+    const cy = 130;
+    const radius = 88;
+    const levels = 4;
 
-    const line = document.createElementNS(NS, 'polyline');
-    line.setAttribute('points', points.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '));
-    line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', 'currentColor');
-    line.setAttribute('stroke-width', '1.75');
-    line.setAttribute('stroke-linecap', 'round');
-    line.setAttribute('stroke-linejoin', 'round');
-    line.setAttribute('pathLength', '1');
-    line.setAttribute('class', 'spark-line');
-    line.style.setProperty('--i', String(index));
-    svg.appendChild(line);
+    for (let level = levels; level >= 1; level -= 1) {
+      const ring = document.createElementNS(NS, 'polygon');
+      ring.setAttribute('points', values.map((_, i) => polar(cx, cy, (radius * level) / levels, i, values.length).map((n) => n.toFixed(1)).join(',')).join(' '));
+      ring.setAttribute('class', 'radar-ring');
+      svg.appendChild(ring);
+    }
+    values.forEach((_, i) => {
+      const [x, y] = polar(cx, cy, radius, i, values.length);
+      const line = document.createElementNS(NS, 'line');
+      line.setAttribute('x1', String(cx));
+      line.setAttribute('y1', String(cy));
+      line.setAttribute('x2', x.toFixed(1));
+      line.setAttribute('y2', y.toFixed(1));
+      line.setAttribute('class', 'radar-axis');
+      svg.appendChild(line);
+    });
 
-    if (points.length) {
-      const last = points[points.length - 1];
+    const points = values.map((value, i) => {
+      const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
+      return polar(cx, cy, r, i, values.length).map((n) => n.toFixed(1)).join(',');
+    });
+    const shape = document.createElementNS(NS, 'polygon');
+    shape.setAttribute('points', points.join(' '));
+    shape.setAttribute('class', 'radar-shape');
+    svg.appendChild(shape);
+    values.forEach((value, i) => {
+      const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
+      const [x, y] = polar(cx, cy, r, i, values.length);
       const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('cx', last[0].toFixed(1));
-      dot.setAttribute('cy', last[1].toFixed(1));
-      dot.setAttribute('r', '2.4');
-      dot.setAttribute('fill', 'currentColor');
-      dot.setAttribute('class', 'spark-dot');
-      dot.style.setProperty('--i', String(index));
+      dot.setAttribute('cx', x.toFixed(1));
+      dot.setAttribute('cy', y.toFixed(1));
+      dot.setAttribute('r', '3.4');
+      dot.setAttribute('class', 'radar-dot');
       svg.appendChild(dot);
-    }
-    return svg;
-  }
+    });
 
-  function renderGames(games) {
-    els.games.textContent = '';
-    for (let index = 0; index < games.length; index += 1) {
-      const game = games[index];
-      const name = String(game.name || 'Unnamed game');
-      const source = String(game.source || '');
-      const seconds = Number(game.seconds) || 0;
-      const week = (Array.isArray(game.days) ? game.days : []).reduce((a, b) => a + (Number(b) || 0), 0);
+    els.moodChart.textContent = '';
+    els.moodChart.appendChild(svg);
 
+    els.moodLegend.textContent = '';
+    values.forEach((value) => {
       const li = document.createElement('li');
-      li.className = 'game';
-      li.style.setProperty('--i', String(index));
+      const name = document.createElement('span');
+      name.textContent = value.mood.charAt(0).toUpperCase() + value.mood.slice(1);
+      const number = document.createElement('strong');
+      number.textContent = `${value.percent}%`;
+      li.append(name, number);
+      els.moodLegend.appendChild(li);
+    });
 
-      const main = document.createElement('div');
-      main.className = 'game__main';
-      main.setAttribute('aria-hidden', 'true');
-      const nameEl = document.createElement('span');
-      nameEl.className = 'game__name';
-      nameEl.textContent = name;
-      nameEl.title = name;
-      main.appendChild(nameEl);
-      if (source) {
-        const sourceEl = document.createElement('span');
-        sourceEl.className = 'game__source';
-        sourceEl.textContent = source;
-        main.appendChild(sourceEl);
-      }
-      li.appendChild(main);
+    els.moodNote.textContent = period.taggedSessions > 0
+      ? `From ${period.taggedSessions} tagged ${period.taggedSessions === 1 ? 'session' : 'sessions'}. Multi-tag sessions count in each mood.`
+      : 'Tag a session after you play to see how it felt.';
+  }
 
-      li.appendChild(sparkline(game.days, index));
+  function renderFiveStar(period) {
+    const games = Array.isArray(period.fiveStarGames) ? period.fiveStarGames : [];
+    els.fiveStar.textContent = '';
+    if (games.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'empty-note';
+      li.textContent = `No five-star sessions in this ${period.kind === 'week' ? 'week' : period.kind === 'year' ? 'year' : 'month'} yet.`;
+      els.fiveStar.appendChild(li);
+      els.starsNote.textContent = 'Rate a session 5 stars in the desktop app and the game appears here.';
+      return;
+    }
+    games.forEach((game) => {
+      const name = String(game.name || 'Unnamed game');
+      const li = document.createElement('li');
+      li.className = 'five-star__card';
+      li.appendChild(makePoster(name, game.posterUrl, '5 stars'));
+      const caption = document.createElement('p');
+      caption.textContent = name;
+      li.appendChild(caption);
+      els.fiveStar.appendChild(li);
+    });
+    els.starsNote.textContent = 'Games with at least one 5-star session in this period.';
+  }
 
-      const hours = document.createElement('span');
-      hours.className = 'game__hours';
-      hours.setAttribute('aria-hidden', 'true');
-      hours.textContent = formatDuration(seconds);
-      li.appendChild(hours);
+  function renderChange(period) {
+    const current = clampSeconds(period.totalSeconds);
+    const previous = clampSeconds(period.previousSeconds);
+    const label = String(period.previousLabel || 'the previous period');
+    if (previous === 0) {
+      els.change.textContent = current > 0 ? `No play time ${label}` : `No play time ${label} to compare`;
+      return;
+    }
+    const pct = Number(period.changePercent) || 0;
+    if (pct === 0) els.change.textContent = `Same as ${label}`;
+    else if (pct > 0) els.change.textContent = `Up ${pct}% on ${label}`;
+    else els.change.textContent = `Down ${Math.abs(pct)}% on ${label}`;
+  }
 
-      const spoken = document.createElement('span');
-      spoken.className = 'sr-only';
-      spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatLong(seconds)} in total, ${formatLong(week)} in the last 7 days.`;
-      li.appendChild(spoken);
+  function renderHero(period) {
+    const art = safeImage(period.heroArtUrl) || safeImage(period.heroPosterUrl);
+    els.hero.classList.toggle('has-art', Boolean(art));
+    if (art) {
+      els.art.src = art;
+      els.art.hidden = false;
+      els.art.onerror = () => {
+        const fallback = safeImage(period.heroPosterUrl);
+        if (fallback && els.art.src !== fallback) {
+          els.art.src = fallback;
+        } else {
+          els.art.hidden = true;
+          els.hero.classList.remove('has-art');
+        }
+      };
+    } else {
+      els.art.removeAttribute('src');
+      els.art.hidden = true;
+    }
+    els.periodLabel.textContent = period.label || '';
+    els.total.textContent = formatBig(period.totalSeconds);
+    els.exact.textContent = formatFull(period.totalSeconds);
+    els.games.textContent = String(period.gamesPlayed || 0);
+    els.finished.textContent = String(period.finished || 0);
+    els.rating.textContent = period.averageRating === null || period.averageRating === undefined
+      ? '—'
+      : Number(period.averageRating).toFixed(1);
+    els.rating.title = period.ratedCount > 0
+      ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
+      : 'No rated sessions in this period';
+    els.mood.textContent = period.moodHeadline || '';
+    renderChange(period);
+    const name = String((data.profile && data.profile.name) || '').trim();
+    els.who.textContent = name ? `Played by ${name}` : 'Played on Game Hours';
+  }
 
-      els.games.appendChild(li);
+  function render() {
+    const period = currentPeriod();
+    if (!period) return;
+    els.tabs.forEach((tab) => {
+      const selected = tab.dataset.period === kind;
+      tab.classList.toggle('is-active', selected);
+      tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+    renderHero(period);
+    els.content.hidden = !period.hasSessions;
+    els.periodEmpty.hidden = Boolean(period.hasSessions);
+    if (period.hasSessions) {
+      renderBars(period);
+      renderGames(period);
+      renderMood(period);
+      renderFiveStar(period);
     }
   }
 
-  let lastData = null;
-
-  function render(data) {
-    lastData = data;
-    const name = String((data.profile && data.profile.name) || '');
-    els.who.textContent = name ? `Signed in as ${name}` : 'Signed in';
-    showDuration(els.week, data.weekSeconds, 'week');
-    showDuration(els.total, data.totalSeconds, 'total');
-    els.weekNote.textContent = `From Monday, ${fullDate.format(parseDay(data.weekStart))}`;
-    renderBars(data.days, data.today);
-    renderGames(Array.isArray(data.games) ? data.games : []);
-  }
-
-  // ---------- states ----------
-
-  let retryMode = 'retry';
-  let busy = false;
+  // ---------- states and loading ----------
 
   function showState(state) {
     els.loading.hidden = state !== 'loading';
     els.error.hidden = state !== 'error';
     els.empty.hidden = state !== 'empty';
-    els.data.hidden = state !== 'data';
+    els.view.hidden = state !== 'data';
+    els.controls.hidden = state !== 'data';
   }
 
   function showError(title, text, mode) {
-    retryMode = mode || 'retry';
     els.errorTitle.textContent = title;
     els.errorText.textContent = text;
-    retryLabel.textContent = retryMode === 'login' ? 'Sign in again' : 'Try again';
+    retryLabel.textContent = mode === 'login' ? 'Sign in again' : 'Try again';
+    els.retry.dataset.mode = mode || 'retry';
     showState('error');
   }
 
-  async function load() {
-    if (busy) return;
+  async function load(options = {}) {
+    if (busy && !options.force) return;
     const key = getKey();
     if (!key) {
       location.replace('login.html');
       return;
     }
-
+    const request = ++requestId;
     busy = true;
     els.retry.disabled = true;
     els.again.disabled = true;
-    showState('loading');
+    els.againPeriod.disabled = true;
+    if (!data || options.showLoading) showState('loading');
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
+      const payload = {
+        key,
+        tzOffset: new Date().getTimezoneOffset(),
+      };
+      if (anchor) payload.anchor = anchor;
       const res = await fetch('/api/summary', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ key, tzOffset: new Date().getTimezoneOffset() }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
+      if (request !== requestId) return;
 
       if (res.status === 401) {
         clearKey();
@@ -319,45 +488,83 @@ import { weekExportName, weekExportText } from './week-export.js';
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
 
-      const data = await res.json();
-      const total = Number(data && data.totalSeconds) || 0;
+      const next = await res.json();
+      if (request !== requestId) return;
+      const total = Number(next && next.totalSeconds) || 0;
       if (!(total > 0)) {
+        data = null;
         showState('empty');
         return;
       }
-      render(data);
+      data = next;
+      if (!anchor && data.recap && data.recap.anchor) anchor = data.recap.anchor;
+      if (!options.keepPeriod && data.recap && data.recap.anchor) {
+        // First load or a period change starts at the current date.
+        anchor = data.recap.anchor;
+      }
+      render();
       showState('data');
     } catch (_) {
-      showError('Could not load your hours.', 'Check your connection, then try again.', 'retry');
+      if (request !== requestId) return;
+      showError('Could not load your recap.', 'Check your connection, then try again.', 'retry');
     } finally {
       clearTimeout(timer);
-      busy = false;
-      els.retry.disabled = false;
-      els.again.disabled = false;
+      if (request === requestId) {
+        busy = false;
+        els.retry.disabled = false;
+        els.again.disabled = false;
+        els.againPeriod.disabled = false;
+      }
     }
   }
 
+  async function goTo(nextAnchor, keepPeriod = false) {
+    anchor = nextAnchor;
+    await load({ force: true, keepPeriod: true });
+  }
+
+  els.tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const chosen = tab.dataset.period;
+      if (!['week', 'month', 'year'].includes(chosen) || chosen === kind) return;
+      kind = chosen;
+      // Switching period goes to the period that holds today, like the desktop app.
+      const today = (data && data.today) || anchor;
+      goTo(today, true);
+    });
+  });
+  els.prev.addEventListener('click', () => {
+    if (anchor) goTo(shiftDate(anchor, kind, -1), true);
+  });
+  els.next.addEventListener('click', () => {
+    if (anchor) goTo(shiftDate(anchor, kind, 1), true);
+  });
+
   els.retry.addEventListener('click', () => {
-    if (retryMode === 'login') {
+    if (els.retry.dataset.mode === 'login') {
       location.assign('login.html');
       return;
     }
-    load();
+    load({ force: true, showLoading: !data });
   });
-  els.again.addEventListener('click', load);
-
+  els.again.addEventListener('click', () => load({ force: true }));
+  els.againPeriod.addEventListener('click', () => load({ force: true }));
   els.exportWeek.addEventListener('click', () => {
-    if (!lastData) return;
-    const blob = new Blob([weekExportText(lastData)], { type: 'application/json' });
+    if (!data) return;
+    const blob = new Blob([weekExportText(data)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = weekExportName(lastData);
+    link.download = weekExportName(data);
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
-  load();
+  if (!('requestAnimationFrame' in window) || reduceMotion.matches) {
+    document.documentElement.classList.add('reduce-motion');
+  }
+
+  load({ showLoading: true });
 })();

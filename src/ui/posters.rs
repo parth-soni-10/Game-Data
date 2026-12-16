@@ -123,9 +123,40 @@ impl GameHoursApp {
         game: &str,
     ) -> Option<egui::TextureHandle> {
         let root = self.shared.paths.root.clone();
+        // A chosen IGDB or uploaded poster wins over automatic store art.
+        if let Some(choice) = self.shared.poster_choice(game) {
+            if let Some(path) = choice.poster_path(&root) {
+                let key = format!(
+                    "choice-{}-{}",
+                    crate::posters::key(game),
+                    choice.local_poster
+                );
+                if let Some(texture) = file_texture(ctx, &mut self.covers, &key, &path) {
+                    return Some(texture);
+                }
+            }
+        }
         if let Some(appid) = self.covers.by_name.get(&game.to_lowercase()).cloned() {
             return cover_texture(ctx, &mut self.covers, &root, &appid);
         }
         title_texture(ctx, &mut self.covers, &root, game)
+    }
+
+    /// Hero art: the chosen wide artwork when there is one, else the poster.
+    pub(super) fn artwork(
+        &mut self,
+        ctx: &egui::Context,
+        game: &str,
+    ) -> Option<egui::TextureHandle> {
+        let root = self.shared.paths.root.clone();
+        if let Some(choice) = self.shared.poster_choice(game) {
+            if let Some(path) = choice.artwork_path(&root) {
+                let key = format!("art-{}-{}", crate::posters::key(game), choice.local_artwork);
+                if let Some(texture) = file_texture(ctx, &mut self.covers, &key, &path) {
+                    return Some(texture);
+                }
+            }
+        }
+        self.poster(ctx, game)
     }
 }

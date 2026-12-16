@@ -57,6 +57,25 @@ fn tracker_loop(shared: Arc<Shared>) {
             config.enabled(Setting::CountOnlyFocused),
             config.idle_pause_seconds as i64,
         );
+        // A manual Stop/Start session pauses automatic detection while it
+        // runs. The tracker keeps its active map, but does not tick it.
+        if let Some(manual) = shared.manual_active() {
+            if let Ok(mut snapshot) = shared.snapshot.lock() {
+                snapshot.live = vec![LiveSession {
+                    game: manual.game.clone(),
+                    start: manual.start.clone(),
+                }];
+            }
+            let elapsed = started.elapsed();
+            let poll = Duration::from_secs(config.poll_seconds.max(1));
+            let mut remaining = poll.saturating_sub(elapsed);
+            while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
+                let slice = remaining.min(Duration::from_millis(200));
+                thread::sleep(slice);
+                remaining = remaining.saturating_sub(slice);
+            }
+            continue;
+        }
         let disabled_stores = config
             .disabled_stores
             .iter()
@@ -201,6 +220,7 @@ fn finish_session(shared: &Shared, session: Session) {
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);
+            shared.queue_review(&saved.id);
             if shared.config().enabled(Setting::Notifications) {
                 notify::notify(
                     "Game Hours",

@@ -1176,6 +1176,7 @@ fn utility_path_reason(path: &str) -> Option<&'static str> {
 
 /// A path that belongs to Windows or to a known tool maker. Used where either
 /// signal is enough to reject a path.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn reason_for_path(path: &str) -> Option<&'static str> {
     system_path_reason(path).or_else(|| utility_path_reason(path))
 }

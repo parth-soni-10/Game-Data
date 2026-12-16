@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -140,7 +140,7 @@ pub fn hash_key(raw: &str) -> String {
         .collect()
 }
 
-fn endpoint() -> String {
+pub fn endpoint() -> String {
     std::env::var("GAMEHOURS_UPLOAD_URL")
         .ok()
         .map(|value| value.trim().to_string())
@@ -198,6 +198,8 @@ pub struct UploadHandle {
     tx: Option<Sender<Request>>,
     queue: Arc<Mutex<Queue>>,
     new_key: Arc<Mutex<Option<String>>>,
+    key_hash: String,
+    device_name: String,
 }
 
 impl UploadHandle {
@@ -206,6 +208,8 @@ impl UploadHandle {
         let identity = Arc::new(identity);
         let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
+        let key_hash = hash_key(&identity.key);
+        let device_name = identity.device_name.clone();
         // Unit tests never call the real site. They drive `Worker` directly
         // against a local mock server.
         if cfg!(test) {
@@ -213,6 +217,8 @@ impl UploadHandle {
                 tx: None,
                 queue,
                 new_key,
+                key_hash,
+                device_name,
             };
         }
         let worker = Worker {
@@ -220,6 +226,7 @@ impl UploadHandle {
             identity: identity.clone(),
             queue: queue.clone(),
             endpoint: endpoint(),
+            root: root.to_path_buf(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(20))
                 .user_agent(USER_AGENT)
@@ -234,6 +241,25 @@ impl UploadHandle {
             tx: started.then_some(tx),
             queue,
             new_key,
+            key_hash,
+            device_name,
+        }
+    }
+
+    /// The public key hash used by the poster endpoint. The raw key never leaves.
+    pub fn key_hash(&self) -> String {
+        self.key_hash.clone()
+    }
+
+    pub fn device_name(&self) -> String {
+        self.device_name.clone()
+    }
+
+    /// Send the whole history and current game metadata in the background.
+    pub fn request_sync(&self) {
+        if let Some(tx) = &self.tx {
+            let (ack_tx, _ack_rx) = mpsc::channel();
+            let _ = tx.send(Request::SyncNow(ack_tx));
         }
     }
 
@@ -283,6 +309,7 @@ struct Worker {
     identity: Arc<Identity>,
     queue: Arc<Mutex<Queue>>,
     endpoint: String,
+    root: PathBuf,
     agent: ureq::Agent,
 }
 
@@ -371,6 +398,7 @@ impl Worker {
     fn payload(&self, sessions: &[Session], deleted: &[String]) -> Value {
         let mut games: BTreeMap<String, String> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
+        let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
         for record in sessions {
             let name = record.game.trim();
             if name.is_empty() {
@@ -380,18 +408,40 @@ impl Worker {
             games
                 .entry(name.to_string())
                 .or_insert_with(|| source.clone());
-            rows.push(json!({
-                "id": record.id,
-                "game": name,
-                "source": source,
-                "startedAt": record.start,
-                "endedAt": record.end,
-                "seconds": record.duration.max(0),
-            }));
+            let mut row = Map::new();
+            row.insert("id".into(), json!(record.id));
+            row.insert("game".into(), json!(name));
+            row.insert("source".into(), json!(source));
+            row.insert("startedAt".into(), json!(record.start));
+            row.insert("endedAt".into(), json!(record.end));
+            row.insert("seconds".into(), json!(record.duration.max(0)));
+            // Always send all three entry keys. Null, [] and false clear an
+            // entry, while an older client that omits the keys keeps the
+            // saved values on the server.
+            row.insert("rating".into(), json!(record.rating()));
+            row.insert("moods".into(), json!(record.moods()));
+            row.insert("finished".into(), json!(record.is_finished()));
+            rows.push(Value::Object(row));
         }
         let game_rows = games
             .iter()
-            .map(|(name, source)| json!({ "name": name, "source": source }))
+            .map(|(name, source)| {
+                let mut row = Map::new();
+                row.insert("name".into(), json!(name));
+                row.insert("source".into(), json!(source));
+                if let Some(choice) = posters.get(name) {
+                    if !choice.poster_url.is_empty() {
+                        row.insert("posterUrl".into(), json!(choice.poster_url));
+                    }
+                    if !choice.artwork_url.is_empty() {
+                        row.insert("artworkUrl".into(), json!(choice.artwork_url));
+                    }
+                    if let Some(igdb_id) = choice.igdb_id {
+                        row.insert("igdbId".into(), json!(igdb_id));
+                    }
+                }
+                Value::Object(row)
+            })
             .collect::<Vec<_>>();
         json!({
             "keyHash": hash_key(&self.identity.key),
@@ -481,6 +531,7 @@ mod tests {
             identity: Arc::new(identity),
             queue,
             endpoint,
+            root: dir.to_path_buf(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(5))
                 .user_agent(USER_AGENT)

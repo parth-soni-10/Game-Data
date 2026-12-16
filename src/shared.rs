@@ -28,6 +28,8 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod tracker;
+mod tracking;
+pub use tracking::ManualSession;
 mod updates;
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
@@ -137,6 +139,13 @@ pub struct Shared {
     /// match", so a missing game is not searched again and again.
     pub cover_titles: Arc<Mutex<HashMap<String, String>>>,
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
+    /// Chosen posters, keyed by game name, from `posters.json`.
+    pub poster_index: Arc<Mutex<crate::posters::PosterIndex>>,
+    pub poster_inflight: Arc<Mutex<HashSet<String>>>,
+    /// A manual Stop/Start session while it runs, and sessions waiting for
+    /// the optional review prompt after they end.
+    pub manual: Arc<Mutex<Option<ManualSession>>>,
+    pub pending_review: Arc<Mutex<Vec<String>>>,
 }
 
 pub fn session_store(record: &Session) -> String {
@@ -332,6 +341,9 @@ impl Shared {
         let sync = SyncHandle::start(sessions.clone(), config.clone());
         let upload = UploadHandle::start(&paths.root, sessions.clone());
         let cover_titles = Arc::new(Mutex::new(crate::covers::load_index(&paths.root)));
+        let poster_index = Arc::new(Mutex::new(crate::posters::PosterIndex::load(
+            paths.root.join("posters.json"),
+        )));
         Arc::new(Self {
             paths,
             config,
@@ -348,6 +360,10 @@ impl Shared {
             cover_failed: Arc::new(Mutex::new(HashSet::new())),
             cover_inflight: Arc::new(Mutex::new(HashSet::new())),
             cover_titles,
+            poster_index,
+            poster_inflight: Arc::new(Mutex::new(HashSet::new())),
+            manual: Arc::new(Mutex::new(None)),
+            pending_review: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),

@@ -7,6 +7,7 @@ use crate::config::{Config, Setting};
 use crate::gamedetect::AutoGame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum ScanKind {
     /// Installed through Steam. Tracked unless ignored by app id.
     Steam,
@@ -55,12 +56,17 @@ pub fn normalize_dir(path: &str) -> String {
         .to_lowercase()
 }
 
+/// The last part of a Windows or Unix path. `Path::file_name` treats a
+/// backslash as a normal character on Unix, so split on both separators.
+pub fn file_name_of(path: &str) -> &str {
+    path.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+}
+
 pub fn dir_appid(install_dir: &str) -> String {
-    let name = Path::new(install_dir)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
-    format!("dir:{name}")
+    format!("dir:{}", file_name_of(install_dir))
 }
 
 pub fn is_tracked(
@@ -87,10 +93,9 @@ pub fn is_tracked(
         ScanKind::Store | ScanKind::Folder | ScanKind::Registry => !ignored,
         ScanKind::Running => {
             if !game.exe_path.is_empty() {
-                if let Some(base) = Path::new(&game.exe_path).file_name() {
-                    if manual.contains_key(&base.to_string_lossy().to_lowercase()) {
-                        return true;
-                    }
+                let base = file_name_of(&game.exe_path).to_lowercase();
+                if manual.contains_key(&base) {
+                    return true;
                 }
                 if detected
                     .iter()

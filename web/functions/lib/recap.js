@@ -1,0 +1,419 @@
+// Pure recap calculations shared by the browser API and the Node tests.
+// Every number comes from recorded sessions and optional session entries.
+// Missing ratings, moods and finished marks are never replaced with defaults.
+
+export const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
+
+const DAY_MS = 86400000;
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function dayNumber(date) {
+  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / DAY_MS);
+}
+
+function dateFromNumber(num) {
+  return new Date(num * DAY_MS);
+}
+
+function dateText(num) {
+  const d = dateFromNumber(num);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+}
+
+function localDate(ms, tzOffset) {
+  return new Date(ms - tzOffset * 60000);
+}
+
+export function cleanRating(raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  return rounded >= 1 && rounded <= 5 ? rounded : null;
+}
+
+export function cleanMoods(raw) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch (_) {
+      list = [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    const mood = String(item || '').trim().toLowerCase();
+    if (MOODS.includes(mood) && !out.includes(mood)) out.push(mood);
+  }
+  return out;
+}
+
+function sessionSeconds(row) {
+  const raw = Number(row.seconds);
+  if (row.seconds !== null && row.seconds !== undefined && Number.isFinite(raw) && raw >= 0) {
+    return Math.round(raw);
+  }
+  const start = Date.parse(row.started_at ?? row.startedAt);
+  const end = Date.parse(row.ended_at ?? row.endedAt);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+    return Math.round((end - start) / 1000);
+  }
+  return 0;
+}
+
+function safeImageUrl(value, allowData) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  if (/^https:\/\//i.test(text)) return text;
+  if (allowData && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(text)) return text;
+  return '';
+}
+
+function gameFromRow(row) {
+  return {
+    id: row.id === null || row.id === undefined ? '' : String(row.id),
+    name: String(row.name || 'Unnamed game'),
+    source: String(row.source || ''),
+    posterUrl: safeImageUrl(row.poster_url ?? row.posterUrl, true),
+    artworkUrl: safeImageUrl(row.artwork_url ?? row.artworkUrl, false),
+    igdbId: Number.isFinite(Number(row.igdb_id ?? row.igdbId)) ? Number(row.igdb_id ?? row.igdbId) : null,
+  };
+}
+
+function shiftPeriod(kind, anchor, delta) {
+  if (kind === 'week') return anchor + 7 * delta;
+  const d = dateFromNumber(anchor);
+  if (kind === 'year') {
+    const year = d.getUTCFullYear() + delta;
+    const day = Math.min(d.getUTCDate(), daysInMonth(year, d.getUTCMonth()));
+    return Math.floor(Date.UTC(year, d.getUTCMonth(), day) / DAY_MS);
+  }
+  const index = d.getUTCFullYear() * 12 + d.getUTCMonth() + delta;
+  const year = Math.floor(index / 12);
+  const month = ((index % 12) + 12) % 12;
+  const day = Math.min(d.getUTCDate(), daysInMonth(year, month));
+  return Math.floor(Date.UTC(year, month, day) / DAY_MS);
+}
+
+export function periodBounds(kind, anchor) {
+  const d = dateFromNumber(anchor);
+  if (kind === 'week') {
+    const weekday = d.getUTCDay();
+    const start = anchor - ((weekday + 6) % 7);
+    const end = start + 6;
+    return { start, end, anchor: start, label: weekLabel(start, end) };
+  }
+  if (kind === 'year') {
+    const start = Math.floor(Date.UTC(d.getUTCFullYear(), 0, 1) / DAY_MS);
+    const end = Math.floor(Date.UTC(d.getUTCFullYear(), 11, 31) / DAY_MS);
+    return { start, end, anchor: start, label: String(d.getUTCFullYear()) };
+  }
+  const start = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / DAY_MS);
+  const end = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0) / DAY_MS);
+  return {
+    start,
+    end,
+    anchor: start,
+    label: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
+  };
+}
+
+function weekLabel(start, end) {
+  const a = dateFromNumber(start);
+  const b = dateFromNumber(end);
+  const aYear = a.getUTCFullYear();
+  const bYear = b.getUTCFullYear();
+  if (aYear !== bYear) {
+    return `${MONTH_SHORT[a.getUTCMonth()]} ${a.getUTCDate()}, ${aYear} – ${MONTH_SHORT[b.getUTCMonth()]} ${b.getUTCDate()}, ${bYear}`;
+  }
+  if (a.getUTCMonth() !== b.getUTCMonth()) {
+    return `${MONTH_SHORT[a.getUTCMonth()]} ${a.getUTCDate()} – ${MONTH_SHORT[b.getUTCMonth()]} ${b.getUTCDate()}, ${bYear}`;
+  }
+  return `${MONTH_SHORT[a.getUTCMonth()]} ${a.getUTCDate()} – ${b.getUTCDate()}, ${bYear}`;
+}
+
+function previousLabel(kind, start) {
+  const d = dateFromNumber(start);
+  if (kind === 'week') return 'last week';
+  if (kind === 'year') return String(d.getUTCFullYear() - 1);
+  const month = (d.getUTCMonth() + 11) % 12;
+  return MONTH_NAMES[month];
+}
+
+function splitByLocalDay(startMs, seconds, tzOffset) {
+  const chunks = [];
+  let cursor = Math.floor(startMs / 1000) * 1000;
+  let remainingMs = seconds * 1000;
+  for (let guard = 0; remainingMs > 0 && guard < 800; guard += 1) {
+    const day = dayNumber(localDate(cursor, tzOffset));
+    const boundary = (day + 1) * DAY_MS + tzOffset * 60000;
+    const take = Math.min(remainingMs, boundary - cursor);
+    if (take <= 0) break;
+    chunks.push({ day, seconds: take / 1000 });
+    cursor += take;
+    remainingMs -= take;
+  }
+  return chunks;
+}
+
+function normalizedSessions(sessions) {
+  const out = [];
+  for (const row of Array.isArray(sessions) ? sessions : []) {
+    if (!row || typeof row !== 'object') continue;
+    const start = Date.parse(row.started_at ?? row.startedAt);
+    if (!Number.isFinite(start)) continue;
+    const seconds = sessionSeconds(row);
+    if (seconds <= 0) continue;
+    const gameId = row.game_id ?? row.gameId;
+    out.push({
+      gameKey: gameId === null || gameId === undefined ? '' : String(gameId),
+      start,
+      end: start + seconds * 1000,
+      seconds,
+      rating: cleanRating(row.rating),
+      moods: cleanMoods(row.moods),
+      finished: row.finished === true || row.finished === 'true',
+    });
+  }
+  return out;
+}
+
+function totalInRange(list, start, end, tzOffset) {
+  const startMs = start * DAY_MS + tzOffset * 60000;
+  const endMs = (end + 1) * DAY_MS + tzOffset * 60000;
+  let total = 0;
+  for (const session of list) {
+    if (session.start >= endMs || session.end <= startMs) continue;
+    for (const chunk of splitByLocalDay(session.start, session.seconds, tzOffset)) {
+      if (chunk.day >= start && chunk.day <= end) total += chunk.seconds;
+    }
+  }
+  return total;
+}
+
+function moodHeadline(kind, start, end, top) {
+  const d = dateFromNumber(start);
+  const word = kind === 'week' ? 'week' : kind === 'year' ? String(d.getUTCFullYear()) : MONTH_NAMES[d.getUTCMonth()];
+  if (top.length === 0) {
+    const period = kind === 'week' ? 'week' : kind === 'year' ? 'year' : MONTH_NAMES[d.getUTCMonth()];
+    return `No mood tags for this ${period} yet.`;
+  }
+  const names = top.slice(0, 2).map((item) => item.mood);
+  const article = /^[aeiou]/i.test(names[0]) ? 'An' : 'A';
+  return `${article} ${names.join(', ')} ${word}.`;
+}
+
+function buildBuckets(kind, start, end) {
+  if (kind === 'year') {
+    const d = dateFromNumber(start);
+    const out = [];
+    for (let month = 0; month < 12; month += 1) {
+      const from = Math.floor(Date.UTC(d.getUTCFullYear(), month, 1) / DAY_MS);
+      const to = Math.floor(Date.UTC(d.getUTCFullYear(), month + 1, 0) / DAY_MS);
+      out.push({
+        date: dateText(from),
+        label: MONTH_SHORT[month],
+        from,
+        to,
+        seconds: 0,
+      });
+    }
+    return out;
+  }
+  const out = [];
+  for (let day = start; day <= end; day += 1) {
+    out.push({ date: dateText(day), label: `${MONTH_SHORT[dateFromNumber(day).getUTCMonth()]} ${dateFromNumber(day).getUTCDate()}`, from: day, to: day, seconds: 0 });
+  }
+  return out;
+}
+
+export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs) {
+  const bounds = periodBounds(kind, anchor);
+  const { start, end } = bounds;
+  const cache = normalizedSessions(sessions);
+  const buckets = buildBuckets(kind, start, end);
+  const startMs = start * DAY_MS + tzOffset * 60000;
+  const endMs = (end + 1) * DAY_MS + tzOffset * 60000;
+
+  const byGame = new Map();
+  for (const game of Array.isArray(games) ? games : []) {
+    if (!game || typeof game !== 'object') continue;
+    const item = gameFromRow(game);
+    byGame.set(item.id, { ...item, seconds: 0 });
+  }
+
+  let totalSeconds = 0;
+  let ratingSum = 0;
+  let ratedCount = 0;
+  const finished = new Set();
+  const fiveStar = new Set();
+  const moodCounts = Object.fromEntries(MOODS.map((mood) => [mood, 0]));
+  let taggedSessions = 0;
+
+  for (const session of cache) {
+    if (session.start >= endMs || session.end <= startMs) continue;
+    let sessionGame = null;
+    for (const chunk of splitByLocalDay(session.start, session.seconds, tzOffset)) {
+      let bucket = null;
+      if (kind === 'year') {
+        const dayDate = dateFromNumber(chunk.day);
+        bucket = buckets[dayDate.getUTCMonth()];
+        if (chunk.day < start || chunk.day > end) bucket = null;
+      } else if (chunk.day >= start && chunk.day <= end) {
+        bucket = buckets[chunk.day - start];
+      }
+      if (!bucket) continue;
+      bucket.seconds += chunk.seconds;
+      totalSeconds += chunk.seconds;
+      if (!sessionGame) {
+        let game = byGame.get(session.gameKey);
+        if (!game) {
+          game = {
+            id: session.gameKey,
+            name: 'Removed game',
+            source: '',
+            posterUrl: '',
+            artworkUrl: '',
+            igdbId: null,
+            seconds: 0,
+          };
+          byGame.set(session.gameKey, game);
+        }
+        sessionGame = game;
+      }
+      sessionGame.seconds += chunk.seconds;
+    }
+    if (!sessionGame) continue;
+
+    const gameKey = session.gameKey || sessionGame.name;
+    if (session.rating !== null) {
+      ratingSum += session.rating;
+      ratedCount += 1;
+      if (session.rating === 5) fiveStar.add(gameKey);
+    }
+    if (session.finished) finished.add(gameKey);
+    if (session.moods.length > 0) {
+      taggedSessions += 1;
+      for (const mood of session.moods) moodCounts[mood] += 1;
+    }
+  }
+
+  const gameList = [...byGame.values()]
+    .filter((game) => game.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+
+  const moodBreakdown = MOODS.map((mood) => ({
+    mood,
+    count: moodCounts[mood],
+    percent: taggedSessions > 0 ? Math.round((moodCounts[mood] / taggedSessions) * 100) : 0,
+  }));
+  const topMoods = moodBreakdown
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count || MOODS.indexOf(a.mood) - MOODS.indexOf(b.mood));
+
+  let busiest = null;
+  for (const bucket of buckets) {
+    if (bucket.seconds > 0 && (!busiest || bucket.seconds > busiest.seconds)) {
+      busiest = { index: buckets.indexOf(bucket), label: bucket.label, date: bucket.date, seconds: bucket.seconds };
+    }
+  }
+
+  const prevBounds = periodBounds(kind, shiftPeriod(kind, bounds.anchor, -1));
+  const previousSeconds = totalInRange(cache, prevBounds.start, prevBounds.end, tzOffset);
+  const changePercent = previousSeconds > 0
+    ? Math.round(((totalSeconds - previousSeconds) / previousSeconds) * 100)
+    : null;
+
+  const top = gameList[0];
+  const avg = ratedCount > 0 ? Math.round((ratingSum / ratedCount) * 10) / 10 : null;
+
+  return {
+    kind,
+    label: bounds.label,
+    startDate: dateText(start),
+    endDate: dateText(end),
+    previousLabel: previousLabel(kind, start),
+    totalSeconds,
+    gamesPlayed: gameList.length,
+    finished: finished.size,
+    averageRating: avg,
+    ratedCount,
+    moodHeadline: moodHeadline(kind, start, end, topMoods),
+    moodBreakdown,
+    moodTop: topMoods.slice(0, 2).map((item) => item.mood),
+    taggedSessions,
+    changePercent,
+    previousSeconds,
+    buckets: buckets.map((bucket) => ({ date: bucket.date, label: bucket.label, seconds: bucket.seconds })),
+    busiest,
+    games: gameList.map((game) => ({
+      name: game.name,
+      source: game.source,
+      seconds: game.seconds,
+      posterUrl: game.posterUrl,
+      artworkUrl: game.artworkUrl,
+      igdbId: game.igdbId,
+    })),
+    fiveStarGames: gameList
+      .filter((game) => {
+        const key = game.id || game.name;
+        return fiveStar.has(key) || (game.id === '' && fiveStar.has(game.name));
+      })
+      .map((game) => ({ name: game.name, posterUrl: game.posterUrl, seconds: game.seconds })),
+    heroArtUrl: top ? top.artworkUrl || top.posterUrl : '',
+    heroPosterUrl: top ? top.posterUrl || top.artworkUrl : '',
+    hasSessions: totalSeconds > 0,
+  };
+}
+
+export function buildRecap(games, sessions, tzOffset, nowMs, anchorDate) {
+  let anchor = dayNumber(localDate(Number.isFinite(nowMs) ? nowMs : Date.now(), tzOffset));
+  if (typeof anchorDate === 'string') {
+    const match = anchorDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const value = Date.UTC(year, month - 1, day);
+      const check = new Date(value);
+      if (
+        year >= 2000 && year <= 2200 &&
+        check.getUTCFullYear() === year &&
+        check.getUTCMonth() === month - 1 &&
+        check.getUTCDate() === day
+      ) {
+        anchor = Math.floor(value / DAY_MS);
+      }
+    }
+  }
+  return {
+    anchor: dateText(anchor),
+    week: buildRecapPeriod(games, sessions, 'week', anchor, tzOffset, nowMs),
+    month: buildRecapPeriod(games, sessions, 'month', anchor, tzOffset, nowMs),
+    year: buildRecapPeriod(games, sessions, 'year', anchor, tzOffset, nowMs),
+  };
+}
+
+export function shiftAnchorDate(kind, anchorDate, delta) {
+  const match = String(anchorDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const base = match
+    ? Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / DAY_MS)
+    : dayNumber(new Date());
+  return dateText(shiftPeriod(kind, base, delta));
+}
+
+export { WEEKDAYS, MONTH_NAMES };

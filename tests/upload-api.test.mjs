@@ -407,6 +407,72 @@ test('games named only by a session are still added', async () => {
   assert.equal(db.sessions[0].game_id, db.games[0].id);
 });
 
+test('session entries and game posters are stored and an older payload keeps them', async () => {
+  const key = 'lime-otter-42';
+  const rich = payloadFor(key, {
+    games: [
+      {
+        name: 'Hollow Knight',
+        source: 'Steam',
+        posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/a.jpg',
+        artworkUrl: 'https://images.igdb.com/igdb/image/upload/t_1080p/b.jpg',
+        igdbId: 1029,
+      },
+    ],
+    sessions: [
+      {
+        ...payloadFor(key).sessions[0],
+        rating: 5,
+        moods: ['cozy', 'funny', 'not-a-mood'],
+        finished: true,
+      },
+    ],
+  });
+  assert.equal((await upload(rich)).status, 200);
+  assert.equal(db.games[0].poster_url, rich.games[0].posterUrl);
+  assert.equal(db.games[0].artwork_url, rich.games[0].artworkUrl);
+  assert.equal(db.games[0].igdb_id, 1029);
+  assert.equal(db.sessions[0].rating, 5);
+  assert.deepEqual(db.sessions[0].moods, ['cozy', 'funny']);
+  assert.equal(db.sessions[0].finished, true);
+
+  // An older app sends neither poster keys nor entry keys: both stay saved.
+  assert.equal((await upload(payloadFor(key))).status, 200);
+  assert.equal(db.games[0].poster_url, rich.games[0].posterUrl);
+  assert.equal(db.games[0].igdb_id, 1029);
+  assert.equal(db.sessions[0].rating, 5);
+  assert.deepEqual(db.sessions[0].moods, ['cozy', 'funny']);
+  assert.equal(db.sessions[0].finished, true);
+
+  // A newer app sends explicit empty values to clear an entry.
+  const cleared = payloadFor(key);
+  cleared.sessions[0].rating = null;
+  cleared.sessions[0].moods = [];
+  cleared.sessions[0].finished = false;
+  assert.equal((await upload(cleared)).status, 200);
+  assert.equal(db.sessions[0].rating, null);
+  assert.deepEqual(db.sessions[0].moods, []);
+  assert.equal(db.sessions[0].finished, false);
+  assert.equal(db.games[0].igdb_id, 1029, 'omitted poster keys keep the stored poster');
+});
+
+test('an uploaded poster data URL is stored but a script URL is refused', async () => {
+  const key = 'lime-otter-42';
+  const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EH//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EH//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EH//2Q==';  
+  const good = payloadFor(key, { games: [{ name: 'Hollow Knight', source: 'Other', posterUrl: dataUrl }] });
+  assert.equal((await upload(good)).status, 200);
+  assert.equal(db.games[0].poster_url, dataUrl);
+  assert.equal(db.games[0].artwork_url ?? null, null);
+  assert.equal(db.games[0].igdb_id ?? null, null);
+
+  const bad = payloadFor(key, { games: [{ name: 'Bad Art', source: 'Other', posterUrl: 'javascript:alert(1)', artworkUrl: 'http://insecure.example/x.jpg', igdbId: 'nope' }] });
+  assert.equal((await upload(bad)).status, 200);
+  const row = db.games.find((game) => game.name === 'Bad Art');
+  assert.equal(row.poster_url ?? null, null);
+  assert.equal(row.artwork_url ?? null, null);
+  assert.equal(row.igdb_id ?? null, null);
+});
+
 test('bad requests are refused', async () => {
   const get = await onRequest({
     request: new Request('https://gamehours.pages.dev/api/upload', { method: 'GET' }),

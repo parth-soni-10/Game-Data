@@ -1,11 +1,16 @@
 // POST /api/upload   body: {
 //   "keyHash": "<64 lower-case hex>",
 //   "device": { "id": "<uuid>", "name": "<computer name>" },
-//   "games": [{ "name": "...", "source": "..." }],
+//   "games": [{ "name": "...", "source": "...",
+//               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123 }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
-//                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600 }],
+//                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600,
+//                 "rating": 4, "moods": ["cozy"], "finished": true }],
 //   "deletedSessions": ["<local id>"]
 // }
+//
+// Poster fields and the rating, moods and finished entry are optional. Games
+// without them keep the metadata already stored.
 //
 // The desktop app hashes its key the same way as summary.js (trim, lower
 // case, single spaces, SHA-256, lower-case hex) and sends only that hash.
@@ -31,6 +36,8 @@ const MAX_SESSIONS = 20000;
 const MAX_DELETES = 5000;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
+const MAX_POSTER_URL = 2000000;
 
 class HttpError extends Error {
   constructor(status) {
@@ -76,6 +83,51 @@ function cleanText(value, max) {
     out += ch;
   }
   return out.trim().slice(0, max);
+}
+
+function cleanRating(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const rating = Math.round(n);
+  return rating >= 1 && rating <= 5 ? rating : null;
+}
+
+function cleanMoods(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    const mood = cleanText(item, 20).toLowerCase();
+    if (MOODS.includes(mood) && !out.includes(mood)) out.push(mood);
+  }
+  return out;
+}
+
+function safePosterUrl(value, allowData) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (text.length > MAX_POSTER_URL) return null;
+  if (/^https:\/\//i.test(text)) return text;
+  if (allowData && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(text)) return text;
+  return null;
+}
+
+// Only send poster columns that the laptop actually named. An older payload
+// has no poster keys and keeps the poster already stored on the game row.
+function posterFields(item) {
+  const fields = {};
+  const has = (key) => Object.prototype.hasOwnProperty.call(item, key);
+  if (has('posterUrl') || has('poster_url')) {
+    fields.poster_url = safePosterUrl(item.posterUrl ?? item.poster_url, true);
+  }
+  if (has('artworkUrl') || has('artwork_url')) {
+    fields.artwork_url = safePosterUrl(item.artworkUrl ?? item.artwork_url, false);
+  }
+  if (has('igdbId') || has('igdb_id')) {
+    const n = Number(item.igdbId ?? item.igdb_id);
+    fields.igdb_id = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  }
+  return fields;
 }
 
 // Returns the dashed lower-case UUID for a dashed or 32-hex id, or null.
@@ -182,7 +234,7 @@ async function fetchGames(env, profileId) {
     const from = page * PAGE_SIZE;
     const res = await rest(
       env,
-      `games?select=id,name&profile_id=eq.${encodeURIComponent(profileId)}&order=id.asc`,
+      `games?select=*&profile_id=eq.${encodeURIComponent(profileId)}&order=id.asc`,
       { headers: { range: `${from}-${from + PAGE_SIZE - 1}` } },
     );
     if (!res.ok) throw new HttpError(502);
@@ -195,12 +247,23 @@ async function fetchGames(env, profileId) {
 }
 
 async function ensureGames(env, profileId, games) {
+  const wanted = new Map();
+  for (const game of games) {
+    const name = cleanText(game.name, 200);
+    if (!name) continue;
+    const fields = posterFields(game);
+    wanted.set(name, fields);
+  }
   for (let index = 0; index < games.length; index += 500) {
-    const chunk = games.slice(index, index + 500).map((game) => ({
-      profile_id: profileId,
-      name: game.name,
-      source: game.source || null,
-    }));
+    const chunk = games.slice(index, index + 500).map((game) => {
+      const fields = posterFields(game);
+      return {
+        profile_id: profileId,
+        name: cleanText(game.name, 200),
+        source: cleanText(game.source, 40) || null,
+        ...fields,
+      };
+    });
     const res = await rest(env, 'games?on_conflict=profile_id,name', {
       method: 'POST',
       headers: {
@@ -212,11 +275,50 @@ async function ensureGames(env, profileId, games) {
     if (!res.ok) throw new HttpError(502);
   }
   const rows = await fetchGames(env, profileId);
+  // An existing game keeps its row. Update only the poster fields that came
+  // in this payload and actually changed.
+  for (const row of rows) {
+    const fields = wanted.get(String(row.name));
+    if (!fields || Object.keys(fields).length === 0) continue;
+    const patch = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if ((row[key] ?? null) !== value) patch[key] = value;
+    }
+    if (Object.keys(patch).length === 0) continue;
+    const res = await rest(
+      env,
+      `games?id=eq.${encodeURIComponent(String(row.id))}&profile_id=eq.${encodeURIComponent(profileId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify(patch),
+      },
+    );
+    if (!res.ok) throw new HttpError(502);
+  }
   return new Map(rows.map((row) => [String(row.name), row.id]));
+}
+
+async function existingReviews(env, profileId, ids) {
+  const found = new Map();
+  for (let index = 0; index < ids.length; index += 100) {
+    const chunk = ids.slice(index, index + 100);
+    if (chunk.length === 0) continue;
+    const res = await rest(
+      env,
+      `sessions?select=id,rating,moods,finished&profile_id=eq.${encodeURIComponent(profileId)}&id=in.(${chunk.map(encodeURIComponent).join(',')})`,
+    );
+    if (!res.ok) throw new HttpError(502);
+    const batch = await res.json();
+    if (!Array.isArray(batch)) throw new HttpError(502);
+    for (const row of batch) found.set(String(row.id), row);
+  }
+  return found;
 }
 
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   const byId = new Map();
+  const reviewKeys = new Map();
   for (const item of sessions) {
     if (!item || typeof item !== 'object') continue;
     const localId = cleanText(item.id, 200);
@@ -233,6 +335,15 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
     seconds = Math.max(0, Math.min(2147483647, Math.round(seconds)));
     const id = await sessionUuid(profileId, localId);
     const gameId = gamesByName.get(game);
+    // A payload key that is present replaces the entry (null, [] and false
+    // clear it). A key that is missing keeps what the database already has,
+    // so an older app version cannot wipe a review added on a newer one.
+    const has = (key) => Object.prototype.hasOwnProperty.call(item, key);
+    reviewKeys.set(id, {
+      rating: has('rating'),
+      moods: has('moods'),
+      finished: has('finished'),
+    });
     byId.set(id, {
       id,
       profile_id: profileId,
@@ -241,10 +352,32 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
       started_at: new Date(started).toISOString(),
       ended_at: new Date(ended).toISOString(),
       seconds,
+      rating: cleanRating(item.rating),
+      moods: cleanMoods(item.moods),
+      finished: item.finished === true,
     });
   }
 
   const rows = [...byId.values()];
+  const partial = rows.filter((row) => {
+    const keys = reviewKeys.get(row.id);
+    return keys && (!keys.rating || !keys.moods || !keys.finished);
+  });
+  if (partial.length > 0) {
+    const previous = await existingReviews(
+      env,
+      profileId,
+      partial.map((row) => row.id),
+    );
+    for (const row of partial) {
+      const keys = reviewKeys.get(row.id);
+      const old = previous.get(row.id);
+      if (!old) continue;
+      if (!keys.rating) row.rating = old.rating ?? null;
+      if (!keys.moods) row.moods = Array.isArray(old.moods) ? old.moods : [];
+      if (!keys.finished) row.finished = old.finished === true;
+    }
+  }
   for (let index = 0; index < rows.length; index += 200) {
     const chunk = rows.slice(index, index + 200);
     const res = await rest(env, 'sessions?on_conflict=id', {
@@ -316,16 +449,27 @@ export async function onRequest(context) {
   const rawGames = Array.isArray(body.games) ? body.games : [];
 
   // One row per game name. Games named only by a session are still added.
+  // A poster sent with a game is kept with that game.
   const gameMap = new Map();
   for (const item of [...rawGames, ...rawSessions]) {
     if (!item || typeof item !== 'object') continue;
     const name = cleanText(item.name !== undefined ? item.name : item.game, 200);
-    if (!name || gameMap.has(name)) continue;
-    gameMap.set(name, cleanText(item.source, 40));
+    if (!name) continue;
+    if (gameMap.has(name)) {
+      const existing = gameMap.get(name);
+      const fields = posterFields(item);
+      for (const [key, value] of Object.entries(fields)) {
+        if (!(key in existing) || existing[key] === null) existing[key] = value;
+      }
+      continue;
+    }
+    gameMap.set(name, {
+      name,
+      source: cleanText(item.source, 40),
+      ...posterFields(item),
+    });
   }
-  const games = [...gameMap.entries()]
-    .slice(0, MAX_GAMES)
-    .map(([name, source]) => ({ name, source }));
+  const games = [...gameMap.values()].slice(0, MAX_GAMES);
 
   try {
     const profile = await ensureProfile(env, keyHash);
