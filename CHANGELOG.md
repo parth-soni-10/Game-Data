@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.6.19
+
+- Web layout: the footer sits at the bottom on short pages, game row actions
+  have 44 px targets, the desktop gallery is a balanced 2x2 grid, the launch
+  film has an English captions track, and the footer credit appears on every
+  page.
+- Privacy and login copy now match the real upload flow, key storage and
+  delete behavior. The landing page has social metadata, download proof links,
+  responsive images and a WebP poster.
+- The download button starts the native download at once and counts clicks in
+  the background. The counter says “download clicks” and the API limits POSTs
+  per IP.
+- Dashboard: clearer game action labels and order, a confirm before hiding an
+  app, focus and status messages for states and actions, a truncated-data
+  note, a neutral default profile name, an empty-state download link, and
+  clean URLs.
+- API: app rules and games read past 1,000 rows, the upload profile guard
+  checks cleaned data, and the rule API returns a consistent 405.
+- The icon script now writes the 256 px favicon; unused images are removed;
+  tests cover the client, PWA shell, responsive assets and API edge cases.
+
 ## 2.6.18
 
 - The web dashboard keeps long profile and store names inside the page. They

@@ -7,11 +7,17 @@
   <meta name="description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Game Hours: play time, counted for you">
+  <meta property="og:description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
+  <meta property="og:url" content="https://gamehours.pages.dev/">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Game Hours social card: Download for Windows with 2 downloads beside a phone showing the live dashboard.">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Game Hours: play time, counted for you">
+  <meta name="twitter:description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
@@ -36,12 +42,12 @@
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
-        <a href="/login.html">Sign in</a>
+        <a href="/login">Sign in</a>
       </nav>
     </div>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <!-- Device images use CC-BY-4.0 models: "MacBook Pro M3 16 inch 2024" by jackbaeten (https://sketchfab.com/jackbaeten) and "Samsung Galaxy S21 Ultra" by DatSketch (https://sketchfab.com/DatSketch). -->
     <section class="hero wrap" aria-labelledby="hero-title">
       <h1 class="hero__title" id="hero-title">
@@ -56,41 +62,43 @@
             <path d="M10 3v11m0 0-4.5-4.5M10 14l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </a>
-        <p class="hero__count" id="download-count" hidden></p>
+        <p class="hero__count" id="download-count"></p>
+        <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
       </div>
-      <p class="hero__meta">Windows 10 and 11. Free. No account needed.</p>
+      <p class="hero__meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
+      <p class="hero__note">Portable app: no installer or admin rights needed. If Windows shows a warning, compare the SHA-256 with the published file.</p>
       <figure class="hero__shot">
-        <img src="/assets/img/headers/02-weekly-hours.webp" width="1920" height="1080" alt="Game Hours dashboard on a phone: 5h 17m this week, 5h 17m total and the last 7 days chart." fetchpriority="high" decoding="async">
+        <img src="/assets/img/headers/02-weekly-hours.webp" srcset="/assets/img/headers/02-weekly-hours-480.webp 480w, /assets/img/headers/02-weekly-hours-800.webp 800w, /assets/img/headers/02-weekly-hours-1200.webp 1200w, /assets/img/headers/02-weekly-hours.webp 1920w" sizes="(min-width: 56rem) 40vw, 100vw" width="1920" height="1080" alt="Game Hours dashboard on a phone: 5h 17m this week, 5h 17m total and the last 7 days chart." fetchpriority="high" decoding="async">
       </figure>
     </section>
 
     <section class="shots wrap" aria-labelledby="shots-title" data-reveal>
       <div class="section-head">
         <h2 id="shots-title">Your week, on one screen.</h2>
-        <p>The desktop app shows weekly and monthly charts, per-game totals and every session. It works offline.</p>
+        <p>The desktop app shows weekly and monthly charts, per-game totals and recent sessions. The desktop app works offline.</p>
         <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <div class="shots__wall">
         <figure class="shot">
-          <img src="/assets/img/headers/01-live-timer.webp" width="1920" height="1080" alt="Game Hours desktop app showing the live timer for Hades II at 12m 36s." loading="lazy" decoding="async">
+          <img src="/assets/img/headers/01-live-timer.webp" srcset="/assets/img/headers/01-live-timer-480.webp 480w, /assets/img/headers/01-live-timer-800.webp 800w, /assets/img/headers/01-live-timer-1200.webp 1200w, /assets/img/headers/01-live-timer.webp 1920w" sizes="(min-width: 56rem) 45vw, 100vw" width="1920" height="1080" alt="Game Hours desktop app showing the live timer for Hades II at 12m 36s." loading="lazy" decoding="async">
           <figcaption>Live timer: the session starts with the game.</figcaption>
         </figure>
         <div class="shots__side">
           <figure class="shot">
-            <img src="/assets/img/headers/03-game-library.webp" width="1920" height="1080" alt="Game Hours library showing six Steam games found on this PC." loading="lazy" decoding="async">
+            <img src="/assets/img/headers/03-game-library.webp" srcset="/assets/img/headers/03-game-library-480.webp 480w, /assets/img/headers/03-game-library-800.webp 800w, /assets/img/headers/03-game-library-1200.webp 1200w, /assets/img/headers/03-game-library.webp 1920w" sizes="(min-width: 56rem) 45vw, 100vw" width="1920" height="1080" alt="Game Hours library showing six Steam games found on this PC." loading="lazy" decoding="async">
             <figcaption>Game library: every game the scan found.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/headers/04-not-a-game.webp" width="1920" height="1080" alt="Game Hours web dashboard on a phone with a THIS IS NOT A GAME button for each game." loading="lazy" decoding="async">
+            <img src="/assets/img/headers/04-not-a-game.webp" srcset="/assets/img/headers/04-not-a-game-480.webp 480w, /assets/img/headers/04-not-a-game-800.webp 800w, /assets/img/headers/04-not-a-game-1200.webp 1200w, /assets/img/headers/04-not-a-game.webp 1920w" sizes="(min-width: 56rem) 45vw, 100vw" width="1920" height="1080" alt="Game Hours web dashboard on a phone with a THIS IS NOT A GAME button for each game." loading="lazy" decoding="async">
             <figcaption>Not a game: one click from your phone.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/headers/05-phone-sync.webp" width="1920" height="1080" alt="Game Hours sign-in page on a phone with a key field." loading="lazy" decoding="async">
+            <img src="/assets/img/headers/05-phone-sync.webp" srcset="/assets/img/headers/05-phone-sync-480.webp 480w, /assets/img/headers/05-phone-sync-800.webp 800w, /assets/img/headers/05-phone-sync-1200.webp 1200w, /assets/img/headers/05-phone-sync.webp 1920w" sizes="(min-width: 56rem) 45vw, 100vw" width="1920" height="1080" alt="Game Hours sign-in page on a phone with a key field." loading="lazy" decoding="async">
             <figcaption>Phone sync: sign in with your key.</figcaption>
           </figure>
         </div>
       </div>
-      <p class="shots__note">The pictures are real captures of the Game Hours app and web dashboard with real library data: six phone-sized shots at 1290 × 2796 and six 16:9 headers at 1920 × 1080.<br>Data shown: 5h 17m this week, six sessions, six games.</p>
+      <p class="shots__note">The pictures are 3D phone mockups of the Game Hours app and web dashboard with real library data: five 16:9 headers at 1920 × 1080.<br>Data shown: 5h 17m this week, six sessions, six games.</p>
     </section>
 
     <section class="film wrap" aria-labelledby="film-title" data-reveal>
@@ -100,8 +108,9 @@
         <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <figure class="film__frame" id="film">
-        <video id="film-video" width="1920" height="1080" loop playsinline preload="none" poster="/assets/video/gamehours-film-poster.jpg" aria-label="Game Hours in twenty-eight seconds: the tray app counts play time without buttons, the library shows every game, and the dashboard shows the week.">
+        <video id="film-video" width="1920" height="1080" loop playsinline preload="none" poster="/assets/video/gamehours-film-poster.webp" aria-label="Game Hours in twenty-eight seconds: the tray app counts play time without buttons, the library shows every game, and the dashboard shows the week.">
           <source src="/assets/video/gamehours-film.mp4" type="video/mp4">
+          <track kind="captions" src="/assets/video/gamehours-film.vtt" srclang="en" label="English">
         </video>
       </figure>
       <div class="film__bar">
@@ -121,15 +130,15 @@
         <h2 id="facts-title">How it counts.</h2>
         <dl class="facts__list">
           <div class="fact">
-            <dt class="fact__num"><span class="tick" data-to="5">5</span>&nbsp;s</dt>
-            <dd>Every five seconds it looks at which games are running.</dd>
+            <dt class="fact__num"><span class="tick" data-to="5" aria-hidden="true">5</span><span class="sr-only">5</span>&nbsp;s</dt>
+            <dd>By default, every five seconds it looks at which games are running.</dd>
           </div>
           <div class="fact">
-            <dt class="fact__num"><span class="tick" data-to="60">60</span>&nbsp;s</dt>
-            <dd>A game that closes and reopens within a minute stays one session.</dd>
+            <dt class="fact__num"><span class="tick" data-to="60" aria-hidden="true">60</span><span class="sr-only">60</span>&nbsp;s</dt>
+            <dd>By default, a game that closes and reopens within a minute stays one session.</dd>
           </div>
           <div class="fact">
-            <dt class="fact__num"><span class="tick" data-to="0">0</span></dt>
+            <dt class="fact__num"><span class="tick" data-to="0" aria-hidden="true">0</span><span class="sr-only">0</span></dt>
             <dd>Buttons to press. A session starts and ends with the game.</dd>
           </div>
         </dl>
@@ -142,7 +151,7 @@
           <h2 id="web-title">Your hours, on your phone.</h2>
           <p>Sign in with your key to see this week’s time, your total, a 7-day trend and every game. You can also mark an app as not a game or delete it from your library.</p>
         </div>
-        <a class="btn btn--primary" href="/login.html">
+        <a class="btn btn--primary" href="/login">
           <span class="btn__text">Open the dashboard</span>
         </a>
       </div>
@@ -153,8 +162,9 @@
     <div class="wrap site-footer__row">
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
-        <a href="/privacy.html">Privacy</a>
-        <a href="/login.html">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
       <p class="site-footer__note">Made by Parth and Aaradhya</p>

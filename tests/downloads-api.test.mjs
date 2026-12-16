@@ -1,11 +1,15 @@
 // Tests for web/functions/api/downloads.js against an in-memory PostgREST fake.
 // Run with: node --test tests/downloads-api.test.mjs
-import test, { afterEach } from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequest } from '../web/functions/api/downloads.js';
+import { onRequest, resetDownloadLimits } from '../web/functions/api/downloads.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
 const realFetch = globalThis.fetch;
+
+beforeEach(() => {
+  resetDownloadLimits();
+});
 
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -102,6 +106,33 @@ test('a failing Supabase answer returns 502 for reads and bumps', async () => {
     env: ENV,
   });
   assert.equal(bump.status, 502);
+});
+
+test('POST is rate limited per client and GET still reads the total', async () => {
+  const calls = [];
+  globalThis.fetch = fakeSupabase([{ count: 1 }], calls);
+  const send = (address) => onRequest({
+    request: new Request('https://site.test/api/downloads', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': address },
+    }),
+    env: ENV,
+  });
+  for (let i = 0; i < 30; i += 1) {
+    const res = await send('203.0.113.50');
+    assert.equal(res.status, 200, `click ${i + 1}`);
+  }
+  const blocked = await send('203.0.113.50');
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+  const other = await send('203.0.113.51');
+  assert.equal(other.status, 200, 'another client is not blocked');
+  const read = await onRequest({
+    request: new Request('https://site.test/api/downloads', { headers: { 'cf-connecting-ip': '203.0.113.50' } }),
+    env: ENV,
+  });
+  assert.equal(read.status, 200);
 });
 
 test('other methods are rejected and missing env is unavailable', async () => {

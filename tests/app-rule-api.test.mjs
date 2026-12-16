@@ -91,7 +91,12 @@ async function fakeFetch(url, init = {}) {
   const prefer = new Headers(init.headers || {}).get('prefer') || '';
 
   if (method === 'GET') {
-    const rows = db[table].filter(matching);
+    let rows = db[table].filter(matching);
+    const range = new Headers(init.headers || {}).get('range');
+    if (range) {
+      const [from, to] = range.split('-').map(Number);
+      rows = rows.slice(from, to + 1);
+    }
     return reply(200, project(rows, params));
   }
   if (method === 'POST') {
@@ -193,9 +198,33 @@ test('bad requests and an unknown key are refused', async () => {
     env: ENV,
   });
   assert.equal(get.status, 405);
+  assert.equal(get.headers.get('allow'), 'POST');
   assert.equal((await post({ key: KEY, action: 'other', name: 'X' })).status, 400);
   assert.equal((await post({ key: 'no such key', action: 'ignore', name: 'X' })).status, 401);
   assert.equal((await post({ key: KEY, action: 'ignore', name: '' })).status, 400);
+});
+
+test('games beyond the first 1000 rows are read for rules', async () => {
+  const many = Array.from({ length: 1001 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    profile_id: profileId,
+    name: `Game ${i}`,
+    source: 'Steam',
+    exe: `game${i}.exe`,
+    path_pattern: `*\\game${i}.exe`,
+  }));
+  many[1000] = {
+    ...many[1000],
+    name: 'Late Game',
+    exe: 'late.exe',
+    path_pattern: '*\\late.exe',
+  };
+  db.games = many;
+  const res = await post({ key: KEY, action: 'ignore', name: 'Late Game' });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.rule.exe, 'late.exe');
+  assert.equal(body.rule.pathPattern, '*\\late.exe');
 });
 
 test('the dashboard shows both buttons on every game row', () => {

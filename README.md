@@ -163,12 +163,13 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
 - **Hide any title:** Settings → **Titles** switches a title off, which hides
   it from the charts and stops tracking. Switch it back on at any time; no
   session is deleted.
-- **Optional sync:** `local` by default (no network worker is started). Set
-  `sync_mode` to `github`, `cloud`, or `folder` only if you want it. Tokens are
-  encrypted with Windows DPAPI in `config.json`. `folder` syncs `sessions.json`
-  to a shared folder (e.g. a OneDrive/Dropbox path) via `sync_folder`. If the
-  same session was edited differently on two devices, sync pauses and asks you
-  in Settings → Sync conflicts which version to keep.
+- **Optional sync:** `local` by default. The app still uploads your hours to
+  your private dashboard key. Set `sync_mode` to `github`, `cloud`, or `folder`
+  only if you want the extra sync mode. Tokens are encrypted with Windows DPAPI
+  in `config.json`. `folder` syncs `sessions.json` to a shared folder (e.g. a
+  OneDrive/Dropbox path) via `sync_folder`. If the same session was edited
+  differently on two devices, sync pauses and asks you in Settings → Sync
+  conflicts which version to keep.
 - **Freebuff is not a game:** it is excluded from detection by name and window
   title, and any already-recorded Freebuff sessions are tombstoned on load.
 - **Game covers:** session lists show cached cover art in `covers/`. Steam

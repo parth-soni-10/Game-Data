@@ -8,6 +8,40 @@
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 40;
+const DOWNLOAD_WINDOW_MS = 60 * 1000;
+const MAX_DOWNLOAD_POSTS_PER_WINDOW = 30;
+const downloadLimits = new Map();
+
+// Tests call this between cases; each isolate keeps its own counters.
+export function resetDownloadLimits() {
+  downloadLimits.clear();
+}
+
+function clientAddress(request) {
+  const headers = request && request.headers;
+  if (!headers || typeof headers.get !== 'function') return 'unknown';
+  const raw = headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || '';
+  return String(raw).split(',')[0].trim().slice(0, 80) || 'unknown';
+}
+
+function takeRateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const hits = (map.get(key) || []).filter((time) => time > cutoff);
+  if (hits.length >= max) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
+    map.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  map.set(key, hits);
+  if (map.size > 500) {
+    for (const [bucket, times] of map) {
+      if (!times.some((time) => time > cutoff)) map.delete(bucket);
+    }
+  }
+  return { allowed: true, retryAfter: 0 };
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -65,6 +99,17 @@ export async function onRequest(context) {
 
   try {
     if (request.method === 'POST') {
+      const limit = takeRateLimit(
+        downloadLimits,
+        clientAddress(request),
+        MAX_DOWNLOAD_POSTS_PER_WINDOW,
+        DOWNLOAD_WINDOW_MS,
+      );
+      if (!limit.allowed) {
+        return json({ error: 'rate_limited' }, 429, {
+          'retry-after': String(limit.retryAfter),
+        });
+      }
       const res = await rest(env, 'rpc/bump_download', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

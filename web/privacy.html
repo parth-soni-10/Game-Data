@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy: Game Hours</title>
-  <meta name="description" content="How Game Hours handles your data: the desktop app keeps sessions on your PC, the web dashboard keeps your key in your browser, and the download counter counts clicks only.">
+  <meta name="description" content="How Game Hours handles your data: the desktop app keeps sessions on your PC, uploads your key hash and play data to your private dashboard, and the web dashboard keeps your key in your browser.">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
@@ -30,12 +30,12 @@
       </a>
       <nav class="nav" aria-label="Main">
         <a href="/">Home</a>
-        <a href="/privacy.html" aria-current="page">Privacy</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
       </nav>
     </div>
   </header>
 
-  <main id="main" class="wrap">
+  <main id="main" class="wrap" tabindex="-1">
     <article class="prose">
       <h1>Privacy</h1>
       <p class="prose__updated">Last updated 16 December 2026</p>
@@ -43,21 +43,23 @@
       <p>Game Hours is a small play-time tracker for Windows, with a web dashboard. This page says what each part stores.</p>
 
       <h2>The Windows app</h2>
-      <p>The desktop app writes its sessions and settings to a local database on your PC. It does not need an account or a network connection to count your play time.</p>
+      <p><code>sessions.db</code> and <code>config.json</code> stay on your PC. On first run the app makes a key and saves it in <code>identity.json</code>. At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and deleted game names, and app rules to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. Local tracking works offline.</p>
 
       <h2>The web dashboard</h2>
       <p>When you sign in, your browser sends your key to this site. The site uses the key to find your profile and shows your hours, games and sessions on the page. The key is kept in this browser’s local storage. It is sent to this site only. Sign out removes it from this browser.</p>
-      <p>“This is not a game” saves one rule on your profile: the app name, its executable name and a path pattern. The desktop apps on that profile get the same rule and hide the app and its saved sessions from the library, search and totals. Delete from library removes the app row, its sessions and its rules from the profile for good. Both actions change only your own profile.</p>
+      <p>“This is not a game” saves one rule on your profile: the app name and, when known, the executable name and path pattern. The desktop apps on that profile get the same rule and hide the app from the library, search and totals. Delete from library on the web removes the app row, its sessions and its rules from your web profile now. The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both. Both actions change only your own profile.</p>
+      <p>Your profile, device row and key hash remain in the database until you ask for removal through the GitHub issue link on this page.</p>
       <p>The site sets no cookies. It has no analytics, no ads and no third-party scripts.</p>
 
       <h2>The download counter</h2>
-      <p>When you press the download button, the site adds one to a daily count. The database stores the date and the number of downloads for that day. It stores nothing about you: no address, no browser details, no identifier.</p>
+      <p>When you press the download button, the site adds one to a daily count of button clicks. The database stores the date and the number of clicks for that day. It stores nothing about you: no address, no browser details, no identifier.</p>
 
       <h2>Where the data lives</h2>
       <p>The dashboard data is held in a Supabase database. The site is hosted on Cloudflare Pages. The source code is on <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>.</p>
+      <p>The upload and download endpoints keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
 
       <h2>Questions</h2>
-      <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there.</p>
+      <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there. You can also use that issue link to ask for removal of your profile, device row and key hash.</p>
     </article>
   </main>
 
@@ -66,9 +68,10 @@
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
-        <a href="/login.html">Sign in</a>
+        <a href="/login">Sign in</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
     </div>
   </footer>
 </body>

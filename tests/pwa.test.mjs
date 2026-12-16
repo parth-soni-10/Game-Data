@@ -3,7 +3,7 @@
 // Run with: node --test tests/pwa.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,7 +124,7 @@ test('manifest lists icons that exist at the size it says', () => {
   assert.equal(manifest.name, 'Game Hours');
   assert.equal(manifest.short_name, 'Game Hours');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.start_url, '/dashboard.html');
+  assert.equal(manifest.start_url, '/dashboard');
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
   for (const icon of manifest.icons) {
     const file = webUrl(icon.src);
@@ -398,4 +398,95 @@ test('the first visit does not reload when the new worker claims the page', () =
   page.fireControllerChange();
   assert.equal(page.reloads.length, 0);
   assert.ok(!formStore.has('gamehours.open-form'));
+});
+
+function shellPaths() {
+  const source = readWeb('/sw.js');
+  const shell = source.match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(shell, 'SHELL missing from sw.js');
+  return [...shell[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+}
+
+function walk(dir, base = dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, base, out);
+    else out.push(`/${full.slice(base.length + 1).split('\\').join('/')}`);
+  }
+  return out;
+}
+
+test('every required local script, stylesheet, font and icon is in the service worker shell', () => {
+  const shell = new Set(shellPaths());
+  const required = new Set();
+  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html'];
+  for (const page of pages) {
+    const html = readWeb(page);
+    for (const match of html.matchAll(/<script[^>]+src="(\/[^"#?]+)"/g)) required.add(match[1]);
+    for (const match of html.matchAll(/<link[^>]+href="(\/[^"#?]+)"[^>]*>/g)) {
+      const tag = match[0];
+      if (/rel="(?:stylesheet|icon|apple-touch-icon|preload)"/.test(tag)) required.add(match[1]);
+    }
+  }
+  const css = readWeb('/css/site.css');
+  for (const match of css.matchAll(/url\(['"]?(\/[^'")]+)['"]?\)/g)) required.add(match[1]);
+  const manifest = JSON.parse(readWeb('/manifest.webmanifest'));
+  for (const icon of manifest.icons) required.add(icon.src);
+  for (const name of readdirSync(webUrl('/js'))) {
+    if (!name.endsWith('.js')) continue;
+    const js = readWeb(`/js/${name}`);
+    for (const match of js.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) required.add(`/js/${match[1]}`);
+  }
+  for (const path of required) {
+    assert.ok(shell.has(path), `SHELL is missing ${path}`);
+  }
+});
+
+test('every image under web/assets/img is referenced by a page, stylesheet, script, manifest or worker', () => {
+  const imgDir = fileURLToPath(webUrl('/assets/img'));
+  const files = walk(imgDir);
+  assert.ok(files.length > 0, 'no images found');
+  const sources = [
+    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html'].map(readWeb),
+    readWeb('/css/site.css'),
+    readWeb('/manifest.webmanifest'),
+    readWeb('/sw.js'),
+    ...readdirSync(webUrl('/js')).filter((name) => name.endsWith('.js')).map((name) => readWeb(`/js/${name}`)),
+  ].join('\n');
+  for (const path of files) {
+    assert.ok(sources.includes(`/assets/img${path}`), `unreferenced image /assets/img${path}`);
+  }
+});
+
+test('media and icons have a one-week cache lifetime while CSS, JS and sw.js revalidate', () => {
+  const headers = readWeb('/_headers');
+  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icon-192.png', '/assets/icon-256.png', '/assets/icon-512.png']) {
+    const start = headers.indexOf(`${path}\n`);
+    assert.notEqual(start, -1, `missing header block ${path}`);
+    const next = headers.indexOf('\n\n', start);
+    const block = headers.slice(start, next === -1 ? undefined : next);
+    assert.match(block, /Cache-Control:\s*public,\s*max-age=604800/);
+  }
+  assert.match(headers, /\/sw\.js\n\s+Cache-Control:\s*no-cache/);
+  assert.doesNotMatch(headers, /\/css\/\*|\/js\/\*/);
+});
+
+test('the icon script writes the 256px web favicon too', () => {
+  const script = readFileSync(new URL('../scripts/gen_icon.py', import.meta.url), 'utf8');
+  assert.match(script, /for px in \(192, 256, 512\):/);
+  assert.match(script, /icon-256\.png/);
+});
+
+test('the launch film has an English captions track and a VTT file', () => {
+  const html = readWeb('/index.html');
+  assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English">/);
+  const vtt = readWeb('/assets/video/gamehours-film.vtt');
+  assert.match(vtt, /^WEBVTT/);
+  assert.match(vtt, /\[Music\]/);
+});
+
+test('every page shows the footer credit', () => {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html']) {
+    assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
+  }
 });

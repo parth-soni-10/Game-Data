@@ -108,7 +108,7 @@ impl GameHoursApp {
                     ui,
                     "SETTINGS",
                     "Preferences",
-                    "Detection, appearance and data. Nothing leaves this machine.",
+                    "Detection, appearance and data. Hours also sync to your private dashboard key.",
                 );
                 ui.add_space(GAP_SM);
                 if settings_w >= 720.0 {

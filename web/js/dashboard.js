@@ -15,24 +15,32 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   const els = {
     loading: document.getElementById('state-loading'),
+    loadingTitle: document.getElementById('loading-title'),
     error: document.getElementById('state-error'),
     errorTitle: document.getElementById('error-title'),
     errorText: document.getElementById('error-text'),
     retry: document.getElementById('retry'),
     empty: document.getElementById('state-empty'),
+    emptyTitle: document.getElementById('empty-title'),
     again: document.getElementById('again'),
     data: document.getElementById('view-data'),
     who: document.getElementById('profile-name'),
     week: document.getElementById('stat-week'),
     weekNote: document.getElementById('stat-week-note'),
     total: document.getElementById('stat-total'),
+    truncatedNote: document.getElementById('truncated-note'),
     bars: document.getElementById('bars'),
     games: document.getElementById('games'),
+    gamesTitle: document.getElementById('games-title'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
     actionNote: document.getElementById('action-note'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
+
+  function focusEl(el) {
+    if (el && typeof el.focus === 'function') el.focus();
+  }
 
   function getKey() {
     try {
@@ -52,7 +60,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   els.signOut.addEventListener('click', () => {
     clearKey();
-    location.assign('login.html');
+    location.assign('/login');
   });
 
   // ---------- formatting ----------
@@ -90,6 +98,8 @@ import { weekExportName, weekExportText } from './week-export.js';
   function showDuration(el, seconds, frameId) {
     cancelAnimationFrame(frameId === 'week' ? weekFrame : totalFrame);
     const finalText = formatDuration(seconds);
+    const sr = document.getElementById(`${el.id}-sr`);
+    if (sr) sr.textContent = finalText;
     if (reduceMotion.matches || !('requestAnimationFrame' in window)) {
       el.textContent = finalText;
       return;
@@ -249,34 +259,41 @@ import { weekExportName, weekExportText } from './week-export.js';
       hours.textContent = formatDuration(seconds);
       li.appendChild(hours);
 
+      const spoken = document.createElement('span');
+      spoken.className = 'sr-only';
+      spoken.id = `game-summary-${index}`;
+      spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatLong(seconds)} in total, ${formatLong(week)} in the last 7 days.`;
+      li.appendChild(spoken);
+
       const actions = document.createElement('div');
       actions.className = 'game__actions';
       const ignoreButton = document.createElement('button');
       ignoreButton.type = 'button';
       ignoreButton.className = 'game__action';
       ignoreButton.textContent = 'This is not a game';
-      ignoreButton.setAttribute('aria-label', `Mark ${name} as not a game`);
-      ignoreButton.addEventListener('click', () => sendRule('ignore', game, ignoreButton));
+      ignoreButton.setAttribute('aria-describedby', spoken.id);
+      ignoreButton.addEventListener('click', () => {
+        const ok = window.confirm(
+          `Hide ${name} on your dashboard and desktop app? You can undo this in the desktop app under Settings.`,
+        );
+        if (!ok) return;
+        sendRule('ignore', game, ignoreButton);
+      });
       actions.appendChild(ignoreButton);
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'game__action game__action--danger';
       deleteButton.textContent = 'Delete from library';
-      deleteButton.setAttribute('aria-label', `Delete ${name} from library`);
+      deleteButton.setAttribute('aria-describedby', spoken.id);
       deleteButton.addEventListener('click', () => {
         const ok = window.confirm(
-          `Delete ${name} and all of its sessions for good? This cannot be undone.`,
+          `Delete ${name} from your web profile now? The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both.`,
         );
         if (!ok) return;
         sendRule('delete', game, deleteButton);
       });
       actions.appendChild(deleteButton);
       li.appendChild(actions);
-
-      const spoken = document.createElement('span');
-      spoken.className = 'sr-only';
-      spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatLong(seconds)} in total, ${formatLong(week)} in the last 7 days.`;
-      li.appendChild(spoken);
 
       els.games.appendChild(li);
     }
@@ -289,11 +306,14 @@ import { weekExportName, weekExportText } from './week-export.js';
     if (actionBusy) return;
     const key = getKey();
     if (!key) {
-      location.replace('login.html');
+      location.replace('/login');
       return;
     }
     actionBusy = true;
-    if (els.actionNote) els.actionNote.hidden = true;
+    if (els.actionNote) {
+      els.actionNote.hidden = true;
+      els.actionNote.classList.remove('is-ok');
+    }
     if (button) button.disabled = true;
     try {
       const res = await fetch('/api/app-rule', {
@@ -309,18 +329,33 @@ import { weekExportName, weekExportText } from './week-export.js';
       });
       if (res.status === 401) {
         clearKey();
-        location.assign('login.html');
+        location.assign('/login');
         return;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
-      await load();
+      const loaded = await load();
+      if (loaded && !els.data.hidden) {
+        els.actionNote.classList.add('is-ok');
+        els.actionNote.textContent =
+          action === 'delete'
+            ? `Deleted ${String(game.name || 'the app')} from your web profile. The desktop app keeps its local copy.`
+            : `Hidden ${String(game.name || 'the app')} on your dashboard and desktop app. You can undo this in the desktop app under Settings.`;
+        els.actionNote.hidden = false;
+        focusEl(els.gamesTitle);
+      } else if (loaded && !els.empty.hidden) {
+        focusEl(els.emptyTitle);
+      }
     } catch (_) {
       if (els.actionNote) {
+        els.actionNote.classList.remove('is-ok');
         els.actionNote.textContent =
           action === 'delete'
             ? 'Could not delete the app. Try again.'
             : 'Could not save the rule. Try again.';
         els.actionNote.hidden = false;
+        if (typeof els.actionNote.scrollIntoView === 'function') {
+          els.actionNote.scrollIntoView({ block: 'nearest' });
+        }
       }
     } finally {
       actionBusy = false;
@@ -330,11 +365,13 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   function render(data) {
     lastData = data;
-    const name = String((data.profile && data.profile.name) || '');
+    const rawName = String((data.profile && data.profile.name) || '').trim();
+    const name = rawName === 'Player' ? '' : rawName;
     els.who.textContent = name ? `Signed in as ${name}` : 'Signed in';
     showDuration(els.week, data.weekSeconds, 'week');
     showDuration(els.total, data.totalSeconds, 'total');
     els.weekNote.textContent = `From Monday, ${fullDate.format(parseDay(data.weekStart))}`;
+    els.truncatedNote.hidden = !data.truncated;
     renderBars(data.days, data.today);
     renderGames(Array.isArray(data.games) ? data.games : []);
   }
@@ -357,14 +394,15 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.errorText.textContent = text;
     retryLabel.textContent = retryMode === 'login' ? 'Sign in again' : 'Try again';
     showState('error');
+    focusEl(els.errorTitle);
   }
 
   async function load() {
-    if (busy) return;
+    if (busy) return false;
     const key = getKey();
     if (!key) {
-      location.replace('login.html');
-      return;
+      location.replace('/login');
+      return false;
     }
 
     busy = true;
@@ -389,7 +427,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       if (res.status === 401) {
         clearKey();
         showError('That key did not work.', 'The key in this browser is no longer valid. Sign in again.', 'login');
-        return;
+        return false;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
 
@@ -397,12 +435,15 @@ import { weekExportName, weekExportText } from './week-export.js';
       const total = Number(data && data.totalSeconds) || 0;
       if (!(total > 0)) {
         showState('empty');
-        return;
+        focusEl(els.emptyTitle);
+        return true;
       }
       render(data);
       showState('data');
+      return true;
     } catch (_) {
       showError('Could not load your hours.', 'Check your connection, then try again.', 'retry');
+      return false;
     } finally {
       clearTimeout(timer);
       busy = false;
@@ -413,7 +454,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   els.retry.addEventListener('click', () => {
     if (retryMode === 'login') {
-      location.assign('login.html');
+      location.assign('/login');
       return;
     }
     load();
