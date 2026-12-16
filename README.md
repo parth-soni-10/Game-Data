@@ -233,10 +233,11 @@ desktop app, logs or the repository:
 
 Setup steps:
 
-1. Run `web/supabase/recap.sql` once in the Supabase SQL editor. It adds the
+1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
+   `recap.sql`, `downloads.sql` and `ignored-apps.sql`. `recap.sql` adds the
    optional poster columns to `gamehours.games` and the optional `rating`,
    `moods` and `finished` columns to `gamehours.sessions`. Existing rows keep
-   their values.
+   their values. See **Web deploy** for the live migration checklist.
 2. Optional: add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the
    Cloudflare Pages project (Settings → Environment variables) and redeploy to
    use IGDB. Without them, `/api/posters` uses Steam's public store search.
@@ -343,10 +344,27 @@ number, so every update to `main` gets its own downloadable release.
 
 ## Web deploy
 
-Pushes to `main` that change `web/`, `scripts/stamp-sw.mjs` or `Cargo.toml`
-run `.github/workflows/web-deploy.yml`. It triggers the Cloudflare Pages
-deploy in `parth-soni-10/Irish-Visa-Tracker` and fails if the live `sw.js`
-VERSION does not match the version and stamp built from `main`.
+Pushes to `main` that change `web/`, `scripts/stamp-sw.mjs`,
+`scripts/check-supabase-schema.mjs` or `Cargo.toml` run
+`.github/workflows/web-deploy.yml`. It triggers the Cloudflare Pages deploy in
+`parth-soni-10/Irish-Visa-Tracker` and fails if the live `sw.js` VERSION does
+not match the version and stamp built from `main`.
+
+Migration checklist (run in the Supabase SQL editor before the first deploy or
+when a file changes):
+
+- `web/supabase/recap.sql`: poster columns on `gamehours.games` and `rating`,
+  `moods`, `finished` on `gamehours.sessions`. Uploads fail without these.
+- `web/supabase/downloads.sql`: `gamehours.downloads` and the service role
+  grants.
+- `web/supabase/ignored-apps.sql`: `gamehours.ignored_apps` and the app identity
+  columns on `gamehours.games`.
+
+The `Irish-Visa-Tracker` deploy workflow runs
+`scripts/check-supabase-schema.mjs` before it deploys. It reads the columns from
+the migration files, checks them on the live database with the existing
+`GHWEB_SUPABASE_URL` and `GHWEB_SUPABASE_KEY` secrets, and fails with the
+missing column and migration file name when one is absent.
 
 Add a repository secret `GAMEHOURS_DEPLOY_TOKEN`: a GitHub token with Actions
 read and write access to `parth-soni-10/Irish-Visa-Tracker` (or a classic
