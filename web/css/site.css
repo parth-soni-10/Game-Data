@@ -1223,17 +1223,70 @@ input {
   }
 }
 
+.games__note {
+  margin: 0 0 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
 .games__list {
   border-top: 1px solid var(--line-strong);
 }
 .game {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'main spark hours'
+    'actions actions actions';
   align-items: center;
   column-gap: 0.75rem;
+  row-gap: 0.5rem;
   min-height: 3.5rem;
   padding-block: 0.9rem;
   border-bottom: 1px solid var(--line);
+}
+.game__main {
+  grid-area: main;
+}
+.game__spark {
+  grid-area: spark;
+}
+.game__hours {
+  grid-area: hours;
+}
+.game__actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem 0.75rem;
+}
+.game__action {
+  margin: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+}
+.game__action:hover,
+.game__action:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.game__action--danger:hover,
+.game__action--danger:focus-visible {
+  color: var(--danger, #a33a2b);
+}
+.game__action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .game__main {
   display: grid;
@@ -1307,9 +1360,15 @@ input {
 }
 @media (min-width: 48rem) {
   .game {
-    grid-template-columns: minmax(0, 1fr) 6rem 8rem;
+    grid-template-columns: minmax(0, 1fr) 6rem 8rem auto;
+    grid-template-areas: 'main spark hours actions';
     column-gap: 1.5rem;
     padding-block: 1.1rem;
+  }
+  .game__actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
   }
   .game__spark {
     width: 6rem;

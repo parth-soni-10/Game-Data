@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -26,14 +27,16 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::config::write_json;
-use crate::shared::session_store;
+use crate::apprules::{dir_pattern, exe_name, path_pattern, AppRule};
+use crate::config::{write_json, Config};
+use crate::shared::{session_exe_path, session_install_dir, session_store};
 use crate::store::{write_atomic, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
 const DEFAULT_ENDPOINT: &str = "https://gamehours.pages.dev/api/upload";
 const IDENTITY_FILE: &str = "identity.json";
 const QUEUE_FILE: &str = "upload_queue.json";
+const DELETED_GAMES_FILE: &str = "upload_deleted_games.json";
 /// No 0, 1, i, l or o, so a key is easy to read from one screen and type on
 /// a phone.
 const KEY_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
@@ -187,6 +190,48 @@ impl Queue {
     }
 }
 
+/// Names of apps deleted from the library for good, waiting to reach the
+/// server. Kept on disk so an offline delete is sent at the next start.
+struct DeletedGames {
+    path: PathBuf,
+    names: Vec<String>,
+}
+
+impl DeletedGames {
+    fn load(path: PathBuf) -> Self {
+        let names = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+            .unwrap_or_default();
+        Self { path, names }
+    }
+
+    fn save(&self) {
+        let text = serde_json::to_string_pretty(&self.names).unwrap_or_else(|_| "[]".into()) + "\n";
+        if let Err(err) = write_atomic(&self.path, &text) {
+            warn!("could not save {}: {err}", self.path.display());
+        }
+    }
+
+    fn add(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        self.names.retain(|item| !item.eq_ignore_ascii_case(name));
+        self.names.push(name.to_string());
+        self.save();
+        true
+    }
+
+    fn clear(&mut self) {
+        if !self.names.is_empty() {
+            self.names.clear();
+            self.save();
+        }
+    }
+}
+
 enum Request {
     Flush,
     SyncNow(Sender<()>),
@@ -197,28 +242,42 @@ enum Request {
 pub struct UploadHandle {
     tx: Option<Sender<Request>>,
     queue: Arc<Mutex<Queue>>,
+    deleted_games: Arc<Mutex<DeletedGames>>,
     new_key: Arc<Mutex<Option<String>>>,
 }
 
 impl UploadHandle {
-    pub fn start(root: &Path, sessions: Arc<SessionStore>) -> Self {
+    pub fn start(
+        root: &Path,
+        sessions: Arc<SessionStore>,
+        config: Arc<Mutex<Config>>,
+        revision: Arc<AtomicU64>,
+    ) -> Self {
         let (identity, created) = Identity::load_or_create(&root.join(IDENTITY_FILE));
         let identity = Arc::new(identity);
         let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
+        let deleted_games = Arc::new(Mutex::new(DeletedGames::load(
+            root.join(DELETED_GAMES_FILE),
+        )));
         // Unit tests never call the real site. They drive `Worker` directly
         // against a local mock server.
         if cfg!(test) {
             return Self {
                 tx: None,
                 queue,
+                deleted_games,
                 new_key,
             };
         }
         let worker = Worker {
+            root: root.to_path_buf(),
             sessions,
+            config,
+            revision,
             identity: identity.clone(),
             queue: queue.clone(),
+            deleted_games: deleted_games.clone(),
             endpoint: endpoint(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(20))
@@ -233,6 +292,7 @@ impl UploadHandle {
         Self {
             tx: started.then_some(tx),
             queue,
+            deleted_games,
             new_key,
         }
     }
@@ -265,6 +325,35 @@ impl UploadHandle {
         }
     }
 
+    /// Send the per-app rules now (a mark, an undo or a delete).
+    pub fn request_rules(&self) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
+    /// Queue a deleted app's session ids and name, then send them now. The
+    /// server removes the game row, its sessions and its rules.
+    pub fn request_app_delete(&self, name: &str, session_ids: &[String]) {
+        if let Ok(mut queue) = self.queue.lock() {
+            let mut changed = false;
+            for id in session_ids {
+                if queue.add(id) {
+                    changed = true;
+                }
+            }
+            if changed {
+                queue.save();
+            }
+        }
+        if let Ok(mut deleted) = self.deleted_games.lock() {
+            deleted.add(name);
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
     /// Send everything once and wait for the worker to finish, up to `timeout`.
     pub fn flush(&self, timeout: Duration) -> bool {
         let Some(tx) = &self.tx else {
@@ -279,9 +368,13 @@ impl UploadHandle {
 }
 
 struct Worker {
+    root: PathBuf,
     sessions: Arc<SessionStore>,
+    config: Arc<Mutex<Config>>,
+    revision: Arc<AtomicU64>,
     identity: Arc<Identity>,
     queue: Arc<Mutex<Queue>>,
+    deleted_games: Arc<Mutex<DeletedGames>>,
     endpoint: String,
     agent: ureq::Agent,
 }
@@ -311,6 +404,26 @@ impl Worker {
         }
     }
 
+    fn deleted_names(&self) -> Vec<String> {
+        self.deleted_games
+            .lock()
+            .map(|guard| guard.names.clone())
+            .unwrap_or_default()
+    }
+
+    fn clear_deleted_games(&self) {
+        if let Ok(mut guard) = self.deleted_games.lock() {
+            guard.clear();
+        }
+    }
+
+    fn ignored_rules(&self) -> Vec<AppRule> {
+        self.config
+            .lock()
+            .map(|guard| guard.ignored_apps.clone())
+            .unwrap_or_default()
+    }
+
     /// App start: send every local session and game, so a session that missed
     /// an earlier upload is sent again. Queued ids that are now deleted (or no
     /// longer in the history) go as deletes.
@@ -332,18 +445,24 @@ impl Worker {
             .cloned()
             .collect::<Vec<_>>();
         let done = queued.into_iter().collect::<HashSet<_>>();
-        if self.send(&live, &deleted) {
+        let deleted_games = self.deleted_names();
+        if self.send(&live, &deleted, &deleted_games) {
             self.finish(&done);
+            self.clear_deleted_games();
             true
         } else {
             false
         }
     }
 
-    /// Send only what is waiting in the queue, used after a session ends.
+    /// Send only what is waiting in the queue, used after a session ends or
+    /// when a rule changes. Rules go along every time so account sync works
+    /// even when no session is waiting.
     fn flush_pending(&self) -> bool {
         let pending = self.queue_ids();
-        if pending.is_empty() {
+        let deleted_games = self.deleted_names();
+        let has_rules = !self.ignored_rules().is_empty();
+        if pending.is_empty() && deleted_games.is_empty() && !has_rules {
             return true;
         }
         let records = self.sessions.records();
@@ -360,16 +479,17 @@ impl Worker {
             }
         }
         let done = pending.into_iter().collect::<HashSet<_>>();
-        if self.send(&live, &deleted) {
+        if self.send(&live, &deleted, &deleted_games) {
             self.finish(&done);
+            self.clear_deleted_games();
             true
         } else {
             false
         }
     }
 
-    fn payload(&self, sessions: &[Session], deleted: &[String]) -> Value {
-        let mut games: BTreeMap<String, String> = BTreeMap::new();
+    fn payload(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> Value {
+        let mut games: BTreeMap<String, (String, String, String)> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
         for record in sessions {
             let name = record.game.trim();
@@ -377,9 +497,30 @@ impl Worker {
                 continue;
             }
             let source = session_store(record);
-            games
+            let exe_path = session_exe_path(record);
+            let install_dir = session_install_dir(record);
+            let is_exe = exe_path.to_lowercase().ends_with(".exe");
+            let exe = if is_exe {
+                exe_name(&exe_path)
+            } else {
+                String::new()
+            };
+            let pattern = if is_exe {
+                path_pattern(&exe_path)
+            } else if !install_dir.is_empty() {
+                dir_pattern(&install_dir)
+            } else {
+                String::new()
+            };
+            let slot = games
                 .entry(name.to_string())
-                .or_insert_with(|| source.clone());
+                .or_insert_with(|| (source.clone(), String::new(), String::new()));
+            if slot.1.is_empty() && !exe.is_empty() {
+                slot.1 = exe;
+            }
+            if slot.2.is_empty() && !pattern.is_empty() {
+                slot.2 = pattern;
+            }
             rows.push(json!({
                 "id": record.id,
                 "game": name,
@@ -391,7 +532,31 @@ impl Worker {
         }
         let game_rows = games
             .iter()
-            .map(|(name, source)| json!({ "name": name, "source": source }))
+            .map(|(name, (source, exe, pattern))| {
+                let mut row = serde_json::Map::new();
+                row.insert("name".into(), json!(name));
+                row.insert("source".into(), json!(source));
+                if !exe.is_empty() {
+                    row.insert("exe".into(), json!(exe));
+                }
+                if !pattern.is_empty() {
+                    row.insert("pathPattern".into(), json!(pattern));
+                }
+                Value::Object(row)
+            })
+            .collect::<Vec<_>>();
+        let rule_rows = self
+            .ignored_rules()
+            .iter()
+            .map(|rule| {
+                json!({
+                    "exe": rule.exe,
+                    "pathPattern": rule.path,
+                    "name": rule.name,
+                    "deleted": rule.deleted,
+                    "updated": rule.updated,
+                })
+            })
             .collect::<Vec<_>>();
         json!({
             "keyHash": hash_key(&self.identity.key),
@@ -402,22 +567,51 @@ impl Worker {
             "games": game_rows,
             "sessions": rows,
             "deletedSessions": deleted,
+            "deletedGames": deleted_games,
+            "ignoredApps": rule_rows,
         })
     }
 
-    fn send(&self, sessions: &[Session], deleted: &[String]) -> bool {
-        let payload = self.payload(sessions, deleted);
+    fn send(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> bool {
+        let payload = self.payload(sessions, deleted, deleted_games);
         match self
             .agent
             .post(&self.endpoint)
             .set("Accept", "application/json")
             .send_json(payload)
         {
-            Ok(_) => {
+            Ok(response) => {
+                let body = response.into_string().unwrap_or_default();
+                if let Ok(value) = serde_json::from_str::<Value>(&body) {
+                    if let Some(rules) = value.get("ignoredApps").and_then(Value::as_array) {
+                        let remote = rules
+                            .iter()
+                            .filter_map(|item| serde_json::from_value::<AppRule>(item.clone()).ok())
+                            .collect::<Vec<_>>();
+                        let changed = self
+                            .config
+                            .lock()
+                            .map(|mut config| {
+                                let changed = config.merge_ignored_apps(&remote);
+                                if changed {
+                                    let path = self.root.join("config.json");
+                                    if let Err(err) = config.save(&path) {
+                                        warn!("could not save synced app rules: {err}");
+                                    }
+                                }
+                                changed
+                            })
+                            .unwrap_or(false);
+                        if changed {
+                            self.revision.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                }
                 info!(
-                    "upload ok: {} session(s), {} delete(s)",
+                    "upload ok: {} session(s), {} delete(s), {} deleted game(s)",
                     sessions.len(),
-                    deleted.len()
+                    deleted.len(),
+                    deleted_games.len()
                 );
                 true
             }
@@ -476,10 +670,15 @@ mod tests {
     fn worker(dir: &Path, sessions: Arc<SessionStore>, endpoint: String) -> Worker {
         let (identity, _) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
         let queue = Arc::new(Mutex::new(Queue::load(dir.join(QUEUE_FILE))));
+        let deleted_games = Arc::new(Mutex::new(DeletedGames::load(dir.join(DELETED_GAMES_FILE))));
         Worker {
+            root: dir.to_path_buf(),
             sessions,
+            config: Arc::new(Mutex::new(Config::default())),
+            revision: Arc::new(AtomicU64::new(1)),
             identity: Arc::new(identity),
             queue,
+            deleted_games,
             endpoint,
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(5))
@@ -568,7 +767,9 @@ mod tests {
     fn first_run_makes_one_key_and_shows_it_once() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
-        let first = UploadHandle::start(&dir, sessions.clone());
+        let config = Arc::new(Mutex::new(Config::default()));
+        let revision = Arc::new(AtomicU64::new(1));
+        let first = UploadHandle::start(&dir, sessions.clone(), config.clone(), revision.clone());
         assert!(first.has_new_key());
         let key = first.take_new_key().expect("key on first run");
         assert_eq!(key.len(), 19);
@@ -584,7 +785,7 @@ mod tests {
         assert_eq!(saved.key, key);
         assert!(Uuid::parse_str(&saved.device_id).is_ok());
 
-        let second = UploadHandle::start(&dir, sessions);
+        let second = UploadHandle::start(&dir, sessions, config, revision);
         assert!(!second.has_new_key());
         assert!(second.take_new_key().is_none());
         let (again, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
@@ -673,6 +874,76 @@ mod tests {
         assert_eq!(payload["games"], json!([]));
         assert_eq!(payload["deletedSessions"], json!(["gone"]));
         assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rules_are_sent_and_remote_rules_are_merged_and_saved() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let response = r#"{"ok":true,"ignoredApps":[{"exe":"vlc.exe","pathPattern":"*\\program files\\videolan\\vlc\\vlc.exe","name":"VLC","deleted":false,"updated":50}]}"#;
+        let (url, handle) = mock_server(200, response);
+        let worker = worker(&dir, sessions.clone(), url);
+        worker.config.lock().expect("config").set_app_ignored(
+            AppRule::new(
+                "Discord",
+                r"C:\Users\A\AppData\Local\Discord\app-1.0.9\Discord.exe",
+                "",
+            ),
+            true,
+        );
+        assert!(worker.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["ignoredApps"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["ignoredApps"][0]["exe"], "discord.exe");
+        assert_eq!(
+            payload["ignoredApps"][0]["pathPattern"],
+            r"*\users\*\appdata\local\discord\app-*\discord.exe"
+        );
+        let saved = Config::load(&dir.join("config.json"));
+        assert!(saved.is_app_ignored("VLC", "", ""));
+        assert!(saved.is_app_ignored(
+            "Discord",
+            r"E:\Users\B\AppData\Local\Discord\app-2.0\Discord.exe",
+            ""
+        ));
+        assert!(worker
+            .config
+            .lock()
+            .expect("config")
+            .is_app_ignored("VLC", "", ""));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn game_metadata_and_deleted_games_are_sent() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut saved = record("s1", "VLC media player");
+        saved.extra.insert(
+            "exePath".into(),
+            json!(r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+        );
+        sessions.add_session(saved);
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let worker = worker(&dir, sessions.clone(), url);
+        worker.enqueue("s1");
+        worker
+            .deleted_games
+            .lock()
+            .expect("queue")
+            .add("VLC media player");
+        assert!(worker.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["deletedGames"], json!(["VLC media player"]));
+        assert_eq!(payload["games"][0]["exe"], "vlc.exe");
+        assert_eq!(
+            payload["games"][0]["pathPattern"],
+            r"*\program files\videolan\vlc\vlc.exe"
+        );
+        assert!(DeletedGames::load(dir.join(DELETED_GAMES_FILE))
+            .names
+            .is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

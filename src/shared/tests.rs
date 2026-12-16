@@ -193,6 +193,106 @@ fn steam_detection_toggle_marks_the_steam_cache_for_refresh() {
 }
 
 #[test]
+fn marking_not_a_game_hides_sessions_survives_restart_and_undo_restores() {
+    let root = std::env::temp_dir().join(format!("gh-app-rule-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    // Not on the built-in non-game list: only the app rule hides it.
+    let mut chat = Session {
+        id: "chat1".into(),
+        game: "Some Chat App".into(),
+        start: "2026-12-15T10:00:00Z".into(),
+        end: "2026-12-15T11:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    };
+    chat.extra.insert(
+        "exePath".into(),
+        serde_json::json!(r"C:\Apps\SomeChat\somechat.exe"),
+    );
+    shared.sessions.add_session(chat);
+    shared.sessions.add_session(Session {
+        id: "game1".into(),
+        game: "Elden Ring".into(),
+        start: "2026-12-15T12:00:00Z".into(),
+        end: "2026-12-15T13:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    assert_eq!(shared.included_sessions().len(), 2);
+
+    shared.mark_not_a_game(
+        "Some Chat App",
+        r"C:\Apps\SomeChat\somechat.exe",
+        r"C:\Apps\SomeChat",
+    );
+    let hidden = shared.included_sessions();
+    assert_eq!(hidden.len(), 1);
+    assert_eq!(hidden[0].game, "Elden Ring");
+    let saved = Config::load(&root.join("config.json"));
+    assert_eq!(saved.active_ignored_apps().len(), 1);
+
+    // Restart: the rule comes from config.json and still hides the app.
+    let restarted = Shared::new(
+        AppPaths { root: root.clone() },
+        saved,
+        GameList::load(root.join("games.json")),
+        SessionStore::load(root.join("sessions.json")),
+    );
+    assert_eq!(restarted.included_sessions().len(), 1);
+    let rule = restarted.config().active_ignored_apps()[0].clone();
+    restarted.undo_app_rule(&rule);
+    assert_eq!(restarted.included_sessions().len(), 2);
+    assert!(Config::load(&root.join("config.json"))
+        .active_ignored_apps()
+        .is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn delete_from_library_removes_sessions_for_good_and_marks_the_app_removed() {
+    let root = std::env::temp_dir().join(format!("gh-delete-app-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(Session {
+        id: "drop1".into(),
+        game: "Some Chat App".into(),
+        start: "2026-12-15T10:00:00Z".into(),
+        end: "2026-12-15T11:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    shared.sessions.add_session(Session {
+        id: "keep1".into(),
+        game: "Hollow Knight".into(),
+        start: "2026-12-15T12:00:00Z".into(),
+        end: "2026-12-15T13:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    let removed = shared.delete_app(
+        "Some Chat App",
+        r"C:\Apps\SomeChat\somechat.exe",
+        r"C:\Apps\SomeChat",
+    );
+    assert_eq!(removed, 1);
+    let records = shared.sessions.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].id, "keep1");
+    let reloaded = SessionStore::load(root.join("sessions.json"));
+    assert_eq!(reloaded.records().len(), 1);
+    let saved = Config::load(&root.join("config.json"));
+    assert!(saved.is_app_removed(
+        "Some Chat App",
+        r"D:\Apps\SomeChat\somechat.exe",
+        r"D:\Apps\SomeChat"
+    ));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn first_run_makes_one_key_shows_it_once_and_keeps_it_local() {
     let root = std::env::temp_dir().join(format!("gh-key-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

@@ -248,6 +248,9 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
         )?;
         let tx = conn.transaction()?;
         {
+            // Rows removed from the list must leave the database too; an
+            // INSERT OR REPLACE alone would keep a deleted row forever.
+            tx.execute("DELETE FROM sessions", [])?;
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO sessions (id, game, start, end, duration, deleted, store, appid, payload)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -452,6 +455,41 @@ impl SessionStore {
             }
         }
         false
+    }
+
+    /// Remove every row for one app for good. Matches the title (ignoring
+    /// case and punctuation) and the executable path saved on new sessions.
+    /// Returns the ids that were removed.
+    pub fn purge_app(&self, name: &str, exe_path: &str) -> Vec<String> {
+        let target_name = crate::nongames::norm(name);
+        let target_exe = crate::apprules::normalize_path(exe_path);
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return Vec::new(),
+        };
+        let mut removed = Vec::new();
+        guard.retain(|record| {
+            let same_name =
+                !target_name.is_empty() && crate::nongames::norm(&record.game) == target_name;
+            let record_exe = record
+                .extra
+                .get("exePath")
+                .and_then(Value::as_str)
+                .map(crate::apprules::normalize_path)
+                .unwrap_or_default();
+            let same_exe =
+                !target_exe.is_empty() && !record_exe.is_empty() && record_exe == target_exe;
+            if same_name || same_exe {
+                removed.push(record.id.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if !removed.is_empty() {
+            self.save_locked(&mut guard);
+        }
+        removed
     }
 
     pub fn merge(&self, incoming: Vec<Session>) -> bool {
@@ -825,6 +863,58 @@ mod tests {
         assert_eq!(store.records()[0].game, "Theirs");
         let _ = fs::remove_file(db_path(&path));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn purge_app_removes_rows_from_memory_json_and_database() {
+        let dir = std::env::temp_dir().join(format!("gh-purge-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        let mut game = Session {
+            id: "keep".into(),
+            game: "Elden Ring".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        };
+        game.extra.insert(
+            "exePath".into(),
+            serde_json::json!(r"D:\Games\EldenRing.exe"),
+        );
+        store.add_session(game);
+        store.add_session(Session {
+            id: "drop1".into(),
+            game: "VLC media player".into(),
+            start: "2026-01-01T02:00:00Z".into(),
+            end: "2026-01-01T03:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        store.add_session(Session {
+            id: "drop2".into(),
+            game: "Some Title".into(),
+            start: "2026-01-01T04:00:00Z".into(),
+            end: "2026-01-01T05:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        let removed = store.purge_app("VLC media player", r"C:\Program Files\VideoLAN\VLC\vlc.exe");
+        assert!(removed.contains(&"drop1".to_string()));
+        assert!(!removed.contains(&"keep".to_string()));
+        let reloaded = SessionStore::load(path.clone());
+        let ids = reloaded
+            .records()
+            .into_iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>();
+        assert!(ids.contains(&"keep".to_string()));
+        assert!(!ids.contains(&"drop1".to_string()));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

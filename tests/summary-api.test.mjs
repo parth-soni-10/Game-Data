@@ -140,3 +140,58 @@ test('the weekly export has this week only, clipped at Monday and sorted', () =>
   const exported = summary.weekSessions.reduce((sum, item) => sum + item.seconds, 0);
   assert.equal(exported, summary.weekSeconds);
 });
+
+test('an ignored app rule hides the game and its sessions from every total', () => {
+  const games = [
+    { id: 'g1', name: 'VLC media player', source: 'Other', exe: 'vlc.exe', path_pattern: '*\\program files\\videolan\\vlc\\vlc.exe' },
+    { ...GAME, id: 'g2' },
+  ];
+  // BuildSummary uses the game row id; keep the two games distinct.
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', ended_at: '2026-12-16T10:00:00Z', seconds: 3600 },
+    { game_id: 'g2', started_at: '2026-12-16T10:00:00Z', ended_at: '2026-12-16T10:30:00Z', seconds: 1800 },
+  ];
+  const rules = [
+    {
+      exe: 'vlc.exe',
+      pathPattern: '*\\program files\\videolan\\vlc\\vlc.exe',
+      name: 'VLC media player',
+      deleted: false,
+      updated: 100,
+    },
+  ];
+  const summary = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, rules);
+  assert.equal(summary.totalSeconds, 1800);
+  assert.equal(summary.weekSeconds, 1800);
+  assert.equal(summary.games.length, 1);
+  assert.equal(summary.games[0].name, 'Test Game');
+  assert.equal(summary.weekSessions.length, 1);
+  assert.equal(summary.weekSessions[0].game, 'Test Game');
+});
+
+test('a rule matches by exe and path pattern, and an undo tombstone brings the app back', () => {
+  const games = [
+    { id: 'g1', name: 'Some App', source: 'Other', exe: 'someapp.exe', path_pattern: '*\\users\\*\\appdata\\local\\someapp\\app-*\\someapp.exe' },
+    { id: 'g2', name: 'Other App', source: 'Other', exe: 'other.exe', path_pattern: '*\\program files\\other\\other.exe' },
+  ];
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', seconds: 600 },
+    { game_id: 'g2', started_at: '2026-12-16T09:10:00Z', seconds: 300 },
+  ];
+  const rule = {
+    exe: 'someapp.exe',
+    pathPattern: '*\\users\\*\\appdata\\local\\someapp\\app-*\\someapp.exe',
+    name: 'Renamed App',
+    deleted: false,
+    updated: 100,
+  };
+  const hidden = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, [rule]);
+  assert.equal(hidden.totalSeconds, 300);
+  assert.deepEqual(hidden.games.map((game) => game.name), ['Other App']);
+
+  const undone = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, [
+    { ...rule, deleted: true, updated: 200 },
+  ]);
+  assert.equal(undone.totalSeconds, 900);
+  assert.equal(undone.games.length, 2);
+});

@@ -1,11 +1,18 @@
 // POST /api/upload   body: {
 //   "keyHash": "<64 lower-case hex>",
 //   "device": { "id": "<uuid>", "name": "<computer name>" },
-//   "games": [{ "name": "...", "source": "..." }],
+//   "games": [{ "name": "...", "source": "...",
+//               "exe": "vlc.exe", "pathPattern": "*\\...\\vlc.exe" }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
 //                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600 }],
-//   "deletedSessions": ["<local id>"]
+//   "deletedSessions": ["<local id>"],
+//   "deletedGames": ["<game name>"],
+//   "ignoredApps": [{ "exe": "vlc.exe", "pathPattern": "*\\...", "name": "VLC",
+//                     "deleted": false, "updated": 1700000000000 }]
 // }
+//
+// The reply carries the full merged ignoredApps rule list for the account, so
+// every laptop and the phone dashboard agree.
 //
 // The desktop app hashes its key the same way as summary.js (trim, lower
 // case, single spaces, SHA-256, lower-case hex) and sends only that hash.
@@ -29,6 +36,7 @@ const PAGE_SIZE = 1000;
 const MAX_GAMES = 2000;
 const MAX_SESSIONS = 20000;
 const MAX_DELETES = 5000;
+const MAX_RULES = 500;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -195,24 +203,187 @@ async function fetchGames(env, profileId) {
 }
 
 async function ensureGames(env, profileId, games) {
-  for (let index = 0; index < games.length; index += 500) {
-    const chunk = games.slice(index, index + 500).map((game) => ({
+  async function push(chunk, prefer) {
+    const res = await rest(env, 'games?on_conflict=profile_id,name', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', prefer },
+      body: JSON.stringify(chunk),
+    });
+    return res.ok;
+  }
+  const plain = games.map((game) => ({
+    profile_id: profileId,
+    name: game.name,
+    source: game.source || null,
+  }));
+  const withMeta = games.map((game) => {
+    const row = {
       profile_id: profileId,
       name: game.name,
       source: game.source || null,
-    }));
-    const res = await rest(env, 'games?on_conflict=profile_id,name', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        prefer: 'resolution=ignore-duplicates,return=minimal',
-      },
-      body: JSON.stringify(chunk),
-    });
-    if (!res.ok) throw new HttpError(502);
+    };
+    if (game.exe) row.exe = game.exe;
+    if (game.pathPattern) row.path_pattern = game.pathPattern;
+    return row;
+  });
+  const hasMeta = withMeta.some((row) => 'exe' in row || 'path_pattern' in row);
+  for (let index = 0; index < games.length; index += 500) {
+    const metaChunk = withMeta.slice(index, index + 500);
+    const plainChunk = plain.slice(index, index + 500);
+    let ok = false;
+    if (hasMeta) {
+      ok = await push(metaChunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    if (!ok) {
+      // Older database without the metadata columns: keep storing the game.
+      ok = await push(
+        plainChunk,
+        hasMeta
+          ? 'resolution=ignore-duplicates,return=minimal'
+          : 'resolution=merge-duplicates,return=minimal',
+      );
+    }
+    if (!ok) throw new HttpError(502);
   }
   const rows = await fetchGames(env, profileId);
   return new Map(rows.map((row) => [String(row.name), row.id]));
+}
+
+// One rule in API shape. Keeps the fields small and rejects empty junk.
+function cleanRule(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const exe = cleanText(raw.exe, 200).toLowerCase();
+  const rawPath = raw.pathPattern !== undefined ? raw.pathPattern : raw.path;
+  const pathPattern = cleanText(rawPath, 400).toLowerCase();
+  const name = cleanText(raw.name, 200);
+  if (!exe && !pathPattern && !name) return null;
+  const deleted = raw.deleted === true;
+  let updated = Number(raw.updated);
+  if (!Number.isFinite(updated) || updated < 0) updated = 0;
+  updated = Math.floor(Math.min(updated, Number.MAX_SAFE_INTEGER));
+  return { exe, pathPattern, name, deleted, updated };
+}
+
+function ruleKey(rule) {
+  return `${String(rule.exe || '')}\u001f${String(rule.pathPattern || '')}`;
+}
+
+function publicRule(row) {
+  return {
+    exe: String(row.exe || ''),
+    pathPattern: String(row.path_pattern !== undefined ? row.path_pattern : row.pathPattern || ''),
+    name: String(row.name || ''),
+    deleted: row.deleted === true,
+    updated: Number(row.updated) || 0,
+  };
+}
+
+// All rules for one profile, older tables without gamehours.ignored_apps
+// return null so upload and summary still work before the migration.
+async function fetchIgnoredApps(env, profileId) {
+  const rows = [];
+  for (let page = 0; page < 10; page++) {
+    try {
+      const res = await rest(
+        env,
+        `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${encodeURIComponent(profileId)}&order=exe.asc`,
+        { headers: { range: `${page * PAGE_SIZE}-${page * PAGE_SIZE + PAGE_SIZE - 1}` } },
+      );
+      if (!res.ok) return null;
+      const batch = await res.json();
+      if (!Array.isArray(batch)) return null;
+      for (const row of batch) rows.push(publicRule(row));
+      if (batch.length < PAGE_SIZE) break;
+    } catch {
+      return null;
+    }
+  }
+  return rows;
+}
+
+function ruleWins(incoming, existing) {
+  if (!existing) return true;
+  return (
+    incoming.updated > existing.updated ||
+    (incoming.updated === existing.updated && incoming.deleted && !existing.deleted)
+  );
+}
+
+async function syncIgnoredApps(env, profileId, rawRules) {
+  const current = await fetchIgnoredApps(env, profileId);
+  if (current === null) return [];
+  const byKey = new Map(current.map((rule) => [ruleKey(rule), rule]));
+  const winners = [];
+  for (const raw of rawRules.slice(0, MAX_RULES)) {
+    const rule = cleanRule(raw);
+    if (!rule) continue;
+    const key = ruleKey(rule);
+    if (ruleWins(rule, byKey.get(key))) {
+      byKey.set(key, rule);
+      winners.push(rule);
+    }
+  }
+  for (let index = 0; index < winners.length; index += 200) {
+    const chunk = winners.slice(index, index + 200).map((rule) => ({
+      profile_id: profileId,
+      exe: rule.exe,
+      path_pattern: rule.pathPattern,
+      name: rule.name,
+      deleted: rule.deleted,
+      updated: rule.updated,
+    }));
+    const res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify(chunk),
+    });
+    if (!res.ok) return null;
+  }
+  return [...byKey.values()];
+}
+
+async function removeDeletedGames(env, profileId, rawNames) {
+  const names = [];
+  const seen = new Set();
+  for (const raw of rawNames.slice(0, MAX_DELETES)) {
+    const name = cleanText(raw, 200);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    names.push(name);
+  }
+  if (names.length === 0) return 0;
+  const rows = await fetchGames(env, profileId);
+  const targets = rows.filter((row) => seen.has(String(row.name || '').toLowerCase()));
+  const pid = encodeURIComponent(profileId);
+  for (const target of targets) {
+    const gid = encodeURIComponent(String(target.id));
+    const sessions = await rest(env, `sessions?game_id=eq.${gid}&profile_id=eq.${pid}`, {
+      method: 'DELETE',
+      headers: { prefer: 'return=minimal' },
+    });
+    if (!sessions.ok) throw new HttpError(502);
+    const games = await rest(env, `games?id=eq.${gid}&profile_id=eq.${pid}`, {
+      method: 'DELETE',
+      headers: { prefer: 'return=minimal' },
+    });
+    if (!games.ok) throw new HttpError(502);
+  }
+  const rules = await fetchIgnoredApps(env, profileId);
+  if (rules) {
+    for (const rule of rules) {
+      if (!seen.has(String(rule.name || '').toLowerCase())) continue;
+      const res = await rest(
+        env,
+        `ignored_apps?profile_id=eq.${pid}&exe=eq.${encodeURIComponent(rule.exe)}&path_pattern=eq.${encodeURIComponent(rule.pathPattern)}`,
+        { method: 'DELETE', headers: { prefer: 'return=minimal' } },
+      );
+      if (!res.ok) throw new HttpError(502);
+    }
+  }
+  return targets.length;
 }
 
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
@@ -314,18 +485,37 @@ export async function onRequest(context) {
   const rawSessions = Array.isArray(body.sessions) ? body.sessions.slice(0, MAX_SESSIONS) : [];
   const rawDeleted = Array.isArray(body.deletedSessions) ? body.deletedSessions : [];
   const rawGames = Array.isArray(body.games) ? body.games : [];
+  const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames : [];
+  const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps : [];
 
   // One row per game name. Games named only by a session are still added.
   const gameMap = new Map();
   for (const item of [...rawGames, ...rawSessions]) {
     if (!item || typeof item !== 'object') continue;
     const name = cleanText(item.name !== undefined ? item.name : item.game, 200);
-    if (!name || gameMap.has(name)) continue;
-    gameMap.set(name, cleanText(item.source, 40));
+    if (!name) continue;
+    const current = gameMap.get(name);
+    if (!current) {
+      gameMap.set(name, {
+        name,
+        source: cleanText(item.source, 40),
+        exe: cleanText(item.exe, 200).toLowerCase(),
+        pathPattern: cleanText(
+          item.pathPattern !== undefined ? item.pathPattern : item.path,
+          400,
+        ).toLowerCase(),
+      });
+      continue;
+    }
+    if (!current.exe) current.exe = cleanText(item.exe, 200).toLowerCase();
+    if (!current.pathPattern) {
+      current.pathPattern = cleanText(
+        item.pathPattern !== undefined ? item.pathPattern : item.path,
+        400,
+      ).toLowerCase();
+    }
   }
-  const games = [...gameMap.entries()]
-    .slice(0, MAX_GAMES)
-    .map(([name, source]) => ({ name, source }));
+  const games = [...gameMap.values()].slice(0, MAX_GAMES);
 
   try {
     const profile = await ensureProfile(env, keyHash);
@@ -334,12 +524,17 @@ export async function onRequest(context) {
     const gamesByName = await ensureGames(env, profileId, games);
     const saved = await pushSessions(env, profileId, deviceId, rawSessions, gamesByName);
     const removed = await removeSessions(env, profileId, rawDeleted);
+    const synced = await syncIgnoredApps(env, profileId, rawIgnored);
+    const deletedGames = await removeDeletedGames(env, profileId, rawDeletedGames);
+    const rulesNow = await fetchIgnoredApps(env, profileId);
     return json({
       ok: true,
       deviceId,
       games: games.length,
       sessions: saved,
       deleted: removed,
+      deletedGames,
+      ignoredApps: Array.isArray(rulesNow) ? rulesNow : synced || [],
     });
   } catch (err) {
     if (err instanceof HttpError) return json({ error: 'unavailable' }, err.status);

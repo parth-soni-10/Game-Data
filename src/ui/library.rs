@@ -1,23 +1,37 @@
+use super::sessions::text_action;
 use super::widgets::*;
 use super::*;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
+const LIB_ACTION_W: f32 = 236.0;
+
+pub(super) enum LibraryAction {
+    None,
+    Toggle(bool),
+    Ignore,
+    Delete,
+}
 
 pub(super) fn library_row(
     ui: &mut Ui,
     game: &crate::scan::ScannedGame,
     tracked: &mut bool,
-) -> bool {
-    let mut changed = false;
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), LIB_ROW_H), Sense::hover());
+) -> LibraryAction {
+    let mut action = LibraryAction::None;
+    let wide = ui.available_width() >= 840.0;
+    let row_h = if wide { LIB_ROW_H } else { LIB_ROW_H + 34.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
     // Painted on fixed lines: name over location, so both rows of every entry
     // share one baseline and one left edge.
-    let text_right = rect.right() - 56.0 - GAP_MD;
+    let text_right = if wide {
+        rect.right() - 56.0 - GAP_MD - LIB_ACTION_W
+    } else {
+        rect.right() - 56.0 - GAP_MD
+    };
     let name_font = display_font(13.0);
     // One name column for every row, so every store badge starts at the same
     // x and the badges read down a clean line.
-    let name_max = (text_right - rect.left() - 200.0).clamp(160.0, 300.0);
+    let name_max = (text_right - rect.left() - 200.0).clamp(110.0, 300.0);
     let name = fit_text(ui, &game.name, &name_font, name_max);
     ui.painter().text(
         egui::pos2(rect.left(), rect.top() + 24.0),
@@ -60,7 +74,39 @@ pub(super) fn library_row(
             .layout(Layout::right_to_left(Align::Center)),
     );
     if switch(&mut switch_ui, tracked).changed() {
-        changed = true;
+        action = LibraryAction::Toggle(*tracked);
+    }
+    // One "This is not a game" button and a Delete from library action on
+    // every app row. On a narrow window they sit on their own line.
+    let actions_rect = if wide {
+        Rect::from_min_size(
+            egui::pos2(
+                rect.right() - 56.0 - GAP_MD - LIB_ACTION_W,
+                rect.top() + 20.0,
+            ),
+            Vec2::new(LIB_ACTION_W, 24.0),
+        )
+    } else {
+        Rect::from_min_size(
+            egui::pos2(rect.left(), rect.top() + LIB_ROW_H),
+            Vec2::new((rect.width() - 64.0).max(120.0), 28.0),
+        )
+    };
+    let mut actions_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(actions_rect)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    actions_ui.spacing_mut().item_spacing.x = GAP_SM;
+    if text_action(
+        &mut actions_ui,
+        "DELETE FROM LIBRARY",
+        crate::ui_theme::bad(),
+    ) {
+        action = LibraryAction::Delete;
+    }
+    if text_action(&mut actions_ui, "THIS IS NOT A GAME", muted_color()) {
+        action = LibraryAction::Ignore;
     }
     ui.painter().line_segment(
         [
@@ -69,7 +115,7 @@ pub(super) fn library_row(
         ],
         Stroke::new(1.0_f32, with_alpha(line(), 110)),
     );
-    changed
+    action
 }
 
 impl GameHoursApp {
@@ -98,9 +144,17 @@ impl GameHoursApp {
             .unwrap_or_default();
         let detected = self.shared.snapshot().detected;
         let needle = self.scan_search.trim().to_lowercase();
-        let filtered = state
+        let visible = state
             .results
             .iter()
+            .filter(|game| {
+                !config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
+                    && !config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
+            })
+            .collect::<Vec<_>>();
+        let filtered = visible
+            .iter()
+            .copied()
             .filter(|game| {
                 needle.is_empty()
                     || game.name.to_lowercase().contains(&needle)
@@ -109,12 +163,13 @@ impl GameHoursApp {
                     || game.install_dir.to_lowercase().contains(&needle)
             })
             .collect::<Vec<_>>();
-        let tracked_count = state
-            .results
+        let tracked_count = visible
             .iter()
             .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
             .count();
         let mut toggle: Option<(crate::scan::ScannedGame, bool)> = None;
+        let mut ignore: Option<crate::scan::ScannedGame> = None;
+        let mut delete: Option<crate::scan::ScannedGame> = None;
         egui::ScrollArea::vertical()
             .id_salt("library-scroll")
             .auto_shrink([false, false])
@@ -131,7 +186,7 @@ impl GameHoursApp {
                                 } else {
                                     format!(
                                         "{} FOUND · {} TRACKED",
-                                        state.results.len(),
+                                        visible.len(),
                                         tracked_count
                                     )
                                 },
@@ -157,8 +212,11 @@ impl GameHoursApp {
                         for game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(game, &config, &manual, &detected);
-                            if library_row(ui, game, &mut tracked) {
-                                toggle = Some((game.clone(), tracked));
+                            match library_row(ui, game, &mut tracked) {
+                                LibraryAction::Toggle(on) => toggle = Some((game.clone(), on)),
+                                LibraryAction::Ignore => ignore = Some(game.clone()),
+                                LibraryAction::Delete => delete = Some(game.clone()),
+                                LibraryAction::None => {}
                             }
                         }
                     }
@@ -172,6 +230,24 @@ impl GameHoursApp {
                 game.name,
                 if on { "tracked" } else { "not tracked" }
             );
+        }
+        if let Some(game) = ignore {
+            self.shared
+                .mark_not_a_game(&game.name, &game.exe_path, &game.install_dir);
+            self.status_message = format!("{} is marked not a game — undo in Settings", game.name);
+        }
+        if let Some(game) = delete {
+            self.dialog = Some(Dialog::Confirm(ConfirmDialog::new(
+                format!(
+                    "Delete {} and all of its sessions for good? This cannot be undone.",
+                    game.name
+                ),
+                PendingDelete::App {
+                    name: game.name.clone(),
+                    exe_path: game.exe_path.clone(),
+                    install_dir: game.install_dir.clone(),
+                },
+            )));
         }
     }
 }

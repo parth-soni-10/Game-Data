@@ -69,6 +69,11 @@ pub fn is_tracked(
     manual: &BTreeMap<String, String>,
     detected: &[AutoGame],
 ) -> bool {
+    if config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
+        || config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
+    {
+        return false;
+    }
     let ignored = config
         .steam_ignored
         .iter()
@@ -1083,6 +1088,13 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         if dir.is_empty() && name.is_empty() {
             continue;
         }
+        // A marked app and an app deleted from the library never come back
+        // from a rescan.
+        if config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
+            || config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
+        {
+            continue;
+        }
         // The same game must not be listed twice, whichever source found it.
         let nested = !dir.is_empty()
             && dirs
@@ -1175,6 +1187,26 @@ mod tests {
             kind,
             running: false,
         }
+    }
+
+    #[test]
+    fn an_ignored_or_removed_app_is_not_tracked() {
+        let mut config = Config::default();
+        let manual = BTreeMap::new();
+        let game = game(ScanKind::Folder, None);
+        assert!(is_tracked(&game, &config, &manual, &[]));
+        config.set_app_ignored(
+            crate::apprules::AppRule::new("Test Game", &game.exe_path, &game.install_dir),
+            true,
+        );
+        assert!(!is_tracked(&game, &config, &manual, &[]));
+        let mut config = Config::default();
+        config.mark_app_removed(crate::apprules::AppRule::new(
+            "Test Game",
+            &game.exe_path,
+            &game.install_dir,
+        ));
+        assert!(!is_tracked(&game, &config, &manual, &[]));
     }
 
     #[test]

@@ -59,6 +59,30 @@ async function fetchAll(env, path) {
   return rows;
 }
 
+// Older databases may lack the exe/path_pattern columns or the ignored_apps
+// table. Fall back to the old shape instead of failing the dashboard.
+async function fetchGames(env, pid) {
+  try {
+    return await fetchAll(
+      env,
+      `games?select=id,name,source,exe,path_pattern&profile_id=eq.${pid}&order=id.asc`,
+    );
+  } catch {
+    return fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`);
+  }
+}
+
+async function fetchIgnoredApps(env, pid) {
+  try {
+    return await fetchAll(
+      env,
+      `ignored_apps?select=exe,path_pattern,name,deleted,updated&profile_id=eq.${pid}&order=exe.asc`,
+    );
+  } catch {
+    return [];
+  }
+}
+
 function normalizeKey(value) {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -119,8 +143,78 @@ function splitByLocalDay(startMs, seconds, tzOffset) {
   return chunks;
 }
 
-export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
+function normalizeRuleName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9+#]+/g, ' ')
+    .trim();
+}
+
+function wildcardMatch(pattern, text) {
+  const p = String(pattern || '').toLowerCase();
+  const t = String(text || '').toLowerCase();
+  let pi = 0;
+  let ti = 0;
+  let star = -1;
+  let mark = 0;
+  while (ti < t.length) {
+    if (pi < p.length && (p[pi] === '?' || p[pi] === t[ti])) {
+      pi += 1;
+      ti += 1;
+    } else if (pi < p.length && p[pi] === '*') {
+      star = pi;
+      pi += 1;
+      mark = ti;
+    } else if (star !== -1) {
+      pi = star + 1;
+      mark += 1;
+      ti = mark;
+    } else {
+      return false;
+    }
+  }
+  while (pi < p.length && p[pi] === '*') pi += 1;
+  return pi === p.length;
+}
+
+// One rule hides an app by display name, or by executable name plus path
+// pattern. Missing identity still matches by name.
+function ruleMatches(rule, name, exe, pathPattern) {
+  if (!rule || rule.deleted) return false;
+  const ruleName = normalizeRuleName(rule.name);
+  const gameName = normalizeRuleName(name);
+  if (ruleName && gameName && ruleName === gameName) return true;
+  const ruleExe = String(rule.exe || '').trim().toLowerCase();
+  const gameExe = String(exe || '').trim().toLowerCase();
+  if (!ruleExe || !gameExe || ruleExe !== gameExe) return false;
+  const pattern = String(rule.pathPattern || rule.path || '').trim().toLowerCase();
+  if (!pattern) return true;
+  const saved = String(pathPattern || '').trim().toLowerCase();
+  return Boolean(saved) && wildcardMatch(pattern, saved);
+}
+
+function ignoredRuleList(ignoredApps) {
+  return (Array.isArray(ignoredApps) ? ignoredApps : [])
+    .filter((rule) => rule && typeof rule === 'object' && rule.deleted !== true)
+    .map((rule) => ({
+      name: String(rule.name || ''),
+      exe: String(rule.exe || ''),
+      pathPattern: String(rule.pathPattern !== undefined ? rule.pathPattern : rule.path || ''),
+      deleted: false,
+    }));
+}
+
+export function buildSummary(profile, games, sessions, tzOffset, nowMs, ignoredApps = []) {
   const todayLocal = localDate(nowMs, tzOffset);
+  const activeRules = ignoredRuleList(ignoredApps);
+  const ignoredIds = new Set();
+  for (const g of games) {
+    if (activeRules.some((rule) => ruleMatches(rule, g.name, g.exe, g.path_pattern))) {
+      const id = g.id === null || g.id === undefined ? '' : String(g.id);
+      if (id) ignoredIds.add(id);
+    }
+  }
   const todayNum = dayNumber(todayLocal);
 
   const days = [];
@@ -143,6 +237,7 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
   const byGame = new Map();
   for (const g of games) {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
+    if (ignoredIds.has(id)) continue;
     byGame.set(id, {
       id: g.id,
       name: String(g.name || 'Unnamed game'),
@@ -159,10 +254,15 @@ export function buildSummary(profile, games, sessions, tzOffset, nowMs) {
     if (secs <= 0) continue;
 
     const gameId = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
+    if (ignoredIds.has(gameId)) continue;
     let bucket = byGame.get(gameId);
     if (!bucket) {
       // A session whose game row is gone still counts toward the totals.
       bucket = { id: s.game_id ?? null, name: 'Removed game', source: '', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0] };
+      if (activeRules.some((rule) => ruleMatches(rule, bucket.name, '', ''))) {
+        byGame.set(gameId, bucket);
+        continue;
+      }
       byGame.set(gameId, bucket);
     }
 
@@ -240,12 +340,13 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions] = await Promise.all([
-      fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`),
+    const [games, sessions, ignoredApps] = await Promise.all([
+      fetchGames(env, pid),
       fetchAll(env, `sessions?select=game_id,started_at,ended_at,seconds&profile_id=eq.${pid}&order=id.asc`),
+      fetchIgnoredApps(env, pid),
     ]);
 
-    return json(buildSummary(profile, games, sessions, tzOffset, Date.now()));
+    return json(buildSummary(profile, games, sessions, tzOffset, Date.now(), ignoredApps));
   } catch {
     return json({ error: 'unavailable' }, 502);
   }
