@@ -1387,6 +1387,7 @@ dependencies = [
 name = "gamehours"
 version = "2.6.11"
 dependencies = [
+ "arboard",
  "base64",
  "chrono",
  "eframe",

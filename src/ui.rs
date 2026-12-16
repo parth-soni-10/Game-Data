@@ -43,6 +43,23 @@ use self::widgets::{
     PAGE_PAD, SIDEBAR_W,
 };
 
+/// Result message after the Copy key button is pressed.
+pub(super) fn copy_key_with(key: &str, copy: impl FnOnce(&str) -> Result<(), String>) -> String {
+    match copy(key) {
+        Ok(()) => "Key copied".into(),
+        Err(_) => "Copy failed — try again".into(),
+    }
+}
+
+/// Writes the key to the system clipboard. egui copies text without reporting
+/// a failure, so this calls the clipboard crate directly and keeps its error.
+fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|err| err.to_string())?;
+    clipboard
+        .set_text(text.to_string())
+        .map_err(|err| err.to_string())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Home,
@@ -496,8 +513,7 @@ impl GameHoursApp {
                 });
             });
         if copy {
-            ui.ctx().copy_text(key);
-            self.status_message = "Key copied".into();
+            self.status_message = copy_key_with(&key, copy_key_to_clipboard);
         }
         if dismiss {
             self.key_notice = None;
