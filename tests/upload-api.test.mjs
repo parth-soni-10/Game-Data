@@ -3,7 +3,7 @@
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { onRequest } from '../web/functions/api/upload.js';
+import { onRequest, resetUploadLimits } from '../web/functions/api/upload.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
 const realFetch = globalThis.fetch;
@@ -220,6 +220,7 @@ function payloadFor(key, overrides = {}) {
 
 beforeEach(() => {
   resetDb();
+  resetUploadLimits();
   globalThis.fetch = fakeFetch;
 });
 
@@ -506,6 +507,75 @@ test('deleted games remove their game row, sessions and rules', async () => {
   assert.equal(db.games.length, 0);
   assert.equal(db.sessions.length, 0);
   assert.equal(db.ignored_apps.length, 0);
+});
+
+test('an empty upload or one without a device id does not create a profile', async () => {
+  const key = 'empty-key';
+  const empty = payloadFor(key, { games: [], sessions: [] });
+  const refused = await upload(empty);
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).error, 'profile_creation_refused');
+  assert.equal(db.profiles.length, 0);
+
+  const noDevice = payloadFor(key, { device: {} });
+  const refusedDevice = await upload(noDevice);
+  assert.equal(refusedDevice.status, 400);
+  assert.equal(db.profiles.length, 0);
+
+  const accepted = await upload(payloadFor(key));
+  assert.equal(accepted.status, 200);
+  assert.equal(db.profiles.length, 1);
+
+  // An existing profile can still upload an empty queue.
+  const existing = await upload(payloadFor(key, { games: [], sessions: [] }));
+  assert.equal(existing.status, 200);
+});
+
+test('new profile creation is limited per client', async () => {
+  const send = (index) =>
+    onRequest({
+      request: new Request('https://gamehours.pages.dev/api/upload', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'cf-connecting-ip': '203.0.113.30',
+        },
+        body: JSON.stringify(payloadFor(`new-profile-${index}`)),
+      }),
+      env: ENV,
+    });
+  for (let i = 0; i < 5; i += 1) {
+    const res = await send(i);
+    assert.equal(res.status, 200, `profile ${i + 1}`);
+  }
+  assert.equal(db.profiles.length, 5);
+  const blocked = await send(5);
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.equal(db.profiles.length, 5);
+});
+
+test('upload requests are rate limited per client', async () => {
+  const body = payloadFor('lime-otter-42');
+  const send = (address) =>
+    onRequest({
+      request: new Request('https://gamehours.pages.dev/api/upload', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': address },
+        body: JSON.stringify(body),
+      }),
+      env: ENV,
+    });
+  for (let i = 0; i < 60; i += 1) {
+    const res = await send('203.0.113.40');
+    assert.equal(res.status, 200, `request ${i + 1}`);
+  }
+  const blocked = await send('203.0.113.40');
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+  const other = await send('203.0.113.41');
+  assert.equal(other.status, 200, 'another client is not blocked');
 });
 
 test('a database error answers 502 and a later send can finish the job', async () => {
