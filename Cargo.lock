@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "gamehours"
-version = "2.6.13"
+version = "2.6.14"
 dependencies = [
  "arboard",
  "base64",

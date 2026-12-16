@@ -4,7 +4,7 @@
 // file changes: the browser sees new sw.js bytes, installs this worker, the
 // old cache is removed and the new worker takes over open pages.
 
-const VERSION = '2.6.13';
+const VERSION = '2.6.14';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
