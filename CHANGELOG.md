@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.6.18
+
+- The web dashboard keeps long profile and store names inside the page. They
+  wrap instead of pushing the game rows past the right edge.
+- Web controls now have a clear boundary in both themes. Input borders and
+  quiet buttons meet the 3:1 non-text contrast rule, and the dark-theme delete
+  action uses the error colour for readable hover and focus text.
+- Error and empty states on the dashboard are announced to screen readers.
+- A second click on **Download for Windows** while the first click is still
+  starting is ignored, so the count is not added twice and the button label
+  always returns to normal.
+
 ## 2.6.17
 
 - **Sign in on a phone by QR code.** The account key card in Settings and the

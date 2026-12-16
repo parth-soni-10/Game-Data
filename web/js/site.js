@@ -179,10 +179,13 @@
   // First read of the total. Read only: it does not add a download.
   refresh('GET', 4000);
 
+  let downloadBusy = false;
   button.addEventListener('click', (event) => {
     // Let ctrl, cmd, shift and middle clicks open the plain link.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
+    if (downloadBusy) return;
+    downloadBusy = true;
 
     const href = button.href;
     const text = button.querySelector('.btn__text');
@@ -192,9 +195,11 @@
     const startDownload = () => {
       if (started) return;
       started = true;
+      downloadBusy = false;
       text.textContent = restLabel;
       button.classList.remove('is-busy');
       button.removeAttribute('aria-busy');
+      button.removeAttribute('aria-disabled');
       const link = document.createElement('a');
       link.href = href;
       link.setAttribute('download', '');
@@ -205,6 +210,7 @@
 
     button.classList.add('is-busy');
     button.setAttribute('aria-busy', 'true');
+    button.setAttribute('aria-disabled', 'true');
     text.textContent = 'Starting download…';
 
     refresh('POST', 2500).finally(startDownload);
