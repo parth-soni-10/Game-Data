@@ -2,29 +2,44 @@ use super::*;
 
 impl Shared {
     pub fn check_updates(&self) {
+        self.check_updates_with(|job| {
+            thread::Builder::new()
+                .name("update-check".into())
+                .spawn(job)
+        });
+    }
+
+    pub(super) fn check_updates_with<F>(&self, spawn: F)
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<thread::JoinHandle<()>>,
+    {
         if let Ok(mut status) = self.update_status.lock() {
             *status = "Checking for updates…".into();
         }
         let update = self.update.clone();
         let status = self.update_status.clone();
-        let _ = thread::Builder::new()
-            .name("update-check".into())
-            .spawn(move || {
-                let message = match updater::check() {
-                    Ok(Some(info)) => {
-                        let version = info.version.clone();
-                        if let Ok(mut slot) = update.lock() {
-                            *slot = Some(info);
-                        }
-                        format!("Update {version} available")
+        let job: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let message = match updater::check() {
+                Ok(Some(info)) => {
+                    let version = info.version.clone();
+                    if let Ok(mut slot) = update.lock() {
+                        *slot = Some(info);
                     }
-                    Ok(None) => "Game Hours is up to date".into(),
-                    Err(err) => err,
-                };
-                if let Ok(mut guard) = status.lock() {
-                    *guard = message;
+                    format!("Update {version} available")
                 }
-            });
+                Ok(None) => "Game Hours is up to date".into(),
+                Err(err) => err,
+            };
+            if let Ok(mut guard) = status.lock() {
+                *guard = message;
+            }
+        });
+        if let Err(err) = spawn(job) {
+            warn!("update check did not start: {err}");
+            if let Ok(mut guard) = self.update_status.lock() {
+                *guard = format!("Update check failed: could not start the check ({err})");
+            }
+        }
     }
 
     pub fn update_info(&self) -> Option<UpdateInfo> {

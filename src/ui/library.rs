@@ -180,8 +180,9 @@ impl GameHoursApp {
                     ui.horizontal(|ui| {
                         section(ui, "Found games");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let scan_failed = state.status.starts_with("Scan failed");
                             ui.label(mono_label(
-                                if state.scanning {
+                                if state.scanning || scan_failed {
                                     state.status.clone()
                                 } else {
                                     format!(
@@ -203,7 +204,11 @@ impl GameHoursApp {
                         );
                     } else if filtered.is_empty() {
                         let note = if state.results.is_empty() {
-                            "No games found yet — click Rescan."
+                            if state.status.starts_with("Scan failed") {
+                                "The scan could not start. Click Rescan."
+                            } else {
+                                "No games found yet — click Rescan."
+                            }
                         } else {
                             "Try a different search."
                         };

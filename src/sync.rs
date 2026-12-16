@@ -27,6 +27,19 @@ pub struct SyncHandle {
 
 impl SyncHandle {
     pub fn start(sessions: Arc<SessionStore>, config: Arc<Mutex<Config>>) -> Self {
+        Self::start_with_spawn(sessions, config, |job| {
+            thread::Builder::new().name("sync".into()).spawn(job)
+        })
+    }
+
+    fn start_with_spawn<F>(
+        sessions: Arc<SessionStore>,
+        config: Arc<Mutex<Config>>,
+        spawn: F,
+    ) -> Self
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<thread::JoinHandle<()>>,
+    {
         let mode = config
             .lock()
             .map(|guard| guard.sync_mode.clone())
@@ -65,10 +78,18 @@ impl SyncHandle {
                     .user_agent(USER_AGENT)
                     .build(),
             };
-            thread::Builder::new()
-                .name("sync".into())
-                .spawn(move || run_worker(worker, rx))
-                .ok();
+            let job: Box<dyn FnOnce() + Send> = Box::new(move || run_worker(worker, rx));
+            if let Err(err) = spawn(job) {
+                warn!("sync worker did not start: {err}");
+                if let Ok(mut guard) = status.lock() {
+                    *guard = format!("Sync unavailable: could not start the sync worker ({err})");
+                }
+                return Self {
+                    tx,
+                    status,
+                    enabled: false,
+                };
+            }
         }
         Self {
             tx,
@@ -673,6 +694,29 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::store::SessionStore;
+
+    #[test]
+    fn failed_sync_thread_start_shows_error_and_disables_sync() {
+        let dir = std::env::temp_dir().join(format!("gh-sync-fail-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let config = Arc::new(Mutex::new(Config {
+            sync_mode: "folder".into(),
+            sync_folder: dir.to_string_lossy().to_string(),
+            ..Config::default()
+        }));
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        let handle = SyncHandle::start_with_spawn(sessions, config, |_job| {
+            Err(std::io::Error::other("no threads"))
+        });
+        assert!(!handle.enabled, "a failed worker must not look enabled");
+        let status = handle.status();
+        assert!(
+            status.to_lowercase().contains("could not start"),
+            "{status}"
+        );
+        assert!(status.to_lowercase().contains("unavailable"), "{status}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn folder_sync_round_trip() {
