@@ -44,13 +44,13 @@
       <p class="state__title">Loading your hours…</p>
     </div>
 
-    <div class="state" id="state-error" hidden>
+    <div class="state" id="state-error" role="alert" hidden>
       <p class="state__title" id="error-title">Could not load your hours.</p>
       <p class="state__text" id="error-text">Check your connection, then try again.</p>
       <button class="btn btn--primary" type="button" id="retry"><span class="btn__text">Try again</span></button>
     </div>
 
-    <div class="state" id="state-empty" hidden>
+    <div class="state" id="state-empty" role="status" hidden>
       <p class="state__title">No hours yet.</p>
       <p class="state__text">Game Hours has not recorded a session for this profile. Play a game on your PC, then check again.</p>
       <button class="btn btn--primary" type="button" id="again"><span class="btn__text">Check again</span></button>

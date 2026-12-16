@@ -52,3 +52,9 @@ test('every local file linked by a web page or stylesheet exists', () => {
     assert.ok(existsSync(repoUrl(file)), `site.css links missing file ${match[1]}`);
   }
 });
+
+test('dashboard error and empty states are live regions', () => {
+  const html = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
+  assert.match(html, /<div class="state" id="state-error" role="alert" hidden>/);
+  assert.match(html, /<div class="state" id="state-empty" role="status" hidden>/);
+});

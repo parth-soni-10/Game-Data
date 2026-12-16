@@ -59,3 +59,22 @@ test('the desktop image wall aligns captions and keeps one row gap', () => {
   assert.match(img, /aspect-ratio:\s*16\s*\/\s*10/);
   assert.match(img, /object-fit:\s*cover/);
 });
+
+test('the delete row action uses the error token in both themes', () => {
+  const match = css.match(/\.game__action--danger:hover,\s*\.game__action--danger:focus-visible\s*\{([^}]*)\}/);
+  assert.ok(match, 'missing danger hover rule');
+  assert.match(match[1], /color:\s*var\(--error\)/);
+  assert.doesNotMatch(match[1], /--danger|#a33a2b/);
+});
+
+test('long dashboard names can wrap inside their containers', () => {
+  assert.match(rule(css, '.dash__who'), /overflow-wrap:\s*anywhere/);
+  assert.match(rule(css, '.game__source'), /overflow-wrap:\s*anywhere/);
+});
+
+test('input and quiet-button borders use the control border token', () => {
+  assert.match(css, /--line-control:\s*#7e846f/);
+  assert.match(css, /--line-control:\s*#6e7563/);
+  assert.match(rule(css, '.field__input'), /border:\s*1px solid var\(--line-control\)/);
+  assert.match(rule(css, '.btn--quiet'), /border-color:\s*var\(--line-control\)/);
+});
