@@ -26,6 +26,38 @@ fn scanned(kind: ScanKind, appid: Option<&str>) -> ScannedGame {
 }
 
 #[test]
+fn failed_scan_thread_clears_scanning_and_shows_the_error() {
+    let root = std::env::temp_dir().join(format!("gh-scan-fail-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.start_scan_with(|_job| Err(std::io::Error::other("no threads")));
+    let state = shared.scan_snapshot();
+    assert!(!state.scanning, "a failed scan must not stay scanning");
+    assert!(
+        state.status.to_lowercase().contains("could not start"),
+        "{}",
+        state.status
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn failed_update_check_thread_shows_the_error() {
+    let root = std::env::temp_dir().join(format!("gh-update-fail-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.check_updates_with(|_job| Err(std::io::Error::other("no threads")));
+    let status = shared.update_status();
+    assert!(
+        status.to_lowercase().contains("could not start"),
+        "{status}"
+    );
+    assert!(
+        !status.to_lowercase().contains("checking for updates"),
+        "{status}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_chosen_game_folder_goes_into_game_folders() {
     let root = std::env::temp_dir().join(format!("gh-folder-add-{}", uuid::Uuid::new_v4()));
     let folder = root.join("Picked Game");
