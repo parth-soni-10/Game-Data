@@ -1,5 +1,12 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/gamehours.ico");
+    println!("cargo:rerun-if-env-changed=GAMEHOURS_BUILD_NUMBER");
+    if let Ok(build) = std::env::var("GAMEHOURS_BUILD_NUMBER") {
+        let build = build.trim();
+        if !build.is_empty() {
+            println!("cargo:rustc-env=GAMEHOURS_BUILD_NUMBER={build}");
+        }
+    }
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
