@@ -1,0 +1,131 @@
+use super::*;
+
+#[derive(Default)]
+pub(super) struct CoverCache {
+    pub(super) textures: HashMap<String, Option<egui::TextureHandle>>,
+    pub(super) by_name: HashMap<String, String>,
+}
+
+// ------------------------------------------------------------------- posters
+
+pub(super) fn cover_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
+    appid: &str,
+) -> Option<egui::TextureHandle> {
+    let path = crate::covers::cache_path(root, appid);
+    file_texture(ctx, covers, appid, &path)
+}
+
+pub(super) fn title_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
+    title: &str,
+) -> Option<egui::TextureHandle> {
+    let path = crate::covers::name_cache_path(root, title);
+    let key = format!("title-{}", crate::covers::title_key(title));
+    file_texture(ctx, covers, &key, &path)
+}
+
+pub(super) fn file_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    key: &str,
+    path: &std::path::Path,
+) -> Option<egui::TextureHandle> {
+    if let Some(texture) = covers.textures.get(key) {
+        return texture.clone();
+    }
+    if !path.exists() {
+        return None;
+    }
+    let loaded = (|| -> Option<egui::TextureHandle> {
+        let bytes = std::fs::read(path).ok()?;
+        let image = image::load_from_memory(&bytes).ok()?;
+        let rgba = image.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [width as usize, height as usize],
+            rgba.as_raw(),
+        );
+        Some(ctx.load_texture(format!("cover-{key}"), color, egui::TextureOptions::LINEAR))
+    })();
+    covers.textures.insert(key.to_string(), loaded.clone());
+    loaded
+}
+
+/// Fill a fixed slot without stretching the art: take the middle crop.
+pub(super) fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
+    let size = texture.resolution_vec2();
+    let full = Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0));
+    if size.x <= 0.0 || size.y <= 0.0 || slot_aspect <= 0.0 {
+        return full;
+    }
+    let art_aspect = size.x / size.y;
+    if art_aspect > slot_aspect {
+        let width = (slot_aspect / art_aspect).clamp(0.0, 1.0);
+        let left = (1.0 - width) / 2.0;
+        Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + width, 1.0))
+    } else {
+        let height = (art_aspect / slot_aspect).clamp(0.0, 1.0);
+        let top = (1.0 - height) / 2.0;
+        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + height))
+    }
+}
+
+pub(super) fn initials(name: &str) -> String {
+    let text: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect();
+    if text.is_empty() {
+        "?".into()
+    } else {
+        text.to_uppercase()
+    }
+}
+
+/// A poster with no art: a plain card with the game's initials, so a missing
+/// poster still looks deliberate.
+pub(super) fn placeholder(ui: &Ui, rect: Rect, game: &str, height: f32) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, GAP_XS, panel_soft());
+    painter.rect_stroke(
+        rect,
+        GAP_XS,
+        Stroke::new(1.0_f32, line()),
+        StrokeKind::Inside,
+    );
+    let font_size = (height * 0.17).clamp(8.0, 22.0);
+    painter.text(
+        rect.center() - Vec2::new(0.0, GAP_SM),
+        Align2::CENTER_CENTER,
+        initials(game),
+        mono_semibold(font_size),
+        faint_color(),
+    );
+    if height > 60.0 {
+        let bar = Rect::from_min_size(
+            egui::pos2(rect.left() + GAP_MD, rect.bottom() - GAP_MD - 2.0),
+            Vec2::new((rect.width() - GAP_XL).max(8.0), 2.0),
+        );
+        painter.rect_filled(bar, 1.0, with_alpha(accent(), 120));
+    }
+}
+
+impl GameHoursApp {
+    pub(super) fn poster(
+        &mut self,
+        ctx: &egui::Context,
+        game: &str,
+    ) -> Option<egui::TextureHandle> {
+        let root = self.shared.paths.root.clone();
+        if let Some(appid) = self.covers.by_name.get(&game.to_lowercase()).cloned() {
+            return cover_texture(ctx, &mut self.covers, &root, &appid);
+        }
+        title_texture(ctx, &mut self.covers, &root, game)
+    }
+}
