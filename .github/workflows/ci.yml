@@ -66,6 +66,20 @@ jobs:
       - name: Check (portable targets)
         run: cargo check --all-targets --locked
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Web tests
+        run: node --test tests/*.test.mjs
+
   # The macOS runner was not available twice on 15 December and GitHub
   # cancelled the job after 15 minutes each time. The macOS leg runs only on
   # a push to main, so it still proves the build without blocking a pull

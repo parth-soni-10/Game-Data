@@ -106,6 +106,32 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
     }))
 }
 
+fn checksum_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Check the downloaded bytes against the release's .sha256 file. An empty
+/// file or a missing digest is a failure, not a pass.
+fn verify_checksum(bytes: &[u8], text: &str) -> Result<(), String> {
+    let expected = text.split_whitespace().next().unwrap_or_default();
+    if expected.is_empty() {
+        return Err("checksum file is empty".into());
+    }
+    let actual = checksum_hex(bytes);
+    if !expected.eq_ignore_ascii_case(&actual) {
+        return Err(format!(
+            "checksum mismatch (expected {expected}, got {actual})"
+        ));
+    }
+    Ok(())
+}
+
 pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("gamehours-update");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
@@ -126,23 +152,7 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
             .map_err(|err| format!("checksum download failed: {err}"))?
             .into_string()
             .map_err(|err| format!("checksum read failed: {err}"))?;
-        let expected = text
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        let actual = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        if !expected.is_empty() && !expected.eq_ignore_ascii_case(&actual) {
-            return Err(format!(
-                "checksum mismatch (expected {expected}, got {actual})"
-            ));
-        }
+        verify_checksum(&bytes, &text)?;
     }
     std::fs::write(&target, &bytes).map_err(|err| err.to_string())?;
     Ok(target)
@@ -177,5 +187,15 @@ mod tests {
         assert_eq!(parse_version("2.0.1"), Some((2, 0, 1)));
         assert_eq!(parse_version("junk"), None);
         assert!(repo_slug().contains("Game-Data"));
+    }
+
+    #[test]
+    fn checksum_must_match_and_must_not_be_empty() {
+        let bytes = b"update bytes";
+        let digest = checksum_hex(bytes);
+        assert!(verify_checksum(bytes, &format!("{digest}  gamehours-windows-x64.exe\n")).is_ok());
+        assert!(verify_checksum(bytes, "").is_err());
+        assert!(verify_checksum(bytes, "   \n").is_err());
+        assert!(verify_checksum(bytes, &format!("{}  other", "0".repeat(64))).is_err());
     }
 }
