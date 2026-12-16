@@ -278,6 +278,7 @@ pub struct UploadHandle {
     queue: Arc<Mutex<Queue>>,
     deleted_games: Arc<Mutex<DeletedGames>>,
     new_key: Arc<Mutex<Option<String>>>,
+    key: String,
 }
 
 impl UploadHandle {
@@ -288,6 +289,7 @@ impl UploadHandle {
         revision: Arc<AtomicU64>,
     ) -> Self {
         let (identity, created) = Identity::load_or_create(&root.join(IDENTITY_FILE));
+        let key = identity.key.clone();
         let identity = Arc::new(identity);
         let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
@@ -302,6 +304,7 @@ impl UploadHandle {
                 queue,
                 deleted_games,
                 new_key,
+                key,
             };
         }
         let worker = Worker {
@@ -328,6 +331,7 @@ impl UploadHandle {
             queue,
             deleted_games,
             new_key,
+            key,
         }
     }
 
@@ -342,6 +346,11 @@ impl UploadHandle {
     /// The key made on this first run, returned once.
     pub fn take_new_key(&self) -> Option<String> {
         self.new_key.lock().ok().and_then(|mut guard| guard.take())
+    }
+
+    /// The account key for the web dashboard, kept local to this machine.
+    pub fn key(&self) -> &str {
+        &self.key
     }
 
     /// Queue one session id on disk, then ask the worker to send it now.
@@ -863,6 +872,7 @@ mod tests {
         let first = UploadHandle::start(&dir, sessions.clone(), config.clone(), revision.clone());
         assert!(first.has_new_key());
         let key = first.take_new_key().expect("key on first run");
+        assert_eq!(first.key(), key);
         assert_eq!(key.len(), 19);
         assert_eq!(key.matches('-').count(), 3);
         assert!(key

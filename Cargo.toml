@@ -1,6 +1,6 @@
 [package]
 name = "gamehours"
-version = "2.6.16"
+version = "2.6.17"
 edition = "2021"
 rust-version = "1.95"
 description = "Lightweight automatic gaming hours tracker"
@@ -26,6 +26,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 tray-icon = "0.20"
 open = "5"
+fast_qr = { version = "0.15", default-features = false }
 log = "0.4"
 simplelog = "0.12"
 rfd = { version = "0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }

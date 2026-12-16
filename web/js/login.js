@@ -1,5 +1,8 @@
 // Sign in: checks the key against /api/summary, keeps it in this browser only
 // (localStorage) and goes to the dashboard. Never waits longer than 12 seconds.
+// A login link (from the desktop app QR code) carries the key after `#key=` or
+// `?key=`; the page reads it, removes it from the URL with history.replaceState
+// and signs in with the same flow as the form.
 
 (() => {
   'use strict';
@@ -16,13 +19,29 @@
   const error = document.getElementById('key-error');
   const restLabel = label.textContent;
 
-  try {
-    if (localStorage.getItem(STORAGE_KEY)) {
-      location.replace('dashboard.html');
-      return;
+  function takeKeyFromUrl() {
+    let url;
+    try {
+      url = new URL(location.href);
+    } catch (_) {
+      return '';
     }
-  } catch (_) {
-    // Storage blocked: the form still works until it tries to save the key.
+    const search = url.searchParams;
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+    const hadKey = search.has('key') || hash.has('key');
+    let key = search.get('key') || hash.get('key') || '';
+    if (!hadKey) return '';
+    search.delete('key');
+    hash.delete('key');
+    const restHash = hash.toString();
+    url.hash = restHash ? `#${restHash}` : '';
+    const clean = url.pathname + url.search + url.hash;
+    try {
+      history.replaceState(history.state, '', clean);
+    } catch (_) {
+      // History may be blocked; the key is still not kept in the form action.
+    }
+    return key.trim();
   }
 
   function setError(message) {
@@ -45,9 +64,8 @@
     label.textContent = busy ? 'Checking…' : restLabel;
   }
 
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const key = input.value.trim();
+  async function signIn(rawKey) {
+    const key = String(rawKey || '').trim();
     if (!key) {
       setError('Type your key or short phrase.');
       return;
@@ -89,5 +107,26 @@
       clearTimeout(timer);
       setBusy(false);
     }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    signIn(input.value);
   });
+
+  const linkKey = takeKeyFromUrl();
+  if (linkKey) {
+    input.value = linkKey;
+    signIn(linkKey);
+    return;
+  }
+
+  try {
+    if (localStorage.getItem(STORAGE_KEY)) {
+      location.replace('dashboard.html');
+      return;
+    }
+  } catch (_) {
+    // Storage blocked: the form still works until it tries to save the key.
+  }
 })();
