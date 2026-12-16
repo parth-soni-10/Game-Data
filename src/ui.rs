@@ -10,6 +10,7 @@ use eframe::egui::{
 use crate::aggregate::{
     build_period, daily_totals, records_in_period, shift_anchor, Bucket, PeriodData, PeriodKind,
 };
+use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, PendingDelete, RemoveGames, SessionEditor, TrackProcess,
@@ -141,8 +142,9 @@ impl GameHoursApp {
         #[cfg(not(debug_assertions))]
         let initial_screen = Screen::Home;
         let key_notice = shared.upload.take_new_key();
-        let window_visible =
-            tray_missing || !shared.config().start_minimized || key_notice.is_some();
+        let window_visible = tray_missing
+            || !shared.config().enabled(Setting::StartMinimized)
+            || key_notice.is_some();
         let mut app = Self {
             shared,
             kind: PeriodKind::Weekly,
@@ -210,7 +212,7 @@ impl GameHoursApp {
         app.shared.sync.request_sync();
         if tray_missing {
             app.show_window(&cc.egui_ctx);
-        } else if app.shared.config().start_minimized && app.key_notice.is_none() {
+        } else if app.shared.config().enabled(Setting::StartMinimized) && app.key_notice.is_none() {
             // eframe/winit may still realize the native window on Windows;
             // explicitly hide it so startup is genuinely tray-first.
             app.window_visible = false;
@@ -1727,7 +1729,7 @@ impl GameHoursApp {
                     "Start with Windows is off".into()
                 };
             }
-            let mut minimized = config.start_minimized;
+            let mut minimized = config.enabled(Setting::StartMinimized);
             if setting_toggle(
                 ui,
                 "Start minimized",
@@ -1735,22 +1737,23 @@ impl GameHoursApp {
                 &mut minimized,
             ) {
                 self.shared
-                    .update_config(|config| config.start_minimized = minimized);
+                    .update_config(|config| config.set_enabled(Setting::StartMinimized, minimized));
                 self.status_message = if minimized {
                     "Start minimized is on".into()
                 } else {
                     "Start minimized is off".into()
                 };
             }
-            let mut notifications = config.notifications;
+            let mut notifications = config.enabled(Setting::Notifications);
             if setting_toggle(
                 ui,
                 "Session notifications",
                 "Show a Windows notification when a session starts or ends.",
                 &mut notifications,
             ) {
-                self.shared
-                    .update_config(|config| config.notifications = notifications);
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::Notifications, notifications)
+                });
                 self.status_message = if notifications {
                     "Session notifications are on".into()
                 } else {
@@ -1781,7 +1784,7 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "Detection", Some("Core"));
-            let mut all_games = config.detect_all_games;
+            let mut all_games = config.enabled(Setting::DetectAllGames);
             if setting_toggle(
                 ui,
                 "Universal detection",
@@ -1789,14 +1792,14 @@ impl GameHoursApp {
                 &mut all_games,
             ) {
                 self.shared
-                    .update_config(|config| config.detect_all_games = all_games);
+                    .update_config(|config| config.set_enabled(Setting::DetectAllGames, all_games));
                 self.status_message = if all_games {
                     "Universal detection is on".into()
                 } else {
                     "Universal detection is off".into()
                 };
             }
-            let mut steam = config.detect_steam;
+            let mut steam = config.enabled(Setting::DetectSteam);
             if setting_toggle(
                 ui,
                 "Steam library scan",
@@ -1804,7 +1807,7 @@ impl GameHoursApp {
                 &mut steam,
             ) {
                 self.shared
-                    .update_config(|config| config.detect_steam = steam);
+                    .update_config(|config| config.set_enabled(Setting::DetectSteam, steam));
                 self.status_message = if steam {
                     "Steam detection is on".into()
                 } else {
@@ -1822,22 +1825,23 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "Advanced detection", Some("Scan"));
-            let mut aggressive = config.aggressive_detection;
+            let mut aggressive = config.enabled(Setting::AggressiveDetection);
             if setting_toggle(
                 ui,
                 "Aggressive fallback",
                 "Catch small, 2D and unusual games. Switch a false find off in Library.",
                 &mut aggressive,
             ) {
-                self.shared
-                    .update_config(|config| config.aggressive_detection = aggressive);
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::AggressiveDetection, aggressive)
+                });
                 self.status_message = if aggressive {
                     "Aggressive detection is on".into()
                 } else {
                     "Aggressive detection is off".into()
                 };
             }
-            let mut all_disks = config.scan_all_disks;
+            let mut all_disks = config.enabled(Setting::ScanAllDisks);
             if setting_toggle(
                 ui,
                 "Scan every disk",
@@ -1845,7 +1849,7 @@ impl GameHoursApp {
                 &mut all_disks,
             ) {
                 self.shared
-                    .update_config(|config| config.scan_all_disks = all_disks);
+                    .update_config(|config| config.set_enabled(Setting::ScanAllDisks, all_disks));
                 self.status_message = if all_disks {
                     "Disk scan is on — rescan the library".into()
                 } else {
@@ -1862,15 +1866,16 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "Tracking", Some("Time"));
-            let mut focus_only = config.count_only_focused;
+            let mut focus_only = config.enabled(Setting::CountOnlyFocused);
             if setting_toggle(
                 ui,
                 "Focus-only tracking",
                 "Count a session only while the game is the foreground window.",
                 &mut focus_only,
             ) {
-                self.shared
-                    .update_config(|config| config.count_only_focused = focus_only);
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::CountOnlyFocused, focus_only)
+                });
                 self.status_message = if focus_only {
                     "Focus-only tracking is on".into()
                 } else {
