@@ -12,7 +12,7 @@
 //! twice updates the same row. Sessions that could not be sent stay in
 //! `upload_queue.json` on disk and are sent again at the next start.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -157,6 +157,10 @@ fn endpoint() -> String {
 struct Queue {
     path: PathBuf,
     ids: Vec<String>,
+    /// Per-id version. A new edit bumps it, so an upload that was already in
+    /// flight cannot remove the id when it finishes.
+    versions: HashMap<String, u64>,
+    next_version: u64,
 }
 
 impl Queue {
@@ -165,7 +169,13 @@ impl Queue {
             .ok()
             .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
             .unwrap_or_default();
-        Self { path, ids }
+        let versions = ids.iter().map(|id| (id.clone(), 0)).collect();
+        Self {
+            path,
+            ids,
+            versions,
+            next_version: 1,
+        }
     }
 
     fn save(&self) {
@@ -175,17 +185,41 @@ impl Queue {
         }
     }
 
+    /// Add a new id, or mark an id already in the queue as changed. Returns
+    /// true whenever the id needs another upload.
     fn add(&mut self, id: &str) -> bool {
-        if id.trim().is_empty() || self.ids.iter().any(|item| item == id) {
+        if id.trim().is_empty() {
             return false;
         }
-        self.ids.push(id.to_string());
+        if !self.ids.iter().any(|item| item == id) {
+            self.ids.push(id.to_string());
+        }
+        let version = self.next_version;
+        self.next_version = self.next_version.saturating_add(1);
+        self.versions.insert(id.to_string(), version);
         true
     }
 
-    fn remove(&mut self, done: &HashSet<String>) -> bool {
+    fn snapshot(&self) -> Vec<(String, u64)> {
+        self.ids
+            .iter()
+            .map(|id| (id.clone(), self.versions.get(id).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    /// Remove only the ids that did not change after the upload started.
+    fn finish(&mut self, done: &[(String, u64)]) -> bool {
         let before = self.ids.len();
-        self.ids.retain(|id| !done.contains(id));
+        let mut removed = HashSet::new();
+        for (id, version) in done {
+            if self.versions.get(id).copied().unwrap_or(0) == *version {
+                removed.insert(id.clone());
+            }
+        }
+        self.ids.retain(|id| !removed.contains(id));
+        for id in &removed {
+            self.versions.remove(id);
+        }
         self.ids.len() != before
     }
 }
@@ -389,16 +423,24 @@ impl Worker {
         }
     }
 
-    fn queue_ids(&self) -> Vec<String> {
+    fn queue_snapshot(&self) -> Vec<(String, u64)> {
         self.queue
             .lock()
-            .map(|guard| guard.ids.clone())
+            .map(|guard| guard.snapshot())
             .unwrap_or_default()
     }
 
-    fn finish(&self, done: &HashSet<String>) {
+    #[cfg(test)]
+    fn queue_ids(&self) -> Vec<String> {
+        self.queue_snapshot()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn finish(&self, done: &[(String, u64)]) {
         if let Ok(mut queue) = self.queue.lock() {
-            if queue.remove(done) {
+            if queue.finish(done) {
                 queue.save();
             }
         }
@@ -438,16 +480,19 @@ impl Worker {
             .iter()
             .map(|record| record.id.clone())
             .collect::<HashSet<_>>();
-        let queued = self.queue_ids();
+        let snapshot = self.queue_snapshot();
+        let queued = snapshot
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
         let deleted = queued
             .iter()
             .filter(|id| !live_ids.contains(*id))
             .cloned()
             .collect::<Vec<_>>();
-        let done = queued.into_iter().collect::<HashSet<_>>();
         let deleted_games = self.deleted_names();
         if self.send(&live, &deleted, &deleted_games) {
-            self.finish(&done);
+            self.finish(&snapshot);
             self.clear_deleted_games();
             true
         } else {
@@ -459,7 +504,11 @@ impl Worker {
     /// when a rule changes. Rules go along every time so account sync works
     /// even when no session is waiting.
     fn flush_pending(&self) -> bool {
-        let pending = self.queue_ids();
+        let snapshot = self.queue_snapshot();
+        let pending = snapshot
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
         let deleted_games = self.deleted_names();
         let has_rules = !self.ignored_rules().is_empty();
         if pending.is_empty() && deleted_games.is_empty() && !has_rules {
@@ -469,7 +518,7 @@ impl Worker {
         let by_id = records
             .iter()
             .map(|record| (record.id.as_str(), record))
-            .collect::<std::collections::HashMap<_, _>>();
+            .collect::<HashMap<_, _>>();
         let mut live = Vec::new();
         let mut deleted = Vec::new();
         for id in &pending {
@@ -478,9 +527,8 @@ impl Worker {
                 _ => deleted.push(id.clone()),
             }
         }
-        let done = pending.into_iter().collect::<HashSet<_>>();
         if self.send(&live, &deleted, &deleted_games) {
-            self.finish(&done);
+            self.finish(&snapshot);
             self.clear_deleted_games();
             true
         } else {
@@ -687,6 +735,45 @@ mod tests {
         }
     }
 
+    fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            let read = stream.read(&mut buf).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..read]);
+            if header_end.is_none() {
+                if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                    for line in headers.lines() {
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            content_len = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if data.len() >= end + content_len {
+                    break;
+                }
+            }
+        }
+        data
+    }
+
+    fn write_response(stream: &mut std::net::TcpStream, status: u16, body: &str) {
+        let response = format!(
+            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+    }
+
     /// One-shot HTTP server. Returns its URL and a handle that gives the raw
     /// request (headers and body) once the app has sent it.
     fn mock_server(status: u16, body: &'static str) -> (String, thread::JoinHandle<Vec<u8>>) {
@@ -697,41 +784,45 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("timeout");
-            let mut data = Vec::new();
-            let mut buf = [0u8; 4096];
-            let mut header_end = None;
-            let mut content_len = 0usize;
-            loop {
-                let read = stream.read(&mut buf).unwrap_or(0);
-                if read == 0 {
-                    break;
-                }
-                data.extend_from_slice(&buf[..read]);
-                if header_end.is_none() {
-                    if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
-                        header_end = Some(pos + 4);
-                        let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
-                        for line in headers.lines() {
-                            if let Some(value) = line.strip_prefix("content-length:") {
-                                content_len = value.trim().parse().unwrap_or(0);
-                            }
-                        }
-                    }
-                }
-                if let Some(end) = header_end {
-                    if data.len() >= end + content_len {
-                        break;
-                    }
-                }
-            }
-            let response = format!(
-                "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
+            let data = read_request(&mut stream);
+            write_response(&mut stream, status, body);
             data
         });
         (format!("http://{addr}/api/upload"), handle)
+    }
+
+    /// HTTP server that pauses after reading the request, so a test can edit a
+    /// session while the first upload is still in flight.
+    fn delayed_mock_server(
+        status: u16,
+        body: &'static str,
+    ) -> (
+        String,
+        Receiver<()>,
+        Sender<()>,
+        thread::JoinHandle<Vec<u8>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("timeout");
+            let data = read_request(&mut stream);
+            let _ = seen_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            write_response(&mut stream, status, body);
+            data
+        });
+        (
+            format!("http://{addr}/api/upload"),
+            seen_rx,
+            release_tx,
+            handle,
+        )
     }
 
     fn sent_payload(raw: Vec<u8>) -> (String, Value) {
@@ -944,6 +1035,46 @@ mod tests {
         assert!(DeletedGames::load(dir.join(DELETED_GAMES_FILE))
             .names
             .is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_edit_during_upload_is_queued_again() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Old Name"));
+        let (url, seen, release, server) = delayed_mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        sender.enqueue("s1");
+        let queue = sender.queue.clone();
+        let sessions_for_edit = sessions.clone();
+        let flush = thread::spawn(move || sender.flush_pending());
+        seen.recv_timeout(Duration::from_secs(5))
+            .expect("server saw the first upload");
+
+        // Edit and requeue the same id while its first upload is in flight.
+        assert!(sessions_for_edit.update_session("s1", Some("New Name".into()), None, None));
+        {
+            let mut queue = queue.lock().expect("queue");
+            assert!(queue.add("s1"));
+            queue.save();
+        }
+        release.send(()).expect("release server");
+        assert!(flush.join().expect("flush thread"));
+        let (_, first) = sent_payload(server.join().expect("first server"));
+        assert_eq!(first["sessions"][0]["game"], "Old Name");
+        assert_eq!(
+            Queue::load(dir.join(QUEUE_FILE)).ids,
+            vec!["s1".to_string()],
+            "the edited id must stay queued after the first upload finishes"
+        );
+
+        let (url, second_server) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        assert!(sender.flush_pending());
+        let (_, second) = sent_payload(second_server.join().expect("second server"));
+        assert_eq!(second["sessions"][0]["game"], "New Name");
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 
