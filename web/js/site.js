@@ -67,8 +67,8 @@
     tickObserver.observe(facts);
   }
 
-  // The film: muted, looped, and started only by the Play button or a click on
-  // the picture. The button stays usable as Pause while it plays.
+  // The film: looped, with sound, and started only by the Play button or a click
+  // on the picture. The button stays usable as Pause while it plays.
   const film = document.getElementById('film');
   if (film) {
     const video = film.querySelector('video');
@@ -89,7 +89,6 @@
     const toggle = () => {
       if (!video || button.disabled) return;
       if (video.paused) {
-        video.muted = true;
         const played = video.play();
         if (played && typeof played.catch === 'function') played.catch(fail);
       } else {
