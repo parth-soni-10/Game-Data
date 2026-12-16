@@ -48,6 +48,9 @@ pub fn take_save_error() -> Option<String> {
     SAVE_ERROR.lock().ok().and_then(|mut slot| slot.take())
 }
 
+#[cfg(test)]
+pub(crate) static SAVE_ERROR_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 /// Write the config, and keep it in memory only when the write worked, so the
 /// window keeps showing the last saved values after a failure.
 fn commit_config(slot: &Mutex<Config>, path: &Path, next: Config) -> bool {

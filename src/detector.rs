@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Map;
+use serde_json::{json, Map};
 use uuid::Uuid;
 
 use crate::gamedetect::AutoGame;
@@ -12,6 +12,20 @@ use crate::procs::Snapshot;
 use crate::steam::SteamGame;
 use crate::store::Session;
 use crate::timeutil::{format_iso, parse_iso, utcnow};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveSegment {
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct SegmentRecord {
+    #[serde(default)]
+    start: String,
+    #[serde(default)]
+    end: String,
+}
 
 #[derive(Clone, Debug)]
 pub struct ActiveSession {
@@ -25,6 +39,11 @@ pub struct ActiveSession {
     pub store: String,
     pub start: DateTime<Utc>,
     pub last_seen: DateTime<Utc>,
+    /// Active play intervals. A focus-only or idle pause starts a new segment,
+    /// so the gap is not counted when play resumes.
+    pub segments: Vec<ActiveSegment>,
+    /// True after an inactive tick while the session waits in its grace window.
+    pub paused: bool,
 }
 
 impl ActiveSession {
@@ -38,6 +57,15 @@ impl ActiveSession {
             store: self.store.clone(),
             start: format_iso(self.start),
             last_seen: format_iso(self.last_seen),
+            paused: self.paused,
+            segments: self
+                .segments
+                .iter()
+                .map(|segment| SegmentRecord {
+                    start: format_iso(segment.start),
+                    end: format_iso(segment.end),
+                })
+                .collect(),
         }
     }
 }
@@ -60,6 +88,10 @@ struct ActiveRecord {
     start: String,
     #[serde(default)]
     last_seen: String,
+    #[serde(default)]
+    paused: bool,
+    #[serde(default)]
+    segments: Vec<SegmentRecord>,
 }
 
 fn default_store() -> String {
@@ -68,6 +100,26 @@ fn default_store() -> String {
 
 impl ActiveRecord {
     fn into_session(self) -> Option<ActiveSession> {
+        let start = parse_iso(&self.start)?;
+        let last_seen = parse_iso(&self.last_seen)?;
+        let mut segments = self
+            .segments
+            .into_iter()
+            .filter_map(|segment| {
+                let start = parse_iso(&segment.start)?;
+                let end = parse_iso(&segment.end)?;
+                (end >= start).then_some(ActiveSegment { start, end })
+            })
+            .collect::<Vec<_>>();
+        segments.sort_by_key(|segment| segment.start);
+        // Saved active state from older versions has no segments. Migrate it
+        // as one segment from start to last_seen.
+        if segments.is_empty() {
+            segments.push(ActiveSegment {
+                start,
+                end: last_seen.max(start),
+            });
+        }
         Some(ActiveSession {
             id: if self.id.is_empty() {
                 Uuid::new_v4().simple().to_string()
@@ -83,8 +135,10 @@ impl ActiveRecord {
             } else {
                 self.store
             },
-            start: parse_iso(&self.start)?,
-            last_seen: parse_iso(&self.last_seen)?,
+            start,
+            last_seen,
+            segments,
+            paused: self.paused,
         })
     }
 }
@@ -365,18 +419,38 @@ impl DetectionEngine {
                             store: stores.get(key).cloned().unwrap_or_else(|| "Other".into()),
                             start: now,
                             last_seen: now,
+                            segments: vec![ActiveSegment {
+                                start: now,
+                                end: now,
+                            }],
+                            paused: false,
                         };
                         self.active.insert(key.clone(), session.clone());
                         started.push(session);
                     }
                     Some(session) => {
+                        if session.paused || session.segments.is_empty() {
+                            // Play resumed after a pause: start a new segment so
+                            // the gap is not added to the session.
+                            session.segments.push(ActiveSegment {
+                                start: now,
+                                end: now,
+                            });
+                            session.paused = false;
+                        } else if let Some(segment) = session.segments.last_mut() {
+                            if now > segment.end {
+                                segment.end = now;
+                            }
+                        }
                         session.last_seen = now;
                         session.game = display.clone();
                     }
                 }
-            } else if let Some(session) = self.active.get(key) {
+            } else if let Some(session) = self.active.get_mut(key) {
+                session.paused = true;
                 let limit = if is_running { inactive_grace } else { grace };
-                if now - session.last_seen > limit {
+                let expired = now - session.last_seen > limit;
+                if expired {
                     if let Some(session) = self.active.remove(key) {
                         finished.push(self.finish_record(&session));
                     }
@@ -427,8 +501,45 @@ impl DetectionEngine {
     }
 
     fn finish_record(&self, session: &ActiveSession) -> Session {
-        let end = session.last_seen.max(session.start);
+        let mut segments = session
+            .segments
+            .iter()
+            .filter(|segment| segment.end >= segment.start)
+            .cloned()
+            .collect::<Vec<_>>();
+        segments.sort_by_key(|segment| segment.start);
+        if segments.is_empty() {
+            segments.push(ActiveSegment {
+                start: session.start,
+                end: session.last_seen.max(session.start),
+            });
+        }
+        let start = segments
+            .first()
+            .map(|segment| segment.start)
+            .unwrap_or(session.start);
+        let end = segments
+            .last()
+            .map(|segment| segment.end)
+            .unwrap_or(session.last_seen)
+            .max(start);
+        let duration = segments
+            .iter()
+            .map(|segment| (segment.end - segment.start).num_seconds().max(0))
+            .sum::<i64>();
         let mut extra = Map::new();
+        if segments.len() > 1 {
+            extra.insert(
+                "segments".into(),
+                json!(segments
+                    .iter()
+                    .map(|segment| json!({
+                        "start": format_iso(segment.start),
+                        "end": format_iso(segment.end),
+                    }))
+                    .collect::<Vec<_>>()),
+            );
+        }
         extra.insert(
             "store".into(),
             serde_json::Value::String(session.store.clone()),
@@ -454,9 +565,9 @@ impl DetectionEngine {
         Session {
             id: session.id.clone(),
             game: session.game.clone(),
-            start: format_iso(session.start),
+            start: format_iso(start),
             end: format_iso(end),
-            duration: (end - session.start).num_seconds().max(0),
+            duration,
             deleted: false,
             extra,
         }
@@ -564,6 +675,194 @@ mod tests {
                 .len(),
             1
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn pause_gap_inside_grace_is_not_counted() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-pause-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 300);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let base = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            entries: Vec::new(),
+        };
+        let unfocused = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "other.exe".into(),
+                exe: r"C:\Windows\other.exe".into(),
+            }),
+            ..base.clone()
+        };
+        assert_eq!(
+            engine
+                .tick(&base, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        engine.tick(
+            &base,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        // Focus is lost for 30 seconds inside the grace window, then returns.
+        engine.tick(
+            &unfocused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(20),
+        );
+        engine.tick(
+            &unfocused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(40),
+        );
+        engine.tick(
+            &base,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(50),
+        );
+        engine.tick(
+            &base,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(60),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].duration, 20,
+            "10s before the pause plus 10s after it"
+        );
+        assert_eq!(finished[0].start, format_iso(now));
+        assert_eq!(finished[0].end, format_iso(now + Duration::seconds(60)));
+        let segments = finished[0]
+            .extra
+            .get("segments")
+            .and_then(serde_json::Value::as_array)
+            .expect("segments saved");
+        assert_eq!(segments.len(), 2);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn idle_pause_gap_inside_grace_is_not_counted() {
+        let path =
+            std::env::temp_dir().join(format!("gamehours-idle-test-{}.json", uuid::Uuid::new_v4()));
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 30);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let idle = Snapshot {
+            idle_seconds: 31,
+            ..active.clone()
+        };
+        assert_eq!(
+            engine
+                .tick(&active, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(5),
+        );
+        engine.tick(
+            &idle,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(20),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(30),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].duration, 15, "5s before idle plus 10s after");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn old_saved_active_state_is_migrated_to_a_segment() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-migrate-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let now = utcnow();
+        let start = now - Duration::seconds(30);
+        let last_seen = now - Duration::seconds(5);
+        let old = json!([{
+            "id": "old1",
+            "game": "Old Game",
+            "exe": "old.exe",
+            "store": "Other",
+            "start": format_iso(start),
+            "last_seen": format_iso(last_seen),
+        }]);
+        std::fs::write(&path, old.to_string()).expect("seed old active state");
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        assert!(engine.recover().is_empty(), "recent state must stay active");
+        assert_eq!(engine.live().len(), 1);
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("saved state"))
+                .expect("saved json");
+        let segments = saved[0]["segments"].as_array().expect("migrated segments");
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0]["start"], json!(format_iso(start)));
+        assert_eq!(segments[0]["end"], json!(format_iso(last_seen)));
         let _ = std::fs::remove_file(path);
     }
 

@@ -155,6 +155,9 @@ fn a_folder_without_an_exe_is_refused() {
 
 #[test]
 fn a_failed_config_save_is_reported_and_keeps_the_last_good_value() {
+    let _guard = SAVE_ERROR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let _ = take_save_error();
     let dir = std::env::temp_dir().join(format!("gh-save-error-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("temp dir");

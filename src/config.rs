@@ -913,6 +913,9 @@ mod tests {
 
     #[test]
     fn a_corrupt_config_is_kept_as_bak_and_reported() {
+        let _guard = crate::shared::SAVE_ERROR_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let _ = crate::shared::take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-config-bad-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
@@ -968,6 +971,9 @@ mod tests {
 
     #[test]
     fn a_serialise_error_leaves_the_good_file_alone() {
+        let _guard = crate::shared::SAVE_ERROR_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let _ = crate::shared::take_save_error();
         let dir = std::env::temp_dir().join(format!("gh-json-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
