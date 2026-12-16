@@ -34,7 +34,7 @@ use std::time::Duration;
 use log::{info, LevelFilter};
 use simplelog::{Config as LogConfig, WriteLogger};
 
-use crate::config::{AppPaths, Config, GameList};
+use crate::config::{AppPaths, Config, GameList, Setting};
 use crate::store::SessionStore;
 
 fn main() {
@@ -100,7 +100,7 @@ fn main() {
     let show_key = shared.upload.has_new_key();
     // One-time cleanup of utilities that older versions recorded as games.
     if let Some(report) = shared.run_non_game_purge() {
-        if report.removed > 0 && shared.config().notifications {
+        if report.removed > 0 && shared.config().enabled(Setting::Notifications) {
             crate::notify::notify(
                 "Game Hours",
                 &format!(
@@ -113,7 +113,7 @@ fn main() {
     shared.check_updates();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
-    let start_minimized = shared.config().start_minimized && !show_key;
+    let start_minimized = shared.config().enabled(Setting::StartMinimized) && !show_key;
     info!("start_minimized={start_minimized}");
     // Debug-only screenshot hook: GAMEHOURS_SIZE=1280x720
     #[cfg(debug_assertions)]
@@ -144,7 +144,7 @@ fn main() {
             } else {
                 log::warn!("tray icon could not be created; dashboard still works");
             }
-            if app_shared.config().start_minimized && !show_key && tray.is_some() {
+            if app_shared.config().enabled(Setting::StartMinimized) && !show_key && tray.is_some() {
                 crate::notify::notify(
                     "Game Hours",
                     "Running in the tray — double-click the icon to open the dashboard.",

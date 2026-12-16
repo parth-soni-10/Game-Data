@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use log::{info, warn};
 
 use crate::autostart;
-use crate::config::{AppPaths, Config, GameList};
+use crate::config::{AppPaths, Config, GameList, Setting};
 use crate::detector::{DetectionEngine, LiveSession};
 use crate::gamedetect::{AutoDetector, AutoGame};
 use crate::notify;
@@ -310,8 +310,8 @@ impl Shared {
     pub fn toggle_notifications(&self) -> bool {
         let mut enabled = false;
         self.update_config(|config| {
-            config.notifications = !config.notifications;
-            enabled = config.notifications;
+            enabled = !config.enabled(Setting::Notifications);
+            config.set_enabled(Setting::Notifications, enabled);
         });
         enabled
     }
@@ -934,7 +934,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     let mut engine = DetectionEngine::new(
         shared.paths.active_file(),
         config.grace_seconds as i64,
-        config.count_only_focused,
+        config.enabled(Setting::CountOnlyFocused),
         config.idle_pause_seconds as i64,
     );
     let recovered = engine.recover();
@@ -972,7 +972,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         let steam_dirty = shared.steam_dirty.swap(false, Ordering::SeqCst);
         if steam_timer_due || steam_dirty {
             let mut games = Vec::new();
-            if config.detect_steam {
+            if config.enabled(Setting::DetectSteam) {
                 games.extend(steam::games(None));
             }
             games.extend(steam::folder_games(&config.game_folders));
@@ -985,12 +985,12 @@ fn tracker_loop(shared: Arc<Shared>) {
             steam_loaded = Instant::now();
         }
         let snapshot = procs::scan(&mut system);
-        let mut auto_games = if config.detect_all_games {
+        let mut auto_games = if config.enabled(Setting::DetectAllGames) {
             detector.games(
                 &snapshot,
                 &config.ignored_processes,
                 &config.ignored_paths,
-                config.aggressive_detection,
+                config.enabled(Setting::AggressiveDetection),
             )
         } else {
             Vec::new()
@@ -1033,7 +1033,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 format_iso(session.start)
             );
             shared.bump();
-            if config.notifications {
+            if config.enabled(Setting::Notifications) {
                 notify::notify("Game Hours", &format!("{} — session started", session.game));
             }
         }
@@ -1108,7 +1108,7 @@ fn finish_session(shared: &Shared, session: Session) {
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);
-            if shared.config().notifications {
+            if shared.config().enabled(Setting::Notifications) {
                 notify::notify(
                     "Game Hours",
                     &format!(
@@ -1137,11 +1137,15 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
     say!("games tracked: {}", games.normalized().len());
     say!(
         "universal detection: {}",
-        if config.detect_all_games { "on" } else { "off" }
+        if config.enabled(Setting::DetectAllGames) {
+            "on"
+        } else {
+            "off"
+        }
     );
     say!(
         "aggressive fallback: {}",
-        if config.aggressive_detection {
+        if config.enabled(Setting::AggressiveDetection) {
             "on"
         } else {
             "off"
@@ -1205,7 +1209,7 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
         &snapshot,
         &config.ignored_processes,
         &config.ignored_paths,
-        config.aggressive_detection,
+        config.enabled(Setting::AggressiveDetection),
     );
     if auto.is_empty() {
         say!("detected games: none");

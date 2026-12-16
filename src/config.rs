@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -307,6 +307,90 @@ impl CloudConfig {
     }
 }
 
+/// One switch in `config.json`. The switches are stored as one list in
+/// `settings`. Older config files stored each switch as its own bool key;
+/// `migrate_legacy_settings` maps those keys to this enum on load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Setting {
+    Notifications,
+    DetectAllGames,
+    AggressiveDetection,
+    DetectSteam,
+    CountOnlyFocused,
+    StartMinimized,
+    ScanAllDisks,
+}
+
+impl Setting {
+    const ALL: [Setting; 7] = [
+        Setting::Notifications,
+        Setting::DetectAllGames,
+        Setting::AggressiveDetection,
+        Setting::DetectSteam,
+        Setting::CountOnlyFocused,
+        Setting::StartMinimized,
+        Setting::ScanAllDisks,
+    ];
+
+    /// The old bool key that held this setting. The serde name is the same.
+    fn legacy_key(self) -> &'static str {
+        match self {
+            Setting::Notifications => "notifications",
+            Setting::DetectAllGames => "detect_all_games",
+            Setting::AggressiveDetection => "aggressive_detection",
+            Setting::DetectSteam => "detect_steam",
+            Setting::CountOnlyFocused => "count_only_focused",
+            Setting::StartMinimized => "start_minimized",
+            Setting::ScanAllDisks => "scan_all_disks",
+        }
+    }
+
+    fn default_on(self) -> bool {
+        !matches!(self, Setting::CountOnlyFocused)
+    }
+
+    fn defaults() -> BTreeSet<Setting> {
+        Setting::ALL
+            .into_iter()
+            .filter(|setting| setting.default_on())
+            .collect()
+    }
+
+    fn apply(self, settings: &mut BTreeSet<Setting>, on: bool) {
+        if on {
+            settings.insert(self);
+        } else {
+            settings.remove(&self);
+        }
+    }
+}
+
+/// Turn the old bool keys of a config object into the `settings` list. Keys
+/// that are not there keep their default. A file that already has `settings`
+/// keeps that list, and old keys are dropped from `extra`.
+fn migrate_legacy_settings(value: &mut Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if object.contains_key("settings") {
+        for setting in Setting::ALL {
+            object.remove(setting.legacy_key());
+        }
+        return;
+    }
+    let mut settings = Setting::defaults();
+    for setting in Setting::ALL {
+        if let Some(old) = object.remove(setting.legacy_key()) {
+            let on = old.as_bool().unwrap_or(setting.default_on());
+            setting.apply(&mut settings, on);
+        }
+    }
+    let list = settings.into_iter().collect::<Vec<_>>();
+    let value = serde_json::to_value(list).unwrap_or(Value::Array(Vec::new()));
+    object.insert("settings".into(), value);
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -314,16 +398,11 @@ pub struct Config {
     pub sync_mode: String,
     pub cloud: CloudConfig,
     pub sync_folder: String,
-    pub notifications: bool,
+    pub settings: BTreeSet<Setting>,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
-    pub detect_all_games: bool,
-    pub aggressive_detection: bool,
-    pub detect_steam: bool,
-    pub count_only_focused: bool,
     pub idle_pause_seconds: u64,
     pub daily_goal_minutes: u64,
-    pub start_minimized: bool,
     pub theme_mode: String,
     pub disabled_stores: Vec<String>,
     pub ignored_processes: Vec<String>,
@@ -335,8 +414,6 @@ pub struct Config {
     pub hidden_titles: Vec<String>,
     /// 0 until the non-game history cleanup has run once.
     pub non_game_purge_version: u32,
-    /// Look at every fixed disk for plain game folders, not only Known ones.
-    pub scan_all_disks: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -348,16 +425,11 @@ impl Default for Config {
             sync_mode: "local".into(),
             cloud: CloudConfig::default(),
             sync_folder: String::new(),
-            notifications: true,
+            settings: Setting::defaults(),
             poll_seconds: 5,
             grace_seconds: 60,
-            detect_all_games: true,
-            aggressive_detection: true,
-            detect_steam: true,
-            count_only_focused: false,
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,
-            start_minimized: true,
             theme_mode: "system".into(),
             disabled_stores: Vec::new(),
             ignored_processes: Vec::new(),
@@ -366,7 +438,6 @@ impl Default for Config {
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
             non_game_purge_version: 0,
-            scan_all_disks: true,
             extra: Map::new(),
         }
     }
@@ -380,19 +451,37 @@ impl Config {
             return config;
         }
         match fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<Self>(&text) {
-                Ok(mut config) => {
-                    config.github.token = unprotect(&config.github.token);
-                    config.cloud.token = unprotect(&config.cloud.token);
-                    config
+            Ok(text) => {
+                let mut value: Value = match serde_json::from_str(&text) {
+                    Ok(value) => value,
+                    Err(err) => {
+                        log::error!("config.json unreadable: {err}");
+                        return Self::default();
+                    }
+                };
+                migrate_legacy_settings(&mut value);
+                match serde_json::from_value::<Self>(value) {
+                    Ok(mut config) => {
+                        config.github.token = unprotect(&config.github.token);
+                        config.cloud.token = unprotect(&config.cloud.token);
+                        config
+                    }
+                    Err(err) => {
+                        log::error!("config.json unreadable: {err}");
+                        Self::default()
+                    }
                 }
-                Err(err) => {
-                    log::error!("config.json unreadable: {err}");
-                    Self::default()
-                }
-            },
+            }
             Err(_) => Self::default(),
         }
+    }
+
+    pub fn enabled(&self, setting: Setting) -> bool {
+        self.settings.contains(&setting)
+    }
+
+    pub fn set_enabled(&mut self, setting: Setting, on: bool) {
+        setting.apply(&mut self.settings, on);
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -538,9 +627,10 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.sync_mode, "local");
         assert_eq!(config.theme_mode, "system");
-        assert!(config.start_minimized);
-        assert!(config.aggressive_detection);
-        assert!(config.detect_all_games);
+        assert!(config.enabled(Setting::StartMinimized));
+        assert!(config.enabled(Setting::AggressiveDetection));
+        assert!(config.enabled(Setting::DetectAllGames));
+        assert!(!config.enabled(Setting::CountOnlyFocused));
     }
 
     #[test]
@@ -559,7 +649,7 @@ mod tests {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert_eq!(config.sync_mode, "local");
         assert_eq!(config.theme_mode, "system");
-        assert!(config.detect_steam);
+        assert!(config.enabled(Setting::DetectSteam));
     }
 
     #[test]
@@ -615,7 +705,98 @@ mod tests {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert!(config.hidden_titles.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
-        assert!(config.scan_all_disks);
+        assert!(config.enabled(Setting::ScanAllDisks));
+    }
+
+    #[test]
+    fn old_bool_flags_map_to_settings() {
+        let mut value = serde_json::json!({
+            "notifications": false,
+            "detect_all_games": false,
+            "aggressive_detection": false,
+            "detect_steam": false,
+            "count_only_focused": true,
+            "start_minimized": false,
+            "scan_all_disks": false,
+        });
+        migrate_legacy_settings(&mut value);
+        let config: Config = serde_json::from_value(value).expect("config");
+        for setting in Setting::ALL {
+            let expected = matches!(setting, Setting::CountOnlyFocused);
+            assert_eq!(config.enabled(setting), expected, "{setting:?}");
+        }
+    }
+
+    #[test]
+    fn an_old_config_file_keeps_every_setting() {
+        let dir = std::env::temp_dir().join(format!("gh-config-old-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        fs::write(
+            &path,
+            r#"{
+  "notifications": false,
+  "detect_all_games": true,
+  "aggressive_detection": false,
+  "detect_steam": false,
+  "count_only_focused": true,
+  "start_minimized": false,
+  "scan_all_disks": true,
+  "theme_mode": "light",
+  "future_option": 42
+}"#,
+        )
+        .expect("seed old config");
+        let config = Config::load(&path);
+        assert_eq!(config.theme_mode, "light");
+        assert!(!config.enabled(Setting::Notifications));
+        assert!(config.enabled(Setting::DetectAllGames));
+        assert!(!config.enabled(Setting::AggressiveDetection));
+        assert!(!config.enabled(Setting::DetectSteam));
+        assert!(config.enabled(Setting::CountOnlyFocused));
+        assert!(!config.enabled(Setting::StartMinimized));
+        assert!(config.enabled(Setting::ScanAllDisks));
+        assert_eq!(
+            config.extra.get("future_option").and_then(Value::as_i64),
+            Some(42)
+        );
+        for setting in Setting::ALL {
+            assert!(
+                !config.extra.contains_key(setting.legacy_key()),
+                "old key {} must move out of extra",
+                setting.legacy_key()
+            );
+        }
+        config.save(&path).expect("save migrated config");
+        let saved = fs::read_to_string(&path).expect("read saved config");
+        assert!(saved.contains("\"settings\""), "{saved}");
+        assert!(!saved.contains("\"notifications\""), "{saved}");
+        let loaded = Config::load(&path);
+        for setting in Setting::ALL {
+            assert_eq!(
+                loaded.enabled(setting),
+                config.enabled(setting),
+                "{setting:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_old_config_file_with_some_keys_keeps_defaults_for_the_rest() {
+        let dir = std::env::temp_dir().join(format!("gh-config-part-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        fs::write(&path, r#"{"notifications": false}"#).expect("seed old config");
+        let config = Config::load(&path);
+        assert!(!config.enabled(Setting::Notifications));
+        assert!(config.enabled(Setting::DetectAllGames));
+        assert!(config.enabled(Setting::AggressiveDetection));
+        assert!(config.enabled(Setting::DetectSteam));
+        assert!(config.enabled(Setting::StartMinimized));
+        assert!(config.enabled(Setting::ScanAllDisks));
+        assert!(!config.enabled(Setting::CountOnlyFocused));
+        let _ = fs::remove_dir_all(dir);
     }
 
     struct NeverSerialises;

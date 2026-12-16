@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::config::Config;
+use crate::config::{Config, Setting};
 use crate::gamedetect::AutoGame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1029,7 +1029,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     all.extend(store_games_from_registry());
     all.extend(installed_programs());
     all.extend(configured_folders(config));
-    if config.scan_all_disks {
+    if config.enabled(Setting::ScanAllDisks) {
         all.extend(disk_games());
     }
 
@@ -1040,7 +1040,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         &snapshot,
         &config.ignored_processes,
         &config.ignored_paths,
-        config.aggressive_detection,
+        config.enabled(Setting::AggressiveDetection),
     );
     for game in detected {
         if crate::nongames::is_non_game_title(&game.name) {

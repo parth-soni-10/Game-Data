@@ -5,6 +5,7 @@ use eframe::egui;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use crate::config::Setting;
 use crate::format::fmt_duration;
 use crate::shared::Shared;
 
@@ -92,7 +93,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
         "notifications",
         "Notifications",
         true,
-        shared.config().notifications,
+        shared.config().enabled(Setting::Notifications),
         None,
     );
     let quit = MenuItem::with_id("quit", "Quit", true, None);
@@ -209,7 +210,7 @@ impl TrayState {
         if self.startup.is_checked() != startup {
             self.startup.set_checked(startup);
         }
-        let notifications = shared.config().notifications;
+        let notifications = shared.config().enabled(Setting::Notifications);
         if self.notifications.is_checked() != notifications {
             self.notifications.set_checked(notifications);
         }
