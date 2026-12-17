@@ -109,7 +109,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             if config.enabled(Setting::DetectSteam) {
                 games.extend(steam::games(None));
             }
-            games.extend(steam::folder_games(&config.game_folders));
+            games = steam::merge_games(games, steam::folder_games(&config.game_folders));
             games.retain(|game| {
                 let folder = game.install_dir.to_string_lossy();
                 !config.steam_ignored.contains(&game.appid)
