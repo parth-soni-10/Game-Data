@@ -39,13 +39,23 @@ export function readCargoVersion(cargoFile) {
   return match[1];
 }
 
+const BINARY_FILE = /\.(?:png|jpe?g|webp|gif|ico|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|pdf|zip)$/i;
+
+// Every non-binary file is hashed with LF line endings so a Windows checkout
+// and a Linux checkout of the same commit produce the same stamp.
+function stableBytes(file, rel) {
+  const raw = readFileSync(file);
+  if (BINARY_FILE.test(rel)) return raw;
+  return Buffer.from(raw.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+}
+
 export function computeStamp(webDir, version) {
   const hash = createHash('sha256');
   for (const file of listFiles(webDir)) {
     const rel = relative(webDir, file).split(sep).join('/');
     hash.update(rel);
     hash.update('\0');
-    hash.update(readFileSync(file));
+    hash.update(stableBytes(file, rel));
     hash.update('\0');
   }
   return `${version}-${hash.digest('hex').slice(0, 12)}`;

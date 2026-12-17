@@ -2,6 +2,78 @@ use super::posters::*;
 use super::widgets::*;
 use super::*;
 
+fn recent_game_card(
+    ui: &mut Ui,
+    width: f32,
+    name: &str,
+    meta: &str,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let hovered = response.hovered();
+        painter.rect(
+            rect,
+            RADIUS,
+            if selected {
+                crate::ui_theme::accent_soft()
+            } else if hovered {
+                panel_soft()
+            } else {
+                panel()
+            },
+            Stroke::new(
+                1.0_f32,
+                if selected || hovered {
+                    accent()
+                } else {
+                    line()
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        let icon = Rect::from_min_size(rect.left_top() + Vec2::splat(9.0), Vec2::splat(28.0));
+        painter.rect_filled(
+            icon,
+            RADIUS - 2.0,
+            if selected {
+                with_alpha(accent(), 46)
+            } else {
+                panel_soft()
+            },
+        );
+        painter.text(
+            icon.center(),
+            Align2::CENTER_CENTER,
+            initials(name),
+            mono_semibold(9.0),
+            if selected { accent() } else { muted_color() },
+        );
+        let text_left = icon.right() + 10.0;
+        let text_w = (rect.right() - text_left - 8.0).max(24.0);
+        let title_font = display_font(11.5);
+        let title = fit_text(ui, name, &title_font, text_w);
+        painter.text(
+            egui::pos2(text_left, rect.center().y - 7.0),
+            Align2::LEFT_CENTER,
+            title,
+            title_font,
+            text_color(),
+        );
+        let meta_font = FontId::proportional(9.5);
+        let meta = fit_text(ui, meta, &meta_font, text_w);
+        painter.text(
+            egui::pos2(text_left, rect.center().y + 9.0),
+            Align2::LEFT_CENTER,
+            meta,
+            meta_font,
+            muted_color(),
+        );
+    }
+    response
+}
+
 impl GameHoursApp {
     /// Tracking screen: automatic detection plus a manual Start/Stop session.
     /// The live timer and controls live here, apart from the Recap screen.
@@ -144,70 +216,197 @@ impl GameHoursApp {
 
     fn track_start_card(&mut self, ui: &mut Ui, width: f32) {
         card_frame().show(ui, |ui| {
-            ui.set_width((width - 32.0).max(200.0));
-            section(ui, "Start a session by hand");
-            ui.add_space(GAP_SM);
-            ui.label(muted(
-                "Play a game that is not tracked automatically, or add a session you played earlier. Automatic detection pauses while the manual session runs.",
-            ));
-            ui.add_space(GAP_MD);
-            let button_w = 116.0;
-            let mut start = false;
+            let inner_w = (width - 32.0).max(200.0);
+            ui.set_width(inner_w);
             ui.horizontal(|ui| {
-                let field_w = (ui.available_width() - button_w - GAP_SM).max(140.0);
-                let response = ui.add_sized(
-                    [field_w, CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.track_game)
-                        .hint_text("Game name, e.g. Hollow Knight")
-                        .font(mono(9.5))
-                        .text_color(text_color())
-                        .margin(Margin::symmetric(GAP_MD as i8, 6)),
+                section(ui, "Start a session by hand");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    badge(ui, "Manual");
+                });
+            });
+            ui.add_space(GAP_SM);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Play a game that is not tracked automatically, or add a session you played earlier. Automatic detection pauses while the manual session runs.",
+                    )
+                    .font(FontId::proportional(11.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_LG);
+            ui.label(
+                RichText::new("Game name")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS + 2.0);
+            let mut start = false;
+            let enabled = !self.track_game.trim().is_empty();
+            let field_h = 38.0;
+            let button_w = 132.0;
+            if inner_w >= 460.0 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    let field_w = (inner_w - button_w - GAP_SM).max(140.0);
+                    let response = text_field(
+                        ui,
+                        "track-game-name",
+                        &mut self.track_game,
+                        "Game name, e.g. Hollow Knight",
+                        field_w,
+                        field_h,
+                    );
+                    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                        start = true;
+                    }
+                    let button = if enabled {
+                        accent_button("Start session")
+                    } else {
+                        egui::Button::new(
+                            RichText::new("Start session")
+                                .font(FontId::proportional(12.0))
+                                .color(muted_color()),
+                        )
+                        .fill(panel_soft())
+                        .stroke(Stroke::new(1.0_f32, line()))
+                        .corner_radius(RADIUS)
+                    };
+                    if ui.add_sized([button_w, field_h], button).clicked() {
+                        start = true;
+                    }
+                });
+            } else {
+                let field_w = ui.available_width();
+                let response = text_field(
+                    ui,
+                    "track-game-name",
+                    &mut self.track_game,
+                    "Game name, e.g. Hollow Knight",
+                    field_w,
+                    field_h,
                 );
                 if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     start = true;
                 }
+                ui.add_space(GAP_SM);
+                let button = if enabled {
+                    accent_button("Start session")
+                } else {
+                    egui::Button::new(
+                        RichText::new("Start session")
+                            .font(FontId::proportional(12.0))
+                            .color(muted_color()),
+                    )
+                    .fill(panel_soft())
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(RADIUS)
+                };
                 if ui
-                    .add_enabled(!self.track_game.trim().is_empty(), accent_button("Start session"))
+                    .add_sized([field_w, field_h], button)
                     .clicked()
                 {
                     start = true;
                 }
-            });
+            }
             if !self.track_error.is_empty() {
                 ui.add_space(GAP_SM);
                 ui.label(
                     RichText::new(&self.track_error)
-                        .font(mono(9.0))
+                        .font(FontId::proportional(10.5))
                         .color(if self.track_error.contains("saved") {
                             accent()
                         } else {
-                            muted_color()
+                            crate::ui_theme::bad()
                         }),
                 );
             }
-            let recent: Vec<String> = self
-                .cache
-                .all
-                .iter()
-                .map(|session| session.game.clone())
-                .filter(|name| !name.trim().is_empty())
-                .fold(Vec::new(), |mut names, name| {
-                    if !names.contains(&name) {
-                        names.push(name);
-                    }
-                    names
+
+            let mut recent: Vec<(String, i64, usize)> = Vec::new();
+            for session in &self.cache.all {
+                let name = session.game.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                if let Some(entry) = recent.iter_mut().find(|(game, _, _)| game == name) {
+                    entry.1 += session.duration.max(0);
+                    entry.2 += 1;
+                } else {
+                    recent.push((name.to_string(), session.duration.max(0), 1));
+                }
+            }
+            ui.add_space(GAP_LG);
+            ui.painter().line_segment(
+                [
+                    egui::pos2(ui.cursor().left(), ui.cursor().top()),
+                    egui::pos2(ui.cursor().right(), ui.cursor().top()),
+                ],
+                Stroke::new(1.0_f32, with_alpha(line(), 190)),
+            );
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                section(ui, "Recent games");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(if recent.is_empty() {
+                            "Nothing played yet"
+                        } else {
+                            "Pick one to fill the field"
+                        })
+                        .font(FontId::proportional(10.0))
+                        .color(faint_color()),
+                    );
                 });
-            if !recent.is_empty() {
-                ui.add_space(GAP_MD);
-                ui.label(mono_label("RECENT GAMES", 7.5));
-                ui.add_space(GAP_XS);
-                ui.horizontal_wrapped(|ui| {
-                    for name in recent.iter().take(10) {
-                        if ui.selectable_label(self.track_game == *name, name).clicked() {
-                            self.track_game = name.clone();
+            });
+            ui.add_space(GAP_SM);
+            if recent.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width((ui.available_width() - 2.0).max(80.0));
+                    ui.label(
+                        RichText::new(
+                            "Your recent games will show here after your first session.",
+                        )
+                        .font(FontId::proportional(11.0))
+                        .color(muted_color()),
+                    );
+                });
+            } else {
+                let gap = GAP_SM;
+                let cols = (((inner_w + gap) / (164.0 + gap)).floor() as usize).clamp(2, 4);
+                let tile_w = ((inner_w - gap * (cols as f32 - 1.0)) / cols as f32).max(120.0);
+                let shown = recent.len().min(8);
+                let mut index = 0;
+                while index < shown {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for _ in 0..cols {
+                            let Some((name, seconds, count)) = recent.get(index) else {
+                                break;
+                            };
+                            let meta = format!(
+                                "{} · {}",
+                                fmt_duration(*seconds, false),
+                                count_label(*count, "session", "sessions")
+                            );
+                            if recent_game_card(
+                                ui,
+                                tile_w,
+                                name,
+                                &meta,
+                                self.track_game == *name,
+                            )
+                            .clicked()
+                            {
+                                self.track_game = name.clone();
+                            }
+                            index += 1;
                         }
+                    });
+                    if index < shown {
+                        ui.add_space(gap);
                     }
-                });
+                }
             }
             if start {
                 match self.shared.start_manual(&self.track_game) {
@@ -286,7 +485,7 @@ impl GameHoursApp {
                         ui.label(RichText::new(details).font(mono(8.0)).color(muted_color()));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if quiet_button(ui, "Review").clicked() {
+                        if secondary_button(ui, "Review").clicked() {
                             self.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
                         }
                     });

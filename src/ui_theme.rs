@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText,
-    Stroke, StrokeKind, Ui, Vec2,
+    Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 #[derive(Clone, Copy)]
@@ -19,9 +19,10 @@ pub struct Palette {
     pub accent: Color32,
     pub accent_fill: Color32,
     pub on_accent: Color32,
-    pub highlight: Color32,
     pub warn: Color32,
     pub bad: Color32,
+    pub field: Color32,
+    pub hover: Color32,
 }
 
 const DARK: Palette = Palette {
@@ -36,9 +37,10 @@ const DARK: Palette = Palette {
     accent: Color32::from_rgb(200, 240, 75),
     accent_fill: Color32::from_rgb(200, 240, 75),
     on_accent: Color32::from_rgb(26, 32, 8),
-    highlight: Color32::from_rgb(200, 240, 75),
     warn: Color32::from_rgb(229, 181, 103),
     bad: Color32::from_rgb(228, 101, 92),
+    field: Color32::from_rgb(15, 17, 13),
+    hover: Color32::from_rgb(35, 38, 30),
 };
 
 const LIGHT: Palette = Palette {
@@ -53,9 +55,10 @@ const LIGHT: Palette = Palette {
     accent: Color32::from_rgb(74, 100, 31),
     accent_fill: Color32::from_rgb(74, 100, 31),
     on_accent: Color32::from_rgb(247, 248, 239),
-    highlight: Color32::from_rgb(200, 240, 75),
     warn: Color32::from_rgb(150, 101, 27),
     bad: Color32::from_rgb(179, 66, 53),
+    field: Color32::from_rgb(255, 255, 252),
+    hover: Color32::from_rgb(228, 230, 218),
 };
 
 /// The only gaps the app uses. Every screen reads these.
@@ -65,9 +68,10 @@ pub const GAP_MD: f32 = 12.0;
 pub const GAP_LG: f32 = 16.0;
 pub const GAP_XL: f32 = 24.0;
 /// Every button, input and switch sits in a row this high.
-pub const CONTROL_H: f32 = 32.0;
+pub const CONTROL_H: f32 = 34.0;
 /// One corner radius for every control.
 pub const RADIUS: f32 = 8.0;
+pub const CARD_RADIUS: f32 = 12.0;
 
 const FAMILY_DISPLAY: &str = "GameHours-Display";
 const FAMILY_MONO_MEDIUM: &str = "GameHours-MonoMedium";
@@ -138,12 +142,20 @@ pub fn on_accent() -> Color32 {
     colors().on_accent
 }
 
-pub fn highlight() -> Color32 {
-    colors().highlight
-}
-
 pub fn bad() -> Color32 {
     colors().bad
+}
+
+pub fn field_bg() -> Color32 {
+    colors().field
+}
+
+pub fn hover_bg() -> Color32 {
+    colors().hover
+}
+
+pub fn accent_soft() -> Color32 {
+    with_alpha(accent(), if is_light() { 30 } else { 24 })
 }
 
 pub fn grid_line() -> Color32 {
@@ -334,15 +346,11 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     visuals.widgets.noninteractive.weak_bg_fill = palette.panel;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, palette.line);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.muted);
-    visuals.widgets.inactive.bg_fill = palette.panel_soft;
-    visuals.widgets.inactive.weak_bg_fill = palette.panel_soft;
+    visuals.widgets.inactive.bg_fill = palette.panel;
+    visuals.widgets.inactive.weak_bg_fill = palette.panel;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, palette.line);
-    visuals.widgets.hovered.bg_fill = if light {
-        Color32::from_rgb(226, 228, 216)
-    } else {
-        Color32::from_rgb(37, 40, 32)
-    };
+    visuals.widgets.hovered.bg_fill = palette.hover;
     visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, palette.text);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, palette.accent);
@@ -400,17 +408,14 @@ pub fn card_frame() -> Frame {
     Frame::NONE
         .fill(panel())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(12.0_f32)
+        .corner_radius(CARD_RADIUS)
         .inner_margin(Margin::same(16))
 }
 
-/// The same card with 12 px padding. Used by the dense settings rows.
+/// Settings cards use the same frame as every other card, so all corners and
+/// gutters match across the app.
 pub fn tight_card_frame() -> Frame {
-    Frame::NONE
-        .fill(panel())
-        .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(12.0_f32)
-        .inner_margin(Margin::same(12))
+    card_frame()
 }
 
 pub fn soft_frame() -> Frame {
@@ -418,13 +423,17 @@ pub fn soft_frame() -> Frame {
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
         .corner_radius(RADIUS)
-        .inner_margin(Margin::symmetric(GAP_MD as i8, GAP_MD as i8))
+        .inner_margin(Margin::symmetric(14, 14))
+}
+
+fn button_font() -> FontId {
+    FontId::new(12.0, FontFamily::Proportional)
 }
 
 pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(
-        RichText::new(text.into().to_uppercase())
-            .font(mono_semibold(9.0))
+        RichText::new(text.into())
+            .font(button_font())
             .color(on_accent()),
     )
     .fill(accent_fill())
@@ -435,8 +444,8 @@ pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
 
 pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(
-        RichText::new(text.into().to_uppercase())
-            .font(mono_semibold(9.0))
+        RichText::new(text.into())
+            .font(button_font())
             .color(Color32::WHITE),
     )
     .fill(bad())
@@ -449,16 +458,225 @@ pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     ui.add(accent_button(text))
 }
 
+/// Primary button that stays legible when disabled: it turns into a quiet
+/// neutral control instead of a washed-out accent fill.
+pub fn primary_button_enabled(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
+    if enabled {
+        ui.add(accent_button(text))
+    } else {
+        secondary_button(ui, text)
+    }
+}
+
+pub fn secondary_button(ui: &mut Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).font(button_font()).color(text_color()))
+            .fill(panel())
+            .stroke(Stroke::new(1.0_f32, line()))
+            .corner_radius(RADIUS)
+            .min_size(Vec2::new(0.0, CONTROL_H)),
+    )
+}
+
+/// Low-emphasis action. It keeps the same height, border and radius as every
+/// other button so rows of actions line up.
 pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(
-            RichText::new(text.to_uppercase())
-                .font(mono_medium(8.5))
-                .color(muted_color()),
-        )
-        .frame(false)
-        .min_size(Vec2::new(0.0, CONTROL_H)),
+        egui::Button::new(RichText::new(text).font(button_font()).color(muted_color()))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0_f32, line()))
+            .corner_radius(RADIUS)
+            .min_size(Vec2::new(0.0, CONTROL_H)),
     )
+}
+
+/// A standard text field with the same border, fill and focus ring everywhere.
+pub fn text_field(
+    ui: &mut Ui,
+    id_salt: &str,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    height: f32,
+) -> egui::Response {
+    let inner_w = (width - 22.0).max(24.0);
+    let inner_h = (height - 14.0).max(16.0);
+    let id = ui.make_persistent_id(id_salt);
+    let output = Frame::NONE
+        .fill(field_bg())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(11, 7))
+        .show(ui, |ui| {
+            ui.add_sized(
+                [inner_w, inner_h],
+                egui::TextEdit::singleline(value)
+                    .id(id)
+                    .frame(Frame::NONE)
+                    .hint_text(RichText::new(hint).color(faint_color()))
+                    .font(FontId::proportional(12.0))
+                    .text_color(text_color())
+                    .margin(Margin::ZERO),
+            )
+        });
+    if output.inner.has_focus() || output.inner.is_pointer_button_down_on() {
+        ui.painter().rect_stroke(
+            output.response.rect,
+            RADIUS,
+            Stroke::new(1.4_f32, accent()),
+            StrokeKind::Inside,
+        );
+    }
+    output.inner
+}
+
+/// One selectable row in a dialog list: title, optional secondary line, and a
+/// clear selected state.
+pub fn choice_row(
+    ui: &mut Ui,
+    selected: bool,
+    title: &str,
+    subtitle: &str,
+    height: f32,
+) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, title)
+    });
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let hovered = response.hovered();
+        let fill = if selected {
+            accent_soft()
+        } else if hovered {
+            panel_soft()
+        } else {
+            Color32::TRANSPARENT
+        };
+        let border = if selected { accent() } else { line() };
+        painter.rect(
+            rect,
+            RADIUS,
+            fill,
+            Stroke::new(1.0_f32, border),
+            StrokeKind::Inside,
+        );
+        let pad = 10.0;
+        let mut right = rect.right() - pad;
+        if selected {
+            let dot = egui::pos2(right - 3.0, rect.center().y);
+            painter.circle_filled(dot, 4.0, accent());
+            painter.circle_filled(dot, 1.6, on_accent());
+            right -= 16.0;
+        }
+        let title_font = FontId::new(12.0, FontFamily::Proportional);
+        let sub_font = mono(9.0);
+        let text_w = (right - rect.left() - pad).max(40.0);
+        let title_y = if subtitle.is_empty() {
+            rect.center().y
+        } else {
+            rect.center().y - 7.0
+        };
+        let title_text = fit_label(ui, title, &title_font, text_w);
+        painter.text(
+            egui::pos2(rect.left() + pad, title_y),
+            Align2::LEFT_CENTER,
+            title_text,
+            title_font,
+            text_color(),
+        );
+        if !subtitle.is_empty() {
+            let sub_text = fit_label(ui, subtitle, &sub_font, text_w);
+            painter.text(
+                egui::pos2(rect.left() + pad, rect.center().y + 8.0),
+                Align2::LEFT_CENTER,
+                sub_text,
+                sub_font,
+                muted_color(),
+            );
+        }
+    }
+    response
+}
+
+fn fit_label(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> String {
+    let painter = ui.painter();
+    if painter
+        .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
+        .size()
+        .x
+        <= max_width
+    {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        let mut next = out.clone();
+        next.push(ch);
+        let width = painter
+            .layout_no_wrap(format!("{next}…"), font.clone(), Color32::WHITE)
+            .size()
+            .x;
+        if width > max_width {
+            break;
+        }
+        out = next;
+    }
+    format!("{}…", out.trim_end())
+}
+
+/// A compact toggle chip for moods and other multi-select tags.
+pub fn toggle_chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+    let font = FontId::new(11.5, FontFamily::Proportional);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), text_color())
+        .size()
+        .x;
+    let (rect, mut response) =
+        ui.allocate_exact_size(Vec2::new(text_w + 26.0, 30.0), Sense::click());
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), selected, label)
+    });
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let hovered = response.hovered();
+        painter.rect(
+            rect,
+            RADIUS,
+            if selected { accent_soft() } else { panel() },
+            Stroke::new(
+                1.0_f32,
+                if selected || hovered {
+                    accent()
+                } else {
+                    line()
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            font,
+            if selected {
+                text_color()
+            } else {
+                muted_color()
+            },
+        );
+    }
+    response
 }
 
 /// True when a custom widget is clicked, or has keyboard focus and gets Enter
@@ -506,13 +724,13 @@ pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
         .size()
         .x;
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new((text_width + 16.0).max(32.0), 20.0),
+        Vec2::new((text_width + 18.0).max(32.0), 22.0),
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        painter.rect_filled(rect, 4.0, panel_soft());
-        painter.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
+        painter.rect_filled(rect, 6.0, panel_soft());
+        painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -526,14 +744,14 @@ pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
 
 pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
     let label = text.to_uppercase();
-    let font = mono_medium(8.5);
+    let font = FontId::new(10.0, FontFamily::Proportional);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.clone(), font.clone(), muted_color())
         .size()
         .x;
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(text_width + 32.0, 25.0), egui::Sense::click());
+        ui.allocate_exact_size(Vec2::new(text_width + 34.0, 28.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         let (fill, border, ink) = if included {
@@ -550,15 +768,15 @@ pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
             )
         };
         let painter = ui.painter();
-        painter.rect_filled(rect, 6.0, fill);
-        painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+        painter.rect_filled(rect, 7.0, fill);
+        painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
         painter.circle_filled(
-            egui::pos2(rect.left() + 11.0, rect.center().y),
-            2.5,
+            egui::pos2(rect.left() + 12.0, rect.center().y),
+            3.0,
             if included { accent() } else { line() },
         );
         painter.text(
-            egui::pos2(rect.left() + 20.0, rect.center().y),
+            egui::pos2(rect.left() + 22.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             font,
@@ -587,11 +805,12 @@ pub fn live_dot(ui: &mut Ui, active: bool) {
 
 pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option<String> {
     let mut clicked = None;
+    let font = FontId::new(11.5, FontFamily::Proportional);
     Frame::NONE
-        .fill(panel())
+        .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(8.0_f32)
-        .inner_margin(Margin::same(3))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::same(2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -599,9 +818,11 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                     let selected = *value == current;
                     let response = ui.add(
                         egui::Button::new(
-                            RichText::new(*label)
-                                .font(mono_medium(8.5))
-                                .color(if selected { on_accent() } else { muted_color() }),
+                            RichText::new(*label).font(font.clone()).color(if selected {
+                                on_accent()
+                            } else {
+                                muted_color()
+                            }),
                         )
                         .fill(if selected {
                             accent_fill()
@@ -609,8 +830,8 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                             Color32::TRANSPARENT
                         })
                         .stroke(Stroke::NONE)
-                        .corner_radius(6.0_f32)
-                        .min_size(Vec2::new(54.0, CONTROL_H - 6.0)),
+                        .corner_radius(RADIUS - 2.0)
+                        .min_size(Vec2::new(66.0, CONTROL_H - 4.0)),
                     );
                     if response.clicked() {
                         clicked = Some((*value).to_string());

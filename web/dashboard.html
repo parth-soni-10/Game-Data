@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Your recap: Game Hours</title>
   <meta name="description" content="Your Game Hours recap: play time, games, finished games, ratings, mood, daily bars and posters.">
-  <meta name="theme-color" content="#080B10">
+  <meta name="theme-color" content="#f6f6ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0c0a" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
@@ -26,19 +27,24 @@
         <span>Game Hours</span>
       </a>
       <div class="recap-top__actions">
-        <button class="recap-signout" type="button" id="sign-out">Sign out</button>
+        <button class="recap-button" type="button" id="sign-out">Sign out</button>
       </div>
     </div>
 
     <div class="recap-controls" id="recap-controls" hidden>
-      <div class="recap-tabs" role="group" aria-label="Recap period">
-        <button type="button" data-period="week" aria-pressed="false">Week</button>
-        <button type="button" data-period="month" aria-pressed="true" class="is-active">Month</button>
-        <button type="button" data-period="year" aria-pressed="false">Year</button>
+      <div class="recap-nav">
+        <button class="recap-nav__btn" type="button" id="period-prev" aria-label="Previous period">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M9.75 3.25 5 8l4.75 4.75" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <p class="recap-nav__label" id="recap-period-label"></p>
+        <button class="recap-nav__btn" type="button" id="period-next" aria-label="Next period">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6.25 3.25 11 8l-4.75 4.75" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
-      <div class="recap-step">
-        <button type="button" id="period-prev" aria-label="Previous period">&#8249;</button>
-        <button type="button" id="period-next" aria-label="Next period">&#8250;</button>
+      <div class="recap-tabs" role="group" aria-label="Recap period">
+        <button type="button" data-period="week" aria-pressed="false">Weekly</button>
+        <button type="button" data-period="month" aria-pressed="true" class="is-active">Monthly</button>
+        <button type="button" data-period="year" aria-pressed="false">Yearly</button>
       </div>
     </div>
   </header>
@@ -51,15 +57,15 @@
     <div class="state recap-state" id="state-error" role="alert" hidden>
       <p class="state__title" id="error-title" tabindex="-1">Could not load your recap.</p>
       <p class="state__text" id="error-text">Check your connection, then try again.</p>
-      <button class="btn btn--primary" type="button" id="retry"><span class="btn__text">Try again</span></button>
+      <button class="recap-button recap-button--primary" type="button" id="retry"><span class="btn__text">Try again</span></button>
     </div>
 
     <div class="state recap-state" id="state-empty" role="status" aria-live="polite" hidden>
       <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
       <p class="state__text">Game Hours has not recorded a session for this profile. The desktop app uploads at launch and when a session ends. Play a game on your PC, then check again.</p>
       <div class="state__actions">
-        <button class="btn btn--primary" type="button" id="again"><span class="btn__text">Check again</span></button>
-        <a class="btn btn--quiet" href="/#download"><span class="btn__text">Download the app</span></a>
+        <button class="recap-button recap-button--primary" type="button" id="again"><span class="btn__text">Check again</span></button>
+        <a class="recap-button" href="/#download"><span class="btn__text">Download the app</span></a>
       </div>
     </div>
 
@@ -69,48 +75,59 @@
         <div class="recap-hero__shade" aria-hidden="true"></div>
         <div class="recap-hero__body">
           <div class="recap-hero__meta">
-            <p class="recap-kicker">Game Hours</p>
-            <p class="recap-period" id="recap-period-label"></p>
+            <p class="recap-kicker">Game Hours · Recap</p>
           </div>
+          <p class="recap-who" id="profile-name"></p>
           <h1 class="recap-hero__total" id="recap-heading">
             <span id="recap-total">0h</span>
             <span class="recap-hero__exact" id="recap-exact"></span>
           </h1>
-
-          <div class="recap-hero__stats" aria-label="Period totals">
-            <div class="recap-stat">
-              <strong id="stat-games">0</strong>
-              <span>games</span>
-            </div>
-            <div class="recap-stat">
-              <strong id="stat-finished">0</strong>
-              <span>finished</span>
-            </div>
-            <div class="recap-stat">
-              <strong id="stat-rating">—</strong>
-              <span>average</span>
-            </div>
-          </div>
-
-          <div class="recap-hero__words">
-            <p class="recap-mood" id="mood-headline"></p>
-            <p class="recap-change" id="period-change"></p>
-            <p class="recap-who" id="profile-name"></p>
-          </div>
+          <p class="recap-hero__caption">Total play time</p>
         </div>
       </section>
+
+      <section class="recap-stats" aria-label="Period totals">
+        <article class="recap-stat">
+          <p class="recap-stat__label">Games played</p>
+          <p class="recap-stat__value" id="stat-games">0</p>
+          <p class="recap-stat__note">&nbsp;</p>
+        </article>
+        <article class="recap-stat">
+          <p class="recap-stat__label">Finished</p>
+          <p class="recap-stat__value" id="stat-finished">0</p>
+          <p class="recap-stat__note">marked by you</p>
+        </article>
+        <article class="recap-stat">
+          <p class="recap-stat__label">Average rating</p>
+          <p class="recap-stat__value" id="stat-rating">—</p>
+          <p class="recap-stat__note" id="stat-rating-note">no ratings yet</p>
+        </article>
+        <article class="recap-stat">
+          <p class="recap-stat__label">Mood tags</p>
+          <p class="recap-stat__value" id="stat-moods">0</p>
+          <p class="recap-stat__note">tagged sessions</p>
+        </article>
+      </section>
+
+      <div class="recap-summary">
+        <p class="recap-mood" id="mood-headline"></p>
+        <p class="recap-change" id="period-change"></p>
+      </div>
       <p class="stats__note" id="truncated-note" role="status" hidden>Some sessions could not be loaded. Totals may be incomplete.</p>
 
       <div id="period-empty" class="recap-empty" hidden>
         <h2>No play time recorded for this period.</h2>
         <p>Open Game Hours on your PC and start a tracked game. You can also press <strong>Start</strong> on the desktop Track screen. Then come back here and check again.</p>
-        <button class="btn btn--primary" type="button" id="again-period"><span class="btn__text">Check again</span></button>
+        <button class="recap-button recap-button--primary" type="button" id="again-period"><span class="btn__text">Check again</span></button>
       </div>
 
       <div id="recap-content">
         <section class="recap-section recap-bars" aria-labelledby="bars-title">
           <div class="recap-section__head">
-            <h2 id="bars-title">Time played</h2>
+            <div>
+              <p class="recap-eyebrow">Rhythm</p>
+              <h2 id="bars-title">Play time rhythm</h2>
+            </div>
             <p class="recap-busiest" id="busiest-label"></p>
           </div>
           <div class="recap-bars__chart" id="recap-bars" role="img"></div>
@@ -118,7 +135,10 @@
 
         <section class="recap-section recap-games" aria-labelledby="games-title">
           <div class="recap-section__head">
-            <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> games</h2>
+            <div>
+              <p class="recap-eyebrow">Library</p>
+              <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> games</h2>
+            </div>
             <p class="recap-note">Sorted by time in this period</p>
           </div>
           <ul class="poster-grid" id="recap-games"></ul>
@@ -126,6 +146,7 @@
 
         <section class="recap-section recap-insights" aria-label="How the period felt">
           <article class="recap-panel recap-feel" aria-labelledby="feel-title">
+            <p class="recap-eyebrow">Moods</p>
             <h2 id="feel-title">How it felt</h2>
             <div class="radar-wrap" id="mood-chart"></div>
             <ul class="radar-legend" id="mood-legend"></ul>
@@ -133,15 +154,19 @@
           </article>
 
           <article class="recap-panel recap-stars" aria-labelledby="stars-title">
+            <p class="recap-eyebrow">Favourites</p>
             <h2 id="stars-title">Your 5-star games</h2>
             <ul class="five-star" id="five-star"></ul>
             <p class="recap-note" id="stars-note"></p>
           </article>
         </section>
 
-        <section class="recap-section games" aria-labelledby="manage-title">
+        <section class="recap-section recap-manage" aria-labelledby="manage-title">
           <div class="recap-section__head">
-            <h2 id="manage-title">Manage games</h2>
+            <div>
+              <p class="recap-eyebrow">Library controls</p>
+              <h2 id="manage-title">Manage games</h2>
+            </div>
             <p class="recap-note">Hide apps that are not games, or delete a game from your library.</p>
           </div>
           <p class="games__note" id="action-note" role="status" hidden></p>
@@ -149,7 +174,7 @@
         </section>
 
         <div class="recap-export">
-          <button class="btn btn--quiet" type="button" id="export-week"><span class="btn__text">Download this week</span></button>
+          <button class="recap-button" type="button" id="export-week"><span class="btn__text">Download this week</span></button>
           <p class="recap-note">One small JSON file with this week’s sessions.</p>
         </div>
       </div>

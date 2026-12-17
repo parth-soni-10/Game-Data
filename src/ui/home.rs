@@ -22,15 +22,22 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
     (cols, tile)
 }
 
-/// The soft card frame adds 12 px padding and a 1 px stroke on each side.
-pub(super) const STAT_CARD_CHROME: f32 = (GAP_MD + 1.0) * 2.0;
+/// Every stat card is the same height, whatever its note says.
+pub(super) const STAT_CARD_H: f32 = 92.0;
 
-pub(super) fn recap_stat_card_width(width: f32) -> f32 {
-    ((width - GAP_SM * 3.0) / 4.0).max(78.0)
+/// Four cards in one row when there is room; a 2×2 grid on narrow windows so
+/// labels and notes never get clipped.
+pub(super) fn recap_stat_columns(width: f32) -> usize {
+    if width >= 600.0 {
+        4
+    } else {
+        2
+    }
 }
 
-pub(super) fn recap_stat_inner_width(card_w: f32) -> f32 {
-    (card_w - STAT_CARD_CHROME).max(40.0)
+pub(super) fn recap_stat_card_width(width: f32) -> f32 {
+    let cols = recap_stat_columns(width) as f32;
+    ((width - GAP_MD * (cols - 1.0)) / cols).max(78.0)
 }
 
 impl GameHoursApp {
@@ -229,34 +236,19 @@ impl GameHoursApp {
                 "tagged sessions",
             ),
         ];
-        let gap = GAP_SM;
+        let cols = recap_stat_columns(width);
         let card_w = recap_stat_card_width(width);
-        let inner_w = recap_stat_inner_width(card_w);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (label, value, note) in stats {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(card_w, 78.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(card_w);
-                        soft_frame().show(ui, |ui| {
-                            ui.set_width(inner_w);
-                            ui.label(mono_label(label.to_uppercase(), 7.5));
-                            ui.add_space(GAP_XS);
-                            ui.label(
-                                RichText::new(value)
-                                    .font(display_font(22.0))
-                                    .color(text_color()),
-                            );
-                            if !note.is_empty() {
-                                ui.label(RichText::new(note).font(mono(7.0)).color(faint_color()));
-                            }
-                        });
-                    },
-                );
+        for (row_index, row) in stats.chunks(cols).enumerate() {
+            if row_index > 0 {
+                ui.add_space(GAP_MD);
             }
-        });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_MD;
+                for (label, value, note) in row {
+                    stat_card(ui, card_w, STAT_CARD_H, label, value, note);
+                }
+            });
+        }
     }
 
     fn recap_bars(&mut self, ui: &mut Ui, width: f32) {
@@ -272,75 +264,25 @@ impl GameHoursApp {
                         if let Some(bucket) = buckets.get(index) {
                             ui.label(
                                 RichText::new(format!(
-                                    "Busiest: {} · {}",
+                                    "Peak · {} · {}",
                                     bucket.label,
                                     fmt_duration(seconds, false)
                                 ))
-                                .font(mono_medium(8.5))
+                                .font(FontId::proportional(11.0))
                                 .color(accent()),
                             );
                         }
+                    } else {
+                        ui.label(
+                            RichText::new("No play time in this period")
+                                .font(FontId::proportional(11.0))
+                                .color(muted_color()),
+                        );
                     }
                 });
             });
-            ui.add_space(GAP_MD);
-            let height = 156.0;
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-            let painter = ui.painter_at(rect);
-            let count = buckets.len().max(1);
-            let slot = rect.width() / count as f32;
-            let max = buckets
-                .iter()
-                .map(|bucket| bucket.seconds)
-                .max()
-                .unwrap_or(0)
-                .max(1);
-            let label_h = 16.0;
-            let chart_h = (height - label_h).max(10.0);
-            let step = (count / 8).max(1);
-            for (index, bucket) in buckets.iter().enumerate() {
-                let bar_w = (slot * 0.6).clamp(3.0, 18.0);
-                let h = if bucket.seconds > 0 {
-                    ((bucket.seconds as f32 / max as f32) * (chart_h - 2.0)).max(3.0)
-                } else {
-                    0.0
-                };
-                let x = rect.left() + index as f32 * slot + (slot - bar_w) / 2.0;
-                if h > 0.0 {
-                    let bar = Rect::from_min_max(
-                        egui::pos2(x, rect.top() + chart_h - h),
-                        egui::pos2(x + bar_w, rect.top() + chart_h),
-                    );
-                    let color = if busiest.map(|(hit, _)| hit) == Some(index) {
-                        accent()
-                    } else {
-                        with_alpha(accent(), 78)
-                    };
-                    painter.rect_filled(bar, 2.0, color);
-                }
-                if index == 0
-                    || index + 1 == count
-                    || busiest.map(|(hit, _)| hit) == Some(index)
-                    || count <= 12
-                    || index % step == 0
-                {
-                    painter.text(
-                        egui::pos2(
-                            rect.left() + index as f32 * slot + slot / 2.0,
-                            rect.bottom() - 6.0,
-                        ),
-                        Align2::CENTER_CENTER,
-                        truncate(&bucket.label, 5),
-                        mono(7.0),
-                        if busiest.map(|(hit, _)| hit) == Some(index) {
-                            accent()
-                        } else {
-                            faint_color()
-                        },
-                    );
-                }
-            }
+            ui.add_space(GAP_SM);
+            rhythm_chart(ui, &buckets, busiest);
         });
     }
 

@@ -46,14 +46,13 @@ fn count_labels_use_the_singular_at_one() {
 }
 
 #[test]
-fn settings_compact_fits_the_core_cards_at_1280x800() {
+fn settings_columns_fit_the_page_at_1280() {
     let page = page_content_width(1280.0);
-    assert!(settings_compact(page, 800.0));
-    // Phone and larger windows keep their usual layout.
-    assert!(!settings_compact(page_content_width(640.0), 600.0));
-    assert!(!settings_compact(page_content_width(1440.0), 900.0));
-    assert!(!settings_compact(page, 900.0));
-    // Two compact columns and their gap fit inside the page.
+    assert!(page >= 720.0, "1280 window uses the two-column layout");
+    assert!(
+        page_content_width(640.0) < 720.0,
+        "640 window stacks to one column"
+    );
     let column = settings_column_width(page);
     assert!(column * 2.0 + GAP_LG <= page + 0.5);
 }
@@ -78,16 +77,29 @@ fn recap_stat_cards_fit_inside_the_home_page() {
         1320.0 - SIDEBAR_W - PAGE_PAD * 2.0,
         1920.0 - SIDEBAR_W - PAGE_PAD * 2.0,
     ] {
+        let cols = recap_stat_columns(width);
         let card_w = recap_stat_card_width(width);
-        let inner_w = recap_stat_inner_width(card_w);
-        let outer_w = inner_w + STAT_CARD_CHROME;
-        assert!(
-            outer_w <= card_w + 0.5,
-            "stat card overflow: outer {outer_w} > slot {card_w} at width {width}"
-        );
-        let used = outer_w * 4.0 + GAP_SM * 3.0;
+        assert!(card_w >= 78.0);
+        let used = card_w * cols as f32 + GAP_MD * (cols as f32 - 1.0);
         assert!(used <= width + 0.5, "stat row overflow: {used} > {width}");
     }
+    assert_eq!(recap_stat_columns(368.0), 2);
+    assert_eq!(recap_stat_columns(1008.0), 4);
+    assert!(
+        recap_stat_card_width(368.0) >= 150.0,
+        "narrow stat cards stay wide enough for full labels"
+    );
+}
+
+#[test]
+fn rhythm_axis_rounds_to_readable_units() {
+    assert_eq!(nice_axis_max(0), 60);
+    assert_eq!(nice_axis_max(35), 35);
+    assert_eq!(nice_axis_max(36), 40);
+    assert_eq!(nice_axis_max(61), 120);
+    assert_eq!(nice_axis_max(3661), 7200);
+    assert!(nice_axis_max(35) >= 35);
+    assert!(nice_axis_max(3661) >= 3661);
 }
 
 #[test]

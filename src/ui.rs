@@ -23,11 +23,11 @@ use crate::store::Session;
 use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_theme::{
-    accent, accent_button, accent_fill, badge, bg, card_frame, display_font, faint_color,
-    highlight, line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color,
-    on_accent, panel, panel_soft, primary_button, quiet_button, section, sidebar, soft_frame,
-    store_chip, switch, text_color, tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG,
-    GAP_MD, GAP_SM, GAP_XL, GAP_XS, RADIUS,
+    accent, accent_button, accent_fill, badge, bg, card_frame, display_font, faint_color, line,
+    live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent, panel,
+    panel_soft, primary_button, quiet_button, secondary_button, section, sidebar, soft_frame,
+    store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
+    GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, RADIUS,
 };
 
 mod home;
@@ -42,8 +42,8 @@ mod widgets;
 
 use self::home::{home_controls_split, home_header_stacked};
 use self::widgets::{
-    count_label, mini_bars, nav_item, page_content_width, paint_grid, period_label, title_block,
-    PAGE_PAD, SIDEBAR_W,
+    count_label, mini_bars, nav_item, page_content_width, paint_grid, period_navigator,
+    title_block, PAGE_PAD, SIDEBAR_W,
 };
 
 /// Result message after the Copy key button is pressed.
@@ -203,6 +203,15 @@ impl GameHoursApp {
                             PendingDelete::Session(session.id.clone()),
                         )));
                     }
+                }
+                Ok("review") => {
+                    if let Some(session) = app.cache.all.first() {
+                        app.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
+                    }
+                }
+                Ok("qr") => {
+                    let key = app.shared.upload.key().to_string();
+                    app.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
                 }
                 _ => {}
             }
@@ -544,26 +553,31 @@ impl GameHoursApp {
 
         ui.add_space(GAP_XL);
         card_frame().show(ui, |ui| {
-            ui.label(mono_label("THIS WEEK", 8.0));
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                section(ui, "This week");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(count_label(self.cache.week_sessions, "session", "sessions"))
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                });
+            });
             ui.add_space(GAP_SM);
             ui.label(
                 RichText::new(fmt_duration(self.cache.week.total_seconds, false))
-                    .font(mono_semibold(21.0))
+                    .font(display_font(25.0))
                     .color(text_color()),
             );
-            ui.add_space(GAP_XS);
+            ui.add_space(2.0);
             ui.label(
                 RichText::new(&self.cache.week.label)
-                    .font(mono(7.5))
-                    .color(faint_color()),
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
             );
             ui.add_space(GAP_MD);
             mini_bars(ui, &self.cache.week.buckets);
-            ui.add_space(GAP_SM);
-            ui.label(mono_label(
-                count_label(self.cache.week_sessions, "SESSION", "SESSIONS"),
-                7.5,
-            ));
         });
 
         let remaining = ui.available_height();
@@ -612,27 +626,25 @@ impl GameHoursApp {
                 title_block(ui, eyebrow, title, subtitle);
                 ui.add_space(GAP_MD);
                 if self.screen == Screen::Home && home_controls_split(width) {
-                    // Two rows at 640. The period controls keep their order, and
-                    // Refresh stays a full button on the second row.
+                    // Two rows on small windows: period stepper on one row,
+                    // period tabs and Refresh on the next.
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(PAGE_PAD);
-                            if quiet_button(ui, "Next").clicked() {
-                                self.step_period(1);
-                            }
-                            ui.add_space(GAP_SM);
-                            period_label(ui, &self.cache.period.label);
-                            ui.add_space(GAP_SM);
-                            if quiet_button(ui, "Previous").clicked() {
+                            let (prev, next) = period_navigator(ui, &self.cache.period.label);
+                            if prev {
                                 self.step_period(-1);
+                            }
+                            if next {
+                                self.step_period(1);
                             }
                         });
                     });
-                    ui.add_space(GAP_XS);
+                    ui.add_space(GAP_SM);
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(PAGE_PAD);
-                            if quiet_button(ui, "Refresh").clicked() {
+                            if secondary_button(ui, "Refresh").clicked() {
                                 self.reload_data();
                             }
                             ui.add_space(GAP_SM);
@@ -670,35 +682,31 @@ impl GameHoursApp {
         match self.screen {
             Screen::Home => {
                 if right_to_left {
-                    if quiet_button(ui, "Refresh").clicked() {
+                    if secondary_button(ui, "Refresh").clicked() {
                         self.reload_data();
                     }
                     ui.add_space(GAP_SM);
                     self.period_selector(ui);
                     ui.add_space(GAP_SM);
-                    if quiet_button(ui, "Next").clicked() {
+                    let (prev, next) = period_navigator(ui, &self.cache.period.label);
+                    if prev {
+                        self.step_period(-1);
+                    }
+                    if next {
                         self.step_period(1);
                     }
-                    ui.add_space(GAP_SM);
-                    period_label(ui, &self.cache.period.label);
-                    ui.add_space(GAP_SM);
-                    if quiet_button(ui, "Previous").clicked() {
-                        self.step_period(-1);
-                    }
                 } else {
-                    if quiet_button(ui, "Previous").clicked() {
+                    let (prev, next) = period_navigator(ui, &self.cache.period.label);
+                    if prev {
                         self.step_period(-1);
                     }
-                    ui.add_space(GAP_SM);
-                    period_label(ui, &self.cache.period.label);
-                    ui.add_space(GAP_SM);
-                    if quiet_button(ui, "Next").clicked() {
+                    if next {
                         self.step_period(1);
                     }
                     ui.add_space(GAP_SM);
                     self.period_selector(ui);
                     ui.add_space(GAP_SM);
-                    if quiet_button(ui, "Refresh").clicked() {
+                    if secondary_button(ui, "Refresh").clicked() {
                         self.reload_data();
                     }
                 }
@@ -713,13 +721,13 @@ impl GameHoursApp {
                     )));
                 }
                 ui.add_space(GAP_SM);
-                let response = ui.add_sized(
-                    [240.0, CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Search games or stores…")
-                        .font(mono(9.5))
-                        .text_color(text_color())
-                        .margin(Margin::symmetric(GAP_MD as i8, 6)),
+                let response = text_field(
+                    ui,
+                    "sessions-search",
+                    &mut self.search,
+                    "Search games or stores…",
+                    240.0,
+                    CONTROL_H,
                 );
                 if self.focus_search {
                     response.request_focus();
@@ -735,13 +743,13 @@ impl GameHoursApp {
                 // Keep the row inside 640-wide pages; the search gets the room
                 // that the three controls leave.
                 let search_w = 240.0_f32.min((ui.available_width() - 190.0).max(160.0));
-                ui.add_sized(
-                    [search_w, CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.scan_search)
-                        .hint_text("Search found games…")
-                        .font(mono(9.5))
-                        .text_color(text_color())
-                        .margin(Margin::symmetric(GAP_MD as i8, 6)),
+                text_field(
+                    ui,
+                    "library-search",
+                    &mut self.scan_search,
+                    "Search found games…",
+                    search_w,
+                    CONTROL_H,
                 );
                 ui.add_space(GAP_SM);
                 if quiet_button(ui, "Add game").clicked() {
@@ -774,9 +782,9 @@ impl GameHoursApp {
         let mut chosen = None;
         // Absolute placement so the three buttons keep this order inside any
         // parent layout (left-to-right or right-to-left).
-        const PAD: f32 = 3.0;
+        const PAD: f32 = 2.0;
         const GAP: f32 = 2.0;
-        const BTN_W: f32 = 54.0;
+        const BTN_W: f32 = 66.0;
         let width = PAD * 2.0 + BTN_W * 3.0 + GAP * 2.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
         ui.painter().rect(
@@ -786,6 +794,7 @@ impl GameHoursApp {
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
         );
+        let font = FontId::new(11.5, egui::FontFamily::Proportional);
         let mut x = rect.left() + PAD;
         for kind in [PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Yearly] {
             let selected = current == kind;
@@ -802,7 +811,7 @@ impl GameHoursApp {
                 button.size(),
                 egui::Button::new(
                     RichText::new(kind.label())
-                        .font(mono_medium(8.5))
+                        .font(font.clone())
                         .color(if selected { on_accent() } else { muted_color() }),
                 )
                 .fill(if selected {
