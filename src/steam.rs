@@ -28,17 +28,32 @@ pub struct SteamGame {
     pub store: String,
 }
 
+/// Normalize a path for process matching: use backslashes, lower-case and
+/// remove the Windows verbatim prefix (`\\?\`) and a trailing separator.
+/// The registry can give Steam paths with `/`, while process paths use `\`.
+pub fn normalize_match_path(path: &str) -> String {
+    let mut text = path.replace('/', "\\").to_lowercase();
+    if let Some(stripped) = text.strip_prefix("\\\\?\\") {
+        text = stripped.to_string();
+    }
+    text.trim_end_matches('\\').to_string()
+}
+
+pub fn prefix_for(install_dir: &Path) -> String {
+    let base = normalize_match_path(&install_dir.to_string_lossy());
+    if base.is_empty() {
+        String::new()
+    } else {
+        format!("{base}\\")
+    }
+}
+
 impl SteamGame {
     pub fn key(&self) -> String {
         format!("steam:{}", self.appid)
     }
     pub fn prefix(&self) -> String {
-        let text = self.install_dir.to_string_lossy().to_lowercase();
-        format!(
-            "{}{}",
-            text.trim_end_matches(['\\', '/']),
-            std::path::MAIN_SEPARATOR
-        )
+        prefix_for(&self.install_dir)
     }
 }
 
@@ -408,6 +423,44 @@ mod tests {
         assert_eq!(games[0].name, "Fixture Quest");
         assert_eq!(games[0].appid, "900001");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_windows_steam_prefix_matches_the_process_path() {
+        let game = SteamGame {
+            appid: "730".into(),
+            name: "Counter-Strike 2".into(),
+            install_dir: PathBuf::from(
+                "c:/program files (x86)/steam/steamapps/common/Counter-Strike Global Offensive",
+            ),
+            store: "Steam".into(),
+        };
+        let exe = r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
+        assert!(
+            normalize_match_path(exe).starts_with(&game.prefix()),
+            "prefix {} must match {exe}",
+            game.prefix()
+        );
+        let verbatim = format!(r"\\?\{exe}");
+        assert!(
+            normalize_match_path(&verbatim).starts_with(&game.prefix()),
+            "verbatim path {verbatim} must match {}",
+            game.prefix()
+        );
+        let linux = SteamGame {
+            appid: "dir:Fixture Quest".into(),
+            name: "Fixture Quest".into(),
+            install_dir: PathBuf::from("/tmp/SteamLibrary/steamapps/common/Fixture Quest"),
+            store: "Steam".into(),
+        };
+        assert!(
+            normalize_match_path(
+                "/tmp/SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe"
+            )
+            .starts_with(&linux.prefix()),
+            "linux prefix {} must match",
+            linux.prefix()
+        );
     }
 
     #[test]

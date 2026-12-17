@@ -1,5 +1,13 @@
 use super::*;
 
+/// Start and end must both land inside five seconds. A one-second loop leaves
+/// room for the process scan and the detector work on every tick.
+const MAX_POLL_SECONDS: u64 = 1;
+
+fn poll_interval(config: &Config) -> Duration {
+    Duration::from_secs(config.poll_seconds.clamp(1, MAX_POLL_SECONDS))
+}
+
 fn supervisor_loop(shared: Arc<Shared>) {
     loop {
         if shared.stop.load(Ordering::SeqCst) {
@@ -68,7 +76,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 }];
             }
             let elapsed = started.elapsed();
-            let poll = Duration::from_secs(config.poll_seconds.max(1));
+            let poll = poll_interval(&config);
             let mut remaining = poll.saturating_sub(elapsed);
             while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
                 let slice = remaining.min(Duration::from_millis(200));
@@ -237,7 +245,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 .collect();
         }
         let elapsed = started.elapsed();
-        let poll = Duration::from_secs(config.poll_seconds.max(1));
+        let poll = poll_interval(&config);
         let mut remaining = poll.saturating_sub(elapsed);
         while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
             let slice = remaining.min(Duration::from_millis(200));
@@ -328,5 +336,24 @@ impl Shared {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_interval_caps_old_configs_at_one_second() {
+        let mut config = Config::default();
+        assert_eq!(poll_interval(&config), Duration::from_secs(1));
+        config.poll_seconds = 5;
+        assert_eq!(
+            poll_interval(&config),
+            Duration::from_secs(1),
+            "an old five-second config must still poll every second"
+        );
+        config.poll_seconds = 0;
+        assert_eq!(poll_interval(&config), Duration::from_secs(1));
     }
 }
