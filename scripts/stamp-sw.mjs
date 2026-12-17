@@ -39,13 +39,28 @@ export function readCargoVersion(cargoFile) {
   return match[1];
 }
 
+const TEXT_FILE = /\.(?:html|css|js|mjs|json|webmanifest|txt|vtt|svg|xml|md)$/i;
+
+function isTextFile(rel) {
+  const name = rel.split('/').pop();
+  return name === '_headers' || TEXT_FILE.test(name);
+}
+
+// Text files are hashed with LF line endings so a Windows checkout and a
+// Linux checkout of the same commit produce the same stamp.
+function stableBytes(file, rel) {
+  const raw = readFileSync(file);
+  if (!isTextFile(rel)) return raw;
+  return Buffer.from(raw.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+}
+
 export function computeStamp(webDir, version) {
   const hash = createHash('sha256');
   for (const file of listFiles(webDir)) {
     const rel = relative(webDir, file).split(sep).join('/');
     hash.update(rel);
     hash.update('\0');
-    hash.update(readFileSync(file));
+    hash.update(stableBytes(file, rel));
     hash.update('\0');
   }
   return `${version}-${hash.digest('hex').slice(0, 12)}`;
