@@ -336,17 +336,24 @@ pub fn folder_games(folders: &[String]) -> Vec<SteamGame> {
     found
 }
 
+fn install_dir_key(path: &Path) -> String {
+    // Windows can name the same folder in long and 8.3 short form. Resolve the
+    // real path first, then normalize separators and case.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    normalize_match_path(&resolved.to_string_lossy())
+}
+
 /// Merge folder-based games into manifest games without adding a second entry
 /// for a folder a manifest already covers. The same game can be named both by
 /// Steam and by a configured game folder.
 pub fn merge_games(mut games: Vec<SteamGame>, more: Vec<SteamGame>) -> Vec<SteamGame> {
     let mut seen: HashSet<String> = games
         .iter()
-        .map(|game| normalize_match_path(&game.install_dir.to_string_lossy()))
+        .map(|game| install_dir_key(&game.install_dir))
         .filter(|key| !key.is_empty())
         .collect();
     for game in more {
-        let key = normalize_match_path(&game.install_dir.to_string_lossy());
+        let key = install_dir_key(&game.install_dir);
         if !key.is_empty() && seen.insert(key) {
             games.push(game);
         }
