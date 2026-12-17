@@ -253,7 +253,7 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
     let lower_paths = snapshot
         .paths
         .iter()
-        .map(|path| path.to_lowercase())
+        .map(|path| crate::steam::normalize_match_path(path))
         .collect::<Vec<_>>();
     let steam_running = steam_games
         .iter()

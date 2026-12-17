@@ -433,7 +433,7 @@ impl Default for Config {
             cloud: CloudConfig::default(),
             sync_folder: String::new(),
             settings: Setting::defaults(),
-            poll_seconds: 5,
+            poll_seconds: 1,
             grace_seconds: 60,
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,

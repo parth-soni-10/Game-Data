@@ -179,8 +179,8 @@ fn exe_details(
             .paths
             .iter()
             .find(|path| {
-                let lower = path.to_lowercase();
-                lower.starts_with(&prefix) && lower.ends_with(".exe")
+                let lower = crate::steam::normalize_match_path(path);
+                !prefix.is_empty() && lower.starts_with(&prefix) && lower.ends_with(".exe")
             })
             .cloned()
             .unwrap_or_default();
@@ -288,13 +288,17 @@ impl DetectionEngine {
         let lowered_paths = snapshot
             .paths
             .iter()
-            .map(|path| path.to_lowercase())
+            .map(|path| crate::steam::normalize_match_path(path))
             .collect::<Vec<_>>();
         let mut steam_prefixes = Vec::new();
         for game in steam_games {
+            let prefix = game.prefix();
+            if prefix.is_empty() {
+                continue;
+            }
             let inside = lowered_paths
                 .iter()
-                .filter(|path| path.starts_with(&game.prefix()))
+                .filter(|path| path.starts_with(&prefix))
                 .collect::<Vec<_>>();
             if inside.is_empty() {
                 continue;
@@ -311,7 +315,7 @@ impl DetectionEngine {
                 continue;
             }
             running.insert(game.key());
-            steam_prefixes.push(game.prefix());
+            steam_prefixes.push(prefix);
         }
         let mut running_names = manual_running
             .iter()
@@ -329,7 +333,7 @@ impl DetectionEngine {
                 .file_name()
                 .map(|name| name.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            let path = game.exe_path.to_lowercase();
+            let path = crate::steam::normalize_match_path(&game.exe_path);
             let running_now = if game.exe_path.starts_with("<protected>") {
                 // Elevated/protected processes expose no exe path. The detector
                 // records them as "<protected>\name.exe", so match by process
@@ -360,7 +364,7 @@ impl DetectionEngine {
             active.clear();
             if let Some(foreground) = snapshot.foreground.as_ref() {
                 let fg_name = foreground.name.to_lowercase();
-                let fg_exe = foreground.exe.to_lowercase();
+                let fg_exe = crate::steam::normalize_match_path(&foreground.exe);
                 for key in running.iter() {
                     let focused = if let Some(game) =
                         steam_games.iter().find(|game| game.key() == key.as_str())
@@ -379,7 +383,7 @@ impl DetectionEngine {
                                 .unwrap_or(false)
                         } else {
                             !fg_exe.is_empty()
-                                && game.exe_path.eq_ignore_ascii_case(&foreground.exe)
+                                && crate::steam::normalize_match_path(&game.exe_path) == fg_exe
                         }
                     } else {
                         fg_name == key.as_str()
@@ -398,7 +402,6 @@ impl DetectionEngine {
             active.clear();
         }
 
-        let grace = Duration::seconds(self.grace_seconds);
         let inactive_grace = Duration::seconds(self.grace_seconds.max(self.idle_pause));
         let mut started = Vec::new();
         let mut finished = Vec::new();
@@ -446,12 +449,44 @@ impl DetectionEngine {
                     }
                 }
             } else if let Some(session) = self.active.get_mut(key) {
-                session.paused = true;
-                let limit = if is_running { inactive_grace } else { grace };
-                let expired = now - session.last_seen > limit;
-                if expired {
+                // A real process exit must close the session at once. The grace
+                // window only covers focus loss or idle pauses while the game is
+                // still running. For an auto-detected game, check its exe path
+                // directly because detection also depends on a visible window.
+                let process_alive = is_running
+                    || if !session.exe_path.is_empty() {
+                        if session.exe_path.starts_with("<protected>") {
+                            let name = session
+                                .exe_path
+                                .rsplit(['\\', '/'])
+                                .next()
+                                .unwrap_or_default()
+                                .to_lowercase();
+                            snapshot.by_name.contains_key(&name)
+                        } else {
+                            lowered_paths
+                                .contains(&crate::steam::normalize_match_path(&session.exe_path))
+                        }
+                    } else if session.exe.starts_with("steam:") {
+                        let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
+                        !prefix.is_empty()
+                            && lowered_paths.iter().any(|path| path.starts_with(&prefix))
+                    } else if !session.exe.starts_with("auto:") {
+                        snapshot.by_name.contains_key(&session.exe.to_lowercase())
+                    } else {
+                        false
+                    };
+                if !process_alive {
                     if let Some(session) = self.active.remove(key) {
                         finished.push(self.finish_record(&session));
+                    }
+                } else {
+                    session.paused = true;
+                    let expired = now - session.last_seen > inactive_grace;
+                    if expired {
+                        if let Some(session) = self.active.remove(key) {
+                            finished.push(self.finish_record(&session));
+                        }
                     }
                 }
             }
@@ -834,6 +869,55 @@ mod tests {
     }
 
     #[test]
+    fn recovered_session_closes_at_once_when_the_game_has_exited() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-recover-end-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let auto = vec![AutoGame {
+            key: "auto:recovered".into(),
+            name: "Recovered Game".into(),
+            exe_path: r"C:\Games\Recovered\game.exe".into(),
+            score: 12,
+            reasons: vec!["game folder".into()],
+            store: "Other".into(),
+        }];
+        let now = Utc::now();
+        let start = now - Duration::seconds(120);
+        let last_seen = now - Duration::seconds(10);
+        let saved = json!([{
+            "id": "recover1",
+            "game": "Recovered Game",
+            "exe": "auto:recovered",
+            "exe_path": r"C:\Games\Recovered\game.exe",
+            "install_dir": r"C:\Games\Recovered",
+            "store": "Other",
+            "start": format_iso(start),
+            "last_seen": format_iso(last_seen),
+            "segments": [{"start": format_iso(start), "end": format_iso(last_seen)}],
+        }]);
+        std::fs::write(&path, saved.to_string()).expect("seed active state");
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        assert!(engine.recover().is_empty(), "recent state must stay active");
+        let result = engine.tick(
+            &Snapshot::default(),
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            now,
+        );
+        assert_eq!(
+            result.finished.len(),
+            1,
+            "a recovered session must close on the first tick after the game exited"
+        );
+        assert_eq!(result.finished[0].start, format_iso(start));
+        assert_eq!(result.finished[0].end, format_iso(last_seen));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn old_saved_active_state_is_migrated_to_a_segment() {
         let path = std::env::temp_dir().join(format!(
             "gamehours-migrate-test-{}.json",
@@ -916,6 +1000,110 @@ mod tests {
         );
         assert_eq!(third.finished.len(), 1);
         assert_eq!(third.finished[0].duration, 30);
+    }
+
+    #[test]
+    fn process_exit_closes_the_session_without_waiting_for_the_grace() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-quick-end-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_file(&path);
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 300);
+        let auto = vec![AutoGame {
+            key: "auto:quick-end".into(),
+            name: "Quick End Game".into(),
+            exe_path: r"C:\Games\Quick End\game.exe".into(),
+            score: 12,
+            reasons: vec!["game folder".into()],
+            store: "Other".into(),
+        }];
+        let running = Snapshot {
+            paths: vec![r"C:\Games\Quick End\game.exe".into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        assert_eq!(
+            engine
+                .tick(
+                    &running,
+                    &Default::default(),
+                    &[],
+                    &auto,
+                    &Default::default(),
+                    now
+                )
+                .started
+                .len(),
+            1
+        );
+        let seen = now + Duration::seconds(1);
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            seen,
+        );
+        let result = engine.tick(
+            &Snapshot::default(),
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            seen + Duration::seconds(1),
+        );
+        assert_eq!(
+            result.finished.len(),
+            1,
+            "a process exit must close the session at once, not after the 60s grace"
+        );
+        assert_eq!(result.finished[0].end, format_iso(seen));
+        assert_eq!(result.finished[0].duration, 1);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn steam_game_starts_before_its_window_exists() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-quick-start-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_file(&path);
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let steam = vec![SteamGame {
+            appid: "730".into(),
+            name: "Counter-Strike 2".into(),
+            install_dir: PathBuf::from(
+                "c:/program files (x86)/steam/steamapps/common/Counter-Strike Global Offensive",
+            ),
+            store: "Steam".into(),
+        }];
+        let exe = r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
+        let running = Snapshot {
+            paths: vec![exe.into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let stores = HashMap::from([("steam:730".to_string(), "Steam".to_string())]);
+        let result = engine.tick(&running, &Default::default(), &steam, &[], &stores, now);
+        assert_eq!(
+            result.started.len(),
+            1,
+            "the Steam process must start tracking before a window appears"
+        );
+        assert_eq!(result.started[0].game, "Counter-Strike 2");
+        assert_eq!(result.started[0].exe, "steam:730");
+        assert_eq!(result.started[0].start, now);
+        assert_eq!(result.started[0].exe_path, exe);
+        let finished = engine.stop(true);
+        assert_eq!(
+            finished[0].extra.get("appid"),
+            Some(&json!("730")),
+            "the session keeps its Steam app id"
+        );
+        let _ = fs::remove_file(path);
     }
 
     #[test]
