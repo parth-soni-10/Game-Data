@@ -3,7 +3,7 @@ use super::widgets::*;
 use super::*;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
-const LIB_ACTION_W: f32 = 236.0;
+const LIB_ACTION_W: f32 = 252.0;
 
 pub(super) enum LibraryAction {
     None,
@@ -100,12 +100,18 @@ pub(super) fn library_row(
     actions_ui.spacing_mut().item_spacing.x = GAP_SM;
     if text_action(
         &mut actions_ui,
+        "trash",
         "DELETE FROM LIBRARY",
         crate::ui_theme::bad(),
     ) {
         action = LibraryAction::Delete;
     }
-    if text_action(&mut actions_ui, "THIS IS NOT A GAME", muted_color()) {
+    if text_action(
+        &mut actions_ui,
+        "eye-off",
+        "THIS IS NOT A GAME",
+        muted_color(),
+    ) {
         action = LibraryAction::Ignore;
     }
     ui.painter().line_segment(
@@ -178,7 +184,7 @@ impl GameHoursApp {
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        section(ui, "Found games");
+                        section_icon(ui, "library", "Found games");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let scan_failed = state.status.starts_with("Scan failed");
                             ui.label(mono_label(
@@ -199,6 +205,7 @@ impl GameHoursApp {
                     if state.scanning && state.results.is_empty() {
                         empty_state(
                             ui,
+                            "radar-01",
                             "Scanning this PC…",
                             "Checking Steam, Epic, GOG, Xbox, Ubisoft, EA, installed apps and game folders.",
                         );
@@ -212,7 +219,7 @@ impl GameHoursApp {
                         } else {
                             "Try a different search."
                         };
-                        empty_state(ui, "No games found", note);
+                        empty_state(ui, "search-01", "No games found", note);
                     } else {
                         for game in filtered {
                             let mut tracked =

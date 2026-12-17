@@ -122,6 +122,8 @@ impl GameHoursApp {
             ui.set_width((width - 32.0).max(200.0));
             ui.horizontal(|ui| {
                 live_dot(ui, true);
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                paint_icon(ui, icon_rect, "timer-01", muted_color());
                 ui.label(mono_label("MANUAL SESSION · TRACKING NOW", 8.5));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
@@ -193,6 +195,8 @@ impl GameHoursApp {
             ui.set_width((width - 32.0).max(200.0));
             ui.horizontal(|ui| {
                 live_dot(ui, true);
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                paint_icon(ui, icon_rect, "play-circle", muted_color());
                 ui.label(mono_label("TRACKING NOW · AUTOMATIC", 8.5));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
@@ -219,7 +223,7 @@ impl GameHoursApp {
             let inner_w = (width - 32.0).max(200.0);
             ui.set_width(inner_w);
             ui.horizontal(|ui| {
-                section(ui, "Start a session by hand");
+                section_icon(ui, "play", "Start a session by hand");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     badge(ui, "Manual");
                 });
@@ -244,8 +248,8 @@ impl GameHoursApp {
             ui.add_space(GAP_XS + 2.0);
             let mut start = false;
             let enabled = !self.track_game.trim().is_empty();
-            let field_h = 38.0;
-            let button_w = 132.0;
+            let field_h = CONTROL_H;
+            let button_w = pill_button_width(ui, Some("play"), "Start session");
             if inner_w >= 460.0 {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP_SM;
@@ -261,19 +265,13 @@ impl GameHoursApp {
                     if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                         start = true;
                     }
-                    let button = if enabled {
-                        accent_button("Start session")
-                    } else {
-                        egui::Button::new(
-                            RichText::new("Start session")
-                                .font(FontId::proportional(12.0))
-                                .color(muted_color()),
-                        )
-                        .fill(panel_soft())
-                        .stroke(Stroke::new(1.0_f32, line()))
-                        .corner_radius(RADIUS)
-                    };
-                    if ui.add_sized([button_w, field_h], button).clicked() {
+                    let clicked = ui
+                        .add_enabled_ui(enabled, |ui| {
+                            primary_icon_button(ui, "play", "Start session")
+                        })
+                        .inner
+                        .clicked();
+                    if clicked {
                         start = true;
                     }
                 });
@@ -291,22 +289,16 @@ impl GameHoursApp {
                     start = true;
                 }
                 ui.add_space(GAP_SM);
-                let button = if enabled {
-                    accent_button("Start session")
-                } else {
-                    egui::Button::new(
-                        RichText::new("Start session")
-                            .font(FontId::proportional(12.0))
-                            .color(muted_color()),
-                    )
-                    .fill(panel_soft())
-                    .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(RADIUS)
-                };
-                if ui
-                    .add_sized([field_w, field_h], button)
-                    .clicked()
-                {
+                let clicked = ui
+                    .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_enabled_ui(enabled, |ui| {
+                            primary_icon_button(ui, "play", "Start session")
+                        })
+                        .inner
+                        .clicked()
+                    })
+                    .inner;
+                if clicked {
                     start = true;
                 }
             }
@@ -346,7 +338,7 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             ui.horizontal(|ui| {
-                section(ui, "Recent games");
+                section_icon(ui, "clock-01", "Recent games");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(if recent.is_empty() {
@@ -447,7 +439,7 @@ impl GameHoursApp {
             .collect::<Vec<_>>();
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
-            section(ui, "Recent sessions · add a review");
+            section_icon(ui, "smile", "Recent sessions · add a review");
             ui.add_space(GAP_XS);
             ui.label(muted(
                 "Rate 1–5, mark a game finished, or tag moods. These entries feed the recap; skipping keeps the session as it is.",
@@ -485,7 +477,7 @@ impl GameHoursApp {
                         ui.label(RichText::new(details).font(mono(8.0)).color(muted_color()));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if secondary_button(ui, "Review").clicked() {
+                        if secondary_icon_button(ui, "edit-02", "Review").clicked() {
                             self.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
                         }
                     });

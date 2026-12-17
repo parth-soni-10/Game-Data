@@ -38,6 +38,9 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="auth">
       <div class="auth__intro">
+        <span class="auth__badge" aria-hidden="true">
+          <svg class="auth__badge-icon" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#key"></use></svg>
+        </span>
         <h1>Sign in to Game Hours.</h1>
         <p>Use the key for your dashboard. Your key is saved in this browser and removed when you sign out. This site uses it to load your dashboard.</p>
         <p>The Game Hours Windows app shows this key once on first run. If you lose it, open the app's data folder and copy the <code>key</code> from <code>identity.json</code>.</p>
@@ -50,6 +53,7 @@
         <p class="field__error" id="key-error" role="alert" hidden></p>
         <p class="sr-only" id="login-status" role="status" aria-live="polite"></p>
         <button class="btn btn--primary" id="submit" type="submit">
+          <svg class="btn__icon btn__icon--static" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#sign-in"></use></svg>
           <span class="btn__text">Sign in</span>
         </button>
         <p class="auth__hint">The dashboard shows your hours. You can mark an app as not a game or delete it from your library. <a href="/privacy">How your data is handled</a></p>

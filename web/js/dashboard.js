@@ -38,6 +38,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     hero: document.getElementById('recap-hero'),
     art: document.getElementById('hero-art'),
     periodLabel: document.getElementById('recap-period-label'),
+    heading: document.getElementById('recap-heading'),
     total: document.getElementById('recap-total'),
     exact: document.getElementById('recap-exact'),
     games: document.getElementById('stat-games'),
@@ -66,6 +67,17 @@ import { weekExportName, weekExportText } from './week-export.js';
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
     actionNote: document.getElementById('action-note'),
+    accountRoot: document.getElementById('account'),
+    accountButton: document.getElementById('account-button'),
+    accountMenu: document.getElementById('account-menu'),
+    confirmDialog: document.getElementById('confirm-dialog'),
+    confirmTitle: document.getElementById('confirm-title'),
+    confirmMessage: document.getElementById('confirm-message'),
+    confirmPanel: document.getElementById('confirm-panel'),
+    confirmOk: document.getElementById('confirm-ok'),
+    confirmCancel: document.getElementById('confirm-cancel'),
+    confirmClose: document.getElementById('confirm-close'),
+    confirmBackdrop: document.getElementById('confirm-backdrop'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -77,6 +89,191 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   function focusEl(el) {
     if (el && typeof el.focus === 'function') el.focus();
+  }
+
+  function makeIcon(sprite, name) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(NS, 'use');
+    use.setAttribute('href', `/assets/icons/${sprite}.svg#${name}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function labelNode(text) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span;
+  }
+
+  // ---------- account menu ----------
+
+  function menuItems() {
+    if (!els.accountMenu || typeof els.accountMenu.querySelectorAll !== 'function') return [];
+    return [...els.accountMenu.querySelectorAll('[role="menuitem"]')];
+  }
+
+  function accountOpen() {
+    return Boolean(els.accountMenu && !els.accountMenu.hidden);
+  }
+
+  function closeAccountMenu(restoreFocus = false) {
+    if (!els.accountMenu || els.accountMenu.hidden) return;
+    els.accountMenu.hidden = true;
+    if (els.accountButton) els.accountButton.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) focusEl(els.accountButton);
+  }
+
+  function openAccountMenu(focus = 'first') {
+    if (!els.accountMenu || !els.accountButton) return;
+    els.accountMenu.hidden = false;
+    els.accountButton.setAttribute('aria-expanded', 'true');
+    const items = menuItems();
+    if (!items.length) return;
+    focusEl(focus === 'last' ? items[items.length - 1] : items[0]);
+  }
+
+  if (els.accountButton && els.accountMenu) {
+    els.accountButton.addEventListener('click', () => {
+      if (accountOpen()) closeAccountMenu();
+      else openAccountMenu('first');
+    });
+    els.accountButton.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        openAccountMenu('first');
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        openAccountMenu('last');
+      } else if (event.key === 'Escape') {
+        closeAccountMenu(true);
+      }
+    });
+    els.accountMenu.addEventListener('keydown', (event) => {
+      const items = menuItems();
+      if (!items.length) return;
+      const index = items.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        focusEl(items[(index + 1) % items.length]);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        focusEl(items[(index - 1 + items.length) % items.length]);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        focusEl(items[0]);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        focusEl(items[items.length - 1]);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAccountMenu(true);
+      } else if (event.key === 'Tab') {
+        closeAccountMenu();
+      }
+    });
+    els.accountMenu.addEventListener('click', (event) => {
+      const target = event && event.target;
+      if (target && typeof target.closest === 'function' && target.closest('[role="menuitem"]')) {
+        closeAccountMenu();
+      }
+    });
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (event) => {
+        if (!accountOpen()) return;
+        const target = event && event.target;
+        if (els.accountRoot && typeof els.accountRoot.contains === 'function' && target && els.accountRoot.contains(target)) return;
+        closeAccountMenu();
+      });
+    }
+  }
+
+  // ---------- confirm dialog ----------
+
+  let pendingConfirm = null;
+  let confirmReturnFocus = null;
+
+  function dialogFocusables() {
+    if (!els.confirmPanel || typeof els.confirmPanel.querySelectorAll !== 'function') return [];
+    return [...els.confirmPanel.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+      .filter((item) => {
+        if (item.disabled || item.hidden) return false;
+        if (typeof item.tabIndex === 'number' && item.tabIndex < 0) return false;
+        if (typeof item.getClientRects === 'function' && item.getClientRects().length === 0) return false;
+        return true;
+      });
+  }
+
+  function setBackgroundInert(inert) {
+    if (typeof document.querySelector !== 'function') return;
+    for (const selector of ['.skip', '.recap-top', '.recap-main', '.recap-footer']) {
+      const node = document.querySelector(selector);
+      if (node) node.inert = inert;
+    }
+  }
+
+  function openConfirm(action, game, trigger) {
+    if (!els.confirmDialog) return;
+    const name = String((game && game.name) || 'this app');
+    pendingConfirm = { action, game, trigger };
+    confirmReturnFocus = trigger || document.activeElement;
+    els.confirmDialog.dataset.action = action;
+    els.confirmTitle.textContent = action === 'delete' ? `Delete ${name} from your library?` : `Hide ${name}?`;
+    els.confirmMessage.textContent = action === 'delete'
+      ? `Delete ${name} from your web profile now? The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both.`
+      : `Hide ${name} on your dashboard and desktop app? You can undo this in the desktop app under Settings.`;
+    els.confirmOk.textContent = action === 'delete' ? 'Delete from library' : 'Hide app';
+    els.confirmOk.className = action === 'delete'
+      ? 'recap-button recap-button--danger'
+      : 'recap-button recap-button--primary';
+    els.confirmDialog.hidden = false;
+    if (document.body && document.body.classList) document.body.classList.add('recap-dialog-open');
+    setBackgroundInert(true);
+    closeAccountMenu();
+    focusEl(els.confirmCancel || els.confirmOk);
+  }
+
+  function closeConfirm(restore = true) {
+    if (!els.confirmDialog || els.confirmDialog.hidden) return;
+    els.confirmDialog.hidden = true;
+    if (document.body && document.body.classList) document.body.classList.remove('recap-dialog-open');
+    setBackgroundInert(false);
+    pendingConfirm = null;
+    const target = confirmReturnFocus;
+    confirmReturnFocus = null;
+    if (restore && target && target.isConnected !== false) focusEl(target);
+  }
+
+  if (els.confirmDialog && els.confirmOk && els.confirmCancel) {
+    els.confirmCancel.addEventListener('click', () => closeConfirm(true));
+    if (els.confirmClose) els.confirmClose.addEventListener('click', () => closeConfirm(true));
+    if (els.confirmBackdrop) els.confirmBackdrop.addEventListener('click', () => closeConfirm(true));
+    els.confirmOk.addEventListener('click', () => {
+      const pending = pendingConfirm;
+      closeConfirm(false);
+      if (pending) sendRule(pending.action, pending.game, pending.trigger);
+    });
+    els.confirmDialog.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeConfirm(true);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = dialogFocusables();
+      if (items.length < 2) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        focusEl(last);
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        focusEl(first);
+      }
+    });
   }
 
   function getKey() {
@@ -95,10 +292,13 @@ import { weekExportName, weekExportText } from './week-export.js';
     }
   }
 
-  els.signOut.addEventListener('click', () => {
-    clearKey();
-    location.assign('/login');
-  });
+  if (els.signOut) {
+    els.signOut.addEventListener('click', () => {
+      closeAccountMenu();
+      clearKey();
+      location.assign('/login');
+    });
+  }
 
   // ---------- formatting ----------
 
@@ -314,10 +514,13 @@ import { weekExportName, weekExportText } from './week-export.js';
       }
       col.appendChild(track);
 
+      const lastIndex = buckets.length - 1;
+      const lastRegular = Math.floor((lastIndex - 4) / 5) * 5 + 4;
+      const showLast = lastIndex === 0 || lastRegular < 0 || lastIndex - lastRegular >= 2;
       const showDay =
         !dense ||
         index === 0 ||
-        index === buckets.length - 1 ||
+        (index === lastIndex && showLast) ||
         (index + 1) % 5 === 0 ||
         isBusiest;
       const day = document.createElement('span');
@@ -399,28 +602,18 @@ import { weekExportName, weekExportText } from './week-export.js';
       const ignoreButton = document.createElement('button');
       ignoreButton.type = 'button';
       ignoreButton.className = 'game__action';
-      ignoreButton.textContent = 'This is not a game';
+      ignoreButton.appendChild(makeIcon('hugeicons', 'eye-off'));
+      ignoreButton.appendChild(labelNode('This is not a game'));
       ignoreButton.setAttribute('aria-describedby', spoken.id);
-      ignoreButton.addEventListener('click', () => {
-        const ok = window.confirm(
-          `Hide ${name} on your dashboard and desktop app? You can undo this in the desktop app under Settings.`,
-        );
-        if (!ok) return;
-        sendRule('ignore', game, ignoreButton);
-      });
+      ignoreButton.addEventListener('click', () => openConfirm('ignore', game, ignoreButton));
       actions.appendChild(ignoreButton);
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'game__action game__action--danger';
-      deleteButton.textContent = 'Delete from library';
+      deleteButton.appendChild(makeIcon('hugeicons', 'trash'));
+      deleteButton.appendChild(labelNode('Delete from library'));
       deleteButton.setAttribute('aria-describedby', spoken.id);
-      deleteButton.addEventListener('click', () => {
-        const ok = window.confirm(
-          `Delete ${name} from your web profile now? The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both.`,
-        );
-        if (!ok) return;
-        sendRule('delete', game, deleteButton);
-      });
+      deleteButton.addEventListener('click', () => openConfirm('delete', game, deleteButton));
       actions.appendChild(deleteButton);
       li.appendChild(actions);
       els.gameList.appendChild(li);
@@ -566,6 +759,9 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.periodLabel.textContent = period.label || '';
     els.total.textContent = formatBig(period.totalSeconds);
     els.exact.textContent = formatFull(period.totalSeconds);
+    if (els.heading) {
+      els.heading.setAttribute('aria-label', `Total play time: ${formatFull(period.totalSeconds)}`);
+    }
     els.games.textContent = String(period.gamesPlayed || 0);
     els.finished.textContent = String(period.finished || 0);
     els.rating.textContent = period.averageRating === null || period.averageRating === undefined
@@ -662,6 +858,7 @@ import { weekExportName, weekExportText } from './week-export.js';
         if (typeof els.actionNote.scrollIntoView === 'function') {
           els.actionNote.scrollIntoView({ block: 'nearest' });
         }
+        focusEl(els.actionNote);
       }
     } finally {
       actionBusy = false;
@@ -764,7 +961,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     await load({ force: true, keepPeriod: true });
   }
 
-  els.tabs.forEach((tab) => {
+  els.tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => {
       const chosen = tab.dataset.period;
       if (!['week', 'month', 'year'].includes(chosen) || chosen === kind) return;
@@ -772,6 +969,18 @@ import { weekExportName, weekExportText } from './week-export.js';
       // Switching period goes to the period that holds today, like the desktop app.
       const today = (data && data.today) || anchor;
       goTo(today, true);
+    });
+    tab.addEventListener('keydown', (event) => {
+      let nextIndex = null;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % els.tabs.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + els.tabs.length) % els.tabs.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = els.tabs.length - 1;
+      if (nextIndex === null) return;
+      event.preventDefault();
+      const target = els.tabs[nextIndex];
+      focusEl(target);
+      if (target.dataset.period !== kind) target.click();
     });
   });
   els.prev.addEventListener('click', () => {

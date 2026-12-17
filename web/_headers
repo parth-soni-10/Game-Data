@@ -12,6 +12,9 @@
 /assets/img/*
   Cache-Control: public, max-age=604800
 
+/assets/icons/*
+  Cache-Control: public, max-age=604800
+
 /assets/video/*
   Cache-Control: public, max-age=604800
 

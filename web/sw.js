@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.7.0-c073a06f3ace';
+const VERSION = '2.7.0-c9014183a4c7';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
@@ -27,6 +27,11 @@ const SHELL = [
   '/assets/fonts/space-grotesk.woff2',
   '/assets/fonts/plex-mono-400.woff2',
   '/assets/fonts/plex-mono-500.woff2',
+  '/assets/icons/hugeicons.svg',
+  '/assets/icons/lucide.svg',
+  '/assets/icons/phosphor.svg',
+  '/assets/icons/tabler.svg',
+  '/assets/icons/solar.svg',
 ];
 
 self.addEventListener('install', (event) => {

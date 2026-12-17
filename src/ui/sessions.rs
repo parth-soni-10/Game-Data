@@ -12,7 +12,11 @@ pub(super) const COL_STARTED: f32 = 132.0;
 
 pub(super) const COL_HOURS: f32 = 88.0;
 
-pub(super) const COL_ACTIONS: f32 = 92.0;
+pub(super) const COL_ACTIONS: f32 = 112.0;
+
+/// Below this table width the compact row is used, so the five fixed columns
+/// and the action pair never overflow.
+pub(super) const TABLE_BREAKPOINT: f32 = 644.0;
 
 pub(super) enum RowAction {
     Edit(Session),
@@ -42,7 +46,7 @@ pub(super) fn table_columns(total: f32) -> [f32; 5] {
 
 pub(super) fn table_header(ui: &mut Ui) {
     let width = ui.available_width();
-    if width < 620.0 {
+    if width < TABLE_BREAKPOINT {
         ui.horizontal(|ui| {
             ui.add_space(40.0);
             ui.label(mono_label("GAME", 7.5));
@@ -119,7 +123,7 @@ pub(super) fn session_row(
     root: &std::path::Path,
 ) -> Option<RowAction> {
     let width = ui.available_width();
-    if width < 620.0 {
+    if width < TABLE_BREAKPOINT {
         return session_row_compact(ui, session, covers, root);
     }
     let [game, store, started, hours, actions] = table_columns(width);
@@ -228,11 +232,11 @@ pub(super) fn session_row(
             ROW_H,
             Layout::right_to_left(Align::Center),
             |ui| {
-                if text_action(ui, "DELETE", crate::ui_theme::bad()) {
+                if text_action(ui, "trash", "DELETE", crate::ui_theme::bad()) {
                     action = Some(RowAction::Delete(session.clone()));
                 }
                 ui.add_space(GAP_SM);
-                if text_action(ui, "EDIT", muted_color()) {
+                if text_action(ui, "edit-02", "EDIT", muted_color()) {
                     action = Some(RowAction::Edit(session.clone()));
                 }
             },
@@ -289,7 +293,7 @@ pub(super) fn session_row_compact(
         }
     }
     let text_left = poster_rect.right() + GAP_SM;
-    let actions_w = 84.0;
+    let actions_w = 112.0;
     let text_w = (row_rect.right() - actions_w - GAP_SM - text_left).max(100.0);
     let name_font = poster_title_font(ui, &session.game, text_w);
     ui.painter().text(
@@ -334,11 +338,11 @@ pub(super) fn session_row_compact(
             .max_rect(actions_rect)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    if text_action(&mut actions, "DELETE", crate::ui_theme::bad()) {
+    if text_action(&mut actions, "trash", "DELETE", crate::ui_theme::bad()) {
         action = Some(RowAction::Delete(session.clone()));
     }
     actions.add_space(GAP_SM);
-    if text_action(&mut actions, "EDIT", muted_color()) {
+    if text_action(&mut actions, "edit-02", "EDIT", muted_color()) {
         action = Some(RowAction::Edit(session.clone()));
     }
     ui.painter().line_segment(
@@ -351,25 +355,50 @@ pub(super) fn session_row_compact(
     action
 }
 
-pub(super) fn text_action(ui: &mut Ui, label: &str, color: Color32) -> bool {
+pub(super) fn text_action(ui: &mut Ui, icon_name: &str, label: &str, color: Color32) -> bool {
     let font = mono_medium(8.0);
-    let width = ui
+    let text_w = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), color)
         .size()
         .x;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let width = text_w + 14.0 + 4.0 + 8.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let active = response.hovered() || response.has_focus();
+    let ink = if active { text_color() } else { color };
     if ui.is_rect_visible(rect) {
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
+        let painter = ui.painter();
+        if active {
+            painter.rect_stroke(
+                rect,
+                8.0,
+                Stroke::new(
+                    1.0_f32,
+                    if response.has_focus() {
+                        accent()
+                    } else {
+                        line()
+                    },
+                ),
+                StrokeKind::Inside,
+            );
+        }
+        paint_icon(
+            ui,
+            Rect::from_center_size(
+                egui::pos2(rect.left() + 11.0, rect.center().y),
+                Vec2::splat(14.0),
+            ),
+            icon_name,
+            ink,
+        );
+        painter.text(
+            egui::pos2(rect.left() + 22.0, rect.center().y),
+            Align2::LEFT_CENTER,
             label,
             font,
-            if response.hovered() {
-                text_color()
-            } else {
-                color
-            },
+            ink,
         );
     }
     response.clicked() || crate::ui_theme::activated(ui, &response)
@@ -420,7 +449,7 @@ impl GameHoursApp {
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        section(ui, "Session ledger");
+                        section_icon(ui, "list-view", "Session ledger");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(fmt_duration(total_seconds, false))
@@ -441,7 +470,7 @@ impl GameHoursApp {
                         } else {
                             "No session matches this search."
                         };
-                        empty_state(ui, "No sessions found", note);
+                        empty_state(ui, "search-01", "No sessions found", note);
                     } else {
                         table_header(ui);
                         for session in filtered.iter().take(400) {

@@ -2,9 +2,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText,
-    Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Rect,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
+
+use crate::ui_icons::{icon as huge_icon, paint_icon};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -32,7 +34,7 @@ const DARK: Palette = Palette {
     panel_soft: Color32::from_rgb(30, 33, 26),
     text: Color32::from_rgb(238, 240, 230),
     muted: Color32::from_rgb(154, 160, 142),
-    faint: Color32::from_rgb(105, 111, 96),
+    faint: Color32::from_rgb(138, 144, 126),
     line: Color32::from_rgb(42, 45, 37),
     accent: Color32::from_rgb(200, 240, 75),
     accent_fill: Color32::from_rgb(200, 240, 75),
@@ -49,8 +51,8 @@ const LIGHT: Palette = Palette {
     panel: Color32::from_rgb(252, 252, 247),
     panel_soft: Color32::from_rgb(233, 234, 223),
     text: Color32::from_rgb(28, 32, 22),
-    muted: Color32::from_rgb(102, 109, 90),
-    faint: Color32::from_rgb(138, 144, 124),
+    muted: Color32::from_rgb(94, 101, 81),
+    faint: Color32::from_rgb(100, 106, 88),
     line: Color32::from_rgb(216, 218, 203),
     accent: Color32::from_rgb(74, 100, 31),
     accent_fill: Color32::from_rgb(74, 100, 31),
@@ -69,9 +71,12 @@ pub const GAP_LG: f32 = 16.0;
 pub const GAP_XL: f32 = 24.0;
 /// Every button, input and switch sits in a row this high.
 pub const CONTROL_H: f32 = 34.0;
-/// One corner radius for every control.
+/// One corner radius for small chips and painted rows.
 pub const RADIUS: f32 = 8.0;
-pub const CARD_RADIUS: f32 = 12.0;
+/// Rounded card corners, shared by every panel on every screen.
+pub const CARD_RADIUS: f32 = 14.0;
+/// Pill radius for search fields, filters and action buttons.
+pub const PILL: f32 = CONTROL_H / 2.0;
 
 const FAMILY_DISPLAY: &str = "GameHours-Display";
 const FAMILY_MONO_MEDIUM: &str = "GameHours-MonoMedium";
@@ -156,16 +161,6 @@ pub fn hover_bg() -> Color32 {
 
 pub fn accent_soft() -> Color32 {
     with_alpha(accent(), if is_light() { 30 } else { 24 })
-}
-
-pub fn grid_line() -> Color32 {
-    let palette = colors();
-    Color32::from_rgba_unmultiplied(
-        palette.line.r(),
-        palette.line.g(),
-        palette.line.b(),
-        if is_light() { 22 } else { 30 },
-    )
 }
 
 pub fn with_alpha(color: Color32, alpha: u8) -> Color32 {
@@ -316,6 +311,12 @@ pub fn resolve_light(mode: &str) -> bool {
     }
 }
 
+fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+}
+
 pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     install_fonts(ctx);
     let light = resolve_light(mode);
@@ -358,9 +359,9 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     visuals.widgets.active.weak_bg_fill = palette.accent_fill;
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.on_accent);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, palette.accent_fill);
-    visuals.widgets.inactive.corner_radius = 8.0.into();
-    visuals.widgets.hovered.corner_radius = 8.0.into();
-    visuals.widgets.active.corner_radius = 8.0.into();
+    visuals.widgets.inactive.corner_radius = 10.0.into();
+    visuals.widgets.hovered.corner_radius = 10.0.into();
+    visuals.widgets.active.corner_radius = 10.0.into();
     visuals.selection.bg_fill = with_alpha(palette.accent, if light { 46 } else { 58 });
     visuals.selection.stroke = Stroke::new(1.0_f32, palette.accent);
     // 0.38 keeps one style per theme. Pin the theme we resolved from the config
@@ -422,7 +423,7 @@ pub fn soft_frame() -> Frame {
     Frame::NONE
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(RADIUS)
+        .corner_radius(12.0)
         .inner_margin(Margin::symmetric(14, 14))
 }
 
@@ -438,34 +439,156 @@ pub fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     )
     .fill(accent_fill())
     .stroke(Stroke::NONE)
-    .corner_radius(RADIUS)
+    .corner_radius(PILL)
     .min_size(Vec2::new(0.0, CONTROL_H))
 }
 
-pub fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
-    egui::Button::new(
-        RichText::new(text.into())
-            .font(button_font())
-            .color(Color32::WHITE),
-    )
-    .fill(bad())
-    .stroke(Stroke::NONE)
-    .corner_radius(RADIUS)
-    .min_size(Vec2::new(0.0, CONTROL_H))
+#[derive(Clone, Copy)]
+enum PillKind {
+    Primary,
+    Secondary,
+    Quiet,
+    Danger,
+}
+
+/// Exact width of a pill button, so rows can reserve the room the button
+/// really takes instead of a hand-tuned guess.
+pub fn pill_button_width(ui: &Ui, icon_name: Option<&str>, text: &str) -> f32 {
+    let font = button_font();
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, text_color())
+        .size()
+        .x;
+    let icon_w = if icon_name.is_some() { 15.0 + 6.0 } else { 0.0 };
+    (text_w + icon_w + 24.0).max(CONTROL_H)
+}
+
+fn pill_button(ui: &mut Ui, icon_name: Option<&str>, text: &str, kind: PillKind) -> egui::Response {
+    let font = button_font();
+    let width = pill_button_width(ui, icon_name, text);
+    let icon_w = if icon_name.is_some() { 15.0 + 6.0 } else { 0.0 };
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::click());
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
+    let enabled = ui.is_enabled();
+    let active = response.hovered() || response.has_focus();
+    let (fill, border, ink) = if !enabled {
+        (panel_soft(), line(), muted_color())
+    } else {
+        match kind {
+            PillKind::Primary => {
+                let fill = if active {
+                    blend(accent_fill(), on_accent(), 0.12)
+                } else {
+                    accent_fill()
+                };
+                (fill, fill, on_accent())
+            }
+            PillKind::Secondary => (
+                if active { hover_bg() } else { panel() },
+                if active {
+                    blend(line(), text_color(), 0.25)
+                } else {
+                    line()
+                },
+                text_color(),
+            ),
+            PillKind::Quiet => (
+                if active {
+                    panel_soft()
+                } else {
+                    Color32::TRANSPARENT
+                },
+                line(),
+                if active { text_color() } else { muted_color() },
+            ),
+            PillKind::Danger => {
+                let fill = if active {
+                    if is_light() {
+                        blend(bad(), Color32::BLACK, 0.14)
+                    } else {
+                        blend(bad(), Color32::WHITE, 0.08)
+                    }
+                } else {
+                    bad()
+                };
+                let ink = if is_light() {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgb(24, 9, 6)
+                };
+                (fill, fill, ink)
+            }
+        }
+    };
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            PILL,
+            fill,
+            Stroke::new(1.0_f32, border),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(1.5),
+                PILL + 1.5,
+                Stroke::new(
+                    1.4_f32,
+                    if kind_is_primary(kind) {
+                        text_color()
+                    } else {
+                        accent()
+                    },
+                ),
+                StrokeKind::Outside,
+            );
+        }
+        let mut x = rect.left() + 12.0;
+        if let Some(name) = icon_name {
+            let icon_rect =
+                Rect::from_center_size(egui::pos2(x + 7.5, rect.center().y), Vec2::splat(15.0));
+            paint_icon(ui, icon_rect, name, ink);
+            x += icon_w;
+        }
+        painter.text(
+            egui::pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            font,
+            ink,
+        );
+    }
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
+    response
+}
+
+fn kind_is_primary(kind: PillKind) -> bool {
+    matches!(kind, PillKind::Primary | PillKind::Danger)
+}
+
+pub fn primary_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
+    pill_button(ui, Some(icon_name), text, PillKind::Primary)
+}
+
+pub fn secondary_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
+    pill_button(ui, Some(icon_name), text, PillKind::Secondary)
+}
+
+pub fn quiet_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
+    pill_button(ui, Some(icon_name), text, PillKind::Quiet)
+}
+
+pub fn danger_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
+    pill_button(ui, Some(icon_name), text, PillKind::Danger)
 }
 
 pub fn primary_button(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     ui.add(accent_button(text))
-}
-
-/// Primary button that stays legible when disabled: it turns into a quiet
-/// neutral control instead of a washed-out accent fill.
-pub fn primary_button_enabled(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
-    if enabled {
-        ui.add(accent_button(text))
-    } else {
-        secondary_button(ui, text)
-    }
 }
 
 pub fn secondary_button(ui: &mut Ui, text: &str) -> egui::Response {
@@ -473,7 +596,7 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> egui::Response {
         egui::Button::new(RichText::new(text).font(button_font()).color(text_color()))
             .fill(panel())
             .stroke(Stroke::new(1.0_f32, line()))
-            .corner_radius(RADIUS)
+            .corner_radius(PILL)
             .min_size(Vec2::new(0.0, CONTROL_H)),
     )
 }
@@ -485,7 +608,7 @@ pub fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
         egui::Button::new(RichText::new(text).font(button_font()).color(muted_color()))
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0_f32, line()))
-            .corner_radius(RADIUS)
+            .corner_radius(PILL)
             .min_size(Vec2::new(0.0, CONTROL_H)),
     )
 }
@@ -502,10 +625,11 @@ pub fn text_field(
     let inner_w = (width - 22.0).max(24.0);
     let inner_h = (height - 14.0).max(16.0);
     let id = ui.make_persistent_id(id_salt);
+    let radius = height * 0.5;
     let output = Frame::NONE
         .fill(field_bg())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(RADIUS)
+        .corner_radius(radius)
         .inner_margin(Margin::symmetric(11, 7))
         .show(ui, |ui| {
             ui.add_sized(
@@ -522,7 +646,58 @@ pub fn text_field(
     if output.inner.has_focus() || output.inner.is_pointer_button_down_on() {
         ui.painter().rect_stroke(
             output.response.rect,
-            RADIUS,
+            radius,
+            Stroke::new(1.4_f32, accent()),
+            StrokeKind::Inside,
+        );
+    }
+    output.inner
+}
+
+/// Pill search field with the Hugeicons search glyph inside, matching the
+/// search box in the reference dashboard.
+pub fn search_field(
+    ui: &mut Ui,
+    id_salt: &str,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    height: f32,
+) -> egui::Response {
+    let inner_w = (width - 47.0).max(24.0);
+    let inner_h = (height - 14.0).max(16.0);
+    let radius = height * 0.5;
+    let id = ui.make_persistent_id(id_salt);
+    let output = Frame::NONE
+        .fill(field_bg())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(radius)
+        .inner_margin(Margin::symmetric(12, 7))
+        .show(ui, |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new((inner_w + 15.0 + 6.0).max(24.0), inner_h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    huge_icon(ui, "search-01", 15.0, muted_color());
+                    ui.add_sized(
+                        [inner_w, inner_h],
+                        egui::TextEdit::singleline(value)
+                            .id(id)
+                            .frame(Frame::NONE)
+                            .hint_text(RichText::new(hint).color(faint_color()))
+                            .font(FontId::proportional(12.0))
+                            .text_color(text_color())
+                            .margin(Margin::ZERO),
+                    )
+                },
+            )
+            .inner
+        });
+    if output.inner.has_focus() || output.inner.is_pointer_button_down_on() {
+        ui.painter().rect_stroke(
+            output.response.rect,
+            radius,
             Stroke::new(1.4_f32, accent()),
             StrokeKind::Inside,
         );
@@ -652,7 +827,7 @@ pub fn toggle_chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
         let hovered = response.hovered();
         painter.rect(
             rect,
-            RADIUS,
+            15.0,
             if selected { accent_soft() } else { panel() },
             Stroke::new(
                 1.0_f32,
@@ -729,8 +904,8 @@ pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
     );
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        painter.rect_filled(rect, 6.0, panel_soft());
-        painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
+        painter.rect_filled(rect, 11.0, panel_soft());
+        painter.rect_stroke(rect, 11.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -768,8 +943,8 @@ pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
             )
         };
         let painter = ui.painter();
-        painter.rect_filled(rect, 7.0, fill);
-        painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+        painter.rect_filled(rect, 14.0, fill);
+        painter.rect_stroke(rect, 14.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
         painter.circle_filled(
             egui::pos2(rect.left() + 12.0, rect.center().y),
             3.0,
@@ -809,7 +984,7 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
     Frame::NONE
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(RADIUS)
+        .corner_radius(12.0)
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -817,20 +992,24 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                 for (value, label) in options {
                     let selected = *value == current;
                     let response = ui.add(
-                        egui::Button::new(
-                            RichText::new(*label).font(font.clone()).color(if selected {
-                                on_accent()
+                        egui::Button::new(RichText::new(*label).font(font.clone()).color(
+                            if selected {
+                                text_color()
                             } else {
                                 muted_color()
-                            }),
-                        )
+                            },
+                        ))
                         .fill(if selected {
-                            accent_fill()
+                            panel()
                         } else {
                             Color32::TRANSPARENT
                         })
-                        .stroke(Stroke::NONE)
-                        .corner_radius(RADIUS - 2.0)
+                        .stroke(if selected {
+                            Stroke::new(1.0_f32, line())
+                        } else {
+                            Stroke::NONE
+                        })
+                        .corner_radius(10.0)
                         .min_size(Vec2::new(66.0, CONTROL_H - 4.0)),
                     );
                     if response.clicked() {
@@ -852,6 +1031,19 @@ pub fn section(ui: &mut Ui, text: &str) {
             .font(mono_medium(8.5))
             .color(colors().muted),
     );
+}
+
+/// Section label with a small Hugeicons glyph on its left.
+pub fn section_icon(ui: &mut Ui, icon_name: &str, text: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        huge_icon(ui, icon_name, 15.0, muted_color());
+        ui.label(
+            RichText::new(text.to_uppercase())
+                .font(mono_medium(8.5))
+                .color(colors().muted),
+        );
+    });
 }
 
 pub fn mono_label(text: impl Into<String>, size: f32) -> RichText {

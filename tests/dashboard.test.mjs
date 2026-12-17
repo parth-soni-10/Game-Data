@@ -45,8 +45,18 @@ function makeEl(tag = 'div') {
     prepend(child) { this.children.unshift(child); },
     append(...children) { this.children.push(...children); },
     querySelector(selector) { return selector === '.btn__text' ? this._label : null; },
+    querySelectorAll(selector) {
+      if (selector === '[role="menuitem"]') return this._menuItems || [];
+      if (selector.includes('button')) return this._focusables || [];
+      return [];
+    },
+    contains(target) { return target === this || Boolean(this._contains && this._contains(target)); },
     focus() { this.focused = true; },
     scrollIntoView() { this.scrolled = true; },
+    dispatch(type, event = {}) {
+      const fn = listeners.get(type);
+      if (fn) return fn(event);
+    },
     click() { const fn = listeners.get('click'); if (fn) fn({ preventDefault() {} }); },
     remove() {},
   };
@@ -72,11 +82,14 @@ function runDashboard({
     'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
     'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label',
-    'recap-total', 'recap-exact', 'stat-games', 'stat-finished', 'stat-rating',
+    'recap-heading', 'recap-total', 'recap-exact', 'stat-games', 'stat-finished', 'stat-rating',
     'mood-headline', 'period-change', 'profile-name', 'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
     'games', 'games-title', 'truncated-note', 'mood-chart', 'mood-legend', 'mood-note',
     'five-star', 'stars-note', 'sign-out', 'export-week', 'action-note',
+    'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
+    'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
+    'confirm-backdrop',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
@@ -88,6 +101,16 @@ function runDashboard({
   els['recap-controls'].hidden = true;
   els['truncated-note'].hidden = true;
   els['action-note'].hidden = true;
+  els['account-menu'].hidden = true;
+  els['confirm-dialog'].hidden = true;
+  const menuItems = ['home', 'privacy', 'sign-out'].map((name) => {
+    const item = makeEl(name === 'sign-out' ? 'button' : 'a');
+    item.dataset.menu = name;
+    return item;
+  });
+  els['account-menu']._menuItems = menuItems;
+  els['account']._contains = (target) => target === els['account'] || target === els['account-button'] || menuItems.includes(target);
+  els['confirm-panel']._focusables = [els['confirm-close'], els['confirm-cancel'], els['confirm-ok']];
   const tabs = ['week', 'month', 'year'].map((period) => {
     const tab = makeEl('button');
     tab.dataset.period = period;
@@ -109,7 +132,8 @@ function runDashboard({
   const document = {
     activeElement: null,
     documentElement: makeEl('html'),
-    body: { appendChild() {} },
+    body: { appendChild() {}, classList: { add() {}, remove() {} } },
+    addEventListener() {},
     getElementById(id) { return els[id] || null; },
     querySelectorAll(selector) { return selector === '[data-period]' ? tabs : []; },
     createElement(tag) { return makeEl(tag); },
@@ -161,7 +185,7 @@ function runDashboard({
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, tabs, calls, storage, settle };
+  return { els, tabs, calls, storage, menuItems, settle, document };
 }
 
 const PERIOD = {
@@ -260,8 +284,19 @@ test('game rows describe the game, confirm both actions and announce success', a
   assert.equal(deleteButton.getAttribute('aria-describedby'), 'game-summary-0');
 
   ignoreButton.click();
+  assert.equal(page.els['confirm-dialog'].hidden, false, 'the custom confirm dialog opens');
+  assert.equal(page.els['confirm-dialog'].dataset.action, 'ignore');
+  assert.equal(page.els['confirm-title'].textContent, 'Hide Hades II?');
+  assert.match(
+    page.els['confirm-message'].textContent,
+    /Hide Hades II on your dashboard and desktop app\? You can undo this in the desktop app under Settings\./,
+  );
+  assert.equal(page.els['confirm-cancel'].focused, true, 'focus starts on the safe action');
+  assert.equal(page.els['confirm-ok'].textContent, 'Hide app');
+  page.els['confirm-ok'].click();
   await page.settle();
-  assert.match(page.calls.confirm[0], /Hide Hades II on your dashboard and desktop app\? You can undo this in the desktop app under Settings\./);
+  assert.equal(page.els['confirm-dialog'].hidden, true);
+  assert.equal(page.calls.confirm.length, 0, 'the native window.confirm is no longer used');
   assert.equal(page.calls.fetch[1].url, '/api/app-rule');
   assert.equal(page.calls.fetch[1].body.action, 'ignore');
   assert.match(page.els['action-note'].textContent, /You can undo this in the desktop app under Settings\./);
@@ -272,22 +307,96 @@ test('game rows describe the game, confirm both actions and announce success', a
   const secondRow = page.els.games.children[0];
   const secondActions = secondRow.children.find((child) => child.className === 'game__actions');
   secondActions.children[1].click();
+  assert.equal(page.els['confirm-dialog'].hidden, false);
+  assert.equal(page.els['confirm-dialog'].dataset.action, 'delete');
+  assert.equal(page.els['confirm-title'].textContent, 'Delete Hades II from your library?');
+  assert.match(page.els['confirm-message'].textContent, /Delete Hades II from your web profile now\?/);
+  assert.match(page.els['confirm-message'].textContent, /desktop app keeps its local copy/);
+  assert.doesNotMatch(page.els['confirm-message'].textContent, /for good|cannot be undone/i);
+  assert.equal(page.els['confirm-ok'].textContent, 'Delete from library');
+  assert.match(page.els['confirm-ok'].className, /recap-button--danger/);
+  page.els['confirm-ok'].click();
   await page.settle();
-  assert.match(page.calls.confirm[1], /Delete Hades II from your web profile now\?/);
-  assert.match(page.calls.confirm[1], /desktop app keeps its local copy/);
-  assert.doesNotMatch(page.calls.confirm[1], /for good|cannot be undone/i);
+  const deleteCall = page.calls.fetch.filter((call) => call.url === '/api/app-rule').at(-1);
+  assert.equal(deleteCall.body.action, 'delete');
 });
 
-test('a cancelled confirm sends no rule request', async () => {
-  const page = runDashboard({ summary: SUMMARY, confirmResult: false });
+test('cancelling the confirm dialog sends no rule request and returns focus', async () => {
+  const page = runDashboard({ summary: SUMMARY });
   await page.settle();
   const row = page.els.games.children[0];
   const actions = row.children.find((child) => child.className === 'game__actions');
+  const trigger = actions.children[0];
   const before = page.calls.fetch.length;
-  actions.children[0].click();
+  trigger.click();
+  assert.equal(page.els['confirm-dialog'].hidden, false);
+  page.els['confirm-cancel'].click();
   await page.settle();
+  assert.equal(page.els['confirm-dialog'].hidden, true);
   assert.equal(page.calls.fetch.length, before);
-  assert.equal(page.calls.confirm.length, 1);
+  assert.equal(trigger.focused, true, 'focus returns to the action that opened the dialog');
+
+  trigger.click();
+  let prevented = false;
+  page.els['confirm-dialog'].dispatch('keydown', {
+    key: 'Escape',
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(page.els['confirm-dialog'].hidden, true, 'Escape closes the dialog');
+  assert.equal(trigger.focused, true);
+  assert.equal(page.calls.fetch.length, before);
+});
+
+test('the confirm dialog traps Tab between its buttons and ignores non-focusable SVG uses', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  const actions = page.els.games.children[0].children.find((child) => child.className === 'game__actions');
+  actions.children[0].click();
+  const dialog = page.els['confirm-dialog'];
+  const useEl = makeEl('use');
+  useEl.tabIndex = -1;
+  page.els['confirm-panel']._focusables = [useEl, page.els['confirm-close'], page.els['confirm-cancel'], page.els['confirm-ok']];
+  page.document.activeElement = page.els['confirm-ok'];
+  let prevented = false;
+  dialog.dispatch('keydown', {
+    key: 'Tab',
+    shiftKey: false,
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, true, 'Tab on the last button wraps inside the dialog');
+  assert.equal(page.els['confirm-close'].focused, true, 'the SVG <use> is skipped');
+  page.document.activeElement = page.els['confirm-close'];
+  dialog.dispatch('keydown', {
+    key: 'Tab',
+    shiftKey: true,
+    preventDefault() {},
+  });
+  assert.equal(page.els['confirm-ok'].focused, true, 'Shift+Tab on the first button wraps to the last');
+});
+
+test('the account menu supports arrow keys, Escape and focus return', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  const button = page.els['account-button'];
+  const menu = page.els['account-menu'];
+  button.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(page.menuItems[0].focused, true);
+  page.document.activeElement = page.menuItems[0];
+  menu.dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+  assert.equal(page.menuItems[1].focused, true);
+  page.document.activeElement = page.menuItems[1];
+  menu.dispatch('keydown', { key: 'End', preventDefault() {} });
+  assert.equal(page.menuItems[2].focused, true);
+  page.document.activeElement = page.menuItems[2];
+  menu.dispatch('keydown', { key: 'ArrowDown', preventDefault() {} });
+  assert.equal(page.menuItems[0].focused, true, 'ArrowDown wraps to the first item');
+  menu.dispatch('keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(menu.hidden, true);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(button.focused, true);
 });
 
 test('an action error shows the error note and scrolls it into view', async () => {
@@ -296,10 +405,12 @@ test('an action error shows the error note and scrolls it into view', async () =
   const row = page.els.games.children[0];
   const actions = row.children.find((child) => child.className === 'game__actions');
   actions.children[0].click();
+  page.els['confirm-ok'].click();
   await page.settle();
   assert.equal(page.els['action-note'].textContent, 'Could not save the rule. Try again.');
   assert.equal(page.els['action-note'].hidden, false);
   assert.equal(page.els['action-note'].scrolled, true);
+  assert.equal(page.els['action-note'].focused, true, 'focus moves to the error note');
   assert.equal(page.els['action-note'].classList.contains('is-ok'), false);
 });
 

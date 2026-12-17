@@ -22,12 +22,14 @@ use crate::shared::{session_store, Shared};
 use crate::store::Session;
 use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
+use crate::ui_icons::paint_icon;
 use crate::ui_theme::{
-    accent, accent_button, accent_fill, badge, bg, card_frame, display_font, faint_color, line,
-    live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent, panel,
-    panel_soft, primary_button, quiet_button, secondary_button, section, sidebar, soft_frame,
-    store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
-    GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, RADIUS,
+    accent, accent_fill, badge, bg, card_frame, display_font, faint_color, line, live_dot, mono,
+    mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent, panel, panel_soft,
+    pill_button_width, primary_button, primary_icon_button, quiet_button, quiet_icon_button,
+    search_field, secondary_button, secondary_icon_button, section, section_icon, sidebar,
+    soft_frame, store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha,
+    CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
 };
 
 mod home;
@@ -513,97 +515,180 @@ impl GameHoursApp {
 
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(GAP_XL + GAP_SM), Sense::hover());
-            let painter = ui.painter();
-            painter.rect_filled(rect, RADIUS, accent_fill());
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                "GH",
-                mono_semibold(12.0),
-                on_accent(),
-            );
-            ui.add_space(GAP_SM);
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("Game Hours")
-                        .font(display_font(16.0))
-                        .color(text_color()),
+        let footer_h = 96.0;
+        let scroll_h = (ui.available_height() - footer_h).max(120.0);
+        let mut open_search = false;
+        let mut next_screen = None;
+        egui::ScrollArea::vertical()
+            .id_salt("sidebar-scroll")
+            .max_height(scroll_h)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::hover());
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, 10.0, accent_fill());
+                    paint_icon(
+                        ui,
+                        Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
+                        "gamepad-01",
+                        on_accent(),
+                    );
+                    ui.add_space(GAP_SM);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("Game Hours")
+                                .font(display_font(16.0))
+                                .color(text_color()),
+                        );
+                        ui.label(mono_label("LOCAL LEDGER", 7.5));
+                    });
+                });
+                ui.add_space(GAP_LG);
+
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), CONTROL_H),
+                    Sense::click(),
                 );
-                ui.label(mono_label("LOCAL LEDGER", 7.5));
-            });
-        });
-        ui.add_space(GAP_XL);
-        for (screen, label) in [
-            (Screen::Home, "Recap"),
-            (Screen::Track, "Track"),
-            (Screen::Sessions, "Sessions"),
-            (Screen::Library, "Library"),
-            (Screen::Settings, "Settings"),
-        ] {
-            if nav_item(ui, label, self.screen == screen) {
-                self.screen = screen;
-                if screen == Screen::Sessions {
-                    self.focus_search = false;
+                let keyboard = crate::ui_theme::activated(ui, &response);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        ui.is_enabled(),
+                        "Search sessions",
+                    )
+                });
+                if ui.is_rect_visible(rect) {
+                    let painter = ui.painter();
+                    painter.rect(
+                        rect,
+                        PILL,
+                        panel_soft(),
+                        Stroke::new(1.0_f32, with_alpha(line(), 190)),
+                        StrokeKind::Inside,
+                    );
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect,
+                            PILL,
+                            Stroke::new(1.4_f32, accent()),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    paint_icon(
+                        ui,
+                        Rect::from_center_size(
+                            egui::pos2(rect.left() + 21.0, rect.center().y),
+                            Vec2::splat(15.0),
+                        ),
+                        "search-01",
+                        muted_color(),
+                    );
+                    painter.text(
+                        egui::pos2(rect.left() + 35.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        "Search sessions…",
+                        FontId::proportional(10.5),
+                        muted_color(),
+                    );
+                    let cap = Rect::from_min_size(
+                        egui::pos2(rect.right() - 10.0 - 38.0, rect.center().y - 9.0),
+                        Vec2::new(38.0, 18.0),
+                    );
+                    painter.rect_filled(cap, 6.0, panel());
+                    painter.text(
+                        cap.center(),
+                        Align2::CENTER_CENTER,
+                        "Ctrl F",
+                        mono(7.5),
+                        faint_color(),
+                    );
                 }
+                if response.clicked() || keyboard {
+                    open_search = true;
+                }
+                ui.add_space(GAP_LG);
+
+                for (screen, label, icon_name) in [
+                    (Screen::Home, "Recap", "dashboard-square-02"),
+                    (Screen::Track, "Track", "play-circle"),
+                    (Screen::Sessions, "Sessions", "list-view"),
+                    (Screen::Library, "Library", "library"),
+                    (Screen::Settings, "Settings", "settings-02"),
+                ] {
+                    if nav_item(ui, label, icon_name, self.screen == screen) {
+                        next_screen = Some(screen);
+                    }
+                    ui.add_space(GAP_XS);
+                }
+
+                ui.add_space(GAP_LG);
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        section_icon(ui, "chart-02", "This week");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(count_label(
+                                    self.cache.week_sessions,
+                                    "session",
+                                    "sessions",
+                                ))
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                            );
+                        });
+                    });
+                    ui.add_space(GAP_SM);
+                    ui.label(
+                        RichText::new(fmt_duration(self.cache.week.total_seconds, false))
+                            .font(display_font(25.0))
+                            .color(text_color()),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(&self.cache.week.label)
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    ui.add_space(GAP_MD);
+                    mini_bars(ui, &self.cache.week.buckets);
+                });
+            });
+        if open_search {
+            self.screen = Screen::Sessions;
+            self.focus_search = true;
+        }
+        if let Some(screen) = next_screen {
+            self.screen = screen;
+            if screen == Screen::Sessions {
+                self.focus_search = false;
             }
-            ui.add_space(GAP_XS);
         }
 
-        ui.add_space(GAP_XL);
-        card_frame().show(ui, |ui| {
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.set_width(ui.available_width());
+            if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
+                self.shared.open_data_folder();
+            }
+            ui.add_space(GAP_SM);
+            let has_live = !self.shared.snapshot().live.is_empty();
             ui.horizontal(|ui| {
-                section(ui, "This week");
+                live_dot(ui, has_live);
+                ui.label(mono_label(
+                    if has_live { "PLAYING NOW" } else { "IDLE" },
+                    8.0,
+                ));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
-                        RichText::new(count_label(self.cache.week_sessions, "session", "sessions"))
-                            .font(FontId::proportional(10.0))
-                            .color(muted_color()),
+                        RichText::new(concat!("V", env!("CARGO_PKG_VERSION")))
+                            .font(mono(7.5))
+                            .color(faint_color()),
                     );
                 });
             });
-            ui.add_space(GAP_SM);
-            ui.label(
-                RichText::new(fmt_duration(self.cache.week.total_seconds, false))
-                    .font(display_font(25.0))
-                    .color(text_color()),
-            );
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(&self.cache.week.label)
-                    .font(FontId::proportional(10.5))
-                    .color(muted_color()),
-            );
-            ui.add_space(GAP_MD);
-            mini_bars(ui, &self.cache.week.buckets);
         });
-
-        let remaining = ui.available_height();
-        if remaining > 96.0 {
-            ui.add_space(remaining - 96.0);
-        }
-        ui.add_space(GAP_SM);
-        let has_live = !self.shared.snapshot().live.is_empty();
-        ui.horizontal(|ui| {
-            live_dot(ui, has_live);
-            ui.label(mono_label(
-                if has_live { "PLAYING NOW" } else { "IDLE" },
-                8.0,
-            ));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(concat!("V", env!("CARGO_PKG_VERSION")))
-                        .font(mono(7.5))
-                        .color(faint_color()),
-                );
-            });
-        });
-        ui.add_space(GAP_SM);
-        if quiet_button(ui, "Open data folder").clicked() {
-            self.shared.open_data_folder();
-        }
     }
 
     /// Screen title on the left, controls on the right. When the two do not
@@ -630,7 +715,6 @@ impl GameHoursApp {
                     // period tabs and Refresh on the next.
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(PAGE_PAD);
                             let (prev, next) = period_navigator(ui, &self.cache.period.label);
                             if prev {
                                 self.step_period(-1);
@@ -643,8 +727,7 @@ impl GameHoursApp {
                     ui.add_space(GAP_SM);
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(PAGE_PAD);
-                            if secondary_button(ui, "Refresh").clicked() {
+                            if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                                 self.reload_data();
                             }
                             ui.add_space(GAP_SM);
@@ -674,15 +757,10 @@ impl GameHoursApp {
     /// Controls in reading order when `right_to_left` is false, and added
     /// last-to-first when it is true.
     fn header_controls(&mut self, ui: &mut Ui, right_to_left: bool) {
-        if right_to_left {
-            // The scroll clip is wider than the page; keep the last control on
-            // the page margin instead of the window edge.
-            ui.add_space(PAGE_PAD);
-        }
         match self.screen {
             Screen::Home => {
                 if right_to_left {
-                    if secondary_button(ui, "Refresh").clicked() {
+                    if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                         self.reload_data();
                     }
                     ui.add_space(GAP_SM);
@@ -706,7 +784,7 @@ impl GameHoursApp {
                     ui.add_space(GAP_SM);
                     self.period_selector(ui);
                     ui.add_space(GAP_SM);
-                    if secondary_button(ui, "Refresh").clicked() {
+                    if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                         self.reload_data();
                     }
                 }
@@ -715,18 +793,20 @@ impl GameHoursApp {
                 badge(ui, "Manual start / stop");
             }
             Screen::Sessions => {
-                if primary_button(ui, "+ Add game").clicked() {
+                let add_w = pill_button_width(ui, Some("add-01"), "Add game");
+                let search_w = 240.0_f32.min((ui.available_width() - add_w - GAP_SM).max(120.0));
+                if primary_icon_button(ui, "add-01", "Add game").clicked() {
                     self.dialog = Some(Dialog::Track(TrackProcess::new(
                         self.shared.config().game_folders,
                     )));
                 }
                 ui.add_space(GAP_SM);
-                let response = text_field(
+                let response = search_field(
                     ui,
                     "sessions-search",
                     &mut self.search,
-                    "Search games or stores…",
-                    240.0,
+                    "Search sessions or stores…",
+                    search_w,
                     CONTROL_H,
                 );
                 if self.focus_search {
@@ -735,15 +815,18 @@ impl GameHoursApp {
                 }
             }
             Screen::Library => {
-                if primary_button(ui, "Rescan").clicked() {
+                let rescan_w = pill_button_width(ui, Some("refresh-01"), "Rescan");
+                let add_w = pill_button_width(ui, Some("add-01"), "Add game");
+                // Keep the row inside 640-wide pages; the search gets the room
+                // that the three controls leave.
+                let search_w = 260.0_f32
+                    .min((ui.available_width() - rescan_w - add_w - GAP_SM * 2.0).max(100.0));
+                if primary_icon_button(ui, "refresh-01", "Rescan").clicked() {
                     self.scan_started = true;
                     self.shared.start_scan();
                 }
                 ui.add_space(GAP_SM);
-                // Keep the row inside 640-wide pages; the search gets the room
-                // that the three controls leave.
-                let search_w = 240.0_f32.min((ui.available_width() - 190.0).max(160.0));
-                text_field(
+                search_field(
                     ui,
                     "library-search",
                     &mut self.scan_search,
@@ -752,7 +835,7 @@ impl GameHoursApp {
                     CONTROL_H,
                 );
                 ui.add_space(GAP_SM);
-                if quiet_button(ui, "Add game").clicked() {
+                if quiet_icon_button(ui, "add-01", "Add game").clicked() {
                     self.dialog = Some(Dialog::Track(TrackProcess::new(
                         self.shared.config().game_folders,
                     )));
@@ -789,7 +872,7 @@ impl GameHoursApp {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
         ui.painter().rect(
             rect,
-            RADIUS,
+            12.0,
             panel_soft(),
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
@@ -809,18 +892,24 @@ impl GameHoursApp {
             );
             let response = slot.add_sized(
                 button.size(),
-                egui::Button::new(
-                    RichText::new(kind.label())
-                        .font(font.clone())
-                        .color(if selected { on_accent() } else { muted_color() }),
-                )
+                egui::Button::new(RichText::new(kind.label()).font(font.clone()).color(
+                    if selected {
+                        text_color()
+                    } else {
+                        muted_color()
+                    },
+                ))
                 .fill(if selected {
-                    accent_fill()
+                    panel()
                 } else {
                     Color32::TRANSPARENT
                 })
-                .stroke(Stroke::NONE)
-                .corner_radius(RADIUS - 2.0),
+                .stroke(if selected {
+                    Stroke::new(1.0_f32, line())
+                } else {
+                    Stroke::NONE
+                })
+                .corner_radius(10.0),
             );
             if response.clicked() {
                 chosen = Some(kind);

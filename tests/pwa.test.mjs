@@ -460,7 +460,7 @@ test('every image under web/assets/img is referenced by a page, stylesheet, scri
 
 test('media and icons have a one-week cache lifetime while CSS, JS and sw.js revalidate', () => {
   const headers = readWeb('/_headers');
-  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icon-192.png', '/assets/icon-256.png', '/assets/icon-512.png']) {
+  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/assets/icon-192.png', '/assets/icon-256.png', '/assets/icon-512.png']) {
     const start = headers.indexOf(`${path}\n`);
     assert.notEqual(start, -1, `missing header block ${path}`);
     const next = headers.indexOf('\n\n', start);

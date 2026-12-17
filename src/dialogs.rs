@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use chrono::NaiveDateTime;
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
-    Vec2,
+    self, Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, Vec2,
 };
 
 use crate::shared::Shared;
 use crate::store::Session;
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
+use crate::ui_icons::paint_icon;
 use crate::ui_theme::*;
 
 // One dialog is open at a time, so keeping TrackProcess inline is fine.
@@ -24,69 +25,156 @@ pub enum Dialog {
     KeyQr(KeyQrDialog),
 }
 
+#[derive(Clone, Default)]
+struct PreviousFocus(Option<egui::Id>);
+
+fn take_focus_pending(ctx: &egui::Context) -> bool {
+    let key = egui::Id::unique("gh-dialog-focus-pending");
+    ctx.data_mut(|data| {
+        if data.get_temp::<bool>(key).unwrap_or(false) {
+            data.insert_temp(key, false);
+            true
+        } else {
+            false
+        }
+    })
+}
+
+fn finish_dialog(ctx: &egui::Context) {
+    let previous = ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::unique("gh-dialog-active"), false);
+        data.insert_temp(egui::Id::unique("gh-dialog-focus-pending"), false);
+        data.remove_temp::<PreviousFocus>(egui::Id::unique("gh-dialog-previous-focus"))
+    });
+    if let Some(PreviousFocus(Some(id))) = previous {
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
+}
+
 impl Dialog {
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
-        modal_backdrop(ctx);
-        match self {
+        // One dialog is open at a time. On the first frame, remember where
+        // focus came from and mark the header close button as the initial
+        // focus target; the Modal layer keeps Tab and clicks inside the dialog.
+        let active_key = egui::Id::unique("gh-dialog-active");
+        let active = ctx.data(|data| data.get_temp::<bool>(active_key).unwrap_or(false));
+        if !active {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(active_key, true);
+                data.insert_temp(egui::Id::unique("gh-dialog-focus-pending"), true);
+                data.insert_temp(
+                    egui::Id::unique("gh-dialog-previous-focus"),
+                    PreviousFocus(previous),
+                );
+            });
+        }
+        // Escape closes every dialog, like the web alert dialog and the
+        // Radix/Base UI behaviour the popups follow.
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            match self {
+                Self::Session(dialog) => dialog.open = false,
+                Self::Remove(dialog) => dialog.open = false,
+                Self::Track(dialog) => dialog.open = false,
+                Self::Review(dialog) => dialog.open = false,
+                Self::Confirm(dialog) => dialog.open = false,
+                Self::KeyQr(dialog) => dialog.open = false,
+            }
+            finish_dialog(ctx);
+            return false;
+        }
+        let keep = match self {
             Self::Session(dialog) => dialog.show(ctx, shared),
             Self::Remove(dialog) => dialog.show(ctx, shared),
             Self::Track(dialog) => dialog.show(ctx, shared),
             Self::Review(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
             Self::KeyQr(dialog) => dialog.show(ctx),
+        };
+        if !keep {
+            finish_dialog(ctx);
         }
+        keep
     }
 }
 
-/// One dim layer behind every dialog so the window underneath recedes and
-/// stray clicks do not reach the page.
-fn modal_backdrop(ctx: &egui::Context) {
-    let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::unique("gh-modal-backdrop"))
-        .order(egui::Order::Middle)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
-            ui.painter().rect_filled(
-                rect,
-                0.0,
-                Color32::from_black_alpha(if is_light() { 64 } else { 128 }),
-            );
-        });
+/// One modal shell: borderless modal layer, our own header and the same
+/// padding, radius and border as a card. `egui::Modal` blocks clicks and
+/// keyboard focus to the page beneath it.
+struct ModalShell {
+    modal: egui::Modal,
+    content_width: f32,
 }
 
-/// One modal shell: borderless window, our own header and the same padding,
-/// radius and border as a card.
-fn modal(title: &str, width: f32) -> egui::Window<'_> {
-    egui::Window::new(title)
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .default_width(width)
-        .min_width(width)
-        .max_width(width)
-        // Height comes from the content, so short dialogs do not inherit
-        // egui's 420 px default window height.
-        .default_height(1.0)
-        .frame(
-            Frame::NONE
-                .fill(panel())
-                .stroke(Stroke::new(1.0_f32, line()))
-                .corner_radius(14.0_f32)
-                .inner_margin(Margin::same(20))
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 10],
-                    blur: 28,
-                    spread: 0,
-                    color: Color32::from_black_alpha(if is_light() { 36 } else { 96 }),
-                }),
-        )
+impl ModalShell {
+    fn show<R>(self, ctx: &egui::Context, add: impl FnOnce(&mut Ui) -> R) -> R {
+        let content_width = self.content_width;
+        // Modal's default area is 400 px tall, which clips taller dialogs.
+        // Give it the screen height (minus a small margin) as the initial
+        // size; the area still shrinks to fit shorter contents, and tall
+        // dialogs stay inside the window instead of spilling past it.
+        let max_outer_h = (ctx.content_rect().height() - 24.0).max(160.0);
+        let mut modal = self.modal;
+        modal.area = modal.area.default_height(max_outer_h);
+        modal
+            .show(ctx, |ui| {
+                // Modal's own layout spans the whole screen; clamp the dialog
+                // body to the requested width so long rows wrap and stay on
+                // screen at 640 px.
+                ui.set_width(content_width);
+                add(ui)
+            })
+            .inner
+    }
 }
 
-fn modal_header(ui: &mut Ui, kicker: &str, title: &str, subtitle: &str, close: &mut bool) {
+fn modal(title: &str, width: f32) -> ModalShell {
+    let id = egui::Id::unique(("gh-modal", title));
+    ModalShell {
+        modal: egui::Modal::new(id)
+            .backdrop_color(Color32::from_black_alpha(if is_light() { 64 } else { 128 }))
+            .area(egui::Modal::default_area(id).default_width(width))
+            .frame(
+                Frame::NONE
+                    .fill(panel())
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(16.0_f32)
+                    .inner_margin(Margin::same(20))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 10],
+                        blur: 28,
+                        spread: 0,
+                        color: Color32::from_black_alpha(if is_light() { 36 } else { 96 }),
+                    }),
+            ),
+        content_width: (width - 40.0).max(120.0),
+    }
+}
+
+fn modal_header(
+    ui: &mut Ui,
+    icon_name: &str,
+    kicker: &str,
+    title: &str,
+    subtitle: &str,
+    close: &mut bool,
+) {
     ui.horizontal(|ui| {
+        let (tile, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+        ui.painter().rect(
+            tile,
+            10.0,
+            panel_soft(),
+            Stroke::new(1.0_f32, line()),
+            StrokeKind::Inside,
+        );
+        paint_icon(
+            ui,
+            Rect::from_center_size(tile.center(), Vec2::splat(18.0)),
+            icon_name,
+            muted_color(),
+        );
+        ui.add_space(GAP_SM);
         ui.vertical(|ui| {
             ui.label(
                 RichText::new(kicker.to_uppercase())
@@ -101,7 +189,12 @@ fn modal_header(ui: &mut Ui, kicker: &str, title: &str, subtitle: &str, close: &
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if close_button(ui) {
+            let response = close_button(ui);
+            let clicked = response.clicked() || activated(ui, &response);
+            if take_focus_pending(ui.ctx()) {
+                response.request_focus();
+            }
+            if clicked {
                 *close = false;
             }
         });
@@ -120,28 +213,32 @@ fn modal_header(ui: &mut Ui, kicker: &str, title: &str, subtitle: &str, close: &
     ui.add_space(GAP_LG);
 }
 
-fn close_button(ui: &mut Ui) -> bool {
+fn close_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::click());
-    let keyboard = activated(ui, &response);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Close"));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let active = response.hovered() || response.has_focus();
         if active {
-            painter.rect_filled(rect, RADIUS - 1.0, hover_bg());
+            painter.rect_filled(rect, 8.0, hover_bg());
         }
-        let center = rect.center();
-        let stroke = Stroke::new(1.5_f32, if active { text_color() } else { muted_color() });
-        let r = 4.2;
-        painter.line_segment(
-            [center + Vec2::new(-r, -r), center + Vec2::new(r, r)],
-            stroke,
-        );
-        painter.line_segment(
-            [center + Vec2::new(r, -r), center + Vec2::new(-r, r)],
-            stroke,
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                8.0,
+                Stroke::new(1.3_f32, accent()),
+                StrokeKind::Inside,
+            );
+        }
+        paint_icon(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
+            "cancel-01",
+            if active { text_color() } else { muted_color() },
         );
     }
-    response.clicked() || keyboard
+    response
 }
 
 fn local_text(moment: chrono::DateTime<chrono::Utc>) -> String {
@@ -177,15 +274,23 @@ fn error_note(ui: &mut Ui, text: &str) {
     Frame::NONE
         .fill(with_alpha(bad(), 24))
         .stroke(Stroke::new(1.0_f32, with_alpha(bad(), 110)))
-        .corner_radius(RADIUS)
+        .corner_radius(10.0)
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(text)
-                    .font(FontId::proportional(11.0))
-                    .color(bad()),
-            );
+            ui.horizontal(|ui| {
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+                paint_icon(ui, icon_rect, "alert-circle", bad());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(text)
+                            .font(FontId::proportional(11.0))
+                            .color(bad()),
+                    )
+                    .wrap(),
+                );
+            });
         });
 }
 
@@ -227,6 +332,7 @@ impl SessionEditor {
         modal("Edit session", 500.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "edit-02",
                 "Session",
                 "Edit session",
                 "Fix the game name or adjust when this session started and ended.",
@@ -255,7 +361,7 @@ impl SessionEditor {
             }
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button(ui, "Save session").clicked() {
+                if primary_icon_button(ui, "checkmark-circle-02", "Save session").clicked() {
                     save = true;
                 }
                 if secondary_button(ui, "Cancel").clicked() {
@@ -296,6 +402,7 @@ impl RemoveGames {
         modal("Remove a game", 560.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "trash",
                 "Library",
                 "Remove a game",
                 "Removing stops tracking. Past sessions are kept. A false positive goes into ignored_paths and is never tracked again.",
@@ -349,7 +456,7 @@ impl RemoveGames {
             });
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button(ui, "Close").clicked() {
+                if primary_icon_button(ui, "checkmark-circle-02", "Close").clicked() {
                     keep = false;
                 }
             });
@@ -430,19 +537,36 @@ impl TrackProcess {
         let mut add = false;
         let mut add_folder = false;
         let mut choose_folder = false;
+        // Compact the layout on short windows so the whole dialog,
+        // including its Cancel and Track buttons, stays on screen at 600 px.
+        let compact = ctx.content_rect().height() < 700.0;
+        let list_h = if compact {
+            (ctx.content_rect().height() - 556.0).clamp(44.0, 180.0)
+        } else {
+            240.0
+        };
+        let gap_sm = if compact { GAP_XS } else { GAP_SM };
+        let gap_md = if compact { GAP_XS } else { GAP_MD };
+        let gap_lg = if compact { GAP_SM } else { GAP_LG };
         modal("Add a game", 600.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "add-01",
                 "Library",
                 "Add a game",
                 "Pick the game's own .exe, not a launcher. If the scan missed it, add its folder below.",
                 &mut keep,
             );
             section(ui, "Game folder");
-            ui.add_space(GAP_SM);
+            ui.add_space(gap_sm);
             ui.horizontal(|ui| {
-                let button_w = 96.0;
-                let field_w = (ui.available_width() - button_w - GAP_SM).max(120.0);
+                let browse_w = pill_button_width(ui, Some("folder-01"), "Browse…");
+                let add_folder_w = pill_button_width(ui, Some("add-01"), "Add folder");
+                let field_w = (ui.available_width()
+                    - browse_w
+                    - add_folder_w
+                    - GAP_SM * 2.0)
+                    .max(100.0);
                 text_field(
                     ui,
                     "track-folder",
@@ -451,8 +575,11 @@ impl TrackProcess {
                     field_w,
                     CONTROL_H,
                 );
-                if secondary_button(ui, "Browse…").clicked() {
+                if secondary_icon_button(ui, "folder-01", "Browse…").clicked() {
                     choose_folder = true;
+                }
+                if secondary_icon_button(ui, "add-01", "Add folder").clicked() {
+                    add_folder = true;
                 }
             });
             if !self.folder_path.trim().is_empty() {
@@ -466,23 +593,18 @@ impl TrackProcess {
                     .truncate(),
                 );
             }
-            ui.add_space(GAP_SM);
-            ui.horizontal(|ui| {
-                if secondary_button(ui, "Add folder").clicked() {
-                    add_folder = true;
-                }
-                if !self.folder_note.is_empty() {
-                    ui.label(
-                        RichText::new(&self.folder_note)
-                            .font(FontId::proportional(11.0))
-                            .color(muted_color()),
-                    );
-                }
-            });
-            ui.add_space(GAP_LG);
+            if !self.folder_note.is_empty() {
+                ui.add_space(GAP_XS);
+                ui.label(
+                    RichText::new(&self.folder_note)
+                        .font(FontId::proportional(11.0))
+                        .color(muted_color()),
+                );
+            }
+            ui.add_space(gap_lg);
             section_divider(ui);
             section(ui, "Or pick a program");
-            ui.add_space(GAP_SM);
+            ui.add_space(gap_sm);
             let width = ui.available_width();
             text_field(
                 ui,
@@ -492,7 +614,7 @@ impl TrackProcess {
                 width,
                 CONTROL_H,
             );
-            ui.add_space(GAP_SM);
+            ui.add_space(gap_sm);
             if self.loading {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -512,9 +634,9 @@ impl TrackProcess {
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                     );
-                    ui.add_space(GAP_SM);
+                    ui.add_space(gap_sm);
                 }
-                ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                ScrollArea::vertical().max_height(list_h).show(ui, |ui| {
                     let needle = self.search.trim().to_lowercase();
                     let config = shared.config();
                     let mut visible = 0usize;
@@ -571,7 +693,7 @@ impl TrackProcess {
                     }
                 });
             }
-            ui.add_space(GAP_MD);
+            ui.add_space(gap_md);
             field(
                 ui,
                 "track-display",
@@ -580,12 +702,18 @@ impl TrackProcess {
                 "e.g. Valorant",
             );
             if !self.error.is_empty() {
-                ui.add_space(GAP_MD);
+                ui.add_space(gap_md);
                 error_note(ui, &self.error);
             }
-            ui.add_space(GAP_LG);
+            ui.add_space(gap_lg);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button_enabled(ui, "Track this process", !self.loading).clicked() {
+                let clicked = ui
+                    .add_enabled_ui(!self.loading, |ui| {
+                        primary_icon_button(ui, "checkmark-circle-02", "Track this process")
+                    })
+                    .inner
+                    .clicked();
+                if clicked {
                     add = true;
                 }
                 if secondary_button(ui, "Cancel").clicked() {
@@ -778,6 +906,7 @@ impl TrackProcess {
         modal("Choose a poster", 560.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "upload-01",
                 "Poster",
                 "Choose a poster",
                 "The choice is saved with this game, so it is not searched or downloaded again. Without one, your game shows a named placeholder.",
@@ -803,16 +932,16 @@ impl TrackProcess {
                 );
                 if stage.loading || stage.saving {
                     ui.add_enabled_ui(false, |ui| {
-                        secondary_button(ui, "Search");
+                        secondary_icon_button(ui, "search-01", "Search");
                     });
-                } else if secondary_button(ui, "Search").clicked() {
+                } else if secondary_icon_button(ui, "search-01", "Search").clicked() {
                     search = true;
                 }
                 if stage.saving {
                     ui.add_enabled_ui(false, |ui| {
-                        secondary_button(ui, "Upload poster…");
+                        secondary_icon_button(ui, "upload-01", "Upload poster…");
                     });
-                } else if secondary_button(ui, "Upload poster…").clicked() {
+                } else if secondary_icon_button(ui, "upload-01", "Upload poster…").clicked() {
                     upload = true;
                 }
             });
@@ -875,7 +1004,7 @@ impl TrackProcess {
             });
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button(ui, "Done").clicked() {
+                if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
                     close = true;
                 }
                 if secondary_button(ui, "Skip for now").clicked() {
@@ -953,6 +1082,7 @@ impl ReviewDialog {
         modal("How did it feel?", 480.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "smile",
                 "Session review",
                 "How did it feel?",
                 "Optional. Rate it, mark it finished and tag the moods you felt. Only what you choose is used in your recap.",
@@ -964,13 +1094,14 @@ impl ReviewDialog {
                     .color(text_color()),
             );
             ui.add_space(GAP_LG);
-            section(ui, "Rating · 1 to 5");
+            section_icon(ui, "star", "Rating · 1 to 5");
             ui.add_space(GAP_SM);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP_SM;
                 for value in 1..=5u8 {
                     let selected = self.rating == Some(value);
-                    if rating_button(ui, value, selected).clicked() {
+                    let picked = rating_button(ui, value, selected);
+                    if picked.clicked() || picked.changed() {
                         self.rating = if selected { None } else { Some(value) };
                     }
                 }
@@ -1005,7 +1136,7 @@ impl ReviewDialog {
                     });
                 });
             ui.add_space(GAP_LG);
-            section(ui, "How did it feel? Pick any that fit");
+            section_icon(ui, "smile", "How did it feel? Pick any that fit");
             ui.add_space(GAP_SM);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
@@ -1031,7 +1162,7 @@ impl ReviewDialog {
             }
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button(ui, "Save entry").clicked() {
+                if primary_icon_button(ui, "checkmark-circle-02", "Save entry").clicked() {
                     save = true;
                 }
                 if secondary_button(ui, "Skip").clicked() {
@@ -1055,16 +1186,24 @@ impl ReviewDialog {
 }
 
 fn rating_button(ui: &mut Ui, value: u8, selected: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(44.0, 38.0), egui::Sense::click());
-    let _keyboard = activated(ui, &response);
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(44.0, 38.0), egui::Sense::click());
+    let keyboard = activated(ui, &response);
+    let label = format!("Rate {value} of 5");
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label.clone())
+    });
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
+        let active = response.hovered() || response.has_focus();
         painter.rect(
             rect,
             RADIUS,
             if selected {
                 accent_fill()
-            } else if response.hovered() {
+            } else if active {
                 hover_bg()
             } else {
                 panel_soft()
@@ -1072,6 +1211,14 @@ fn rating_button(ui: &mut Ui, value: u8, selected: bool) -> egui::Response {
             Stroke::new(1.0_f32, if selected { accent_fill() } else { line() }),
             egui::StrokeKind::Inside,
         );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(1.5),
+                RADIUS + 1.5,
+                Stroke::new(1.4_f32, accent()),
+                egui::StrokeKind::Outside,
+            );
+        }
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -1102,6 +1249,7 @@ impl KeyQrDialog {
         modal("Sign in on your phone", 380.0).show(ctx, |ui| {
             modal_header(
                 ui,
+                "qr-code-01",
                 "Web sign-in",
                 "Sign in on your phone",
                 "",
@@ -1126,7 +1274,7 @@ impl KeyQrDialog {
             );
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_button(ui, "Close").clicked() {
+                if primary_icon_button(ui, "checkmark-circle-02", "Close").clicked() {
                     keep = false;
                 }
             });
@@ -1210,7 +1358,14 @@ impl ConfirmDialog {
         let mut keep = self.open;
         let mut confirm = false;
         modal("Confirm", 440.0).show(ctx, |ui| {
-            modal_header(ui, "Please confirm", "Delete this item?", "", &mut keep);
+            modal_header(
+                ui,
+                "alert-circle",
+                "Please confirm",
+                "Delete this item?",
+                "",
+                &mut keep,
+            );
             ui.add(
                 egui::Label::new(
                     RichText::new(&self.message)
@@ -1221,7 +1376,7 @@ impl ConfirmDialog {
             );
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(danger_button("Delete")).clicked() {
+                if danger_icon_button(ui, "trash", "Delete").clicked() {
                     confirm = true;
                 }
                 if secondary_button(ui, "Cancel").clicked() {
