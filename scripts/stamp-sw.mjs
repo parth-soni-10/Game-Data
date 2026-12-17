@@ -39,18 +39,13 @@ export function readCargoVersion(cargoFile) {
   return match[1];
 }
 
-const TEXT_FILE = /\.(?:html|css|js|mjs|json|webmanifest|txt|vtt|svg|xml|md)$/i;
+const BINARY_FILE = /\.(?:png|jpe?g|webp|gif|ico|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|pdf|zip)$/i;
 
-function isTextFile(rel) {
-  const name = rel.split('/').pop();
-  return name === '_headers' || TEXT_FILE.test(name);
-}
-
-// Text files are hashed with LF line endings so a Windows checkout and a
-// Linux checkout of the same commit produce the same stamp.
+// Every non-binary file is hashed with LF line endings so a Windows checkout
+// and a Linux checkout of the same commit produce the same stamp.
 function stableBytes(file, rel) {
   const raw = readFileSync(file);
-  if (!isTextFile(rel)) return raw;
+  if (BINARY_FILE.test(rel)) return raw;
   return Buffer.from(raw.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
 }
 
