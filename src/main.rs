@@ -4,6 +4,7 @@ mod aggregate;
 mod apprules;
 mod autostart;
 mod config;
+mod confirm;
 mod covers;
 mod detector;
 mod dialogs;
