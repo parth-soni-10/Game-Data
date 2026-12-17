@@ -414,6 +414,8 @@ pub struct Config {
     pub hidden_titles: Vec<String>,
     /// Per-app "this is not a game" rules, synced through the account key.
     pub ignored_apps: Vec<crate::apprules::AppRule>,
+    /// Per-app "yes, track it" answers for unknown apps. Local only.
+    pub allowed_apps: Vec<crate::apprules::AppRule>,
     /// Apps deleted from the library for good. They stay out of scans and
     /// tracking; they are not shown in the Ignored apps list.
     pub removed_apps: Vec<crate::apprules::AppRule>,
@@ -443,6 +445,7 @@ impl Default for Config {
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
             ignored_apps: Vec::new(),
+            allowed_apps: Vec::new(),
             removed_apps: Vec::new(),
             non_game_purge_version: 0,
             extra: Map::new(),
@@ -561,6 +564,38 @@ impl Config {
     /// True when an active rule matches a saved session.
     pub fn is_session_ignored(&self, game: &str, exe_path: &str, exe_key: &str) -> bool {
         crate::apprules::session_is_ignored(&self.ignored_apps, game, exe_path, exe_key)
+    }
+
+    /// True when the user said Yes to track this unknown app.
+    pub fn is_app_allowed(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
+        crate::apprules::app_is_ignored(&self.allowed_apps, name, exe_path, install_dir)
+    }
+
+    /// Remember a Yes answer so the app does not ask again for this program.
+    pub fn set_app_allowed(&mut self, rule: crate::apprules::AppRule) -> crate::apprules::AppRule {
+        let mut rule = rule.normalized();
+        let key = rule.key();
+        let existing = self
+            .allowed_apps
+            .iter()
+            .find(|item| item.key() == key)
+            .cloned();
+        rule.deleted = false;
+        rule.updated = crate::apprules::now_millis()
+            .max(existing.as_ref().map(|item| item.updated + 1).unwrap_or(0));
+        if let Some(slot) = self.allowed_apps.iter_mut().find(|item| item.key() == key) {
+            *slot = rule.clone();
+        } else {
+            self.allowed_apps.push(rule.clone());
+        }
+        self.allowed_apps.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.exe.cmp(&b.exe))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        rule
     }
 
     /// True when an app was deleted from the library for good.
