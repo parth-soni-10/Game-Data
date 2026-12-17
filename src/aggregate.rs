@@ -137,7 +137,7 @@ fn day_chunks_between(
     }
     let mut cursor = start;
     let mut chunks = Vec::new();
-    for _ in 0..800 {
+    loop {
         let date = local_date(cursor);
         let next_midnight = match next_local_midnight(date) {
             Some(value) => value,
@@ -352,6 +352,17 @@ mod tests {
         assert_eq!(monthly.buckets.len(), 31);
         assert_eq!(yearly.buckets.len(), 12);
         assert_eq!(yearly.label, "2026");
+    }
+
+    #[test]
+    fn a_session_longer_than_the_old_800_day_cap_is_not_cut() {
+        let start = local_midnight(chrono::NaiveDate::from_ymd_opt(2024, 1, 1).expect("date"))
+            .expect("midnight");
+        let end = start + chrono::Duration::days(900);
+        let chunks = day_chunks_between(start, end);
+        assert!(chunks.len() > 800, "{}", chunks.len());
+        let total: i64 = chunks.iter().map(|(_, seconds)| *seconds).sum();
+        assert_eq!(total, (end - start).num_seconds());
     }
 
     #[test]
