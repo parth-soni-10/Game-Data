@@ -1,0 +1,24 @@
+Game Hours icon notices
+========================
+
+Hugeicons Stroke Rounded (MIT) - https://github.com/hugeicons/hugeicons
+  Used by: web dashboard (web/assets/icons/hugeicons.svg) and the desktop app (native icons drawn from Hugeicons paths in src/ui_icons.rs).
+  Icons: gamepad-01, game-controller-02, dashboard-square-02, play-circle, list-view, library, settings-02, search-01, user-circle, chevron-down, chevron-left, chevron-right, calendar-03, calendar-04, calendar-05, checkmark-badge-01, star, smile, chart-02, fire, favourite, sliders-horizontal, download-04, download-01, logout-03, home-01, shield-01, alert-circle, cancel-01, trash, eye-off, refresh-01, info, checkmark-circle-02, clock-01, play, add-01, edit-02, qr-code-01, upload-01, folder-01, paint-board, notification-01, radar-01, radar-02, timer-01, timer-02, store-01, filter, database, key-01, system-update-01, sparkles, arrow-up-01, arrow-down-01
+
+Lucide (ISC) - https://github.com/lucide-icons/lucide
+  Used by: landing page (web/index.html via web/assets/icons/lucide.svg).
+  Icons: download, play, pause, arrow-right
+
+Phosphor Icons, Regular (MIT) - https://github.com/phosphor-icons/core
+  Used by: sign-in page (web/login.html via web/assets/icons/phosphor.svg).
+  Icons: key, sign-in
+
+Tabler Icons, Outline (MIT) - https://github.com/tabler/tabler-icons
+  Used by: privacy page (web/privacy.html via web/assets/icons/tabler.svg).
+  Icons: shield-lock, device-desktop, layout-dashboard, chart-bar, database, message-circle
+
+Solar Icons, Linear (CC BY 4.0, by 480 Design) - https://www.figma.com/community/file/1166831539721848736
+  Used by: web dashboard loading, error and empty state illustrations (web/assets/icons/solar.svg).
+  Icons: gamepad-linear, danger-triangle-linear, calendar-minimalistic-linear, loader-linear, star-linear
+
+Full licence texts are in web/assets/icons/licenses/.

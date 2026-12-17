@@ -1,0 +1,4 @@
+Hugeicons Stroke Rounded (MIT) - https://github.com/hugeicons/hugeicons
+The desktop app renders these Hugeicons paths natively on a 24 px grid with a 1.5 px stroke
+(src/ui_icons.rs and src/ui_icons_data.rs).
+Icons: add-01, alert-circle, arrow-down-01, arrow-up-01, calendar-03, calendar-04, calendar-05, cancel-01, chart-02, checkmark-badge-01, checkmark-circle-02, chevron-down, chevron-left, chevron-right, clock-01, dashboard-square-02, database, download-01, download-04, edit-02, eye-off, favourite, filter, fire, folder-01, game-controller-02, gamepad-01, home-01, info, key-01, library, list-view, logout-03, notification-01, paint-board, play, play-circle, qr-code-01, radar-01, radar-02, refresh-01, search-01, settings-02, shield-01, sliders-horizontal, smile, sparkles, star, store-01, system-update-01, timer-01, timer-02, trash, upload-01, user-circle

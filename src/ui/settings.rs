@@ -4,9 +4,9 @@ use super::*;
 
 pub(super) const LEFT_OUT_LIMIT: usize = 200;
 
-pub(super) fn card_heading(ui: &mut Ui, label: &str, meta: Option<&str>) {
+pub(super) fn card_heading(ui: &mut Ui, icon_name: &str, label: &str, meta: Option<&str>) {
     ui.horizontal(|ui| {
-        section(ui, label);
+        section_icon(ui, icon_name, label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(meta) = meta {
                 ui.label(
@@ -147,7 +147,7 @@ impl GameHoursApp {
     fn appearance_card(&mut self, ui: &mut Ui) {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Appearance", Some("Theme"));
+            card_heading(ui, "paint-board", "Appearance", Some("Theme"));
             let current = self.shared.config().theme_mode;
             if let Some(value) = crate::ui_theme::segmented(
                 ui,
@@ -181,7 +181,7 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
-            card_heading(ui, "System & alerts", Some("Windows"));
+            card_heading(ui, "notification-01", "System & alerts", Some("Windows"));
             let mut startup = crate::autostart::is_enabled();
             if !crate::autostart::supported() {
                 startup = false;
@@ -259,7 +259,7 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
-            card_heading(ui, "Detection", Some("Core"));
+            card_heading(ui, "radar-01", "Detection", Some("Core"));
             let mut all_games = config.enabled(Setting::DetectAllGames);
             if setting_toggle(
                 ui,
@@ -299,7 +299,7 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
-            card_heading(ui, "Advanced detection", Some("Scan"));
+            card_heading(ui, "radar-02", "Advanced detection", Some("Scan"));
             let mut aggressive = config.enabled(Setting::AggressiveDetection);
             if setting_toggle(
                 ui,
@@ -340,7 +340,7 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
-            card_heading(ui, "Tracking", Some("Time"));
+            card_heading(ui, "timer-02", "Tracking", Some("Time"));
             let mut focus_only = config.enabled(Setting::CountOnlyFocused);
             if setting_toggle(
                 ui,
@@ -381,7 +381,7 @@ impl GameHoursApp {
         let mut changed = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Stores", Some("Charts"));
+            card_heading(ui, "store-01", "Stores", Some("Charts"));
             ui.label(
                 RichText::new(
                     "Turn a store off to stop tracking it and keep its sessions out of the charts.",
@@ -433,7 +433,7 @@ impl GameHoursApp {
         let mut change: Option<(String, bool)> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Titles", Some("Hide / show"));
+            card_heading(ui, "list-view", "Titles", Some("Hide / show"));
             ui.label(
                 RichText::new(
                     "Switch a title off to hide it and stop tracking it. Its sessions are kept.",
@@ -502,7 +502,12 @@ impl GameHoursApp {
         }
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Left out", Some(&format!("{} programs", skipped.len())));
+            card_heading(
+                ui,
+                "filter",
+                "Left out",
+                Some(&format!("{} programs", skipped.len())),
+            );
             ui.label(
                 RichText::new(
                     "These programs are not games, so no list can show them. Each group is one rule reason; open a group to read its rows.",
@@ -587,7 +592,12 @@ impl GameHoursApp {
         let mut undo: Option<crate::apprules::AppRule> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Ignored apps", Some(&format!("{} apps", rules.len())));
+            card_heading(
+                ui,
+                "eye-off",
+                "Ignored apps",
+                Some(&format!("{} apps", rules.len())),
+            );
             ui.label(
                 RichText::new(
                     "Apps marked not a game. They stay out of the library, search and totals until you undo.",
@@ -649,7 +659,7 @@ impl GameHoursApp {
     fn data_card(&mut self, ui: &mut Ui) {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Data & maintenance", Some("Local ledger"));
+            card_heading(ui, "database", "Data & maintenance", Some("Local ledger"));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(mono_label("STORAGE", 7.0));
@@ -682,7 +692,7 @@ impl GameHoursApp {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, "Open folder").clicked() {
+                    if primary_icon_button(ui, "folder-01", "Open folder").clicked() {
                         self.shared.open_data_folder();
                     }
                 });
@@ -690,13 +700,13 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
-                if secondary_button(ui, "Scan for games").clicked() {
+                if secondary_icon_button(ui, "radar-01", "Scan for games").clicked() {
                     self.screen = Screen::Library;
                 }
-                if secondary_button(ui, "Remove game").clicked() {
+                if secondary_icon_button(ui, "trash", "Remove game").clicked() {
                     self.dialog = Some(Dialog::Remove(RemoveGames::new()));
                 }
-                if secondary_button(ui, "Add game").clicked() {
+                if secondary_icon_button(ui, "add-01", "Add game").clicked() {
                     self.dialog = Some(Dialog::Track(TrackProcess::new(
                         self.shared.config().game_folders,
                     )));
@@ -707,21 +717,21 @@ impl GameHoursApp {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
                 let root = self.shared.paths.root.clone();
                 let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-                if secondary_button(ui, "Export JSON").clicked() {
+                if secondary_icon_button(ui, "download-01", "Export JSON").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.json"));
                     self.status_message = match self.shared.sessions.export_json(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
-                if secondary_button(ui, "Export CSV").clicked() {
+                if secondary_icon_button(ui, "download-01", "Export CSV").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.csv"));
                     self.status_message = match self.shared.sessions.export_csv(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
-                if secondary_button(ui, "Import JSON").clicked() {
+                if secondary_icon_button(ui, "upload-01", "Import JSON").clicked() {
                     let source = root.join("import.json");
                     if !source.exists() {
                         self.status_message = "Put an import.json in the data folder first".into();
@@ -757,7 +767,7 @@ impl GameHoursApp {
         let mut show_qr = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Web sign-in", Some("Phone"));
+            card_heading(ui, "key-01", "Web sign-in", Some("Phone"));
             ui.label(
                 RichText::new(
                     "Use this key on gamehours.pages.dev, or scan the QR code to sign in on your phone.",
@@ -776,10 +786,10 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             ui.horizontal(|ui| {
-                if primary_button(ui, "Copy key").clicked() {
+                if primary_icon_button(ui, "key-01", "Copy key").clicked() {
                     copy = true;
                 }
-                if secondary_button(ui, "Show QR").clicked() {
+                if secondary_icon_button(ui, "qr-code-01", "Show QR").clicked() {
                     show_qr = true;
                 }
             });
@@ -803,6 +813,7 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             card_heading(
                 ui,
+                "alert-circle",
                 "Sync conflicts",
                 Some(&format!("{} pending", conflicts.len())),
             );
@@ -885,7 +896,7 @@ impl GameHoursApp {
         let info = self.shared.update_info();
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "Updates", Some("GitHub"));
+            card_heading(ui, "system-update-01", "Updates", Some("GitHub"));
             ui.label(
                 RichText::new(status)
                     .font(FontId::proportional(10.5))
@@ -893,11 +904,13 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             ui.horizontal(|ui| {
-                if secondary_button(ui, "Check now").clicked() {
+                if secondary_icon_button(ui, "refresh-01", "Check now").clicked() {
                     self.shared.check_updates();
                 }
                 if let Some(info) = &info {
-                    if primary_button(ui, format!("Install {}", info.version)).clicked() {
+                    if primary_icon_button(ui, "download-04", &format!("Install {}", info.version))
+                        .clicked()
+                    {
                         match self.shared.install_update() {
                             Ok(()) => {
                                 self.shared.shutdown(Duration::from_millis(500));

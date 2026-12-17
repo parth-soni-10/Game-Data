@@ -60,12 +60,15 @@ fn settings_columns_fit_the_page_at_1280() {
 #[test]
 fn table_columns_fit_the_content_width() {
     for width in [
+        TABLE_BREAKPOINT,
+        TABLE_BREAKPOINT + 1.0,
         1280.0_f32 - SIDEBAR_W - PAGE_PAD * 2.0 - 32.0,
         1920.0 - SIDEBAR_W - PAGE_PAD * 2.0 - 32.0,
     ] {
         let [game, store, started, hours, actions] = table_columns(width);
         let used = game + store + started + hours + actions + GAP_SM * 4.0;
         assert!(used <= width + 1.0, "columns overflow: {used} > {width}");
+        assert!(game >= 180.0, "game column too narrow: {game}");
     }
 }
 

@@ -23,7 +23,7 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
 }
 
 /// Every stat card is the same height, whatever its note says.
-pub(super) const STAT_CARD_H: f32 = 92.0;
+pub(super) const STAT_CARD_H: f32 = 100.0;
 
 /// Four cards in one row when there is room; a 2×2 grid on narrow windows so
 /// labels and notes never get clipped.
@@ -86,7 +86,7 @@ impl GameHoursApp {
         let height = if width < 520.0 { 196.0 } else { 236.0 };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, RADIUS, panel());
+        painter.rect_filled(rect, crate::ui_theme::CARD_RADIUS, panel());
         let top_game = self.cache.recap.games.first().map(|(name, _)| name.clone());
         if let Some(game) = top_game {
             if let Some(texture) = self.artwork(ui.ctx(), &game) {
@@ -100,18 +100,27 @@ impl GameHoursApp {
             }
         }
         // A dark layer keeps the words readable over any hero art.
-        painter.rect_filled(rect, RADIUS, with_alpha(bg(), 150));
+        painter.rect_filled(rect, crate::ui_theme::CARD_RADIUS, with_alpha(bg(), 150));
         painter.rect_stroke(
             rect,
-            RADIUS,
+            crate::ui_theme::CARD_RADIUS,
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
         );
         let pad = if width < 520.0 { GAP_LG } else { GAP_XL };
         let device = self.shared.upload.device_name();
+        paint_icon(
+            ui,
+            Rect::from_min_size(
+                rect.left_top() + Vec2::new(pad, pad + 1.0),
+                Vec2::splat(12.0),
+            ),
+            "sparkles",
+            accent(),
+        );
         painter.text(
-            rect.left_top() + Vec2::new(pad, pad),
-            Align2::LEFT_TOP,
+            rect.left_top() + Vec2::new(pad + 18.0, pad + 7.0),
+            Align2::LEFT_CENTER,
             "GAME HOURS · RECAP",
             mono_medium(8.5),
             accent(),
@@ -188,6 +197,21 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             ui.vertical_centered(|ui| {
                 ui.add_space(GAP_LG);
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                ui.painter().rect(
+                    tile,
+                    12.0,
+                    panel(),
+                    Stroke::new(1.0_f32, line()),
+                    StrokeKind::Inside,
+                );
+                paint_icon(
+                    ui,
+                    Rect::from_center_size(tile.center(), Vec2::splat(18.0)),
+                    "game-controller-02",
+                    muted_color(),
+                );
+                ui.add_space(GAP_SM);
                 ui.label(
                     RichText::new(format!("No sessions in {label}"))
                         .font(display_font(16.0))
@@ -219,9 +243,20 @@ impl GameHoursApp {
             .map(|value| format!("{value:.1}"))
             .unwrap_or_else(|| "—".into());
         let stats = [
-            ("Games played", recap.games_played.to_string(), ""),
-            ("Finished", recap.finished.to_string(), "marked by you"),
             (
+                "game-controller-02",
+                "Games played",
+                recap.games_played.to_string(),
+                "",
+            ),
+            (
+                "checkmark-badge-01",
+                "Finished",
+                recap.finished.to_string(),
+                "marked by you",
+            ),
+            (
+                "star",
                 "Average rating",
                 rating,
                 if recap.rated_count > 0 {
@@ -231,6 +266,7 @@ impl GameHoursApp {
                 },
             ),
             (
+                "smile",
                 "Mood tags",
                 recap.tagged_sessions.to_string(),
                 "tagged sessions",
@@ -244,8 +280,8 @@ impl GameHoursApp {
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP_MD;
-                for (label, value, note) in row {
-                    stat_card(ui, card_w, STAT_CARD_H, label, value, note);
+                for (icon_name, label, value, note) in row {
+                    stat_card(ui, card_w, STAT_CARD_H, icon_name, label, value, note);
                 }
             });
         }
@@ -258,7 +294,7 @@ impl GameHoursApp {
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
             ui.horizontal(|ui| {
-                section(ui, "Play time rhythm");
+                section_icon(ui, "chart-02", "Play time rhythm");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some((index, seconds)) = busiest {
                         if let Some(bucket) = buckets.get(index) {
@@ -291,11 +327,16 @@ impl GameHoursApp {
         let (cols, tile_w) = dense_layout(width - 32.0, games.len());
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
-            section_meta(
-                ui,
-                "Every game played",
-                &count_label(games.len(), "title", "titles"),
-            );
+            ui.horizontal(|ui| {
+                section_icon(ui, "library", "Every game played");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(count_label(games.len(), "title", "titles").to_uppercase())
+                            .font(mono_medium(8.5))
+                            .color(faint_color()),
+                    );
+                });
+            });
             ui.add_space(GAP_MD);
             let mut index = 0;
             while index < games.len() {
@@ -406,7 +447,7 @@ impl GameHoursApp {
     fn recap_mood_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
-            section(ui, "How it felt");
+            section_icon(ui, "smile", "How it felt");
             ui.add_space(GAP_SM);
             if recap.tagged_sessions == 0 {
                 ui.label(
@@ -501,7 +542,7 @@ impl GameHoursApp {
     fn recap_star_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
-            section(ui, "Five-star games");
+            section_icon(ui, "star", "Five-star games");
             ui.add_space(GAP_SM);
             if recap.five_star.is_empty() {
                 ui.label(

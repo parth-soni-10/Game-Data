@@ -58,9 +58,7 @@
       <div class="hero__actions">
         <a class="btn btn--primary" id="download" href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe" download>
           <span class="btn__text">Download for Windows</span>
-          <svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-            <path d="M10 3v11m0 0-4.5-4.5M10 14l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+          <svg class="btn__icon" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#download"></use></svg>
         </a>
         <p class="hero__count" id="download-count"></p>
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
@@ -115,10 +113,8 @@
       </figure>
       <div class="film__bar">
         <button class="film__btn" type="button" id="film-btn" data-state="paused" aria-label="Play the Game Hours video">
-          <svg class="film__icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-            <path class="film__play" d="M4 2.5v11l9-5.5z" fill="currentColor"/>
-            <path class="film__pause" d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/>
-          </svg>
+          <svg class="film__icon film__play" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#play"></use></svg>
+          <svg class="film__icon film__pause" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#pause"></use></svg>
           <span class="film__btn-text">Play</span>
         </button>
         <p class="film__note">28 seconds, 1080p, with sound. <a href="/assets/video/gamehours-film.mp4">Open the video file</a> if it does not play here.</p>
@@ -153,6 +149,7 @@
         </div>
         <a class="btn btn--primary" href="/login">
           <span class="btn__text">Open the dashboard</span>
+          <svg class="btn__icon btn__icon--arrow" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#arrow-right"></use></svg>
         </a>
       </div>
     </section>

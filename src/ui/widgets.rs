@@ -9,31 +9,9 @@ pub(super) const TILE_NAME_H: f32 = 20.0;
 
 // ------------------------------------------------------------------- drawing
 
-pub(super) fn paint_grid(ui: &Ui) {
-    let rect = ui.max_rect();
-    let color = crate::ui_theme::grid_line();
-    let step = 64.0;
-    let painter = ui.painter();
-    // Snap lines to physical pixels so they don't shimmer between repaints.
-    let ppp = ui.ctx().pixels_per_point().max(1.0);
-    let snap = |value: f32| (value * ppp).round() / ppp;
-    let mut x = snap(rect.left());
-    while x <= rect.right() {
-        painter.line_segment(
-            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-            Stroke::new(1.0_f32, color),
-        );
-        x += step;
-    }
-    let mut y = snap(rect.top());
-    while y <= rect.bottom() {
-        painter.line_segment(
-            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-            Stroke::new(1.0_f32, color),
-        );
-        y += step;
-    }
-}
+/// The reference dashboard sits on a calm, neutral background. Keep the hook
+/// so every screen has one shell, but leave the background clean (no grid).
+pub(super) fn paint_grid(_ui: &Ui) {}
 
 /// The page width inside the sidebar. The scroll clip is wider than this, so
 /// every screen uses the window width, not `available_width`.
@@ -101,41 +79,58 @@ pub(super) fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &st
 pub(super) fn period_navigator(ui: &mut Ui, label: &str) -> (bool, bool) {
     let width = 208.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
-    let button = CONTROL_H - 4.0;
-    let prev_rect = Rect::from_min_size(rect.left_top() + Vec2::splat(2.0), Vec2::splat(button));
+    let button = CONTROL_H - 6.0;
+    let prev_rect = Rect::from_min_size(rect.left_top() + Vec2::splat(3.0), Vec2::splat(button));
     let next_rect = Rect::from_min_size(
-        egui::pos2(rect.right() - 2.0 - button, rect.top() + 2.0),
+        egui::pos2(rect.right() - 3.0 - button, rect.top() + 3.0),
         Vec2::splat(button),
     );
     let prev = ui.interact(prev_rect, ui.scope_id().with("period-prev"), Sense::click());
     let next = ui.interact(next_rect, ui.scope_id().with("period-next"), Sense::click());
+    prev.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Previous period")
+    });
+    next.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Next period")
+    });
     let prev_key = crate::ui_theme::activated(ui, &prev);
     let next_key = crate::ui_theme::activated(ui, &next);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         painter.rect(
             rect,
-            RADIUS,
+            crate::ui_theme::PILL,
             panel(),
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
         );
-        for (response, hit_rect, left) in [(&prev, prev_rect, true), (&next, next_rect, false)] {
+        for (response, hit_rect, icon_name) in [
+            (&prev, prev_rect, "chevron-left"),
+            (&next, next_rect, "chevron-right"),
+        ] {
             let active = response.hovered() || response.has_focus();
             if active {
-                painter.rect_filled(hit_rect, RADIUS - 2.0, crate::ui_theme::hover_bg());
+                painter.rect_filled(
+                    hit_rect,
+                    hit_rect.width() * 0.5,
+                    crate::ui_theme::hover_bg(),
+                );
             }
-            let center = hit_rect.center();
-            let dx = if left { 4.0 } else { -4.0 };
-            let stroke = Stroke::new(1.7_f32, if active { text_color() } else { muted_color() });
-            painter.line_segment(
-                [center + Vec2::new(dx, -4.5), center + Vec2::new(-dx, 0.0)],
-                stroke,
+            let icon_rect = Rect::from_center_size(hit_rect.center(), Vec2::splat(15.0));
+            paint_icon(
+                ui,
+                icon_rect,
+                icon_name,
+                if active { text_color() } else { muted_color() },
             );
-            painter.line_segment(
-                [center + Vec2::new(-dx, 0.0), center + Vec2::new(dx, 4.5)],
-                stroke,
-            );
+            if response.has_focus() {
+                painter.rect_stroke(
+                    hit_rect,
+                    hit_rect.width() * 0.5,
+                    Stroke::new(1.3_f32, accent()),
+                    StrokeKind::Inside,
+                );
+            }
         }
         let font = display_font(11.5);
         let text = fit_text(ui, label, &font, width - button * 2.0 - 16.0);
@@ -154,38 +149,49 @@ pub(super) fn poster_height(width: f32) -> f32 {
     (width * 4.0 / 3.0).round()
 }
 
-pub(super) fn nav_item(ui: &mut Ui, label: &str, active: bool) -> bool {
+pub(super) fn nav_item(ui: &mut Ui, label: &str, icon_name: &str, active: bool) -> bool {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
     let pressed = response.clicked() || crate::ui_theme::activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label)
+    });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if active || response.hovered() {
-            painter.rect_filled(
-                rect,
-                RADIUS,
-                if active {
-                    panel_soft()
-                } else {
-                    with_alpha(panel_soft(), 170)
-                },
-            );
-        }
         if active {
-            painter.rect_filled(
-                Rect::from_min_size(
-                    rect.left_top() + Vec2::new(0.0, GAP_MD),
-                    Vec2::new(3.0, 16.0),
-                ),
-                1.0,
-                accent(),
+            painter.rect(
+                rect,
+                10.0,
+                panel(),
+                Stroke::new(1.0_f32, line()),
+                StrokeKind::Inside,
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, 10.0, with_alpha(panel_soft(), 190));
+        }
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                10.0,
+                Stroke::new(1.4_f32, accent()),
+                StrokeKind::Inside,
             );
         }
+        let icon_rect = Rect::from_center_size(
+            egui::pos2(rect.left() + 22.0, rect.center().y),
+            Vec2::splat(17.0),
+        );
+        paint_icon(
+            ui,
+            icon_rect,
+            icon_name,
+            if active { text_color() } else { muted_color() },
+        );
         painter.text(
-            rect.left_center() + Vec2::new(GAP_MD, 0.0),
+            egui::pos2(rect.left() + 40.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
-            display_font(13.0),
+            display_font(12.5),
             if active { text_color() } else { muted_color() },
         );
     }
@@ -323,32 +329,57 @@ pub(super) fn nice_axis_max(max_seconds: i64) -> i64 {
 
 /// One of five equal stat cards: fixed height, label at the top, value in the
 /// middle and its note on the same baseline in every card.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn stat_card(
     ui: &mut Ui,
     width: f32,
     height: f32,
+    icon_name: &str,
     label: &str,
     value: &str,
     note: &str,
 ) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let spoken = if note.is_empty() {
+        format!("{label}: {value}")
+    } else {
+        format!("{label}: {value}. {note}")
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), spoken.clone())
+    });
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
     painter.rect(
         rect,
-        RADIUS,
-        panel_soft(),
+        crate::ui_theme::CARD_RADIUS,
+        panel(),
         Stroke::new(1.0_f32, line()),
         StrokeKind::Inside,
     );
     let pad = 14.0;
-    let inner_w = (width - pad * 2.0).max(30.0);
+    let tile = Rect::from_min_size(rect.left_top() + Vec2::splat(pad), Vec2::splat(28.0));
+    painter.rect(
+        tile,
+        9.0,
+        panel_soft(),
+        Stroke::new(1.0_f32, with_alpha(line(), 190)),
+        StrokeKind::Inside,
+    );
+    paint_icon(
+        ui,
+        Rect::from_center_size(tile.center(), Vec2::splat(16.0)),
+        icon_name,
+        muted_color(),
+    );
+    let label_left = tile.right() + 9.0;
+    let label_w = (rect.right() - pad - label_left).max(20.0);
     let label_font = mono_medium(8.0);
-    let label_text = fit_text(ui, &label.to_uppercase(), &label_font, inner_w);
+    let label_text = fit_text(ui, &label.to_uppercase(), &label_font, label_w);
     painter.text(
-        egui::pos2(rect.left() + pad, rect.top() + 15.0),
+        egui::pos2(label_left, tile.center().y),
         Align2::LEFT_CENTER,
         label_text,
         label_font,
@@ -356,7 +387,7 @@ pub(super) fn stat_card(
     );
     let value_font = display_font(24.0);
     painter.text(
-        egui::pos2(rect.left() + pad, rect.top() + height * 0.52),
+        egui::pos2(rect.left() + pad, rect.top() + height * 0.64),
         Align2::LEFT_CENTER,
         value,
         value_font,
@@ -366,7 +397,7 @@ pub(super) fn stat_card(
     let note_text = if note.is_empty() {
         " ".to_string()
     } else {
-        fit_text(ui, note, &note_font, inner_w)
+        fit_text(ui, note, &note_font, (width - pad * 2.0).max(30.0))
     };
     painter.text(
         egui::pos2(rect.left() + pad, rect.bottom() - 13.0),
@@ -542,29 +573,6 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
     }
 }
 
-/// Section label at the left, small count or unit at the right, on one fixed
-/// height so two columns always start their content on the same line.
-pub(super) fn section_meta(ui: &mut Ui, left: &str, right: &str) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 14.0), Sense::hover());
-    ui.painter().text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
-        left.to_uppercase(),
-        mono_medium(8.5),
-        muted_color(),
-    );
-    if !right.is_empty() {
-        ui.painter().text(
-            rect.right_center(),
-            Align2::RIGHT_CENTER,
-            right.to_uppercase(),
-            mono_medium(8.5),
-            faint_color(),
-        );
-    }
-}
-
 /// One line with a label at the left edge and a value whose right edge is the
 /// same right edge as every card above and below it.
 #[allow(clippy::too_many_arguments)]
@@ -629,19 +637,35 @@ pub(super) fn fit_text(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> St
     format!("{}…", out.trim_end())
 }
 
-pub(super) fn empty_state(ui: &mut Ui, heading: &str, note: &str) {
+pub(super) fn empty_state(ui: &mut Ui, icon_name: &str, heading: &str, note: &str) {
     soft_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
             ui.add_space(GAP_LG);
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+            ui.painter().rect(
+                tile,
+                12.0,
+                panel(),
+                Stroke::new(1.0_f32, line()),
+                StrokeKind::Inside,
+            );
+            paint_icon(
+                ui,
+                Rect::from_center_size(tile.center(), Vec2::splat(18.0)),
+                icon_name,
+                muted_color(),
+            );
+            ui.add_space(GAP_SM);
             ui.label(
                 RichText::new(heading)
                     .font(display_font(15.0))
                     .color(text_color()),
             );
+            ui.add_space(GAP_XS);
             ui.label(
                 RichText::new(note)
-                    .font(FontId::proportional(10.0))
+                    .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
             ui.add_space(GAP_LG);

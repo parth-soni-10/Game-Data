@@ -27,6 +27,7 @@ mod sync;
 mod timeutil;
 mod tray;
 mod ui;
+mod ui_icons;
 mod ui_theme;
 mod updater;
 mod upload;
