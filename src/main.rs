@@ -71,7 +71,10 @@ fn main() {
         eprintln!("could not create {}: {err}", paths.root.display());
         return;
     }
-    if !probe && already_running(&paths.root) {
+    // Debug-only hook: GAMEHOURS_MULTI=1 lets an isolated test copy run
+    // beside the installed app. Release builds keep single-instance.
+    let multi = cfg!(debug_assertions) && std::env::var_os("GAMEHOURS_MULTI").is_some();
+    if !probe && !multi && already_running(&paths.root) {
         // Ask the running instance to open its dashboard and re-read local data.
         let _ = fs::write(paths.root.join("show.request"), b"1");
         focus_running_instance();

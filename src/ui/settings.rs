@@ -1,4 +1,4 @@
-use super::sessions::{session_range, text_action};
+use super::sessions::session_range;
 use super::widgets::*;
 use super::*;
 
@@ -20,28 +20,37 @@ pub(super) fn card_heading(ui: &mut Ui, label: &str, meta: Option<&str>) {
     ui.add_space(GAP_SM);
 }
 
-/// One settings row: label and note on the left, control on the right, same
-/// height everywhere.
+/// One settings row: label and note on the left, control on the right, with
+/// the same height and rhythm in every card.
 pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut bool) -> bool {
     let mut changed = false;
+    let width = ui.available_width();
+    let text_w = (width - 56.0).max(120.0);
+    let row_h = if note.is_empty() { 32.0 } else { 44.0 };
     ui.horizontal(|ui| {
-        let width = ui.available_width();
+        ui.set_min_height(row_h);
         ui.allocate_ui_with_layout(
-            Vec2::new((width - 56.0).max(120.0), 34.0),
+            Vec2::new(text_w, row_h),
             Layout::top_down(Align::Min),
             |ui| {
-                ui.add_space(GAP_XS);
-                let text_w = (width - 56.0).max(120.0);
-                let label_font = fit_proportional_font(ui, label, text_w, 12.0, 10.0);
+                ui.set_width(text_w);
+                ui.add_space(if note.is_empty() { 7.0 } else { 3.0 });
                 ui.add(
-                    egui::Label::new(RichText::new(label).font(label_font).color(text_color()))
-                        .truncate(),
+                    egui::Label::new(
+                        RichText::new(label)
+                            .font(FontId::proportional(12.0))
+                            .color(text_color()),
+                    )
+                    .truncate(),
                 );
                 if !note.is_empty() {
-                    let note_font = fit_proportional_font(ui, note, text_w, 10.5, 8.5);
                     ui.add(
-                        egui::Label::new(RichText::new(note).font(note_font).color(muted_color()))
-                            .truncate(),
+                        egui::Label::new(
+                            RichText::new(note)
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        )
+                        .truncate(),
                     );
                 }
             },
@@ -53,38 +62,6 @@ pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut b
         });
     });
     changed
-}
-
-/// Shrink a proportional label until it fits. Used by the dense settings
-/// rows, where a fixed row height must still show the whole note.
-pub(super) fn fit_proportional_font(
-    ui: &Ui,
-    text: &str,
-    width: f32,
-    start: f32,
-    min: f32,
-) -> FontId {
-    let mut size = start;
-    while size > min {
-        let font = FontId::proportional(size);
-        let text_w = ui
-            .painter()
-            .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
-            .size()
-            .x;
-        if text_w <= width {
-            return font;
-        }
-        size -= 0.5;
-    }
-    FontId::proportional(min)
-}
-
-/// At 1280x800 the three Settings rows do not fit. Two stacked columns keep
-/// every core card whole on the first screen. Phone and larger windows keep
-/// the usual layout.
-pub(super) fn settings_compact(width: f32, height: f32) -> bool {
-    (700.0..1100.0).contains(&width) && (760.0..840.0).contains(&height)
 }
 
 /// Width of one of the two equal Settings columns.
@@ -102,7 +79,6 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 let content = ui.ctx().content_rect();
                 let settings_w = page_content_width(content.width());
-                let fold = ui.clip_rect().bottom();
                 ui.set_width(settings_w);
                 self.page_header(
                     ui,
@@ -111,137 +87,61 @@ impl GameHoursApp {
                     "Detection, appearance and data. Hours also sync to your private dashboard key.",
                 );
                 ui.add_space(GAP_SM);
+                let left = [
+                    Self::appearance_card as fn(&mut Self, &mut Ui),
+                    Self::system_card,
+                    Self::detection_card,
+                    Self::advanced_detection_card,
+                    Self::tracking_card,
+                    Self::ignored_apps_card,
+                    Self::left_out_card,
+                ];
+                let right = [
+                    Self::stores_card as fn(&mut Self, &mut Ui),
+                    Self::titles_card,
+                    Self::updates_card,
+                    Self::data_card,
+                    Self::account_card,
+                    Self::conflicts_card,
+                ];
                 if settings_w >= 720.0 {
-                    if settings_compact(settings_w, content.height()) {
-                        self.settings_compact_columns(ui);
-                        // Start the next row below the first screen, so no
-                        // card is cut at the fold.
-                        let next_top = ui.cursor().min.y + GAP_LG;
-                        let extra = (fold - next_top).max(0.0);
-                        ui.add_space(extra);
-                    } else {
-                        // On a short window, put Titles in the first row. It then
-                        // ends above the fold instead of being cut under System.
-                        let short_page = content.height() < 720.0;
-                        if short_page {
-                            self.settings_pair(ui, Self::appearance_card, Self::titles_card);
-                            self.settings_pair(ui, Self::stores_card, Self::system_card);
-                        } else {
-                            self.settings_pair(ui, Self::appearance_card, Self::stores_card);
-                            self.settings_pair(ui, Self::system_card, Self::titles_card);
+                    // Two independent column flows. Each card takes only the
+                    // height it needs, so a tall card never leaves a blank
+                    // block under the card beside it.
+                    let column = settings_column_width(settings_w);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        for (index, cards) in [&left[..], &right[..]].into_iter().enumerate() {
+                            if index > 0 {
+                                ui.add_space(GAP_LG);
+                            }
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(column, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(column);
+                                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, 0.0);
+                                    for (position, card) in cards.iter().enumerate() {
+                                        if position > 0 {
+                                            ui.add_space(GAP_LG);
+                                        }
+                                        card(self, ui);
+                                    }
+                                },
+                            );
                         }
-                        // The pair leaves extra space below the taller card.
-                        // Pull the next row back so it starts 8 px below it, not
-                        // 39 px. A blank strip at the first screen is worse than a
-                        // row that continues below the fold.
-                        ui.add_space(-31.0);
-                        self.settings_pair(ui, Self::detection_card, Self::updates_card);
-                    }
+                    });
                 } else {
-                    // Titles sits high in the single-column view, so it is not
-                    // left at the bottom edge behind the taller System card.
-                    for card in [
-                        Self::appearance_card as fn(&mut Self, &mut Ui),
-                        Self::titles_card,
-                        Self::stores_card,
-                        Self::system_card,
-                        Self::detection_card,
-                        Self::advanced_detection_card,
-                        Self::tracking_card,
-                        Self::updates_card,
-                    ] {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (position, card) in left.iter().chain(right.iter()).enumerate() {
+                        if position > 0 {
+                            ui.add_space(GAP_MD);
+                        }
                         card(self, ui);
-                        ui.add_space(GAP_MD);
                     }
                 }
-                ui.add_space(GAP_LG);
-                if settings_w >= 720.0 {
-                    self.settings_pair(ui, Self::advanced_detection_card, Self::tracking_card);
-                }
-                ui.add_space(GAP_LG);
-                self.ignored_apps_card(ui);
-                ui.add_space(GAP_LG);
-                self.data_card(ui);
-                ui.add_space(GAP_LG);
-                self.account_card(ui);
-                ui.add_space(GAP_LG);
-                self.left_out_card(ui);
-                ui.add_space(GAP_LG);
-                self.conflicts_card(ui);
                 ui.add_space(GAP_XL);
             });
-    }
-
-    /// The compact first screen: four cards stacked on the left and two on the
-    /// right. Stacked cards keep a 4 px gap, and the row ends after the last
-    /// card, so every card is whole at 1280x800.
-    fn settings_compact_columns(&mut self, ui: &mut Ui) {
-        let gap = GAP_LG;
-        let column = settings_column_width(ui.available_width());
-        let left: &[fn(&mut Self, &mut Ui)] = &[
-            Self::appearance_card,
-            Self::stores_card,
-            Self::detection_card,
-            Self::updates_card,
-        ];
-        let right: &[fn(&mut Self, &mut Ui)] = &[Self::system_card, Self::titles_card];
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (index, cards) in [left, right].into_iter().enumerate() {
-                if index > 0 {
-                    ui.add_space(gap);
-                }
-                ui.allocate_ui_with_layout(
-                    Vec2::new(column, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(column);
-                        for (position, card) in cards.iter().enumerate() {
-                            card(self, ui);
-                            if position + 1 < cards.len() {
-                                // Four px between stacked cards; the default
-                                // item spacing would leave eight.
-                                ui.add_space(-GAP_XS);
-                            }
-                        }
-                        ui.add_space(-GAP_SM);
-                    },
-                );
-            }
-        });
-    }
-
-    /// Two cards in one row. Both start on the same line, and the next row
-    /// starts below the taller card, so no card is half a step out of place.
-    fn settings_pair(
-        &mut self,
-        ui: &mut Ui,
-        left: fn(&mut Self, &mut Ui),
-        right: fn(&mut Self, &mut Ui),
-    ) {
-        let gap = GAP_LG;
-        let column = settings_column_width(ui.available_width());
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.allocate_ui_with_layout(
-                Vec2::new(column, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_width(column);
-                    left(self, ui);
-                },
-            );
-            ui.add_space(gap);
-            ui.allocate_ui_with_layout(
-                Vec2::new(column, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_width(column);
-                    right(self, ui);
-                },
-            );
-        });
-        ui.add_space(GAP_SM);
     }
 
     fn appearance_card(&mut self, ui: &mut Ui) {
@@ -564,7 +464,7 @@ impl GameHoursApp {
                     } else {
                         format!("Show all {total}")
                     };
-                    if quiet_button(ui, &label).clicked() {
+                    if secondary_button(ui, &label).clicked() {
                         self.titles_all = !self.titles_all;
                     }
                 }
@@ -621,7 +521,7 @@ impl GameHoursApp {
                 ui.horizontal(|ui| {
                     if self.left_out_all {
                         ui.label(mono_label(format!("SHOWING ALL {total}"), 7.5));
-                        if quiet_button(ui, "Show less").clicked() {
+                        if secondary_button(ui, "Show less").clicked() {
                             self.left_out_all = false;
                         }
                     } else {
@@ -629,7 +529,7 @@ impl GameHoursApp {
                             format!("SHOWING THE FIRST {LEFT_OUT_LIMIT} OF {total}"),
                             7.5,
                         ));
-                        if quiet_button(ui, "Show all").clicked() {
+                        if secondary_button(ui, "Show all").clicked() {
                             self.left_out_all = true;
                             self.left_out_open = [true; 5];
                         }
@@ -646,8 +546,9 @@ impl GameHoursApp {
             for (index, (group, rows)) in groups.iter().enumerate() {
                 let open = self.left_out_open[index];
                 let marker = if open { "-" } else { "+" };
-                let header = format!("{marker}  {}  ·  {}", group.label(), rows.len());
-                if ui.selectable_label(open, header).clicked() {
+                let header = format!("{marker}  {}", group.label());
+                let meta = count_label(rows.len(), "program", "programs");
+                if crate::ui_theme::choice_row(ui, open, &header, &meta, 36.0).clicked() {
                     self.left_out_open[index] = !open;
                 }
                 if open {
@@ -655,12 +556,12 @@ impl GameHoursApp {
                     for item in crate::nongames::rows_newest_first(rows).take(take) {
                         kv_row(
                             ui,
-                            22.0,
+                            24.0,
                             &item.name,
-                            FontId::proportional(10.5),
-                            muted_color(),
+                            FontId::proportional(11.0),
+                            text_color(),
                             item.reason,
-                            FontId::proportional(9.5),
+                            FontId::proportional(10.0),
                             muted_color(),
                         );
                     }
@@ -732,7 +633,7 @@ impl GameHoursApp {
                         },
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if text_action(ui, "UNDO", accent()) {
+                        if quiet_button(ui, "Undo").clicked() {
                             undo = Some(rule.clone());
                         }
                     });
@@ -789,13 +690,13 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
-                if quiet_button(ui, "Scan for games").clicked() {
+                if secondary_button(ui, "Scan for games").clicked() {
                     self.screen = Screen::Library;
                 }
-                if quiet_button(ui, "Remove game").clicked() {
+                if secondary_button(ui, "Remove game").clicked() {
                     self.dialog = Some(Dialog::Remove(RemoveGames::new()));
                 }
-                if quiet_button(ui, "Add game").clicked() {
+                if secondary_button(ui, "Add game").clicked() {
                     self.dialog = Some(Dialog::Track(TrackProcess::new(
                         self.shared.config().game_folders,
                     )));
@@ -806,21 +707,21 @@ impl GameHoursApp {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
                 let root = self.shared.paths.root.clone();
                 let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-                if quiet_button(ui, "Export JSON").clicked() {
+                if secondary_button(ui, "Export JSON").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.json"));
                     self.status_message = match self.shared.sessions.export_json(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
-                if quiet_button(ui, "Export CSV").clicked() {
+                if secondary_button(ui, "Export CSV").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.csv"));
                     self.status_message = match self.shared.sessions.export_csv(&path) {
                         Ok(()) => format!("Exported to {}", path.display()),
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
-                if quiet_button(ui, "Import JSON").clicked() {
+                if secondary_button(ui, "Import JSON").clicked() {
                     let source = root.join("import.json");
                     if !source.exists() {
                         self.status_message = "Put an import.json in the data folder first".into();
@@ -878,7 +779,7 @@ impl GameHoursApp {
                 if primary_button(ui, "Copy key").clicked() {
                     copy = true;
                 }
-                if quiet_button(ui, "Show QR").clicked() {
+                if secondary_button(ui, "Show QR").clicked() {
                     show_qr = true;
                 }
             });
@@ -992,7 +893,7 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             ui.horizontal(|ui| {
-                if quiet_button(ui, "Check now").clicked() {
+                if secondary_button(ui, "Check now").clicked() {
                     self.shared.check_updates();
                 }
                 if let Some(info) = &info {

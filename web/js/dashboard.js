@@ -13,6 +13,11 @@ import { weekExportName, weekExportText } from './week-export.js';
   const TIMEOUT_MS = 15000;
   const NS = 'http://www.w3.org/2000/svg';
   const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
+  const MONTHS = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const els = {
@@ -38,6 +43,8 @@ import { weekExportName, weekExportText } from './week-export.js';
     games: document.getElementById('stat-games'),
     finished: document.getElementById('stat-finished'),
     rating: document.getElementById('stat-rating'),
+    ratingNote: document.getElementById('stat-rating-note'),
+    moods: document.getElementById('stat-moods'),
     mood: document.getElementById('mood-headline'),
     change: document.getElementById('period-change'),
     who: document.getElementById('profile-name'),
@@ -204,11 +211,35 @@ import { weekExportName, weekExportText } from './week-export.js';
     return box;
   }
 
+  function niceAxisMax(seconds) {
+    const max = Math.max(0, Math.round(Number(seconds) || 0));
+    if (max <= 0) return 60;
+    if (max <= 60) return Math.ceil(max / 5) * 5;
+    if (max <= 3600) return Math.ceil(max / 60) * 60;
+    return Math.ceil(max / 3600) * 3600;
+  }
+
+  function bucketDayLabel(bucket, kind) {
+    const d = parseDay(bucket.date);
+    if (kind === 'year') return MONTHS[d.getMonth()].slice(0, 3);
+    if (kind === 'week') return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()}`;
+    return String(d.getDate());
+  }
+
+  function bucketFullLabel(bucket, kind) {
+    const d = parseDay(bucket.date);
+    if (kind === 'year') return MONTHS[d.getMonth()];
+    if (kind === 'week') return `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+    return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
   function renderBars(period) {
     const buckets = Array.isArray(period.buckets) ? period.buckets : [];
     const peak = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
+    const count = Math.max(1, buckets.length);
+    const dense = count > 12;
+    const axisMax = niceAxisMax(peak);
     els.bars.textContent = '';
-    els.bars.style.setProperty('--count', String(Math.max(1, buckets.length)));
     els.bars.setAttribute(
       'aria-label',
       `Time played by ${period.kind === 'year' ? 'month' : 'day'}. ${
@@ -218,39 +249,88 @@ import { weekExportName, weekExportText } from './week-export.js';
       }`,
     );
     els.busiest.textContent = period.busiest
-      ? `Busiest: ${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
+      ? `Peak · ${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
       : 'No play time in this period';
 
+    const chart = document.createElement('div');
+    chart.className = dense ? 'rhythm rhythm--dense' : 'rhythm';
+    if (period.kind === 'week') chart.classList.add('rhythm--week');
+
+    const yAxis = document.createElement('div');
+    yAxis.className = 'rhythm__y';
+    yAxis.setAttribute('aria-hidden', 'true');
+    [0, 0.5, 1].forEach((fraction) => {
+      const tick = document.createElement('span');
+      tick.className = 'rhythm__tick';
+      tick.style.bottom = `${fraction * 100}%`;
+      tick.textContent = formatDuration(Math.round(axisMax * fraction));
+      yAxis.appendChild(tick);
+    });
+
+    const plot = document.createElement('div');
+    plot.className = 'rhythm__plot';
+    plot.style.setProperty('--count', String(count));
+
+    const grid = document.createElement('div');
+    grid.className = 'rhythm__grid';
+    grid.setAttribute('aria-hidden', 'true');
+    [1, 0.5, 0].forEach((fraction) => {
+      const line = document.createElement('span');
+      line.className = 'rhythm__line';
+      line.style.bottom = `${fraction * 100}%`;
+      grid.appendChild(line);
+    });
+    plot.appendChild(grid);
+
+    const busiestIndex = period.busiest ? period.busiest.index : -1;
     buckets.forEach((bucket, index) => {
       const seconds = Number(bucket.seconds) || 0;
-      const item = document.createElement('div');
-      item.className = 'recap-bar';
-      if (seconds === 0) item.classList.add('is-zero');
-      if (period.busiest && index === period.busiest.index) item.classList.add('is-busiest');
+      const isBusiest = index === busiestIndex;
+      const col = document.createElement('div');
+      col.className = 'rhythm__col';
+      if (seconds === 0) col.classList.add('is-zero');
+      if (isBusiest) col.classList.add('is-busiest');
+      col.style.setProperty('--i', String(index));
+      col.title = `${bucketFullLabel(bucket, period.kind)}: ${formatDuration(seconds)}`;
 
-      const track = document.createElement('span');
-      track.className = 'recap-bar__track';
-      const fill = document.createElement('span');
-      fill.className = 'recap-bar__fill';
-      const height = peak > 0 && seconds > 0 ? Math.max(4, (seconds / peak) * 100) : 0;
-      fill.style.height = `${height}%`;
-      fill.style.setProperty('--i', String(index));
-      track.appendChild(fill);
-      item.appendChild(track);
+      const track = document.createElement('div');
+      track.className = 'rhythm__track';
+      if (seconds > 0) {
+        const pct = Math.max(3, Math.min(100, (seconds / axisMax) * 100));
+        col.style.setProperty('--h', `${pct.toFixed(2)}%`);
+        const value = document.createElement('span');
+        value.className = 'rhythm__value';
+        value.textContent = formatDuration(seconds);
+        track.appendChild(value);
+        const fill = document.createElement('span');
+        fill.className = 'rhythm__bar';
+        fill.style.height = `${pct.toFixed(2)}%`;
+        track.appendChild(fill);
+      } else {
+        const fill = document.createElement('span');
+        fill.className = 'rhythm__bar';
+        fill.style.height = '0';
+        track.appendChild(fill);
+      }
+      col.appendChild(track);
 
-      const showLabel =
-        buckets.length <= 12 ||
+      const showDay =
+        !dense ||
         index === 0 ||
         index === buckets.length - 1 ||
-        ((index + 1) % 5 === 0 && index < buckets.length - 2);
+        (index + 1) % 5 === 0 ||
+        isBusiest;
       const day = document.createElement('span');
-      day.className = 'recap-bar__day';
-      day.textContent = showLabel ? (period.kind === 'year' ? bucket.label : String(parseDay(bucket.date).getDate())) : '';
-      day.setAttribute('aria-hidden', showLabel ? 'false' : 'true');
-      item.appendChild(day);
-      item.title = `${bucket.label}: ${formatDuration(seconds)}`;
-      els.bars.appendChild(item);
+      day.className = 'rhythm__day';
+      day.textContent = showDay ? bucketDayLabel(bucket, period.kind) : '';
+      day.setAttribute('aria-hidden', showDay ? 'false' : 'true');
+      col.appendChild(day);
+      plot.appendChild(col);
     });
+
+    chart.appendChild(yAxis);
+    chart.appendChild(plot);
+    els.bars.appendChild(chart);
   }
 
   function renderGames(period) {
@@ -494,6 +574,10 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.rating.title = period.ratedCount > 0
       ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
       : 'No rated sessions in this period';
+    if (els.moods) els.moods.textContent = String(period.taggedSessions || 0);
+    if (els.ratingNote) {
+      els.ratingNote.textContent = period.ratedCount > 0 ? 'out of 5' : 'no ratings yet';
+    }
     els.mood.textContent = period.moodHeadline || '';
     renderChange(period);
     const rawName = String((data.profile && data.profile.name) || '').trim();
