@@ -325,14 +325,21 @@ fn finish_session(shared: &Shared, session: Session) {
 
 impl Shared {
     pub fn spawn_tracker(self: &Arc<Self>) -> Option<JoinHandle<()>> {
+        self.start_tracker_with(|job| thread::Builder::new().name("tracker".into()).spawn(job))
+    }
+
+    pub(super) fn start_tracker_with<F>(self: &Arc<Self>, spawn: F) -> Option<JoinHandle<()>>
+    where
+        F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<JoinHandle<()>>,
+    {
         let shared = self.clone();
-        match thread::Builder::new()
-            .name("tracker".into())
-            .spawn(move || supervisor_loop(shared))
-        {
+        let job: Box<dyn FnOnce() + Send> = Box::new(move || supervisor_loop(shared));
+        match spawn(job) {
             Ok(handle) => Some(handle),
             Err(err) => {
-                log::error!("could not start the tracker thread: {err}");
+                crate::shared::report_save_error(format!(
+                    "The tracker could not start: {err}. Sessions are not being recorded."
+                ));
                 None
             }
         }
