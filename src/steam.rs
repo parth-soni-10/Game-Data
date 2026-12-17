@@ -336,6 +336,24 @@ pub fn folder_games(folders: &[String]) -> Vec<SteamGame> {
     found
 }
 
+/// Merge folder-based games into manifest games without adding a second entry
+/// for a folder a manifest already covers. The same game can be named both by
+/// Steam and by a configured game folder.
+pub fn merge_games(mut games: Vec<SteamGame>, more: Vec<SteamGame>) -> Vec<SteamGame> {
+    let mut seen: HashSet<String> = games
+        .iter()
+        .map(|game| normalize_match_path(&game.install_dir.to_string_lossy()))
+        .filter(|key| !key.is_empty())
+        .collect();
+    for game in more {
+        let key = normalize_match_path(&game.install_dir.to_string_lossy());
+        if !key.is_empty() && seen.insert(key) {
+            games.push(game);
+        }
+    }
+    games
+}
+
 pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
     let root = match root.map(Path::to_path_buf).or_else(steam_root) {
         Some(root) => root,
@@ -461,6 +479,44 @@ mod tests {
             "linux prefix {} must match",
             linux.prefix()
         );
+    }
+
+    #[test]
+    fn a_manifest_game_and_its_configured_folder_are_one_entry() {
+        let root = std::env::temp_dir().join(format!("gh-steam-merge-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let steamapps = steam.join("steamapps");
+        let common = steamapps
+            .join("common")
+            .join("Counter-Strike Global Offensive");
+        std::fs::create_dir_all(&common).expect("game folder");
+        std::fs::write(common.join("cs2.exe"), vec![0u8; 64]).expect("cs2 exe");
+        std::fs::create_dir_all(&steamapps).expect("steamapps");
+        std::fs::write(
+            steamapps.join("appmanifest_730.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"730\"\n  \"name\" \"Counter-Strike 2\"\n  \"installdir\" \"Counter-Strike Global Offensive\"\n}\n",
+        )
+        .expect("manifest");
+        let manifest = games(Some(&steam));
+        assert_eq!(manifest.len(), 1, "{manifest:?}");
+        assert_eq!(manifest[0].key(), "steam:730");
+        let extra = root.join("Another Game");
+        std::fs::create_dir_all(&extra).expect("extra game folder");
+        let folders = vec![
+            common.to_string_lossy().to_string(),
+            extra.to_string_lossy().to_string(),
+        ];
+        let merged = merge_games(manifest, folder_games(&folders));
+        assert_eq!(merged.len(), 2, "{merged:?}");
+        assert!(merged.iter().any(|game| game.key() == "steam:730"));
+        assert!(merged.iter().any(|game| game.name == "Another Game"));
+        assert!(
+            !merged
+                .iter()
+                .any(|game| game.key().starts_with("steam:dir:Counter-Strike")),
+            "the configured CS2 folder must not duplicate the Steam entry"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
