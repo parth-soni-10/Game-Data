@@ -1,13 +1,21 @@
 // Tests for the server-side poster search endpoint (IGDB and key-free Steam).
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cleanGameName,
   handlePosterRequest,
   parseIgdbResults,
   parseSteamResults,
+  resetPosterCache,
+  resetPosterLimits,
   resetTokenCache,
 } from '../web/functions/api/posters.js';
+
+beforeEach(() => {
+  resetPosterLimits();
+  resetPosterCache();
+  resetTokenCache();
+});
 
 const ENV = {
   SUPABASE_URL: 'https://supabase.test',
@@ -146,6 +154,47 @@ test('the server token is cached between searches', async () => {
   await handlePosterRequest(request({ keyHash: KEY_HASH, name: 'Hades II' }), ENV, fetchImpl);
   assert.equal(calls.filter((call) => call.url.includes('id.twitch.tv')).length, 1);
   assert.equal(calls.filter((call) => call.url.includes('api.igdb.com')).length, 2);
+});
+
+test('the same query is answered from a short server cache', async () => {
+  resetPosterCache();
+  resetTokenCache();
+  const calls = [];
+  const rows = [{ id: 1029, name: 'Hollow Knight', cover: { image_id: 'co1r5q' } }];
+  const fetchImpl = fakeFetch(calls, { igdbRows: rows });
+  const first = await handlePosterRequest(request({ keyHash: KEY_HASH, name: 'Hollow_Knight' }), ENV, fetchImpl);
+  assert.equal(first.status, 200);
+  const igdbBefore = calls.filter((call) => call.url.includes('api.igdb.com')).length;
+  const second = await handlePosterRequest(request({ keyHash: KEY_HASH, name: 'Hollow Knight' }), ENV, fetchImpl);
+  assert.equal(second.status, 200);
+  const body = await second.json();
+  assert.equal(body.results.length, 1);
+  assert.equal(body.cached, true);
+  assert.equal(calls.filter((call) => call.url.includes('api.igdb.com')).length, igdbBefore);
+});
+
+test('poster searches are rate limited per IP and per key', async () => {
+  const calls = [];
+  const fetchImpl = fakeFetch(calls, { igdbRows: [] });
+  const send = (address) => handlePosterRequest(
+    new Request('https://gamehours.pages.dev/api/posters', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': address },
+      body: JSON.stringify({ keyHash: KEY_HASH, name: `Game ${Math.random()}` }),
+    }),
+    ENV,
+    fetchImpl,
+  );
+  for (let i = 0; i < 30; i += 1) {
+    const res = await send('203.0.113.9');
+    assert.equal(res.status, 200, `search ${i + 1}`);
+  }
+  const blocked = await send('203.0.113.9');
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+  const otherIp = await send('203.0.113.10');
+  assert.equal(otherIp.status, 200, 'another IP is not blocked');
 });
 
 test('bad requests, unknown profiles and missing setup are refused', async () => {

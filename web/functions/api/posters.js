@@ -15,10 +15,76 @@ const IGDB_GAMES_URL = 'https://api.igdb.com/v4/games';
 const STEAM_SEARCH_URL = 'https://store.steampowered.com/api/storesearch/';
 const STEAM_CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
 const MAX_QUERY = 120;
+const POSTER_WINDOW_MS = 60 * 1000;
+const MAX_POSTER_REQUESTS_PER_IP = 30;
+const MAX_POSTER_REQUESTS_PER_KEY = 60;
+const POSTER_CACHE_MS = 5 * 60 * 1000;
+const MAX_POSTER_CACHE = 200;
+const posterLimits = new Map();
+const posterCache = new Map();
 
 // A server-side token cache. Cloudflare may reuse one isolate for several
 // requests, so the app token is not fetched for every search.
 let tokenCache = { value: '', expiresAt: 0, clientId: '' };
+
+// Tests call this between cases; each isolate keeps its own counters.
+export function resetPosterLimits() {
+  posterLimits.clear();
+}
+
+export function resetPosterCache() {
+  posterCache.clear();
+}
+
+function clientAddress(request) {
+  const headers = request && request.headers;
+  if (!headers || typeof headers.get !== 'function') return 'unknown';
+  const raw = headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || '';
+  return String(raw).split(',')[0].trim().slice(0, 80) || 'unknown';
+}
+
+function takeRateLimit(key, max, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const hits = (posterLimits.get(key) || []).filter((time) => time > cutoff);
+  if (hits.length >= max) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
+    posterLimits.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  posterLimits.set(key, hits);
+  if (posterLimits.size > 500) {
+    for (const [bucket, times] of posterLimits) {
+      if (!times.some((time) => time > cutoff)) posterLimits.delete(bucket);
+    }
+  }
+  return { allowed: true, retryAfter: 0 };
+}
+
+function cachedResults(cacheKey) {
+  const hit = posterCache.get(cacheKey);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    posterCache.delete(cacheKey);
+    return null;
+  }
+  return hit.results;
+}
+
+function storeResults(cacheKey, results) {
+  if (posterCache.size >= MAX_POSTER_CACHE && !posterCache.has(cacheKey)) {
+    const now = Date.now();
+    for (const [key, entry] of posterCache) {
+      if (entry.expiresAt <= now) posterCache.delete(key);
+    }
+    if (posterCache.size >= MAX_POSTER_CACHE) {
+      const oldest = posterCache.keys().next().value;
+      if (oldest !== undefined) posterCache.delete(oldest);
+    }
+  }
+  posterCache.set(cacheKey, { results, expiresAt: Date.now() + POSTER_CACHE_MS });
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -249,11 +315,28 @@ export async function handlePosterRequest(request, env, fetchImpl = fetch) {
   const cleaned = cleanGameName(rawName);
   if (!cleaned) return json({ error: 'name_required' }, 400);
 
+  for (const [key, max] of [
+    [`ip:${clientAddress(request)}`, MAX_POSTER_REQUESTS_PER_IP],
+    [`key:${keyHash}`, MAX_POSTER_REQUESTS_PER_KEY],
+  ]) {
+    const limit = takeRateLimit(key, max, POSTER_WINDOW_MS);
+    if (!limit.allowed) {
+      return json({ error: 'rate_limited' }, 429, {
+        'retry-after': String(limit.retryAfter),
+      });
+    }
+  }
+
   try {
     if (!(await profileExists(env, keyHash, fetchImpl))) return json({ error: 'invalid_key' }, 401);
-    const results = hasTwitchKeys(env)
+    const useIgdb = hasTwitchKeys(env);
+    const cacheKey = `${useIgdb ? 'igdb' : 'steam'}\u001f${cleaned.toLowerCase()}`;
+    const cached = cachedResults(cacheKey);
+    if (cached) return json({ query: cleaned, results: cached, cached: true });
+    const results = useIgdb
       ? await searchIgdb(env, rawName, fetchImpl)
       : await searchSteam(rawName, fetchImpl);
+    storeResults(cacheKey, results);
     return json({ query: cleaned, results });
   } catch (err) {
     if (String(err && err.message) === 'missing_credentials') {
