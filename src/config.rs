@@ -158,14 +158,14 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn protect(value: &str) -> String {
+fn protect(value: &str) -> Result<String, String> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
         CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
     if value.trim().is_empty() || value.starts_with("dpapi:") {
-        return value.to_string();
+        return Ok(value.to_string());
     }
     let bytes = value.as_bytes();
     let input = CRYPT_INTEGER_BLOB {
@@ -188,14 +188,14 @@ fn protect(value: &str) -> String {
         )
     };
     if ok == 0 {
-        return value.to_string();
+        return Err("Windows DPAPI could not encrypt the token".into());
     }
     let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
     let encoded = BASE64.encode(slice);
     unsafe {
         LocalFree(output.pbData as *mut _);
     }
-    format!("dpapi:{encoded}")
+    Ok(format!("dpapi:{encoded}"))
 }
 
 #[cfg(windows)]
@@ -242,8 +242,8 @@ fn unprotect(value: &str) -> String {
 }
 
 #[cfg(not(windows))]
-fn protect(value: &str) -> String {
-    value.to_string()
+fn protect(value: &str) -> Result<String, String> {
+    Ok(value.to_string())
 }
 
 #[cfg(not(windows))]
@@ -539,9 +539,18 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        self.save_with(path, protect)
+    }
+
+    /// Encrypt both tokens before the atomic write. If encryption fails, the
+    /// save returns an error and the previous file stays as it was.
+    fn save_with<F>(&self, path: &Path, protect_token: F) -> std::io::Result<()>
+    where
+        F: Fn(&str) -> Result<String, String>,
+    {
         let mut copy = self.clone();
-        copy.github.token = protect(&self.github.token);
-        copy.cloud.token = protect(&self.cloud.token);
+        copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
+        copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 
@@ -823,7 +832,7 @@ mod tests {
     #[test]
     fn token_encryption_round_trip() {
         let secret = "ghp_test_token";
-        let protected = protect(secret);
+        let protected = protect(secret).expect("protect");
         assert!(protected.starts_with("dpapi:"));
         assert_ne!(protected, secret);
         assert_eq!(unprotect(&protected), secret);
@@ -843,6 +852,26 @@ mod tests {
         assert!(!raw.contains("ghp_secret"));
         let loaded = Config::load(&path);
         assert_eq!(loaded.github.token, "ghp_secret");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_token_encryption_keeps_the_previous_file() {
+        let dir = std::env::temp_dir().join(format!("gh-config-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        let mut config = Config::default();
+        config.github.token = "old-token".into();
+        config.save(&path).expect("first save");
+        let before = fs::read_to_string(&path).expect("read first file");
+
+        config.github.token = "new-token".into();
+        let err = config
+            .save_with(&path, |_| Err("dpapi failed".into()))
+            .expect_err("encryption failure must fail the save");
+        assert!(err.to_string().contains("dpapi failed"));
+        assert_eq!(fs::read_to_string(&path).expect("read kept file"), before);
+        assert!(!before.contains("new-token"));
         let _ = fs::remove_dir_all(dir);
     }
 
