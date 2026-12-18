@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use eframe::egui::{
@@ -44,6 +44,7 @@ mod track;
 mod widgets;
 
 use self::home::{home_controls_split, home_header_stacked};
+use self::sessions::SessionPeriod;
 use self::widgets::{
     count_label, mini_bars, nav_item_count, page_content_width, paint_grid, period_navigator,
     title_block, PAGE_PAD, SIDEBAR_W,
@@ -73,6 +74,14 @@ enum Screen {
     Sessions,
     Library,
     Settings,
+}
+
+const UNDO_TOAST_SECONDS: u64 = 6;
+
+struct UndoToast {
+    id: String,
+    game: String,
+    until: Instant,
 }
 
 struct DataCache {
@@ -125,6 +134,16 @@ pub struct GameHoursApp {
     key_notice: Option<String>,
     track_game: String,
     track_error: String,
+    session_game: Option<String>,
+    session_period: SessionPeriod,
+    undo_toast: Option<UndoToast>,
+    window_path: std::path::PathBuf,
+    window_saved: crate::window_state::WindowState,
+    last_window: Option<crate::window_state::WindowState>,
+    last_saved_window: Option<crate::window_state::WindowState>,
+    geometry_checked: bool,
+    geometry_enabled: bool,
+    window_dirty_at: Option<Instant>,
 }
 
 impl GameHoursApp {
@@ -150,6 +169,12 @@ impl GameHoursApp {
         let window_visible = tray_missing
             || !shared.config().enabled(Setting::StartMinimized)
             || key_notice.is_some();
+        let window_path = shared.paths.window_file();
+        let window_saved = crate::window_state::load(&window_path);
+        #[cfg(debug_assertions)]
+        let geometry_enabled = std::env::var_os("GAMEHOURS_SIZE").is_none();
+        #[cfg(not(debug_assertions))]
+        let geometry_enabled = true;
         let mut app = Self {
             shared,
             kind: PeriodKind::Weekly,
@@ -175,6 +200,16 @@ impl GameHoursApp {
             key_notice,
             track_game: String::new(),
             track_error: String::new(),
+            session_game: None,
+            session_period: SessionPeriod::All,
+            undo_toast: None,
+            window_path,
+            window_saved,
+            last_window: None,
+            last_saved_window: None,
+            geometry_checked: !geometry_enabled,
+            geometry_enabled,
+            window_dirty_at: None,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -309,6 +344,129 @@ impl GameHoursApp {
         }
     }
 
+    fn persist_window_state_now(&mut self) {
+        if !self.geometry_enabled {
+            return;
+        }
+        if let Some(state) = self.last_window {
+            if self.last_saved_window != Some(state) {
+                crate::window_state::save(&self.window_path, &state);
+                self.last_saved_window = Some(state);
+            }
+        }
+        self.window_dirty_at = None;
+    }
+
+    fn update_window_geometry(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let current = current_window_state(ctx);
+        if !self.geometry_checked && self.window_visible {
+            if let Some(current) = current {
+                let monitors = crate::window_state::native_monitors(frame);
+                let clamped = crate::window_state::clamp_to_monitors(self.window_saved, &monitors);
+                self.window_saved = clamped;
+                if let Some(position) = clamped.position() {
+                    let moved = current
+                        .position()
+                        .map(|old| (old - position).length())
+                        .unwrap_or(0.0);
+                    if moved > 1.0 {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+                    }
+                }
+                let size = clamped.size();
+                if (current.width - size.x).abs() > 1.0 || (current.height - size.y).abs() > 1.0 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                }
+                self.geometry_checked = true;
+            }
+        }
+        if let Some(current) = current {
+            if self.last_window != Some(current) {
+                self.last_window = Some(current);
+                self.window_dirty_at = Some(Instant::now() + Duration::from_millis(600));
+            }
+            if let Some(due) = self.window_dirty_at {
+                if Instant::now() >= due {
+                    self.persist_window_state_now();
+                }
+            }
+        }
+    }
+
+    /// One short line in the page header while a game is being tracked.
+    fn tracking_now_line(&self) -> Option<String> {
+        let live = self.shared.snapshot().live;
+        if live.is_empty() {
+            return None;
+        }
+        let now = utcnow();
+        let today = local_date(now);
+        let saved = self.shared.today_playtime_seconds(today);
+        let live_today = live
+            .iter()
+            .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
+            .sum::<i64>();
+        crate::tray::tracking_now_text(&live, saved + live_today, now)
+    }
+
+    fn show_undo_toast(&mut self, ctx: &egui::Context) {
+        let Some(toast) = &self.undo_toast else {
+            return;
+        };
+        let remaining = toast.until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            self.undo_toast = None;
+            return;
+        }
+        ctx.request_repaint_after(remaining.min(Duration::from_millis(200)));
+        let id = toast.id.clone();
+        let game = toast.game.clone();
+        let width = (ctx.content_rect().width() - 32.0).clamp(220.0, 420.0);
+        let mut undo = false;
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::unique("gh-undo-toast"))
+            .anchor(Align2::CENTER_BOTTOM, [0.0, -(CONTROL_H + GAP_LG)])
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                Frame::NONE
+                    .fill(panel())
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("Deleted {}", truncate(&game, 26)))
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if quiet_button(ui, "Undo").clicked() {
+                                    undo = true;
+                                }
+                                if quiet_button(ui, "Dismiss").clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if undo {
+            if self.shared.undo_delete_session(&id) {
+                self.status_message = format!("Restored {}", truncate(&game, 40));
+            } else {
+                self.status_message = "Could not restore the session".into();
+            }
+            self.undo_toast = None;
+        } else if dismiss {
+            self.undo_toast = None;
+        }
+    }
+
     fn show_window(&mut self, ctx: &egui::Context) {
         self.window_visible = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
@@ -370,6 +528,7 @@ impl GameHoursApp {
                 };
             }
             "quit" => {
+                self.persist_window_state_now();
                 self.quit = true;
                 self.shared
                     .stop
@@ -845,6 +1004,18 @@ impl GameHoursApp {
                     });
                 });
             }
+            if let Some(line) = self.tracking_now_line() {
+                ui.add_space(GAP_SM);
+                ui.horizontal(|ui| {
+                    live_dot(ui, true);
+                    ui.label(mono_label("TRACKING NOW", 8.0));
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(RichText::new(line).font(mono(9.5)).color(muted_color()))
+                            .truncate(),
+                    );
+                });
+            }
         });
     }
 
@@ -1182,7 +1353,7 @@ impl eframe::App for GameHoursApp {
     // 0.38 calls `logic` before every pass and also while the window is hidden.
     // Tray polling and the show request must stay here, or a hidden window could
     // never be opened again.
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.first_frame {
             self.first_frame = true;
             log::info!(
@@ -1198,6 +1369,9 @@ impl eframe::App for GameHoursApp {
             crate::ui_theme::apply_theme(ctx, &theme_mode);
             self.theme_mode = theme_mode;
         }
+        if self.geometry_enabled {
+            self.update_window_geometry(ctx, frame);
+        }
         if self.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -1208,6 +1382,7 @@ impl eframe::App for GameHoursApp {
             self.open_dashboard(ctx);
         }
         if ctx.input(|input| input.viewport().close_requested()) {
+            self.persist_window_state_now();
             if self.tray.is_some() {
                 log::info!("close requested; hiding to tray");
                 self.window_visible = false;
@@ -1221,6 +1396,7 @@ impl eframe::App for GameHoursApp {
             && matches!(ctx.input(|input| input.viewport().minimized), Some(true))
         {
             log::info!("minimized; hiding to tray");
+            self.persist_window_state_now();
             self.window_visible = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -1252,6 +1428,7 @@ impl eframe::App for GameHoursApp {
         });
         if shortcuts.0 {
             if shortcuts.1 {
+                self.persist_window_state_now();
                 self.quit = true;
                 self.shared
                     .stop
@@ -1309,6 +1486,14 @@ impl eframe::App for GameHoursApp {
                 self.dialog = Some(dialog);
             }
         }
+        if let Some(session) = self.shared.take_deleted_session() {
+            self.undo_toast = Some(UndoToast {
+                id: session.id,
+                game: session.game,
+                until: Instant::now() + Duration::from_secs(UNDO_TOAST_SECONDS),
+            });
+        }
+        self.show_undo_toast(&ctx);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -1319,4 +1504,30 @@ impl eframe::App for GameHoursApp {
             1.0,
         ]
     }
+}
+
+impl Drop for GameHoursApp {
+    fn drop(&mut self) {
+        self.persist_window_state_now();
+    }
+}
+
+/// The window's inner size and outer position in egui points. Minimized
+/// windows are ignored so their odd rect never replaces the saved one.
+fn current_window_state(ctx: &egui::Context) -> Option<crate::window_state::WindowState> {
+    ctx.input(|input| {
+        let viewport = input.viewport();
+        if viewport.minimized == Some(true) {
+            return None;
+        }
+        let outer = viewport.outer_rect?;
+        let inner = viewport.inner_rect?;
+        crate::window_state::WindowState {
+            width: inner.width(),
+            height: inner.height(),
+            x: Some(outer.min.x),
+            y: Some(outer.min.y),
+        }
+        .sanitized()
+    })
 }

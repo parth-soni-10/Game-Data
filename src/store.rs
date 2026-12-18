@@ -603,6 +603,30 @@ impl SessionStore {
         false
     }
 
+    /// Undo one soft delete. The record keeps its id, sync metadata and
+    /// review fields; only `deleted` clears. The change time is strictly newer
+    /// than the tombstone, so a sync merge cannot put the tombstone back and
+    /// the upload sends the session as live again.
+    pub fn restore_session(&self, id: &str) -> bool {
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        for record in guard.iter_mut() {
+            if record.id != id {
+                continue;
+            }
+            let next_updated = now_timestamp().max(record.updated().saturating_add(1));
+            record.deleted = false;
+            record
+                .extra
+                .insert("updated".into(), Value::from(next_updated));
+            self.save_locked(&mut guard);
+            return true;
+        }
+        false
+    }
+
     /// Remove every row for one app for good. Matches the title (ignoring
     /// case and punctuation) and the executable path saved on new sessions.
     /// Returns the ids that were removed.
@@ -1113,6 +1137,82 @@ mod tests {
         assert!(ids.contains(&"keep".to_string()));
         assert!(!ids.contains(&"drop1".to_string()));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_restores_fields_and_beats_the_tombstone_in_sync() {
+        let path = temp_path();
+        let store = SessionStore::load(path.clone());
+        let mut extra = Map::new();
+        extra.insert("store".into(), serde_json::json!("Steam"));
+        extra.insert("appid".into(), serde_json::json!("730"));
+        extra.insert("updated".into(), serde_json::json!(100));
+        extra.insert("rating".into(), serde_json::json!(4));
+        extra.insert("moods".into(), serde_json::json!(["cozy"]));
+        extra.insert("finished".into(), serde_json::json!(true));
+        extra.insert("remoteId".into(), serde_json::json!("abc-123"));
+        let base = Session {
+            id: "undo1".into(),
+            game: "Hades II".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra,
+        };
+        store.add_session(base.clone());
+        assert!(store.delete_session("undo1"));
+        let tombstone = store.records()[0].clone();
+        assert!(tombstone.deleted);
+
+        assert!(store.restore_session("undo1"));
+        let restored = store.records()[0].clone();
+        assert!(!restored.deleted);
+        assert_eq!(restored.id, "undo1");
+        assert_eq!(restored.game, "Hades II");
+        assert_eq!(restored.extra.get("rating"), Some(&serde_json::json!(4)));
+        assert_eq!(
+            restored.extra.get("moods"),
+            Some(&serde_json::json!(["cozy"]))
+        );
+        assert_eq!(
+            restored.extra.get("finished"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(
+            restored.extra.get("remoteId"),
+            Some(&serde_json::json!("abc-123"))
+        );
+        assert_eq!(
+            restored.extra.get("store"),
+            Some(&serde_json::json!("Steam"))
+        );
+        let tombstone_updated = tombstone
+            .extra
+            .get("updated")
+            .and_then(Value::as_i64)
+            .expect("tombstone updated");
+        let restored_updated = restored
+            .extra
+            .get("updated")
+            .and_then(Value::as_i64)
+            .expect("restored updated");
+        assert!(restored_updated > tombstone_updated);
+
+        // The old tombstone from another device does not delete it again.
+        assert!(!store.merge(vec![tombstone.clone()]));
+        assert!(!store.records()[0].deleted);
+        // A truly newer delete from another device still wins.
+        let mut newer_tombstone = tombstone;
+        newer_tombstone
+            .extra
+            .insert("updated".into(), Value::from(restored_updated + 10));
+        assert!(store.merge(vec![newer_tombstone]));
+        assert!(store.records()[0].deleted);
+
+        assert!(!store.restore_session("missing"));
+        let _ = fs::remove_file(db_path(&path));
+        let _ = fs::remove_file(path);
     }
 
     #[test]

@@ -114,18 +114,31 @@ impl ModalShell {
         // size; the area still shrinks to fit shorter contents, and tall
         // dialogs stay inside the window instead of spilling past it.
         let max_outer_h = (ctx.content_rect().height() - 24.0).max(160.0);
+        let screen_w = ctx.content_rect().width();
+        let body_w = modal_body_width(screen_w, content_width);
+        let outer_w = (body_w + 44.0).min((screen_w - 24.0).max(180.0));
         let mut modal = self.modal;
-        modal.area = modal.area.default_height(max_outer_h);
+        modal.area = modal
+            .area
+            .default_height(max_outer_h)
+            .default_width(outer_w);
         modal
             .show(ctx, |ui| {
                 // Modal's own layout spans the whole screen; clamp the dialog
                 // body to the requested width so long rows wrap and stay on
                 // screen at 640 px.
-                ui.set_width(content_width);
+                ui.set_width(body_w);
                 add(ui)
             })
             .inner
     }
+}
+
+/// Dialog body width inside the 22 px card margin and a 12 px screen
+/// margin. A dialog wider than the window shrinks at 640 instead of clipping.
+fn modal_body_width(screen_width: f32, requested_content: f32) -> f32 {
+    let outer_cap = (screen_width - 24.0).max(180.0);
+    requested_content.min((outer_cap - 44.0).max(120.0))
 }
 
 fn modal(title: &str, width: f32) -> ModalShell {
@@ -1406,6 +1419,20 @@ impl ConfirmDialog {
 
 #[cfg(test)]
 mod tests {
+    use super::modal_body_width;
+
+    #[test]
+    fn dialogs_fit_the_window_at_640() {
+        for requested in [560.0, 460.0, 440.0, 340.0] {
+            let body = modal_body_width(640.0, requested);
+            assert!(body >= 340.0, "body {body} too narrow");
+            assert!(body + 44.0 <= 640.0 - 24.0 + 0.01);
+        }
+        let narrow = modal_body_width(500.0, 560.0);
+        assert!(narrow + 44.0 <= 500.0 - 24.0 + 0.01);
+        assert!(modal_body_width(640.0, 560.0) == 560.0);
+    }
+
     #[test]
     fn a_plain_game_in_a_program_folder_is_offered() {
         let exe = r"C:\Program Files\SomeStudio\SomeGame\SomeGame.exe";

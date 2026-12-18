@@ -52,6 +52,9 @@ impl AppPaths {
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
     }
+    pub fn window_file(&self) -> PathBuf {
+        self.root.join("window.json")
+    }
     pub fn log_file(&self) -> PathBuf {
         self.root.join("logs").join("gamehours.log")
     }
