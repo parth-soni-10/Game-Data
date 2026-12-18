@@ -41,7 +41,7 @@
         <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#shield-lock"></use></svg>
       </span>
       <h1>Privacy</h1>
-      <p class="prose__updated">Last updated 16 December 2026</p>
+      <p class="prose__updated">Last updated 18 December 2026</p>
 
       <p>Game Hours is a small play-time tracker for Windows, with a web dashboard. This page says what each part stores.</p>
 
@@ -53,13 +53,14 @@
       <p>“This is not a game” saves one rule on your profile: the app name and, when known, the executable name and path pattern. The desktop apps on that profile get the same rule and hide the app from the library, search and totals. Delete from library on the web removes the app row, its sessions and its rules from your web profile now. The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both. Both actions change only your own profile.</p>
       <p>Your profile, device row and key hash remain in the database until you ask for removal through the GitHub issue link on this page.</p>
       <p>The site sets no cookies. It has no analytics, no ads and no third-party scripts.</p>
+      <p>Poster search on the desktop app sends the game name you search to Steam's public store search, or to IGDB when Twitch keys are configured, so the poster can be found.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#chart-bar"></use></svg><span>The download counter</span></h2>
       <p>When you press the download button, the site adds one to a daily count of button clicks. The database stores the date and the number of clicks for that day. It stores nothing about you: no address, no browser details, no identifier.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#database"></use></svg><span>Where the data lives</span></h2>
       <p>The dashboard data is held in a Supabase database. The site is hosted on Cloudflare Pages. The source code is on <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>.</p>
-      <p>The upload and download endpoints keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
+      <p>The upload, download and poster endpoints keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#message-circle"></use></svg><span>Questions</span></h2>
       <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there. You can also use that issue link to ask for removal of your profile, device row and key hash.</p>
