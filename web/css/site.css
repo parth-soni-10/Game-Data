@@ -643,6 +643,11 @@ input {
   letter-spacing: 0.01em;
   color: var(--muted);
 }
+.shots__note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 @media (min-width: 56rem) {
   .section-head {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -779,7 +784,7 @@ input {
   }
 }
 
-/* Twenty-second film */
+/* Launch film */
 
 .film {
   padding-bottom: clamp(3.5rem, 8vw, 7rem);

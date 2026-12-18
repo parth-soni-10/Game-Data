@@ -477,12 +477,33 @@ test('the icon script writes the 256px web favicon too', () => {
   assert.match(script, /icon-256\.png/);
 });
 
-test('the launch film has an English captions track and a VTT file', () => {
+test('the launch film has an English captions track, a music credit and a VTT file', () => {
   const html = readWeb('/index.html');
   assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English">/);
+  assert.match(html, /46 seconds, 1080p, with sound\./);
+  assert.match(html, /https:\/\/incompetech\.com\/music\/royalty-free\/index\.html\?isrc=USUAN1100567/);
+  assert.match(html, /https:\/\/creativecommons\.org\/licenses\/by\/4\.0\//);
   const vtt = readWeb('/assets/video/gamehours-film.vtt');
   assert.match(vtt, /^WEBVTT/);
   assert.match(vtt, /\[Music\]/);
+  assert.match(vtt, /00:00:46\.000/);
+});
+
+test('the site names and links each credited 3D model page', () => {
+  const html = readWeb('/index.html');
+  for (const url of [
+    'https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4',
+    'https://sketchfab.com/3d-models/samsung-galaxy-s21-ultra-cd962832be7744efb6b37fe0ee2027e7',
+  ]) {
+    assert.ok(html.includes(`href="${url}"`), url);
+  }
+  assert.match(html, /CC BY 4\.0/);
+});
+
+test('the film music credit names the track and its license', () => {
+  const html = readWeb('/index.html');
+  assert.match(html, /“Somewhere Sunny \(ver 2\)” by Kevin MacLeod/);
+  assert.match(html, /CC BY 4\.0/);
 });
 
 test('every page shows the footer credit', () => {
