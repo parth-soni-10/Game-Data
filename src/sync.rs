@@ -692,8 +692,160 @@ fn run_worker(worker: Worker, rx: Receiver<Request>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::config::{CloudConfig, Config, GithubConfig};
     use crate::store::SessionStore;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    struct RecordedRequest {
+        method: String,
+        path: String,
+        headers: String,
+        body: Vec<u8>,
+    }
+
+    impl RecordedRequest {
+        fn header(&self, name: &str) -> String {
+            let wanted = name.to_lowercase();
+            self.headers
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    if key.trim().to_lowercase() == wanted {
+                        Some(value.trim().to_string())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default()
+        }
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> RecordedRequest {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut header_end = None;
+        let mut content_len = 0usize;
+        loop {
+            let read = stream.read(&mut buf).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..read]);
+            if header_end.is_none() {
+                if let Some(pos) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                    for line in headers.lines() {
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            content_len = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if data.len() >= end + content_len {
+                    break;
+                }
+            }
+        }
+        let end = header_end.unwrap_or(data.len());
+        let head = String::from_utf8_lossy(&data[..end]).to_string();
+        let (first_line, headers) = head.split_once("\r\n").unwrap_or(("", ""));
+        let mut parts = first_line.split_whitespace();
+        RecordedRequest {
+            method: parts.next().unwrap_or_default().to_string(),
+            path: parts.next().unwrap_or_default().to_string(),
+            headers: headers.to_string(),
+            body: data[end..].to_vec(),
+        }
+    }
+
+    /// Local HTTP server that answers a fixed list of requests in order and
+    /// keeps each request for the test to check.
+    fn scripted_server(
+        responses: Vec<(u16, String)>,
+    ) -> (String, thread::JoinHandle<Vec<RecordedRequest>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let addr = listener.local_addr().expect("addr");
+        let handle = thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let mut requests = Vec::new();
+            while requests.len() < responses.len() && std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let request = read_http_request(&mut stream);
+                        let (status, body) = &responses[requests.len()];
+                        let response = format!(
+                            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                        requests.push(request);
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            requests
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    fn test_session(id: &str, game: &str) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        }
+    }
+
+    fn test_worker(sessions: Arc<SessionStore>, config: Arc<Mutex<Config>>) -> Worker {
+        Worker {
+            sessions,
+            config,
+            status: Arc::new(Mutex::new(String::new())),
+            agent: ureq::AgentBuilder::new().build(),
+        }
+    }
+
+    fn github_config(api_url: String) -> Arc<Mutex<Config>> {
+        Arc::new(Mutex::new(Config {
+            sync_mode: "github".into(),
+            github: GithubConfig {
+                username: "owner".into(),
+                repo: "repo".into(),
+                branch: "main".into(),
+                path: "sessions.json".into(),
+                token: "gh-token".into(),
+                api_url,
+                ..GithubConfig::default()
+            },
+            ..Config::default()
+        }))
+    }
+
+    fn cloud_config(api_url: String) -> Arc<Mutex<Config>> {
+        Arc::new(Mutex::new(Config {
+            sync_mode: "cloud".into(),
+            cloud: CloudConfig {
+                api_url,
+                token: "cloud-token".into(),
+                ..CloudConfig::default()
+            },
+            ..Config::default()
+        }))
+    }
 
     #[test]
     fn failed_sync_thread_start_shows_error_and_disables_sync() {
@@ -810,5 +962,123 @@ mod tests {
         assert!(parse_remote_sessions(&Value::Null).is_err());
         assert!(parse_remote_sessions(&json!({ "other": [] })).is_err());
         assert!(parse_remote_sessions(&json!([{ "id": "bad" }])).is_err());
+    }
+
+    #[test]
+    fn github_sync_pushes_and_pulls_sessions() {
+        let dir = std::env::temp_dir().join(format!("gh-github-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        sessions.add_session(test_session("s1", "Game"));
+        let (url, server) = scripted_server(vec![(404, "{}".into()), (200, "{}".into())]);
+        let worker = test_worker(sessions, github_config(url));
+        assert!(worker.github_push_sessions(&worker.config()));
+        let requests = server.join().expect("server");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].method, "GET");
+        assert!(requests[0]
+            .path
+            .starts_with("/repos/owner/repo/contents/sessions.json"));
+        assert!(requests[0].path.contains("ref=main"));
+        assert_eq!(requests[0].header("authorization"), "Bearer gh-token");
+        assert_eq!(requests[1].method, "PUT");
+        assert!(requests[1]
+            .path
+            .starts_with("/repos/owner/repo/contents/sessions.json"));
+        assert_eq!(requests[1].header("authorization"), "Bearer gh-token");
+        let body: Value = serde_json::from_slice(&requests[1].body).expect("put body");
+        assert_eq!(body["branch"], "main");
+        assert!(body["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("GameHours"));
+        let content = BASE64
+            .decode(body["content"].as_str().expect("content"))
+            .expect("base64 content");
+        let sent: Vec<Session> = serde_json::from_slice(&content).expect("sent sessions");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].id, "s1");
+        assert!(worker.status.lock().unwrap().starts_with("Synced"));
+
+        let remote = serde_json::to_vec(&vec![test_session("s2", "Remote Game")]).expect("json");
+        let response = json!({
+            "sha": "abc123",
+            "encoding": "base64",
+            "content": BASE64.encode(&remote),
+        })
+        .to_string();
+        let (url, server) = scripted_server(vec![(200, response)]);
+        let other = Arc::new(SessionStore::load(dir.join("other.json")));
+        let worker = test_worker(other.clone(), github_config(url));
+        assert!(worker.github_pull_sessions(&worker.config()));
+        let requests = server.join().expect("server");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].header("authorization"), "Bearer gh-token");
+        assert_eq!(other.records().len(), 1);
+        assert_eq!(other.records()[0].game, "Remote Game");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn github_pull_uses_the_blob_api_for_a_large_file() {
+        let dir = std::env::temp_dir().join(format!("gh-github-blob-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let remote = serde_json::to_vec(&vec![test_session("s3", "Big Game")]).expect("json");
+        let response = json!({
+            "sha": "blob123",
+            "encoding": "none",
+            "content": "",
+        })
+        .to_string();
+        let blob = json!({ "content": BASE64.encode(&remote) }).to_string();
+        let (url, server) = scripted_server(vec![(200, response), (200, blob)]);
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        let worker = test_worker(sessions.clone(), github_config(url));
+        assert!(worker.github_pull_sessions(&worker.config()));
+        let requests = server.join().expect("server");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1].path, "/repos/owner/repo/git/blobs/blob123");
+        assert_eq!(sessions.records().len(), 1);
+        assert_eq!(sessions.records()[0].game, "Big Game");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cloud_sync_pushes_and_pulls_sessions() {
+        let dir = std::env::temp_dir().join(format!("gh-cloud-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let sessions = Arc::new(SessionStore::load(dir.join("local.json")));
+        sessions.add_session(test_session("s1", "Game"));
+        let remote = vec![test_session("s2", "Remote Game")];
+        let response = json!({ "sessions": remote }).to_string();
+        let (url, server) = scripted_server(vec![(200, response)]);
+        let worker = test_worker(sessions.clone(), cloud_config(url));
+        assert!(worker.cloud_push(&worker.config()));
+        let requests = server.join().expect("server");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(requests[0].path, "/api/sessions");
+        assert_eq!(requests[0].header("authorization"), "Bearer cloud-token");
+        let body: Value = serde_json::from_slice(&requests[0].body).expect("push body");
+        let sent = body["sessions"].as_array().expect("sessions array");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["id"], "s1");
+        assert!(worker.status.lock().unwrap().starts_with("Synced"));
+        assert_eq!(sessions.records().len(), 2);
+
+        let response = json!({ "sessions": [test_session("s3", "Cloud Game")] }).to_string();
+        let (url, server) = scripted_server(vec![(200, response)]);
+        let other = Arc::new(SessionStore::load(dir.join("other.json")));
+        let worker = test_worker(other.clone(), cloud_config(url));
+        assert!(worker.cloud_pull(&worker.config()));
+        let requests = server.join().expect("server");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].path, "/api/sessions");
+        assert_eq!(requests[0].header("authorization"), "Bearer cloud-token");
+        assert_eq!(other.records().len(), 1);
+        assert_eq!(other.records()[0].game, "Cloud Game");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

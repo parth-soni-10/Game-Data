@@ -26,6 +26,28 @@ fn scanned(kind: ScanKind, appid: Option<&str>) -> ScannedGame {
 }
 
 #[test]
+fn failed_tracker_thread_start_shows_an_error_and_does_not_panic() {
+    let _guard = SAVE_ERROR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let _ = take_save_error();
+    let root = std::env::temp_dir().join(format!("gh-tracker-fail-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let result = shared.start_tracker_with(|_job| Err(std::io::Error::other("no threads")));
+    assert!(
+        result.is_none(),
+        "a failed tracker must not return a handle"
+    );
+    let message = take_save_error().expect("the person must be told the tracker did not start");
+    assert!(
+        message.to_lowercase().contains("tracker could not start"),
+        "{message}"
+    );
+    assert!(message.contains("no threads"), "{message}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_scan_thread_clears_scanning_and_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-scan-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

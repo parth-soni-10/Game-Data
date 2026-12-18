@@ -37,6 +37,10 @@ const DEFAULT_ENDPOINT: &str = "https://gamehours.pages.dev/api/upload";
 const IDENTITY_FILE: &str = "identity.json";
 const QUEUE_FILE: &str = "upload_queue.json";
 const DELETED_GAMES_FILE: &str = "upload_deleted_games.json";
+/// Stay well below the server limits (20,000 sessions and 5,000 deletes per
+/// request), so a large history goes in several safe requests.
+const MAX_SESSIONS_PER_REQUEST: usize = 2000;
+const MAX_DELETES_PER_REQUEST: usize = 1000;
 /// No 0, 1, i, l or o, so a key is easy to read from one screen and type on
 /// a phone.
 const KEY_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
@@ -673,6 +677,25 @@ impl Worker {
     }
 
     fn send(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> bool {
+        let session_chunks = upload_chunks(sessions, MAX_SESSIONS_PER_REQUEST);
+        let deleted_chunks = upload_chunks(deleted, MAX_DELETES_PER_REQUEST);
+        let total = session_chunks.len().max(deleted_chunks.len());
+        for index in 0..total {
+            let session_part = session_chunks.get(index).copied().unwrap_or(&[]);
+            let deleted_part = deleted_chunks.get(index).copied().unwrap_or(&[]);
+            if !self.send_chunk(session_part, deleted_part, deleted_games) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn send_chunk(
+        &self,
+        sessions: &[Session],
+        deleted: &[String],
+        deleted_games: &[String],
+    ) -> bool {
         let payload = self.payload(sessions, deleted, deleted_games);
         match self
             .agent
@@ -725,6 +748,13 @@ impl Worker {
             }
         }
     }
+}
+
+fn upload_chunks<T>(items: &[T], size: usize) -> Vec<&[T]> {
+    if items.is_empty() {
+        return vec![&[]];
+    }
+    items.chunks(size).collect()
 }
 
 fn run_worker(worker: Worker, rx: Receiver<Request>) {
@@ -839,6 +869,30 @@ mod tests {
             let data = read_request(&mut stream);
             write_response(&mut stream, status, body);
             data
+        });
+        (format!("http://{addr}/api/upload"), handle)
+    }
+
+    /// HTTP server that answers several requests in order and keeps each raw
+    /// request for the test to inspect.
+    fn mock_server_many(
+        count: usize,
+        status: u16,
+        body: &'static str,
+    ) -> (String, thread::JoinHandle<Vec<Vec<u8>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let handle = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().expect("accept");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .expect("timeout");
+                requests.push(read_request(&mut stream));
+                write_response(&mut stream, status, body);
+            }
+            requests
         });
         (format!("http://{addr}/api/upload"), handle)
     }
@@ -1128,6 +1182,44 @@ mod tests {
         let (_, second) = sent_payload(second_server.join().expect("second server"));
         assert_eq!(second["sessions"][0]["game"], "New Name");
         assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_large_history_is_sent_in_chunks_under_the_server_limits() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let (url, handle) = mock_server_many(2, 200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions, url);
+        let live = (0..=MAX_SESSIONS_PER_REQUEST)
+            .map(|index| record(&format!("s{index}"), "Game"))
+            .collect::<Vec<_>>();
+        let deleted = (0..=MAX_DELETES_PER_REQUEST)
+            .map(|index| format!("d{index}"))
+            .collect::<Vec<_>>();
+        assert!(sender.send(&live, &deleted, &[]));
+        let requests = handle.join().expect("mock server");
+        assert_eq!(requests.len(), 2);
+        for (index, raw) in requests.into_iter().enumerate() {
+            let (_, payload) = sent_payload(raw);
+            let session_count = payload["sessions"].as_array().map_or(0, Vec::len);
+            let delete_count = payload["deletedSessions"].as_array().map_or(0, Vec::len);
+            assert!(
+                session_count <= MAX_SESSIONS_PER_REQUEST,
+                "{index}: {session_count}"
+            );
+            assert!(
+                delete_count <= MAX_DELETES_PER_REQUEST,
+                "{index}: {delete_count}"
+            );
+            if index == 0 {
+                assert_eq!(session_count, MAX_SESSIONS_PER_REQUEST);
+                assert_eq!(delete_count, MAX_DELETES_PER_REQUEST);
+            } else {
+                assert_eq!(session_count, 1);
+                assert_eq!(delete_count, 1);
+            }
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

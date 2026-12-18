@@ -373,3 +373,5 @@ token with `repo` scope).
 ## Credits
 
 This app began as a Python project by [Aarson13 (Aaradhya)](https://github.com/Aarson13). The Rust version is built and kept by Parth Soni (parth-soni-10).
+
+The landing film on the website uses “Somewhere Sunny (ver 2)” by Kevin MacLeod (incompetech.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The site's 3D device images use “MacBook Pro M3 16 inch 2024” by jackbaeten and “Samsung Galaxy S21 Ultra” by DatSketch, both CC BY 4.0 on Sketchfab.

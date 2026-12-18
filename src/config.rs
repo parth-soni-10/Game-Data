@@ -391,6 +391,29 @@ fn migrate_legacy_settings(value: &mut Value) {
     object.insert("settings".into(), value);
 }
 
+/// Read the settings list one item at a time. An unknown value from a newer
+/// version is skipped and logged, so it cannot reset the whole config.
+fn deserialize_settings<'de, D>(deserializer: D) -> Result<BTreeSet<Setting>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    let Value::Array(items) = value else {
+        log::warn!("ignoring bad settings list in config.json; using default settings");
+        return Ok(Setting::defaults());
+    };
+    let mut settings = BTreeSet::new();
+    for item in items {
+        match serde_json::from_value::<Setting>(item.clone()) {
+            Ok(setting) => {
+                settings.insert(setting);
+            }
+            Err(_) => log::warn!("ignoring unknown setting in config.json: {item}"),
+        }
+    }
+    Ok(settings)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -398,6 +421,7 @@ pub struct Config {
     pub sync_mode: String,
     pub cloud: CloudConfig,
     pub sync_folder: String,
+    #[serde(deserialize_with = "deserialize_settings")]
     pub settings: BTreeSet<Setting>,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
@@ -973,6 +997,34 @@ mod tests {
         let reloaded = Config::load(&path);
         assert_eq!(reloaded.theme_mode, "system");
         assert_eq!(crate::shared::take_save_error(), None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unknown_setting_does_not_reset_the_rest_of_the_config() {
+        let dir = std::env::temp_dir().join(format!("gh-config-unknown-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        fs::write(
+            &path,
+            r#"{
+  "settings": ["detect_all_games", "future_setting", "start_minimized"],
+  "theme_mode": "light",
+  "future_option": 42
+}"#,
+        )
+        .expect("seed config");
+        let config = Config::load(&path);
+        assert!(config.enabled(Setting::DetectAllGames));
+        assert!(config.enabled(Setting::StartMinimized));
+        assert!(!config.enabled(Setting::Notifications));
+        assert!(!config.enabled(Setting::AggressiveDetection));
+        assert_eq!(config.theme_mode, "light");
+        assert_eq!(
+            config.extra.get("future_option").and_then(Value::as_i64),
+            Some(42)
+        );
+        assert!(!dir.join("config.json.bak").exists());
         let _ = fs::remove_dir_all(dir);
     }
 
