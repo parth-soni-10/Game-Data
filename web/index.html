@@ -48,7 +48,7 @@
   </header>
 
   <main id="main" tabindex="-1">
-    <!-- Device images use CC-BY-4.0 models: "MacBook Pro M3 16 inch 2024" by jackbaeten (https://sketchfab.com/jackbaeten) and "Samsung Galaxy S21 Ultra" by DatSketch (https://sketchfab.com/DatSketch). -->
+    <!-- Device images use CC-BY-4.0 models: "MacBook Pro M3 16 inch 2024" by jackbaeten (https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4) and "Samsung Galaxy S21 Ultra" by DatSketch (https://sketchfab.com/3d-models/samsung-galaxy-s21-ultra-cd962832be7744efb6b37fe0ee2027e7). -->
     <section class="hero wrap" aria-labelledby="hero-title">
       <h1 class="hero__title" id="hero-title">
         <span class="hero__line"><span class="hero__w">You</span> <span class="hero__w">play.</span></span>
@@ -96,17 +96,56 @@
           </figure>
         </div>
       </div>
-      <p class="shots__note">The pictures are 3D phone mockups of the Game Hours app and web dashboard with real library data: five 16:9 headers at 1920 × 1080.<br>Data shown: 5h 17m this week, six sessions, six games.</p>
+      <p class="shots__note">The pictures are 3D phone mockups of the Game Hours app and web dashboard with real library data: five 16:9 headers at 1920 × 1080.<br>Data shown: 5h 17m this week, six sessions, six games.<br>3D models: <a href="https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4">“MacBook Pro M3 16 inch 2024” by jackbaeten</a> and <a href="https://sketchfab.com/3d-models/samsung-galaxy-s21-ultra-cd962832be7744efb6b37fe0ee2027e7">“Samsung Galaxy S21 Ultra” by DatSketch</a>, CC BY 4.0.</p>
+    </section>
+
+    <section class="shots shots--app wrap" aria-labelledby="app-shots-title" data-reveal>
+      <div class="section-head">
+        <h2 id="app-shots-title">Real screens from the app.</h2>
+        <p>The dashboard widgets, the manual session form, Settings and the phone sign-in QR code, captured from Game Hours.</p>
+        <span class="rule-draw" aria-hidden="true"></span>
+      </div>
+      <div class="appshots">
+        <div class="appshots__row appshots__row--split">
+          <figure class="appshot">
+            <img src="/assets/img/app/settings.webp" width="1111" height="814" alt="Game Hours Settings screen: appearance theme, store switches, hidden titles, alerts, detection and updates." loading="lazy" decoding="async">
+            <figcaption>Settings: stores, hidden titles, detection and updates.</figcaption>
+          </figure>
+          <figure class="appshot">
+            <img src="/assets/img/app/phone-signin-qr.webp" width="426" height="470" alt="Sign in on your phone dialog in Game Hours with a QR code and a Close button." loading="lazy" decoding="async">
+            <figcaption>Phone sign-in: scan the QR code with your phone camera.</figcaption>
+          </figure>
+        </div>
+        <div class="appshots__row appshots__row--wide">
+          <figure class="appshot appshot--tile">
+            <img src="/assets/img/app/dashboard-this-week.webp" width="229" height="215" alt="Game Hours dashboard THIS WEEK card: 45s, Dec 14 to 20, 2026, two sessions." loading="lazy" decoding="async">
+            <figcaption>This week: total time and sessions.</figcaption>
+          </figure>
+          <figure class="appshot">
+            <img src="/assets/img/app/dashboard-stats-week.webp" width="1086" height="203" alt="Game Hours dashboard week stats: games played 1, finished 0, average rating none, mood tags 0." loading="lazy" decoding="async">
+            <figcaption>Week stats: games played, finished, rating and mood tags.</figcaption>
+          </figure>
+        </div>
+        <figure class="appshot">
+          <img src="/assets/img/app/dashboard-rhythm.webp" width="1075" height="270" alt="Game Hours dashboard play time rhythm chart with Tuesday as the busiest day at 35 seconds." loading="lazy" decoding="async">
+          <figcaption>Play time rhythm: one bar per day, with the busiest day marked.</figcaption>
+        </figure>
+        <figure class="appshot">
+          <img src="/assets/img/app/manual-session.webp" width="1075" height="263" alt="Game Hours manual session form with a game name field, a Start session button and a recent games list." loading="lazy" decoding="async">
+          <figcaption>Manual session: play a game that is not tracked automatically.</figcaption>
+        </figure>
+      </div>
+      <p class="shots__note">Real captures of the Game Hours app and web dashboard, scaled to fit the page.</p>
     </section>
 
     <section class="film wrap" aria-labelledby="film-title" data-reveal>
       <div class="section-head">
-        <h2 id="film-title">Twenty-eight seconds of Game Hours.</h2>
+        <h2 id="film-title">Forty-six seconds of Game Hours.</h2>
         <p>A short film made from the app and this page. It starts when you press Play, plays with sound, and loops.</p>
         <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <figure class="film__frame" id="film">
-        <video id="film-video" width="1920" height="1080" loop playsinline preload="none" poster="/assets/video/gamehours-film-poster.webp" aria-label="Game Hours in twenty-eight seconds: the tray app counts play time without buttons, the library shows every game, and the dashboard shows the week.">
+        <video id="film-video" width="1920" height="1080" loop playsinline preload="none" poster="/assets/video/gamehours-film-poster.webp" aria-label="Game Hours in forty-six seconds: the tray app counts play time without buttons, the library shows every game, and the dashboard shows the week.">
           <source src="/assets/video/gamehours-film.mp4" type="video/mp4">
           <track kind="captions" src="/assets/video/gamehours-film.vtt" srclang="en" label="English">
         </video>
@@ -117,7 +156,7 @@
           <svg class="film__icon film__pause" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#pause"></use></svg>
           <span class="film__btn-text">Play</span>
         </button>
-        <p class="film__note">28 seconds, 1080p, with sound. <a href="/assets/video/gamehours-film.mp4">Open the video file</a> if it does not play here.</p>
+        <p class="film__note">46 seconds, 1080p, with sound. Music: <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100567">“Somewhere Sunny (ver 2)” by Kevin MacLeod</a> (incompetech.com), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="/assets/video/gamehours-film.mp4">Open the video file</a> if it does not play here.</p>
       </div>
     </section>
 

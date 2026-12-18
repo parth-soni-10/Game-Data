@@ -643,6 +643,51 @@ input {
   letter-spacing: 0.01em;
   color: var(--muted);
 }
+.shots__note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Landing: real app screens */
+
+.appshots {
+  display: grid;
+  gap: 2rem;
+}
+.appshots__row {
+  display: grid;
+  gap: 2rem;
+}
+.appshot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.appshot figcaption {
+  margin-top: 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+@media (min-width: 56rem) {
+  .appshots__row--split {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    align-items: start;
+    column-gap: 2rem;
+  }
+  .appshots__row--wide {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+    align-items: center;
+    column-gap: 2rem;
+  }
+  .appshot--tile img {
+    max-width: 13rem;
+  }
+}
 @media (min-width: 56rem) {
   .section-head {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -779,7 +824,7 @@ input {
   }
 }
 
-/* Twenty-second film */
+/* Launch film */
 
 .film {
   padding-bottom: clamp(3.5rem, 8vw, 7rem);
