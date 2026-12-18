@@ -69,3 +69,17 @@ $$;
 
 revoke all on function gamehours.bump_download() from public;
 grant execute on function gamehours.bump_download() to service_role;
+
+-- One number for GET /api/downloads, so a visit does not read every day row.
+create or replace function gamehours.download_total()
+returns bigint
+language sql
+stable
+security definer
+set search_path = gamehours, pg_temp
+as $$
+  select coalesce(sum(count), 0)::bigint from gamehours.downloads;
+$$;
+
+revoke all on function gamehours.download_total() from public;
+grant execute on function gamehours.download_total() to service_role;
