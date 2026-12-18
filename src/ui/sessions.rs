@@ -12,11 +12,31 @@ pub(super) const COL_STARTED: f32 = 132.0;
 
 pub(super) const COL_HOURS: f32 = 88.0;
 
-pub(super) const COL_ACTIONS: f32 = 112.0;
+pub(super) const COL_ACTIONS: f32 = 164.0;
+
+const ACTION_H: f32 = 26.0;
+const ACTION_FONT_SIZE: f32 = 10.0;
 
 /// Below this table width the compact row is used, so the five fixed columns
 /// and the action pair never overflow.
-pub(super) const TABLE_BREAKPOINT: f32 = 644.0;
+pub(super) const TABLE_BREAKPOINT: f32 =
+    180.0 + COL_STORE + COL_STARTED + COL_HOURS + COL_ACTIONS + GAP_SM * 4.0;
+
+fn action_width(ui: &Ui, label: &str) -> f32 {
+    let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, text_color())
+        .size()
+        .x;
+    text_w + 16.0 + 5.0 + 20.0
+}
+
+/// Width of both session action pills and the gap between them.
+#[cfg(test)]
+pub(super) fn actions_width(ui: &Ui) -> f32 {
+    action_width(ui, "DELETE") + GAP_SM + action_width(ui, "EDIT")
+}
 
 pub(super) enum RowAction {
     Edit(Session),
@@ -293,7 +313,7 @@ pub(super) fn session_row_compact(
         }
     }
     let text_left = poster_rect.right() + GAP_SM;
-    let actions_w = 112.0;
+    let actions_w = COL_ACTIONS;
     let text_w = (row_rect.right() - actions_w - GAP_SM - text_left).max(100.0);
     let name_font = poster_title_font(ui, &session.game, text_w);
     ui.painter().text(
@@ -330,8 +350,11 @@ pub(super) fn session_row_compact(
     );
     let mut action = None;
     let actions_rect = Rect::from_min_size(
-        egui::pos2(row_rect.right() - actions_w, row_rect.top() + 20.0),
-        Vec2::new(actions_w, 24.0),
+        egui::pos2(
+            row_rect.right() - actions_w,
+            row_rect.center().y - ACTION_H * 0.5,
+        ),
+        Vec2::new(actions_w, ACTION_H),
     );
     let mut actions = ui.new_child(
         egui::UiBuilder::new()
@@ -356,21 +379,16 @@ pub(super) fn session_row_compact(
 }
 
 pub(super) fn text_action(ui: &mut Ui, icon_name: &str, label: &str, color: Color32) -> bool {
-    let font = FontId::new(10.0, egui::FontFamily::Proportional);
-    let text_w = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), color)
-        .size()
-        .x;
-    let width = text_w + 16.0 + 5.0 + 20.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
+    let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
+    let width = action_width(ui, label);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ACTION_H), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     let active = response.hovered() || response.has_focus();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         painter.rect(
             rect,
-            13.0,
+            ACTION_H * 0.5,
             if active { hover_bg() } else { panel() },
             Stroke::new(
                 1.0_f32,
