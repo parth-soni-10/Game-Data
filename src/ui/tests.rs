@@ -61,17 +61,23 @@ fn settings_columns_fit_the_page_at_1280() {
 
 #[test]
 fn table_columns_fit_the_content_width() {
+    let actions_col = with_test_ui(|ui| table_actions_width(ui));
+    let breakpoint = table_breakpoint(actions_col);
+    assert!(breakpoint >= 752.0, "table starts too early: {breakpoint}");
     for width in [
-        TABLE_BREAKPOINT,
-        TABLE_BREAKPOINT + 1.0,
-        1280.0_f32 - SIDEBAR_W - PAGE_PAD * 2.0 - 32.0,
-        1920.0 - SIDEBAR_W - PAGE_PAD * 2.0 - 32.0,
+        breakpoint,
+        breakpoint + 1.0,
+        page_content_width(1280.0) - 32.0,
+        page_content_width(1440.0) - 32.0,
+        page_content_width(1920.0) - 32.0,
     ] {
-        let [game, store, started, hours, actions] = table_columns(width);
+        let [game, store, started, hours, actions] = table_columns(width, actions_col);
         let used = game + store + started + hours + actions + GAP_SM * 4.0;
         assert!(used <= width + 1.0, "columns overflow: {used} > {width}");
-        assert!(game >= 180.0, "game column too narrow: {game}");
+        assert!(game >= COL_GAME_MIN, "game column too narrow: {game}");
     }
+    let [game, ..] = table_columns(breakpoint, actions_col);
+    assert!((game - COL_GAME_MIN).abs() < 0.01);
 }
 
 #[test]
@@ -212,11 +218,12 @@ fn text_and_search_fields_keep_their_height_and_center_text() {
 
 #[test]
 fn session_action_pills_fit_the_actions_column() {
-    let needed = with_test_ui(|ui| actions_width(ui));
+    let (needed, reserved) = with_test_ui(|ui| (actions_width(ui), table_actions_width(ui)));
     assert!(
-        needed <= COL_ACTIONS + 0.01,
-        "actions need {needed}, column has {COL_ACTIONS}"
+        needed <= reserved - GAP_XS + 0.01,
+        "actions need {needed}, column reserves {reserved}"
     );
+    assert!(reserved >= COL_ACTIONS);
 }
 
 fn filter_session(
@@ -339,14 +346,22 @@ fn session_filters_fit_the_card_at_640() {
 
 #[test]
 fn compact_session_row_keeps_text_and_actions_apart_at_640() {
-    for card_width in [320.0_f32, 352.0, 500.0] {
+    let actions_col = with_test_ui(|ui| table_actions_width(ui));
+    for card_width in [288.0_f32, 320.0, 352.0, 500.0] {
         let row = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(card_width, COMPACT_ROW_H));
-        let metrics = compact_row_metrics(row);
+        let metrics = compact_row_metrics(row, actions_col);
         assert!(
-            metrics.text_width >= 100.0,
+            metrics.text_width >= 70.0,
             "text column too narrow at {card_width}: {}",
             metrics.text_width
         );
+        if card_width >= 320.0 {
+            assert!(
+                metrics.text_width >= 100.0,
+                "text column too narrow at {card_width}: {}",
+                metrics.text_width
+            );
+        }
         assert!(metrics.poster.right() < metrics.text_left);
         assert!(
             metrics.text_left + metrics.text_width + GAP_SM <= metrics.actions.left() + 0.01,
@@ -413,4 +428,240 @@ fn library_narrow_actions_fit_the_card_at_640() {
         needed <= card_inner + 0.01,
         "library actions need {needed}, row has {card_inner}"
     );
+}
+
+fn collect_rendered_shapes(
+    shape: &egui::Shape,
+    clip: Rect,
+    rects: &mut Vec<Rect>,
+    texts: &mut Vec<(String, Rect, Rect)>,
+) {
+    match shape {
+        egui::Shape::Text(text) => {
+            let rect = text.galley.rect.translate(text.pos.to_vec2());
+            rects.push(rect);
+            texts.push((text.galley.text().to_string(), rect, clip));
+        }
+        egui::Shape::Rect(rect) => rects.push(rect.rect),
+        egui::Shape::LineSegment { points, .. } => {
+            rects.push(Rect::from_two_pos(points[0], points[1]));
+        }
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_rendered_shapes(shape, clip, rects, texts);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn render_shapes(
+    ctx: &egui::Context,
+    card_width: f32,
+    mut add: impl FnMut(&mut Ui),
+) -> (Vec<(String, Rect, Rect)>, Vec<Rect>) {
+    let screen = Vec2::new(card_width.max(800.0), 400.0);
+    let mut rendered = (Vec::new(), Vec::new());
+    for frame in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(card_width, 300.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(card_width);
+                    ui.set_max_width(card_width);
+                    add(ui);
+                },
+            );
+        });
+        if frame == 1 {
+            let mut rects = Vec::new();
+            let mut texts = Vec::new();
+            for clipped in &output.shapes {
+                collect_rendered_shapes(&clipped.shape, clipped.clip_rect, &mut rects, &mut texts);
+            }
+            rendered = (texts, rects);
+        }
+        output.drop_without_applying_deltas();
+    }
+    rendered
+}
+
+fn rect_inside(inner: Rect, outer: Rect, tolerance: f32) -> bool {
+    inner.left() >= outer.left() - tolerance
+        && inner.right() <= outer.right() + tolerance
+        && inner.top() >= outer.top() - tolerance
+        && inner.bottom() <= outer.bottom() + tolerance
+}
+
+fn rects_overlap(a: Rect, b: Rect) -> bool {
+    a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()
+}
+
+#[test]
+fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
+    use chrono::TimeZone;
+    let start = chrono::Utc
+        .with_ymd_and_hms(2026, 12, 18, 10, 0, 0)
+        .unwrap();
+    let sessions = [
+        filter_session("row-1", "Hollow Knight: Silksong", "Steam", start, 44),
+        filter_session(
+            "row-2",
+            "Cyberpunk 2077",
+            "Epic Games Store",
+            start,
+            3 * 60 + 44,
+        ),
+        filter_session(
+            "row-3",
+            "The Legend of Heroes: Trails in the Sky the 3rd",
+            "GOG",
+            start,
+            123 * 60 + 44,
+        ),
+    ];
+    let actions_col = with_test_ui(|ui| table_actions_width(ui));
+    let breakpoint = table_breakpoint(actions_col);
+    let mut card_widths: Vec<f32> = [
+        640.0_f32, 700.0, 800.0, 900.0, 1000.0, 1013.0, 1014.0, 1100.0, 1200.0, 1280.0, 1366.0,
+        1440.0,
+    ]
+    .iter()
+    .map(|window| page_content_width(*window) - 32.0)
+    .collect();
+    card_widths.extend([288.0, breakpoint - 0.5, breakpoint, breakpoint + 0.5]);
+
+    for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark");
+        ctx.set_pixels_per_point(ppp);
+        let root = std::path::Path::new(".");
+        let mut covers = CoverCache::default();
+        for &card_width in &card_widths {
+            let (labels, _) = render_shapes(&ctx, card_width, table_header);
+            let row_left = 0.0;
+            let row_right = card_width;
+            for (text, rect, clip) in &labels {
+                assert!(
+                    rect.left() >= row_left - 0.75 && rect.right() <= row_right + 0.75,
+                    "header {text:?} leaves the card at {card_width} / {ppp}x: {rect:?}"
+                );
+                assert!(
+                    rect_inside(*rect, *clip, 0.75),
+                    "header {text:?} is clipped at {card_width} / {ppp}x: {rect:?} clip {clip:?}"
+                );
+            }
+            let expected = if card_width < breakpoint {
+                vec!["GAME", "ACTIONS"]
+            } else {
+                vec!["GAME", "STORE", "STARTED", "PLAYED", "ACTIONS"]
+            };
+            for label in expected {
+                let found = labels.iter().find(|(text, _, _)| text == label);
+                assert!(
+                    found.is_some(),
+                    "header label {label} missing at {card_width} / {ppp}x"
+                );
+            }
+            for (i, (a, a_rect, _)) in labels.iter().enumerate() {
+                for (b, b_rect, _) in labels.iter().skip(i + 1) {
+                    assert!(
+                        !rects_overlap(*a_rect, *b_rect),
+                        "header labels {a:?} and {b:?} overlap at {card_width} / {ppp}x"
+                    );
+                }
+            }
+
+            for session in &sessions {
+                let (texts, rects) = render_shapes(&ctx, card_width, |ui| {
+                    let _ = session_row(ui, session, &mut covers, root);
+                });
+                let row_bottom = rects
+                    .iter()
+                    .map(|rect| rect.bottom())
+                    .fold(0.0_f32, f32::max);
+                assert!(
+                    (row_bottom - ROW_H).abs() <= 1.0 || (row_bottom - COMPACT_ROW_H).abs() <= 1.0,
+                    "unexpected row height {row_bottom} at {card_width} / {ppp}x"
+                );
+                let pills: Vec<Rect> = rects
+                    .iter()
+                    .copied()
+                    .filter(|rect| (rect.height() - 26.0).abs() <= 1.0 && rect.width() >= 40.0)
+                    .collect();
+                assert_eq!(
+                    pills.len(),
+                    2,
+                    "expected EDIT and DELETE pills at {card_width} / {ppp}x, got {pills:?}"
+                );
+                let edit_pill = pills
+                    .iter()
+                    .copied()
+                    .find(|pill| {
+                        texts.iter().any(|(text, rect, _)| {
+                            text == "EDIT" && rect_inside(*rect, *pill, 0.75)
+                        })
+                    })
+                    .expect("EDIT label sits inside its pill");
+                let delete_pill = pills
+                    .iter()
+                    .copied()
+                    .find(|pill| {
+                        texts.iter().any(|(text, rect, _)| {
+                            text == "DELETE" && rect_inside(*rect, *pill, 0.75)
+                        })
+                    })
+                    .expect("DELETE label sits inside its pill");
+                for pill in [edit_pill, delete_pill] {
+                    assert!(
+                        pill.left() >= row_left - 0.75 && pill.right() <= row_right + 0.75,
+                        "pill leaves the row at {card_width} / {ppp}x: {pill:?}"
+                    );
+                }
+                assert!(
+                    delete_pill.left() >= edit_pill.right() + GAP_SM - 0.75,
+                    "pill gap too small at {card_width} / {ppp}x"
+                );
+
+                let duration = fmt_duration(session.duration, false);
+                assert!(
+                    texts.iter().any(|(text, _, _)| text == &duration),
+                    "duration {duration} missing at {card_width} / {ppp}x"
+                );
+                let non_action: Vec<_> = texts
+                    .iter()
+                    .filter(|(text, _, _)| text != "EDIT" && text != "DELETE")
+                    .collect();
+                assert!(
+                    non_action.len() >= 4,
+                    "row cells missing at {card_width} / {ppp}x"
+                );
+                for (text, rect, clip) in non_action {
+                    assert!(
+                        rect.left() >= row_left - 0.75 && rect.right() <= row_right + 0.75,
+                        "{text:?} leaves the row at {card_width} / {ppp}x: {rect:?}"
+                    );
+                    assert!(
+                        rect.right() + GAP_SM <= edit_pill.left() + 0.75,
+                        "{text:?} runs into the actions at {card_width} / {ppp}x: text ends {} pill starts {}",
+                        rect.right(),
+                        edit_pill.left()
+                    );
+                    assert!(
+                        !rects_overlap(*rect, edit_pill) && !rects_overlap(*rect, delete_pill),
+                        "{text:?} overlaps an action pill at {card_width} / {ppp}x"
+                    );
+                    assert!(
+                        rect_inside(*rect, *clip, 0.75),
+                        "{text:?} is clipped at {card_width} / {ppp}x: {rect:?} clip {clip:?}"
+                    );
+                }
+            }
+        }
+    }
 }
