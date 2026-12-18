@@ -92,13 +92,8 @@ pub(super) fn initials(name: &str) -> String {
 /// poster still looks deliberate.
 pub(super) fn placeholder(ui: &Ui, rect: Rect, game: &str, height: f32) {
     let painter = ui.painter();
-    painter.rect_filled(rect, GAP_XS, panel_soft());
-    painter.rect_stroke(
-        rect,
-        GAP_XS,
-        Stroke::new(1.0_f32, line()),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(rect, 10.0, panel_soft());
+    painter.rect_stroke(rect, 10.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
     let font_size = (height * 0.17).clamp(8.0, 22.0);
     painter.text(
         rect.center() - Vec2::new(0.0, GAP_SM),

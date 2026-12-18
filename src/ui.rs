@@ -24,12 +24,13 @@ use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::{
-    accent, accent_fill, badge, bg, card_frame, display_font, faint_color, line, live_dot, mono,
-    mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent, panel, panel_soft,
-    pill_button_width, primary_button, primary_icon_button, quiet_button, quiet_icon_button,
-    search_field, secondary_button, secondary_icon_button, section, section_icon, sidebar,
-    soft_frame, store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha,
-    CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
+    accent, accent_fill, badge, bg, card_frame, display_font, faint_color, hero_panel, hover_bg,
+    line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent,
+    panel, panel_soft, pill_button_width, primary_button, primary_icon_button, quiet_button,
+    quiet_icon_button, rail_fill, search_field, secondary_button, secondary_icon_button, section,
+    section_icon, soft_frame, status_chip, store_chip, switch, text_color, text_field,
+    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
+    PILL, RADIUS,
 };
 
 mod home;
@@ -44,7 +45,7 @@ mod widgets;
 
 use self::home::{home_controls_split, home_header_stacked};
 use self::widgets::{
-    count_label, mini_bars, nav_item, page_content_width, paint_grid, period_navigator,
+    count_label, mini_bars, nav_item_count, page_content_width, paint_grid, period_navigator,
     title_block, PAGE_PAD, SIDEBAR_W,
 };
 
@@ -386,16 +387,26 @@ impl GameHoursApp {
         if let Some(message) = crate::shared::take_save_error() {
             self.status_message = message;
         }
-        egui::Panel::left("sidebar")
+        let side = egui::Panel::left("sidebar")
             .exact_size(SIDEBAR_W)
             .resizable(false)
-            .frame(Frame::NONE.fill(sidebar()).inner_margin(Margin {
+            .frame(Frame::NONE.fill(rail_fill()).inner_margin(Margin {
                 left: GAP_LG as i8,
                 right: GAP_LG as i8,
                 top: GAP_LG as i8,
                 bottom: GAP_MD as i8,
             }))
             .show(ui, |ui| self.sidebar(ui));
+        // Hairline between the rail and the main canvas.
+        let edge = side.response.rect.right();
+        let full = ui.ctx().content_rect();
+        ui.painter().line_segment(
+            [
+                egui::pos2(edge, full.top()),
+                egui::pos2(edge, full.bottom()),
+            ],
+            Stroke::new(1.0_f32, line()),
+        );
 
         egui::Panel::bottom("status")
             .exact_size(CONTROL_H + GAP_XS)
@@ -519,6 +530,7 @@ impl GameHoursApp {
         let scroll_h = (ui.available_height() - footer_h).max(120.0);
         let mut open_search = false;
         let mut next_screen = None;
+        let mut toggle_theme = false;
         egui::ScrollArea::vertical()
             .id_salt("sidebar-scroll")
             .max_height(scroll_h)
@@ -526,9 +538,9 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     let painter = ui.painter();
-                    painter.rect_filled(rect, 10.0, accent_fill());
+                    painter.rect_filled(rect, 11.0, accent_fill());
                     paint_icon(
                         ui,
                         Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
@@ -539,10 +551,14 @@ impl GameHoursApp {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Game Hours")
-                                .font(display_font(16.0))
+                                .font(display_font(15.0))
                                 .color(text_color()),
                         );
-                        ui.label(mono_label("LOCAL LEDGER", 7.5));
+                        ui.label(
+                            RichText::new("Play recap")
+                                .font(FontId::proportional(9.5))
+                                .color(muted_color()),
+                        );
                     });
                 });
                 ui.add_space(GAP_LG);
@@ -610,52 +626,106 @@ impl GameHoursApp {
                 }
                 ui.add_space(GAP_LG);
 
-                for (screen, label, icon_name) in [
-                    (Screen::Home, "Recap", "dashboard-square-02"),
-                    (Screen::Track, "Track", "play-circle"),
-                    (Screen::Sessions, "Sessions", "list-view"),
-                    (Screen::Library, "Library", "library"),
-                    (Screen::Settings, "Settings", "settings-02"),
+                section(ui, "Recap");
+                ui.add_space(GAP_XS + 2.0);
+                let session_count = count_label(self.cache.all.len(), "", "").trim().to_string();
+                for (screen, label, icon_name, count) in [
+                    (Screen::Home, "Recap", "dashboard-square-02", None),
+                    (Screen::Track, "Track", "play-circle", None),
+                    (
+                        Screen::Sessions,
+                        "Sessions",
+                        "list-view",
+                        Some(session_count),
+                    ),
                 ] {
-                    if nav_item(ui, label, icon_name, self.screen == screen) {
+                    if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
                         next_screen = Some(screen);
                     }
-                    ui.add_space(GAP_XS);
+                    ui.add_space(2.0);
+                }
+
+                ui.add_space(GAP_MD);
+                section(ui, "Library");
+                ui.add_space(GAP_XS + 2.0);
+                for (screen, label, icon_name, count) in [
+                    (
+                        Screen::Library,
+                        "Library",
+                        "library",
+                        Some(self.shared.tracked_games().len().to_string()),
+                    ),
+                    (Screen::Settings, "Settings", "settings-02", None),
+                ] {
+                    if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
+                        next_screen = Some(screen);
+                    }
+                    ui.add_space(2.0);
                 }
 
                 ui.add_space(GAP_LG);
-                card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        section_icon(ui, "chart-02", "This week");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(count_label(
-                                    self.cache.week_sessions,
-                                    "session",
-                                    "sessions",
-                                ))
-                                .font(FontId::proportional(10.0))
-                                .color(muted_color()),
-                            );
+                Frame::NONE
+                    .fill(panel())
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(16.0)
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "chart-02", "This week");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(count_label(
+                                        self.cache.week_sessions,
+                                        "session",
+                                        "sessions",
+                                    ))
+                                    .font(FontId::proportional(10.0))
+                                    .color(muted_color()),
+                                );
+                            });
                         });
+                        ui.add_space(GAP_SM);
+                        ui.label(
+                            RichText::new(fmt_duration(self.cache.week.total_seconds, false))
+                                .font(display_font(25.0))
+                                .color(text_color()),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(&self.cache.week.label)
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        );
+                        ui.add_space(GAP_MD);
+                        mini_bars(ui, &self.cache.week.buckets);
                     });
-                    ui.add_space(GAP_SM);
-                    ui.label(
-                        RichText::new(fmt_duration(self.cache.week.total_seconds, false))
-                            .font(display_font(25.0))
-                            .color(text_color()),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(&self.cache.week.label)
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    );
-                    ui.add_space(GAP_MD);
-                    mini_bars(ui, &self.cache.week.buckets);
-                });
+                ui.add_space(GAP_MD);
+                let light_now = crate::ui_theme::is_light();
+                let label = if light_now {
+                    "Switch to dark theme"
+                } else {
+                    "Switch to light theme"
+                };
+                let response = theme_toggle_button(ui, light_now, label);
+                if response.clicked() || crate::ui_theme::activated(ui, &response) {
+                    toggle_theme = true;
+                }
             });
+        if toggle_theme {
+            let next = if crate::ui_theme::is_light() {
+                "dark"
+            } else {
+                "light"
+            };
+            self.shared
+                .update_config(|config| config.theme_mode = next.to_string());
+            self.theme_mode = next.to_string();
+            self.status_message = format!(
+                "Theme set to {}",
+                if next == "light" { "light" } else { "dark" }
+            );
+        }
         if open_search {
             self.screen = Screen::Sessions;
             self.focus_search = true;
@@ -865,14 +935,14 @@ impl GameHoursApp {
         let mut chosen = None;
         // Absolute placement so the three buttons keep this order inside any
         // parent layout (left-to-right or right-to-left).
-        const PAD: f32 = 2.0;
+        const PAD: f32 = 3.0;
         const GAP: f32 = 2.0;
-        const BTN_W: f32 = 66.0;
+        const BTN_W: f32 = 68.0;
         let width = PAD * 2.0 + BTN_W * 3.0 + GAP * 2.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
         ui.painter().rect(
             rect,
-            12.0,
+            PILL,
             panel_soft(),
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
@@ -909,7 +979,7 @@ impl GameHoursApp {
                 } else {
                     Stroke::NONE
                 })
-                .corner_radius(10.0),
+                .corner_radius((CONTROL_H - PAD * 2.0) * 0.5),
             );
             if response.clicked() {
                 chosen = Some(kind);
@@ -922,6 +992,62 @@ impl GameHoursApp {
             self.rebuild();
         }
     }
+}
+
+/// Sidebar theme switch: sun or moon glyph plus a plain label. Clicking it
+/// flips between the light and dark palettes and saves the choice.
+fn theme_toggle_button(ui: &mut Ui, light_now: bool, label: &str) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let active = response.hovered() || response.has_focus();
+        painter.rect(
+            rect,
+            RADIUS,
+            if active { hover_bg() } else { panel() },
+            Stroke::new(1.0_f32, if active { accent() } else { line() }),
+            StrokeKind::Inside,
+        );
+        let ink = if active { text_color() } else { muted_color() };
+        let center = egui::pos2(rect.left() + 18.0, rect.center().y);
+        if light_now {
+            // Moon: crescent cut from the button fill.
+            painter.circle_filled(center, 5.6, ink);
+            painter.circle_filled(
+                center + Vec2::new(2.8, -1.9),
+                5.0,
+                if active { hover_bg() } else { panel() },
+            );
+        } else {
+            painter.circle_filled(center, 3.0, ink);
+            for step in 0..8 {
+                let angle = step as f32 * std::f32::consts::TAU / 8.0;
+                let dir = Vec2::new(angle.cos(), angle.sin());
+                painter.line_segment(
+                    [center + dir * 5.0, center + dir * 7.0],
+                    Stroke::new(1.3_f32, ink),
+                );
+            }
+        }
+        painter.text(
+            egui::pos2(rect.left() + 34.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::new(11.5, egui::FontFamily::Proportional),
+            ink,
+        );
+        let chip = if light_now { "LIGHT" } else { "DARK" };
+        painter.text(
+            egui::pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            chip,
+            mono_medium(7.5),
+            faint_color(),
+        );
+    }
+    response
 }
 
 impl eframe::App for GameHoursApp {

@@ -25,42 +25,51 @@ pub struct Palette {
     pub bad: Color32,
     pub field: Color32,
     pub hover: Color32,
+    pub good: Color32,
+    pub hero_a: Color32,
+    pub hero_b: Color32,
 }
 
 const DARK: Palette = Palette {
-    bg: Color32::from_rgb(11, 12, 10),
-    sidebar: Color32::from_rgb(15, 17, 13),
-    panel: Color32::from_rgb(22, 24, 19),
-    panel_soft: Color32::from_rgb(30, 33, 26),
-    text: Color32::from_rgb(238, 240, 230),
-    muted: Color32::from_rgb(154, 160, 142),
-    faint: Color32::from_rgb(138, 144, 126),
-    line: Color32::from_rgb(42, 45, 37),
-    accent: Color32::from_rgb(200, 240, 75),
-    accent_fill: Color32::from_rgb(200, 240, 75),
-    on_accent: Color32::from_rgb(26, 32, 8),
-    warn: Color32::from_rgb(229, 181, 103),
-    bad: Color32::from_rgb(228, 101, 92),
-    field: Color32::from_rgb(15, 17, 13),
-    hover: Color32::from_rgb(35, 38, 30),
+    bg: Color32::from_rgb(11, 11, 10),
+    sidebar: Color32::from_rgb(14, 14, 13),
+    panel: Color32::from_rgb(21, 21, 20),
+    panel_soft: Color32::from_rgb(30, 29, 27),
+    text: Color32::from_rgb(242, 240, 233),
+    muted: Color32::from_rgb(158, 155, 145),
+    faint: Color32::from_rgb(146, 143, 134),
+    line: Color32::from_rgb(42, 41, 38),
+    accent: Color32::from_rgb(233, 177, 88),
+    accent_fill: Color32::from_rgb(242, 239, 230),
+    on_accent: Color32::from_rgb(19, 19, 16),
+    warn: Color32::from_rgb(226, 165, 90),
+    bad: Color32::from_rgb(232, 122, 104),
+    field: Color32::from_rgb(16, 16, 15),
+    hover: Color32::from_rgb(35, 34, 32),
+    good: Color32::from_rgb(127, 211, 154),
+    hero_a: Color32::from_rgb(31, 25, 16),
+    hero_b: Color32::from_rgb(19, 18, 16),
 };
 
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(246, 246, 239),
-    sidebar: Color32::from_rgb(239, 240, 230),
-    panel: Color32::from_rgb(252, 252, 247),
-    panel_soft: Color32::from_rgb(233, 234, 223),
-    text: Color32::from_rgb(28, 32, 22),
-    muted: Color32::from_rgb(94, 101, 81),
-    faint: Color32::from_rgb(100, 106, 88),
-    line: Color32::from_rgb(216, 218, 203),
+    bg: Color32::from_rgb(246, 246, 243),
+    sidebar: Color32::from_rgb(240, 240, 236),
+    panel: Color32::from_rgb(255, 255, 254),
+    panel_soft: Color32::from_rgb(245, 245, 242),
+    text: Color32::from_rgb(24, 25, 27),
+    muted: Color32::from_rgb(95, 97, 101),
+    faint: Color32::from_rgb(105, 107, 111),
+    line: Color32::from_rgb(230, 230, 226),
     accent: Color32::from_rgb(74, 100, 31),
-    accent_fill: Color32::from_rgb(74, 100, 31),
-    on_accent: Color32::from_rgb(247, 248, 239),
-    warn: Color32::from_rgb(150, 101, 27),
-    bad: Color32::from_rgb(179, 66, 53),
-    field: Color32::from_rgb(255, 255, 252),
-    hover: Color32::from_rgb(228, 230, 218),
+    accent_fill: Color32::from_rgb(27, 28, 30),
+    on_accent: Color32::from_rgb(250, 250, 247),
+    warn: Color32::from_rgb(165, 105, 28),
+    bad: Color32::from_rgb(180, 65, 47),
+    field: Color32::from_rgb(250, 250, 248),
+    hover: Color32::from_rgb(236, 236, 232),
+    good: Color32::from_rgb(47, 125, 79),
+    hero_a: Color32::from_rgb(247, 234, 220),
+    hero_b: Color32::from_rgb(252, 249, 244),
 };
 
 /// The only gaps the app uses. Every screen reads these.
@@ -72,9 +81,9 @@ pub const GAP_XL: f32 = 24.0;
 /// Every button, input and switch sits in a row this high.
 pub const CONTROL_H: f32 = 34.0;
 /// One corner radius for small chips and painted rows.
-pub const RADIUS: f32 = 8.0;
+pub const RADIUS: f32 = 10.0;
 /// Rounded card corners, shared by every panel on every screen.
-pub const CARD_RADIUS: f32 = 14.0;
+pub const CARD_RADIUS: f32 = 20.0;
 /// Pill radius for search fields, filters and action buttons.
 pub const PILL: f32 = CONTROL_H / 2.0;
 
@@ -105,10 +114,6 @@ pub fn is_light() -> bool {
 
 pub fn bg() -> Color32 {
     colors().bg
-}
-
-pub fn sidebar() -> Color32 {
-    colors().sidebar
 }
 
 pub fn panel() -> Color32 {
@@ -423,8 +428,75 @@ pub fn soft_frame() -> Frame {
     Frame::NONE
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(12.0)
+        .corner_radius(16.0)
         .inner_margin(Margin::symmetric(14, 14))
+}
+
+/// A soft rounded glow: nested translucent rounded rects, so the outer edge
+/// keeps the card's corner radius (no square gradient corners).
+pub fn paint_glow(painter: &egui::Painter, rect: Rect, radius: f32, color: Color32, alpha: u8) {
+    // Many thin layers keep the falloff smooth instead of reading as rings.
+    let steps = 32;
+    let reach = rect.width().min(rect.height()) * 0.42;
+    for step in 0..steps {
+        let t = (step + 1) as f32 / steps as f32;
+        let inset = (1.0 - t) * reach;
+        let r = (radius - inset * 0.5).max(1.0);
+        let a = ((alpha as f32) / steps as f32 * 1.15).round() as u8;
+        if a == 0 {
+            continue;
+        }
+        painter.rect_filled(rect.shrink(inset), r, with_alpha(color, a));
+    }
+}
+
+/// Fine diagonal hatch lines, clipped to `rect` by hand so it needs no
+/// painter clip and never spills past the panel.
+pub fn paint_hatch(painter: &egui::Painter, rect: Rect, color: Color32, pitch: f32) {
+    let h = rect.height();
+    let mut offset = -h;
+    while offset < rect.width() {
+        // Segment from (left + offset, bottom) to (left + offset + h, top).
+        let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+        let dx = h;
+        let dy = -h;
+        let x0 = rect.left() + offset;
+        let y0 = rect.bottom();
+        let checks = [
+            (-dx, x0 - rect.left()),
+            (dx, rect.right() - x0),
+            (-dy, y0 - rect.top()),
+            (dy, rect.bottom() - y0),
+        ];
+        let mut visible = true;
+        for (p, q) in checks {
+            if p.abs() < f32::EPSILON {
+                if q < 0.0 {
+                    visible = false;
+                    break;
+                }
+            } else {
+                let r = q / p;
+                if p < 0.0 {
+                    t0 = t0.max(r);
+                } else {
+                    t1 = t1.min(r);
+                }
+            }
+        }
+        if visible && t0 <= t1 {
+            let a = egui::pos2(x0 + dx * t0, y0 + dy * t0);
+            let b = egui::pos2(x0 + dx * t1, y0 + dy * t1);
+            painter.line_segment([a, b], Stroke::new(1.0_f32, color));
+        }
+        offset += pitch;
+    }
+}
+
+/// Slight warm tint for the sidebar so it reads as its own rail beside the
+/// main canvas, like the reference dashboards.
+pub fn rail_fill() -> Color32 {
+    colors().sidebar
 }
 
 fn button_font() -> FontId {
@@ -891,29 +963,101 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
 }
 
 pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
+    status_chip_with(ui, text, muted_color())
+}
+
+/// Compact status chip with a small coloured dot, like the reference
+/// dashboard's "Ready" / "Review" pills.
+pub fn status_chip(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
+    status_chip_with(ui, text, dot)
+}
+
+fn status_chip_with(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
     let label = text.to_uppercase();
-    let font = mono_medium(8.0);
+    let font = FontId::new(9.0, FontFamily::Proportional);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.clone(), font.clone(), muted_color())
         .size()
         .x;
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new((text_width + 18.0).max(32.0), 22.0),
+        Vec2::new((text_width + 30.0).max(40.0), 22.0),
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         painter.rect_filled(rect, 11.0, panel_soft());
-        painter.rect_stroke(rect, 11.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
+        painter.circle_filled(egui::pos2(rect.left() + 10.0, rect.center().y), 2.6, dot);
         painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
+            egui::pos2(rect.left() + 17.0, rect.center().y),
+            Align2::LEFT_CENTER,
             label,
             font,
-            muted_color(),
+            if is_light() {
+                text_color()
+            } else {
+                muted_color()
+            },
         );
     }
+    response
+}
+
+/// A large rounded, tinted hero panel with a soft glow and hatch texture.
+/// Returns the rect for the caller to paint its content on top.
+pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let palette = colors();
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(
+        rect,
+        CARD_RADIUS,
+        blend(palette.hero_b, palette.hero_a, 0.35),
+    );
+    // A gentle top-left warm wash built from translucent rounded layers.
+    paint_glow(
+        &painter,
+        Rect::from_min_size(
+            rect.min,
+            Vec2::new(rect.width() * 0.72, rect.height() * 1.15),
+        ),
+        CARD_RADIUS,
+        palette.hero_a,
+        if is_light() { 130 } else { 190 },
+    );
+    paint_glow(
+        &painter,
+        Rect::from_center_size(
+            egui::pos2(
+                rect.right() - rect.width() * 0.16,
+                rect.top() + rect.height() * 0.28,
+            ),
+            Vec2::splat(rect.height() * 1.35),
+        ),
+        rect.height() * 0.68,
+        palette.accent,
+        if is_light() { 34 } else { 54 },
+    );
+    // Fine diagonal hatch on the right side, like the dark reference hero.
+    let hatch_rect = Rect::from_min_max(
+        egui::pos2(rect.left() + rect.width() * 0.55, rect.top() + 2.0),
+        egui::pos2(rect.right() - 2.0, rect.bottom() - 2.0),
+    );
+    paint_hatch(
+        &painter,
+        hatch_rect,
+        with_alpha(palette.text, if is_light() { 10 } else { 14 }),
+        6.0,
+    );
+    painter.rect_stroke(
+        rect,
+        CARD_RADIUS,
+        Stroke::new(1.0_f32, with_alpha(palette.line, 200)),
+        StrokeKind::Inside,
+    );
     response
 }
 
@@ -984,8 +1128,8 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
     Frame::NONE
         .fill(panel_soft())
         .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(12.0)
-        .inner_margin(Margin::same(2))
+        .corner_radius(PILL)
+        .inner_margin(Margin::same(3))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -1009,8 +1153,8 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                         } else {
                             Stroke::NONE
                         })
-                        .corner_radius(10.0)
-                        .min_size(Vec2::new(66.0, CONTROL_H - 4.0)),
+                        .corner_radius((CONTROL_H - 6.0) * 0.5)
+                        .min_size(Vec2::new(66.0, CONTROL_H - 6.0)),
                     );
                     if response.clicked() {
                         clicked = Some((*value).to_string());

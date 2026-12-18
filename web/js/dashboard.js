@@ -10,6 +10,7 @@ import { weekExportName, weekExportText } from './week-export.js';
   'use strict';
 
   const STORAGE_KEY = 'gamehours.key';
+  const THEME_KEY = 'gamehours.theme';
   const TIMEOUT_MS = 15000;
   const NS = 'http://www.w3.org/2000/svg';
   const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
@@ -38,6 +39,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     hero: document.getElementById('recap-hero'),
     art: document.getElementById('hero-art'),
     periodLabel: document.getElementById('recap-period-label'),
+    subtitle: document.getElementById('recap-subtitle'),
     heading: document.getElementById('recap-heading'),
     total: document.getElementById('recap-total'),
     exact: document.getElementById('recap-exact'),
@@ -53,8 +55,11 @@ import { weekExportName, weekExportText } from './week-export.js';
     periodEmpty: document.getElementById('period-empty'),
     againPeriod: document.getElementById('again-period'),
     bars: document.getElementById('recap-bars'),
+    barsNote: document.getElementById('bars-note'),
     busiest: document.getElementById('busiest-label'),
     gameCount: document.getElementById('game-count'),
+    gamesChip: document.getElementById('games-chip'),
+    manageChip: document.getElementById('manage-chip'),
     posterGrid: document.getElementById('recap-games'),
     gameList: document.getElementById('games'),
     gamesTitle: document.getElementById('games-title'),
@@ -78,6 +83,31 @@ import { weekExportName, weekExportText } from './week-export.js';
     confirmCancel: document.getElementById('confirm-cancel'),
     confirmClose: document.getElementById('confirm-close'),
     confirmBackdrop: document.getElementById('confirm-backdrop'),
+    themeToggle: document.getElementById('theme-toggle'),
+    heroKindChip: document.getElementById('hero-kind-chip'),
+    shareBar: document.getElementById('share-bar'),
+    shareLegend: document.getElementById('share-legend'),
+    glancePeriod: document.getElementById('glance-period'),
+    glanceChip: document.getElementById('glance-chip'),
+    statBusiest: document.getElementById('stat-busiest'),
+    statTopGame: document.getElementById('stat-top-game'),
+    statTopGameTime: document.getElementById('stat-top-game-time'),
+    statTotal: document.getElementById('stat-total'),
+    statTotalNote: document.getElementById('stat-total-note'),
+    statGamesNote: document.getElementById('stat-games-note'),
+    kpiSpark: document.getElementById('kpi-spark'),
+    topGames: document.getElementById('top-games'),
+    rankedNote: document.getElementById('ranked-note'),
+    sideWeekTotal: document.getElementById('side-week-total'),
+    sideWeekRange: document.getElementById('side-week-range'),
+    sideWeekBars: document.getElementById('side-week-bars'),
+    sideAvatar: document.getElementById('side-avatar'),
+    sideName: document.getElementById('side-name'),
+    navRhythmCount: document.getElementById('nav-rhythm-count'),
+    navGamesCount: document.getElementById('nav-games-count'),
+    navMoodCount: document.getElementById('nav-mood-count'),
+    navStarCount: document.getElementById('nav-star-count'),
+    navManageCount: document.getElementById('nav-manage-count'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -91,6 +121,23 @@ import { weekExportName, weekExportText } from './week-export.js';
     if (el && typeof el.focus === 'function') el.focus();
   }
 
+  function setText(el, text) {
+    if (el) el.textContent = text;
+  }
+
+  function div(className) {
+    const node = document.createElement('div');
+    node.className = className;
+    return node;
+  }
+
+  function span(className, text) {
+    const node = document.createElement('span');
+    node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
   function makeIcon(sprite, name) {
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'icon');
@@ -102,11 +149,125 @@ import { weekExportName, weekExportText } from './week-export.js';
     return svg;
   }
 
-  function labelNode(text) {
-    const span = document.createElement('span');
-    span.textContent = text;
-    return span;
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(NS, tag);
+    if (attrs) {
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    }
+    return node;
   }
+
+  function labelNode(text) {
+    const node = document.createElement('span');
+    node.textContent = text;
+    return node;
+  }
+
+  // ---------- theme ----------
+
+  const themeRoot = document.documentElement;
+  const darkQuery = (() => {
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)');
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  function storedTheme() {
+    try {
+      const value = localStorage.getItem(THEME_KEY);
+      return value === 'light' || value === 'dark' ? value : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function resolvedTheme() {
+    const saved = storedTheme();
+    if (saved) return saved;
+    return darkQuery && darkQuery.matches ? 'dark' : 'light';
+  }
+
+  function applyTheme(theme) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    try {
+      themeRoot.dataset.theme = next;
+      if (themeRoot.classList) {
+        themeRoot.classList.toggle('theme-dark', next === 'dark');
+        themeRoot.classList.toggle('theme-light', next === 'light');
+      }
+    } catch (_) {
+      // Nothing to apply on a minimal DOM.
+    }
+    if (els.themeToggle) {
+      els.themeToggle.setAttribute(
+        'aria-label',
+        next === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+      );
+      if (els.themeToggle.classList) els.themeToggle.classList.toggle('is-dark', next === 'dark');
+    }
+    const metas = typeof document.querySelectorAll === 'function'
+      ? [...document.querySelectorAll('meta[name="theme-color"]')]
+      : [];
+    for (const meta of metas) {
+      if (meta && typeof meta.setAttribute === 'function') {
+        meta.setAttribute('content', next === 'dark' ? '#0a0a09' : '#f1f1ee');
+      }
+    }
+  }
+
+  applyTheme(resolvedTheme());
+
+  if (els.themeToggle) {
+    els.themeToggle.addEventListener('click', () => {
+      const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch (_) {
+        // Private mode: the switch still applies for this visit.
+      }
+      applyTheme(next);
+    });
+  }
+  if (darkQuery && typeof darkQuery.addEventListener === 'function') {
+    darkQuery.addEventListener('change', () => {
+      if (!storedTheme()) applyTheme(resolvedTheme());
+    });
+  }
+
+  // ---------- sidebar nav ----------
+
+  const navLinks = typeof document.querySelectorAll === 'function'
+    ? [...document.querySelectorAll('[data-nav]')]
+    : [];
+  function setActiveNav(active) {
+    for (const other of navLinks) {
+      if (!other) continue;
+      const on = other === active;
+      if (other.classList) other.classList.toggle('is-active', on);
+      if (on && typeof other.setAttribute === 'function') other.setAttribute('aria-current', 'true');
+      else if (typeof other.removeAttribute === 'function') other.removeAttribute('aria-current');
+    }
+  }
+  function syncNavFromHash() {
+    let current = navLinks[0];
+    try {
+      const hash = decodeURIComponent(location.hash || '');
+      const match = navLinks.find((link) => link.getAttribute('href') === hash);
+      if (match) current = match;
+    } catch (_) {
+      // Keep the first row when the hash is not a section anchor.
+    }
+    setActiveNav(current);
+  }
+  for (const link of navLinks) {
+    link.addEventListener('click', () => setActiveNav(link));
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('hashchange', syncNavFromHash);
+  }
+  syncNavFromHash();
 
   // ---------- account menu ----------
 
@@ -208,7 +369,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   function setBackgroundInert(inert) {
     if (typeof document.querySelector !== 'function') return;
-    for (const selector of ['.skip', '.recap-top', '.recap-main', '.recap-footer']) {
+    for (const selector of ['.skip', '.recap-canvas', '.recap-footer']) {
       const node = document.querySelector(selector);
       if (node) node.inert = inert;
     }
@@ -419,146 +580,398 @@ import { weekExportName, weekExportText } from './week-export.js';
     return Math.ceil(max / 3600) * 3600;
   }
 
-  function bucketDayLabel(bucket, kind) {
+  function bucketDayLabel(bucket, periodKind) {
     const d = parseDay(bucket.date);
-    if (kind === 'year') return MONTHS[d.getMonth()].slice(0, 3);
-    if (kind === 'week') return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()}`;
+    if (periodKind === 'year') return MONTHS[d.getMonth()].slice(0, 3);
+    if (periodKind === 'week') return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()}`;
     return String(d.getDate());
   }
 
-  function bucketFullLabel(bucket, kind) {
+  function bucketFullLabel(bucket, periodKind) {
     const d = parseDay(bucket.date);
-    if (kind === 'year') return MONTHS[d.getMonth()];
-    if (kind === 'week') return `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+    if (periodKind === 'year') return MONTHS[d.getMonth()];
+    if (periodKind === 'week') return `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
     return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  }
+
+  function smoothPath(points) {
+    if (!points.length) return '';
+    if (points.length === 1) return `M${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+    const clampY = (y) => Math.max(0, Math.min(100, y));
+    let d = `M${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[i - 1] || points[i];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[i + 2] || p2;
+      const c1x = p1.x + (p2.x - p0.x) / 6;
+      const c1y = clampY(p1.y + (p2.y - p0.y) / 6);
+      const c2x = p2.x - (p3.x - p1.x) / 6;
+      const c2y = clampY(p2.y - (p3.y - p1.y) / 6);
+      d += ` C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
   }
 
   function renderBars(period) {
     const buckets = Array.isArray(period.buckets) ? period.buckets : [];
-    const peak = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
     const count = Math.max(1, buckets.length);
-    const dense = count > 12;
+    const peak = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
     const axisMax = niceAxisMax(peak);
-    els.bars.textContent = '';
-    els.bars.setAttribute(
-      'aria-label',
-      `Time played by ${period.kind === 'year' ? 'month' : 'day'}. ${
-        period.busiest
-          ? `Busiest: ${period.busiest.label}, ${formatDuration(period.busiest.seconds)}.`
-          : 'No time recorded.'
-      }`,
-    );
-    els.busiest.textContent = period.busiest
-      ? `Peak · ${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
-      : 'No play time in this period';
+    const kindName = period.kind === 'year' ? 'month' : 'day';
 
-    const chart = document.createElement('div');
-    chart.className = dense ? 'rhythm rhythm--dense' : 'rhythm';
-    if (period.kind === 'week') chart.classList.add('rhythm--week');
+    if (els.bars) {
+      els.bars.textContent = '';
+      els.bars.setAttribute(
+        'aria-label',
+        `Time played by ${kindName}. ${
+          period.busiest
+            ? `Busiest: ${period.busiest.label}, ${formatDuration(period.busiest.seconds)}.`
+            : 'No time recorded.'
+        }`,
+      );
+    }
+    if (els.busiest) {
+      els.busiest.textContent = period.busiest
+        ? `Peak · ${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
+        : 'No play time in this period';
+    }
+    if (els.barsNote) {
+      els.barsNote.textContent = peak > 0
+        ? `${period.kind === 'year' ? 'Months' : 'Days'} with play time, scaled to the busiest one. Hover or tap a point for the exact time.`
+        : 'No play time recorded in this period yet.';
+    }
+    if (!els.bars) return;
 
-    const yAxis = document.createElement('div');
-    yAxis.className = 'rhythm__y';
+    const chart = div('rhythm');
+    const yAxis = div('rhythm__y');
     yAxis.setAttribute('aria-hidden', 'true');
-    [0, 0.5, 1].forEach((fraction) => {
-      const tick = document.createElement('span');
-      tick.className = 'rhythm__tick';
-      tick.style.bottom = `${fraction * 100}%`;
-      tick.textContent = formatDuration(Math.round(axisMax * fraction));
+    [1, 0.5, 0].forEach((fraction) => {
+      const tick = span('rhythm__tick', formatDuration(Math.round(axisMax * fraction)));
+      tick.style.setProperty('bottom', `${fraction * 100}%`);
       yAxis.appendChild(tick);
     });
 
-    const plot = document.createElement('div');
-    plot.className = 'rhythm__plot';
+    const plot = div('rhythm__plot');
     plot.style.setProperty('--count', String(count));
 
-    const grid = document.createElement('div');
-    grid.className = 'rhythm__grid';
-    grid.setAttribute('aria-hidden', 'true');
-    [1, 0.5, 0].forEach((fraction) => {
-      const line = document.createElement('span');
-      line.className = 'rhythm__line';
-      line.style.bottom = `${fraction * 100}%`;
-      grid.appendChild(line);
+    const svg = svgEl('svg', {
+      class: 'rhythm__svg',
+      viewBox: '0 0 1000 100',
+      preserveAspectRatio: 'none',
+      'aria-hidden': 'true',
+      focusable: 'false',
     });
-    plot.appendChild(grid);
+    const defs = svgEl('defs');
+    const grad = svgEl('linearGradient', { id: 'rhythm-fill', x1: '0', y1: '0', x2: '0', y2: '1' });
+    grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': 'var(--recap-accent)', 'stop-opacity': '0.26' }));
+    grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': 'var(--recap-accent)', 'stop-opacity': '0.02' }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    [0, 50, 100].forEach((y) => {
+      svg.appendChild(svgEl('line', {
+        x1: '0', x2: '1000', y1: y, y2: y,
+        class: y === 100 ? 'rhythm__grid rhythm__grid--base' : 'rhythm__grid',
+        'vector-effect': 'non-scaling-stroke',
+      }));
+    });
 
-    const busiestIndex = period.busiest ? period.busiest.index : -1;
+    const points = buckets.map((bucket, index) => {
+      const seconds = Number(bucket.seconds) || 0;
+      const pct = count === 1 ? 50 : 3 + (index / (count - 1)) * 94;
+      const y = 98 - (Math.min(axisMax, seconds) / axisMax) * 92;
+      return { x: pct * 10, y, seconds, pct };
+    });
+
+    if (points.length && peak > 0) {
+      const line = smoothPath(points);
+      const area = svgEl('path', {
+        d: `${line} L${points[points.length - 1].x.toFixed(1)} 100 L${points[0].x.toFixed(1)} 100 Z`,
+        class: 'rhythm__area',
+        fill: 'url(#rhythm-fill)',
+      });
+      svg.appendChild(area);
+      svg.appendChild(svgEl('path', {
+        d: line,
+        class: 'rhythm__line',
+        'vector-effect': 'non-scaling-stroke',
+      }));
+    }
+    plot.appendChild(svg);
+
+    // Labels under the plot.
+    const labels = div('rhythm__xlabels');
+    labels.setAttribute('aria-hidden', 'true');
+    const busiestIndex = period.busiest ? Number(period.busiest.index) : -1;
+    const lastIndex = buckets.length - 1;
+    const step = count <= 12 ? 1 : count <= 16 ? 2 : 5;
+    const lastRegular = Math.floor((lastIndex - 4) / 5) * 5 + 4;
+    const showLast = lastIndex === 0 || lastRegular < 0 || lastIndex - lastRegular >= 2;
+    buckets.forEach((bucket, index) => {
+      const show = count <= 12
+        || index === 0
+        || (index === lastIndex && showLast)
+        || (index + 1) % step === 0 && (count <= 16 || (index + 1) % 5 === 0)
+        || index === busiestIndex;
+      if (!show) return;
+      if (busiestIndex >= 0 && index !== busiestIndex && Math.abs(index - busiestIndex) <= 1) return;
+      const pct = points[index] ? points[index].pct : 50;
+      const label = span('rhythm__xlabel', bucketDayLabel(bucket, period.kind));
+      if (index === busiestIndex) label.classList.add('is-busiest');
+      if (index === 0 && count > 1) label.classList.add('is-start');
+      if (index === lastIndex && count > 1) label.classList.add('is-end');
+      label.style.setProperty('left', `${pct}%`);
+      labels.appendChild(label);
+    });
+    plot.appendChild(labels);
+
+    // Busiest marker + today dot + busiest dot.
+    if (period.busiest && busiestIndex >= 0 && busiestIndex < count && peak > 0) {
+      const pct = points[busiestIndex] ? points[busiestIndex].pct : 50;
+      const marker = div('rhythm__marker');
+      marker.style.setProperty('left', `${pct}%`);
+      if (pct < 12) marker.dataset.edge = 'start';
+      else if (pct > 88) marker.dataset.edge = 'end';
+      marker.setAttribute('aria-hidden', 'true');
+      const markerLabel = span('rhythm__marker-pill', period.busiest.label);
+      marker.appendChild(markerLabel);
+      plot.appendChild(marker);
+
+      const point = points[busiestIndex];
+      const dot = span('rhythm__dot rhythm__dot--busiest');
+      dot.style.setProperty('left', `${pct}%`);
+      dot.style.setProperty('top', `${point.y}%`);
+      dot.setAttribute('aria-hidden', 'true');
+      plot.appendChild(dot);
+    }
+
+    // Cursor + tooltip.
+    const cursor = div('rhythm__cursor');
+    cursor.hidden = true;
+    plot.appendChild(cursor);
+    const tip = div('rhythm__tip');
+    tip.hidden = true;
+    const tipDate = span('rhythm__tip-date', '');
+    const tipValue = span('rhythm__tip-value', '');
+    tip.append(tipDate, tipValue);
+    plot.appendChild(tip);
+
+    function showTip(index) {
+      const bucket = buckets[index];
+      if (!bucket) return;
+      const seconds = Number(bucket.seconds) || 0;
+      const pct = points[index] ? points[index].pct : 50;
+      const tipPct = Math.max(14, Math.min(86, pct));
+      tipDate.textContent = bucketFullLabel(bucket, period.kind);
+      tipValue.textContent = formatDuration(seconds);
+      tip.style.setProperty('--x', `${tipPct}%`);
+      tip.hidden = false;
+      cursor.style.setProperty('--x', `${pct}%`);
+      cursor.hidden = false;
+    }
+    function hideTip() {
+      tip.hidden = true;
+      cursor.hidden = true;
+    }
+
+    const zones = div('rhythm__zones');
     buckets.forEach((bucket, index) => {
       const seconds = Number(bucket.seconds) || 0;
-      const isBusiest = index === busiestIndex;
-      const col = document.createElement('div');
-      col.className = 'rhythm__col';
-      if (seconds === 0) col.classList.add('is-zero');
-      if (isBusiest) col.classList.add('is-busiest');
-      col.style.setProperty('--i', String(index));
-      col.title = `${bucketFullLabel(bucket, period.kind)}: ${formatDuration(seconds)}`;
-
-      const track = document.createElement('div');
-      track.className = 'rhythm__track';
-      if (seconds > 0) {
-        const pct = Math.max(3, Math.min(100, (seconds / axisMax) * 100));
-        col.style.setProperty('--h', `${pct.toFixed(2)}%`);
-        const value = document.createElement('span');
-        value.className = 'rhythm__value';
-        value.textContent = formatDuration(seconds);
-        track.appendChild(value);
-        const fill = document.createElement('span');
-        fill.className = 'rhythm__bar';
-        fill.style.height = `${pct.toFixed(2)}%`;
-        track.appendChild(fill);
-      } else {
-        const fill = document.createElement('span');
-        fill.className = 'rhythm__bar';
-        fill.style.height = '0';
-        track.appendChild(fill);
-      }
-      col.appendChild(track);
-
-      const lastIndex = buckets.length - 1;
-      const lastRegular = Math.floor((lastIndex - 4) / 5) * 5 + 4;
-      const showLast = lastIndex === 0 || lastRegular < 0 || lastIndex - lastRegular >= 2;
-      const showDay =
-        !dense ||
-        index === 0 ||
-        (index === lastIndex && showLast) ||
-        (index + 1) % 5 === 0 ||
-        isBusiest;
-      const day = document.createElement('span');
-      day.className = 'rhythm__day';
-      day.textContent = showDay ? bucketDayLabel(bucket, period.kind) : '';
-      day.setAttribute('aria-hidden', showDay ? 'false' : 'true');
-      col.appendChild(day);
-      plot.appendChild(col);
+      const zone = span('rhythm__zone');
+      zone.style.setProperty('left', `${(index / count) * 100}%`);
+      zone.style.setProperty('width', `${(1 / count) * 100}%`);
+      zone.setAttribute('title', `${bucketFullLabel(bucket, period.kind)}: ${formatDuration(seconds)}`);
+      zone.addEventListener('pointerenter', () => showTip(index));
+      zone.addEventListener('click', () => showTip(index));
+      zones.appendChild(zone);
     });
+    zones.addEventListener('pointerleave', hideTip);
+    plot.appendChild(zones);
 
-    chart.appendChild(yAxis);
-    chart.appendChild(plot);
+    chart.append(yAxis, plot);
     els.bars.appendChild(chart);
+  }
+
+  function renderKpis(period) {
+    const total = clampSeconds(period.totalSeconds);
+    setText(els.statTotal, formatBig(total));
+    if (els.statGamesNote) {
+      const name = period.kind === 'week' ? 'this week' : period.kind === 'year' ? 'this year' : 'this month';
+      els.statGamesNote.textContent = `in ${name}`;
+    }
+    if (els.statTotalNote) {
+      const prev = clampSeconds(period.previousSeconds);
+      const pct = Number(period.changePercent) || 0;
+      if (prev === 0) {
+        els.statTotalNote.textContent = `No play time ${period.previousLabel}`;
+      } else if (pct === 0) {
+        els.statTotalNote.textContent = `Same as ${period.previousLabel}`;
+      } else if (pct > 0) {
+        els.statTotalNote.textContent = `+${pct}% vs ${period.previousLabel}`;
+      } else {
+        els.statTotalNote.textContent = `${pct}% vs ${period.previousLabel}`;
+      }
+      els.statTotalNote.dataset.tone = prev === 0 || pct === 0 ? 'neutral' : pct > 0 ? 'good' : 'bad';
+    }
+    if (!els.kpiSpark) return;
+    els.kpiSpark.textContent = '';
+    const buckets = Array.isArray(period.buckets) ? period.buckets : [];
+    const max = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
+    const shown = buckets.length > 14 ? buckets.slice(buckets.length - 14) : buckets;
+    const spark = div('spark');
+    spark.setAttribute('aria-hidden', 'true');
+    shown.forEach((bucket, index) => {
+      const seconds = Number(bucket.seconds) || 0;
+      const pct = max > 0 ? Math.max(8, Math.min(100, (seconds / max) * 100)) : 8;
+      const bar = span('spark__bar');
+      if (seconds === 0) bar.classList.add('is-zero');
+      if (index === shown.length - 1) bar.classList.add('is-last');
+      bar.style.setProperty('--h', `${pct.toFixed(1)}%`);
+      spark.appendChild(bar);
+    });
+    els.kpiSpark.appendChild(spark);
+  }
+
+  function renderGlance(period) {
+    setText(els.glancePeriod, period.label || '');
+    const gamesPlayed = Number(period.gamesPlayed) || 0;
+    setText(els.glanceChip, `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'}`);
+    if (els.glanceChip) {
+      els.glanceChip.classList.toggle('recap-chip--good', gamesPlayed > 0);
+      els.glanceChip.classList.toggle('recap-chip--muted', gamesPlayed === 0);
+    }
+    if (els.statBusiest) {
+      els.statBusiest.textContent = period.busiest
+        ? `${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
+        : 'No play time yet';
+    }
+    const top = Array.isArray(period.games) && period.games.length ? period.games[0] : null;
+    const total = clampSeconds(period.totalSeconds);
+    if (els.statTopGame) els.statTopGame.textContent = top ? String(top.name || 'Unnamed game') : '—';
+    if (els.statTopGameTime) {
+      els.statTopGameTime.textContent = top && total > 0
+        ? `${formatDuration(top.seconds)} · ${Math.round((Number(top.seconds) / total) * 100)}%`
+        : '';
+    }
+    if (els.heroKindChip) {
+      els.heroKindChip.textContent = period.kind === 'week' ? 'Weekly' : period.kind === 'year' ? 'Yearly' : 'Monthly';
+    }
+    if (els.subtitle) {
+      els.subtitle.textContent = `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'} · ${formatDuration(period.totalSeconds)} played`;
+    }
+  }
+
+  function renderShare(period) {
+    if (!els.shareBar || !els.shareLegend) return;
+    els.shareBar.textContent = '';
+    els.shareLegend.textContent = '';
+    const games = Array.isArray(period.games) ? period.games : [];
+    const total = clampSeconds(period.totalSeconds);
+    if (!games.length || total <= 0) {
+      els.shareBar.hidden = true;
+      els.shareLegend.hidden = true;
+      return;
+    }
+    els.shareBar.hidden = false;
+    els.shareLegend.hidden = false;
+    const top = games.slice(0, 4);
+    const rest = games.slice(4).reduce((sum, game) => sum + (Number(game.seconds) || 0), 0);
+    const parts = top.map((game, index) => ({
+      name: String(game.name || 'Unnamed game'),
+      seconds: Number(game.seconds) || 0,
+      index,
+    }));
+    if (rest > 0) parts.push({ name: 'Other games', seconds: rest, index: 4 });
+    for (const part of parts) {
+      const pct = Math.max(0, Math.min(100, (part.seconds / total) * 100));
+      const seg = span(`share__seg share__seg--${part.index}`);
+      seg.style.setProperty('--w', `${pct.toFixed(2)}%`);
+      seg.setAttribute('title', `${part.name}: ${formatDuration(part.seconds)} (${Math.round(pct)}%)`);
+      els.shareBar.appendChild(seg);
+
+      const li = document.createElement('li');
+      li.className = 'share__legend-item';
+      const dot = span(`share__dot share__dot--${part.index}`);
+      dot.setAttribute('aria-hidden', 'true');
+      const name = span('share__name', part.name);
+      const value = span('share__value', `${Math.round(pct)}%`);
+      li.append(dot, name, value);
+      els.shareLegend.appendChild(li);
+    }
+  }
+
+  function renderRanked(period) {
+    if (!els.topGames) return;
+    els.topGames.textContent = '';
+    const games = (Array.isArray(period.games) ? period.games : []).slice(0, 6);
+    if (els.rankedNote) {
+      els.rankedNote.textContent = games.length
+        ? `Top ${games.length} by time in this period`
+        : 'No games played yet';
+    }
+    const top = games.length ? Number(games[0].seconds) || 0 : 0;
+    const total = clampSeconds(period.totalSeconds);
+    games.forEach((game, index) => {
+      const li = document.createElement('li');
+      li.className = 'ranked__item';
+      const row = div('ranked__row');
+      row.append(
+        span('ranked__name', String(game.name || 'Unnamed game')),
+        span('ranked__value', formatDuration(game.seconds)),
+      );
+      const track = div('ranked__track');
+      const fill = span('ranked__fill');
+      const width = top > 0 ? Math.max(4, Math.min(100, ((Number(game.seconds) || 0) / top) * 100)) : 0;
+      fill.style.setProperty('--w', `${width.toFixed(1)}%`);
+      track.appendChild(fill);
+      li.append(row, track);
+      const share = total > 0 ? Math.round(((Number(game.seconds) || 0) / total) * 100) : 0;
+      li.setAttribute('aria-label', `${index + 1}. ${game.name}: ${formatDuration(game.seconds)}, ${share}% of play time`);
+      els.topGames.appendChild(li);
+    });
+    if (!games.length) {
+      const li = document.createElement('li');
+      li.className = 'empty-note';
+      li.textContent = 'Play a game to see your top titles here.';
+      els.topGames.appendChild(li);
+    }
   }
 
   function renderGames(period) {
     const games = Array.isArray(period.games) ? period.games : [];
-    els.gameCount.textContent = String(games.length);
-    els.posterGrid.textContent = '';
-    games.forEach((game, index) => {
-      const name = String(game.name || 'Unnamed game');
-      const li = document.createElement('li');
-      li.className = 'poster-tile';
-      li.style.setProperty('--i', String(index));
-      li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
-      li.appendChild(makePoster(name, game.posterUrl, formatDuration(game.seconds)));
-      const caption = document.createElement('p');
-      caption.className = 'poster-tile__name';
-      caption.textContent = name;
-      caption.title = name;
-      li.appendChild(caption);
-      els.posterGrid.appendChild(li);
-    });
+    setText(els.gameCount, String(games.length));
+    setText(els.gamesChip, `${games.length} ${games.length === 1 ? 'title' : 'titles'}`);
+    setText(els.navGamesCount, String(games.length));
+    if (els.posterGrid) {
+      els.posterGrid.textContent = '';
+      games.forEach((game, index) => {
+        const name = String(game.name || 'Unnamed game');
+        const li = document.createElement('li');
+        li.className = 'poster-tile';
+        li.style.setProperty('--i', String(index));
+        li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
+        li.appendChild(makePoster(name, game.posterUrl, formatDuration(game.seconds)));
+        const caption = document.createElement('p');
+        caption.className = 'poster-tile__name';
+        caption.textContent = name;
+        caption.title = name;
+        li.appendChild(caption);
+        if (game.source) {
+          const source = document.createElement('p');
+          source.className = 'poster-tile__source';
+          source.textContent = String(game.source);
+          li.appendChild(source);
+        }
+        els.posterGrid.appendChild(li);
+      });
+    }
   }
 
   function renderManageGames(games) {
     if (!els.gameList) return;
     els.gameList.textContent = '';
+    setText(els.navManageCount, String(games.length));
+    setText(els.manageChip, `${games.length} ${games.length === 1 ? 'game' : 'games'}`);
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');
@@ -573,23 +986,32 @@ import { weekExportName, weekExportText } from './week-export.js';
 
       const main = document.createElement('div');
       main.className = 'game__main';
+      const avatar = span('game__avatar', initials(name));
+      avatar.setAttribute('aria-hidden', 'true');
+      const text = span('game__text');
       const nameEl = document.createElement('span');
       nameEl.className = 'game__name';
       nameEl.textContent = name;
       nameEl.title = name;
-      main.appendChild(nameEl);
+      text.appendChild(nameEl);
       if (source) {
         const sourceEl = document.createElement('span');
         sourceEl.className = 'game__source';
         sourceEl.textContent = source;
-        main.appendChild(sourceEl);
+        text.appendChild(sourceEl);
       }
+      main.append(avatar, text);
       li.appendChild(main);
 
       const hours = document.createElement('span');
       hours.className = 'game__hours';
       hours.textContent = formatDuration(seconds);
       li.appendChild(hours);
+
+      const weekEl = document.createElement('span');
+      weekEl.className = 'game__week';
+      weekEl.textContent = formatDuration(week);
+      li.appendChild(weekEl);
 
       const spoken = document.createElement('span');
       spoken.className = 'sr-only';
@@ -634,80 +1056,91 @@ import { weekExportName, weekExportText } from './week-export.js';
     const maxValue = Math.max(0, ...values.map((v) => v.percent));
     const scaleMax = maxValue <= 20 && maxValue > 0 ? 20 : 100;
 
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 300 260');
-    svg.setAttribute('class', 'radar-svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('focusable', 'false');
-    const cx = 150;
-    const cy = 130;
-    const radius = 88;
-    const levels = 4;
-
-    for (let level = levels; level >= 1; level -= 1) {
-      const ring = document.createElementNS(NS, 'polygon');
-      ring.setAttribute('points', values.map((_, i) => polar(cx, cy, (radius * level) / levels, i, values.length).map((n) => n.toFixed(1)).join(',')).join(' '));
-      ring.setAttribute('class', 'radar-ring');
-      svg.appendChild(ring);
+    if (els.moodChart) {
+      els.moodChart.textContent = '';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 300 260');
+      svg.setAttribute('class', 'radar-svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      const cx = 150;
+      const cy = 130;
+      const radius = 84;
+      const levels = 4;
+      for (let level = levels; level >= 1; level -= 1) {
+        const ring = document.createElementNS(NS, 'polygon');
+        ring.setAttribute('points', values.map((_, i) => polar(cx, cy, (radius * level) / levels, i, values.length).map((n) => n.toFixed(1)).join(',')).join(' '));
+        ring.setAttribute('class', 'radar-ring');
+        svg.appendChild(ring);
+      }
+      values.forEach((_, i) => {
+        const [x, y] = polar(cx, cy, radius, i, values.length);
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', String(cx));
+        line.setAttribute('y1', String(cy));
+        line.setAttribute('x2', x.toFixed(1));
+        line.setAttribute('y2', y.toFixed(1));
+        line.setAttribute('class', 'radar-axis');
+        svg.appendChild(line);
+      });
+      const points = values.map((value, i) => {
+        const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
+        return polar(cx, cy, r, i, values.length).map((n) => n.toFixed(1)).join(',');
+      });
+      const shape = document.createElementNS(NS, 'polygon');
+      shape.setAttribute('points', points.join(' '));
+      shape.setAttribute('class', 'radar-shape');
+      svg.appendChild(shape);
+      values.forEach((value, i) => {
+        const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
+        const [x, y] = polar(cx, cy, r, i, values.length);
+        const dot = document.createElementNS(NS, 'circle');
+        dot.setAttribute('cx', x.toFixed(1));
+        dot.setAttribute('cy', y.toFixed(1));
+        dot.setAttribute('r', '3.4');
+        dot.setAttribute('class', 'radar-dot');
+        svg.appendChild(dot);
+      });
+      els.moodChart.appendChild(svg);
     }
-    values.forEach((_, i) => {
-      const [x, y] = polar(cx, cy, radius, i, values.length);
-      const line = document.createElementNS(NS, 'line');
-      line.setAttribute('x1', String(cx));
-      line.setAttribute('y1', String(cy));
-      line.setAttribute('x2', x.toFixed(1));
-      line.setAttribute('y2', y.toFixed(1));
-      line.setAttribute('class', 'radar-axis');
-      svg.appendChild(line);
-    });
 
-    const points = values.map((value, i) => {
-      const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
-      return polar(cx, cy, r, i, values.length).map((n) => n.toFixed(1)).join(',');
-    });
-    const shape = document.createElementNS(NS, 'polygon');
-    shape.setAttribute('points', points.join(' '));
-    shape.setAttribute('class', 'radar-shape');
-    svg.appendChild(shape);
-    values.forEach((value, i) => {
-      const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
-      const [x, y] = polar(cx, cy, r, i, values.length);
-      const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('cx', x.toFixed(1));
-      dot.setAttribute('cy', y.toFixed(1));
-      dot.setAttribute('r', '3.4');
-      dot.setAttribute('class', 'radar-dot');
-      svg.appendChild(dot);
-    });
+    if (els.moodLegend) {
+      els.moodLegend.textContent = '';
+      values.forEach((value) => {
+        const li = document.createElement('li');
+        li.className = 'ranked__item';
+        const label = value.mood.charAt(0).toUpperCase() + value.mood.slice(1);
+        const row = div('ranked__row');
+        row.append(span('ranked__name', label), span('ranked__value', `${value.percent}%`));
+        const track = div('ranked__track');
+        const fill = span('ranked__fill');
+        fill.style.setProperty('--w', `${Math.max(2, Math.min(100, value.percent)).toFixed(1)}%`);
+        track.appendChild(fill);
+        li.append(row, track);
+        li.setAttribute('aria-label', `${label}: ${value.percent}% of tagged sessions`);
+        els.moodLegend.appendChild(li);
+      });
+    }
 
-    els.moodChart.textContent = '';
-    els.moodChart.appendChild(svg);
-
-    els.moodLegend.textContent = '';
-    values.forEach((value) => {
-      const li = document.createElement('li');
-      const name = document.createElement('span');
-      name.textContent = value.mood.charAt(0).toUpperCase() + value.mood.slice(1);
-      const number = document.createElement('strong');
-      number.textContent = `${value.percent}%`;
-      li.append(name, number);
-      els.moodLegend.appendChild(li);
-    });
-
-    els.moodNote.textContent = period.taggedSessions > 0
-      ? `From ${period.taggedSessions} tagged ${period.taggedSessions === 1 ? 'session' : 'sessions'}. Multi-tag sessions count in each mood.`
-      : 'Tag a session after you play to see how it felt.';
+    setText(els.navMoodCount, String(Number(period.taggedSessions) || 0));
+    if (els.moodNote) {
+      els.moodNote.textContent = period.taggedSessions > 0
+        ? `${period.taggedSessions} tagged ${period.taggedSessions === 1 ? 'session' : 'sessions'}. Multi-tag sessions count in each mood.`
+        : 'Tag a session after you play to see how it felt.';
+    }
   }
 
   function renderFiveStar(period) {
+    if (!els.fiveStar) return;
     const games = Array.isArray(period.fiveStarGames) ? period.fiveStarGames : [];
     els.fiveStar.textContent = '';
+    setText(els.navStarCount, String(games.length));
     if (games.length === 0) {
       const li = document.createElement('li');
       li.className = 'empty-note';
       li.textContent = `No five-star sessions in this ${period.kind === 'week' ? 'week' : period.kind === 'year' ? 'year' : 'month'} yet.`;
       els.fiveStar.appendChild(li);
-      els.starsNote.textContent = 'Rate a session 5 stars in the desktop app and the game appears here.';
+      setText(els.starsNote, 'Rate a session 5 stars in the desktop app and the game appears here.');
       return;
     }
     games.forEach((game) => {
@@ -720,76 +1153,145 @@ import { weekExportName, weekExportText } from './week-export.js';
       li.appendChild(caption);
       els.fiveStar.appendChild(li);
     });
-    els.starsNote.textContent = 'Games with at least one 5-star session in this period.';
+    setText(els.starsNote, 'Games with at least one 5-star session in this period.');
+  }
+
+  function renderWeekSide(summaryData) {
+    const days = Array.isArray(summaryData.days) ? summaryData.days : [];
+    const weekSeconds = clampSeconds(summaryData.weekSeconds);
+    setText(els.sideWeekTotal, formatDuration(weekSeconds));
+    if (els.sideWeekRange && days.length) {
+      const first = parseDay(days[0].date);
+      const last = parseDay(days[days.length - 1].date);
+      const firstLabel = `${MONTHS[first.getMonth()].slice(0, 3)} ${first.getDate()}`;
+      const lastLabel = first.getMonth() === last.getMonth()
+        ? String(last.getDate())
+        : `${MONTHS[last.getMonth()].slice(0, 3)} ${last.getDate()}`;
+      els.sideWeekRange.textContent = `${firstLabel} – ${lastLabel}`;
+    }
+    const rawName = String((summaryData.profile && summaryData.profile.name) || '').trim();
+    const name = rawName === 'Player' ? '' : rawName;
+    setText(els.sideName, name || 'Played on Game Hours');
+    setText(els.sideAvatar, name ? initials(name) : 'GH');
+    if (!els.sideWeekBars) return;
+    els.sideWeekBars.textContent = '';
+    const max = Math.max(0, ...days.map((day) => Number(day.seconds) || 0));
+    const today = String(summaryData.today || '');
+    const bars = div('weekbars');
+    days.forEach((day) => {
+      const seconds = Number(day.seconds) || 0;
+      const d = parseDay(day.date);
+      const pct = max > 0 && seconds > 0 ? Math.max(8, Math.min(100, (seconds / max) * 100)) : 0;
+      const col = div('weekbars__col');
+      if (day.date === today) col.classList.add('is-today');
+      col.setAttribute('title', `${WEEKDAYS[d.getDay()]} ${d.getDate()}: ${formatDuration(seconds)}`);
+      const track = div('weekbars__track');
+      const bar = span('weekbars__bar');
+      if (seconds === 0) bar.classList.add('is-zero');
+      bar.style.setProperty('--h', `${pct.toFixed(1)}%`);
+      track.appendChild(bar);
+      const letter = span('weekbars__day', WEEKDAYS[d.getDay()].slice(0, 1));
+      col.append(track, letter);
+      bars.appendChild(col);
+    });
+    els.sideWeekBars.appendChild(bars);
+    els.sideWeekBars.setAttribute(
+      'aria-label',
+      `Daily play time this week: ${days.map((day) => formatDuration(day.seconds)).join(', ')}. Total ${formatDuration(weekSeconds)}.`,
+    );
   }
 
   function renderChange(period) {
     const current = clampSeconds(period.totalSeconds);
     const previous = clampSeconds(period.previousSeconds);
     const label = String(period.previousLabel || 'the previous period');
+    let text = '';
+    let tone = 'neutral';
     if (previous === 0) {
-      els.change.textContent = current > 0 ? `No play time ${label}` : `No play time ${label} to compare`;
-      return;
+      text = current > 0 ? `No play time ${label}` : `No play time ${label} to compare`;
+    } else {
+      const pct = Number(period.changePercent) || 0;
+      if (pct === 0) text = `Same as ${label}`;
+      else if (pct > 0) text = `Up ${pct}% on ${label}`;
+      else text = `Down ${Math.abs(pct)}% on ${label}`;
+      tone = pct === 0 ? 'neutral' : pct > 0 ? 'good' : 'bad';
     }
-    const pct = Number(period.changePercent) || 0;
-    if (pct === 0) els.change.textContent = `Same as ${label}`;
-    else if (pct > 0) els.change.textContent = `Up ${pct}% on ${label}`;
-    else els.change.textContent = `Down ${Math.abs(pct)}% on ${label}`;
+    if (els.change) {
+      els.change.textContent = text;
+      els.change.dataset.tone = tone;
+    }
   }
 
   function renderHero(period) {
     const art = safeImage(period.heroArtUrl) || safeImage(period.heroPosterUrl);
-    els.hero.classList.toggle('has-art', Boolean(art));
-    if (art) {
-      els.art.src = art;
-      els.art.hidden = false;
-      els.art.onerror = () => {
-        const fallback = safeImage(period.heroPosterUrl);
-        if (fallback && els.art.src !== fallback) {
-          els.art.src = fallback;
-        } else {
-          els.art.hidden = true;
-          els.hero.classList.remove('has-art');
-        }
-      };
-    } else {
-      els.art.removeAttribute('src');
-      els.art.hidden = true;
+    if (els.hero && els.art) {
+      els.hero.classList.toggle('has-art', Boolean(art));
+      if (art) {
+        els.art.src = art;
+        els.art.hidden = false;
+        els.art.onerror = () => {
+          const fallback = safeImage(period.heroPosterUrl);
+          if (fallback && els.art.src !== fallback) {
+            els.art.src = fallback;
+          } else {
+            els.art.hidden = true;
+            els.hero.classList.remove('has-art');
+          }
+        };
+      } else {
+        els.art.removeAttribute('src');
+        els.art.hidden = true;
+      }
     }
-    els.periodLabel.textContent = period.label || '';
-    els.total.textContent = formatBig(period.totalSeconds);
-    els.exact.textContent = formatFull(period.totalSeconds);
+    setText(els.periodLabel, period.label || '');
+    setText(els.total, formatBig(period.totalSeconds));
+    setText(els.exact, formatFull(period.totalSeconds));
     if (els.heading) {
       els.heading.setAttribute('aria-label', `Total play time: ${formatFull(period.totalSeconds)}`);
     }
-    els.games.textContent = String(period.gamesPlayed || 0);
-    els.finished.textContent = String(period.finished || 0);
-    els.rating.textContent = period.averageRating === null || period.averageRating === undefined
-      ? '—'
-      : Number(period.averageRating).toFixed(1);
-    els.rating.title = period.ratedCount > 0
-      ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
-      : 'No rated sessions in this period';
+    setText(els.games, String(period.gamesPlayed || 0));
+    setText(els.finished, String(period.finished || 0));
+    if (els.rating) {
+      els.rating.textContent = period.averageRating === null || period.averageRating === undefined
+        ? '—'
+        : Number(period.averageRating).toFixed(1);
+      els.rating.title = period.ratedCount > 0
+        ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
+        : 'No rated sessions in this period';
+    }
     if (els.moods) els.moods.textContent = String(period.taggedSessions || 0);
     if (els.ratingNote) {
       els.ratingNote.textContent = period.ratedCount > 0 ? 'out of 5' : 'no ratings yet';
     }
-    els.mood.textContent = period.moodHeadline || '';
+    setText(els.mood, period.moodHeadline || '');
     renderChange(period);
     const rawName = String((data.profile && data.profile.name) || '').trim();
     const name = rawName === 'Player' ? '' : rawName;
-    els.who.textContent = name ? `Played by ${name}` : 'Played on Game Hours';
+    setText(els.who, name ? `Played by ${name}` : 'Played on Game Hours');
   }
 
-  function render() {
-    const period = currentPeriod();
-    if (!period) return;
+  function setActiveTabs() {
     els.tabs.forEach((tab) => {
       const selected = tab.dataset.period === kind;
       tab.classList.toggle('is-active', selected);
       tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
+    if (els.content && typeof els.content.setAttribute === 'function') {
+      els.content.setAttribute('aria-busy', 'false');
+      els.content.removeAttribute('aria-busy');
+    }
+  }
+
+  function render() {
+    const period = currentPeriod();
+    if (!period) return;
+    setActiveTabs();
+    renderWeekSide(data);
     renderHero(period);
+    renderKpis(period);
+    renderGlance(period);
+    renderShare(period);
+    renderRanked(period);
     if (els.truncatedNote) els.truncatedNote.hidden = !data.truncated;
     renderManageGames(Array.isArray(data.games) ? data.games : []);
     els.content.hidden = !period.hasSessions;
@@ -799,6 +1301,23 @@ import { weekExportName, weekExportText } from './week-export.js';
       renderGames(period);
       renderMood(period);
       renderFiveStar(period);
+    } else {
+      if (els.bars) {
+        els.bars.textContent = '';
+        els.bars.setAttribute('aria-label', 'No time played in this period.');
+      }
+      setText(els.busiest, 'No play time in this period');
+      setText(els.gameCount, '0');
+      setText(els.navGamesCount, '0');
+      setText(els.navMoodCount, String(Number(period.taggedSessions) || 0));
+      setText(els.navStarCount, String((period.fiveStarGames || []).length));
+      if (els.posterGrid) els.posterGrid.textContent = '';
+      if (els.topGames) els.topGames.textContent = '';
+    }
+    if (els.navRhythmCount) {
+      const active = (Array.isArray(period.buckets) ? period.buckets : [])
+        .filter((bucket) => (Number(bucket.seconds) || 0) > 0).length;
+      els.navRhythmCount.textContent = String(active);
     }
   }
 
@@ -898,6 +1417,9 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.again.disabled = true;
     els.againPeriod.disabled = true;
     if (!data || options.showLoading) showState('loading');
+    if (data && els.content && typeof els.content.setAttribute === 'function') {
+      els.content.setAttribute('aria-busy', 'true');
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -928,12 +1450,12 @@ import { weekExportName, weekExportText } from './week-export.js';
       const total = Number(next && next.totalSeconds) || 0;
       if (!(total > 0)) {
         data = null;
+        renderWeekSide(next || {});
         showState('empty');
         focusEl(els.emptyTitle);
         return true;
       }
       data = next;
-      if (!anchor && data.recap && data.recap.anchor) anchor = data.recap.anchor;
       if (!options.keepPeriod && data.recap && data.recap.anchor) {
         // First load or a period change starts at the current date.
         anchor = data.recap.anchor;
@@ -952,11 +1474,14 @@ import { weekExportName, weekExportText } from './week-export.js';
         els.retry.disabled = false;
         els.again.disabled = false;
         els.againPeriod.disabled = false;
+        if (els.content && typeof els.content.removeAttribute === 'function') {
+          els.content.removeAttribute('aria-busy');
+        }
       }
     }
   }
 
-  async function goTo(nextAnchor, keepPeriod = false) {
+  async function goTo(nextAnchor) {
     anchor = nextAnchor;
     await load({ force: true, keepPeriod: true });
   }
@@ -966,9 +1491,10 @@ import { weekExportName, weekExportText } from './week-export.js';
       const chosen = tab.dataset.period;
       if (!['week', 'month', 'year'].includes(chosen) || chosen === kind) return;
       kind = chosen;
+      setActiveTabs();
       // Switching period goes to the period that holds today, like the desktop app.
       const today = (data && data.today) || anchor;
-      goTo(today, true);
+      goTo(today);
     });
     tab.addEventListener('keydown', (event) => {
       let nextIndex = null;
@@ -984,10 +1510,10 @@ import { weekExportName, weekExportText } from './week-export.js';
     });
   });
   els.prev.addEventListener('click', () => {
-    if (anchor) goTo(shiftDate(anchor, kind, -1), true);
+    if (anchor) goTo(shiftDate(anchor, kind, -1));
   });
   els.next.addEventListener('click', () => {
-    if (anchor) goTo(shiftDate(anchor, kind, 1), true);
+    if (anchor) goTo(shiftDate(anchor, kind, 1));
   });
 
   els.retry.addEventListener('click', () => {
@@ -1012,9 +1538,16 @@ import { weekExportName, weekExportText } from './week-export.js';
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
-  if (!('requestAnimationFrame' in window) || reduceMotion.matches) {
-    document.documentElement.classList.add('reduce-motion');
+  const applyReduceMotion = () => {
+    const root = document.documentElement;
+    if (!root || !root.classList) return;
+    if (!('requestAnimationFrame' in window) || reduceMotion.matches) root.classList.add('reduce-motion');
+    else root.classList.remove('reduce-motion');
+  };
+  if (typeof reduceMotion.addEventListener === 'function') {
+    reduceMotion.addEventListener('change', applyReduceMotion);
   }
+  applyReduceMotion();
 
   load({ showLoading: true });
 })();
