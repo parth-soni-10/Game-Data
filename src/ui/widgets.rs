@@ -1,7 +1,7 @@
 use super::*;
 
 /// One left bar, one content width, one column rhythm.
-pub(super) const SIDEBAR_W: f32 = 224.0;
+pub(super) const SIDEBAR_W: f32 = 240.0;
 
 pub(super) const PAGE_PAD: f32 = GAP_XL;
 
@@ -50,23 +50,23 @@ pub(super) fn poster_title_font(ui: &Ui, text: &str, width: f32) -> FontId {
 /// controls off the row.
 pub(super) fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &str) {
     ui.vertical(|ui| {
-        ui.set_max_width(560.0_f32.min(ui.available_width()));
+        ui.set_max_width(620.0_f32.min(ui.available_width()));
         ui.label(
             RichText::new(eyebrow)
                 .font(mono_medium(8.0))
                 .color(accent()),
         );
-        ui.add_space(GAP_XS);
+        ui.add_space(GAP_XS + 1.0);
         ui.label(
             RichText::new(title)
-                .font(display_font(26.0))
+                .font(display_font(27.0))
                 .color(text_color()),
         );
         ui.add_space(GAP_XS);
         ui.add(
             egui::Label::new(
                 RichText::new(subtitle)
-                    .font(FontId::proportional(11.0))
+                    .font(FontId::proportional(11.5))
                     .color(muted_color()),
             )
             .wrap(),
@@ -149,9 +149,17 @@ pub(super) fn poster_height(width: f32) -> f32 {
     (width * 4.0 / 3.0).round()
 }
 
-pub(super) fn nav_item(ui: &mut Ui, label: &str, icon_name: &str, active: bool) -> bool {
+/// One sidebar row: icon, label and an optional right-aligned count. The
+/// active row sits on a raised rounded card with a hairline border.
+pub(super) fn nav_item_count(
+    ui: &mut Ui,
+    label: &str,
+    icon_name: &str,
+    active: bool,
+    count: Option<String>,
+) -> bool {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click());
     let pressed = response.clicked() || crate::ui_theme::activated(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label)
@@ -161,39 +169,48 @@ pub(super) fn nav_item(ui: &mut Ui, label: &str, icon_name: &str, active: bool) 
         if active {
             painter.rect(
                 rect,
-                10.0,
+                crate::ui_theme::RADIUS,
                 panel(),
                 Stroke::new(1.0_f32, line()),
                 StrokeKind::Inside,
             );
         } else if response.hovered() {
-            painter.rect_filled(rect, 10.0, with_alpha(panel_soft(), 190));
+            painter.rect_filled(rect, crate::ui_theme::RADIUS, with_alpha(panel_soft(), 200));
         }
         if response.has_focus() {
             painter.rect_stroke(
                 rect,
-                10.0,
+                crate::ui_theme::RADIUS,
                 Stroke::new(1.4_f32, accent()),
                 StrokeKind::Inside,
             );
         }
         let icon_rect = Rect::from_center_size(
-            egui::pos2(rect.left() + 22.0, rect.center().y),
-            Vec2::splat(17.0),
+            egui::pos2(rect.left() + 20.0, rect.center().y),
+            Vec2::splat(16.0),
         );
         paint_icon(
             ui,
             icon_rect,
             icon_name,
-            if active { text_color() } else { muted_color() },
+            if active { accent() } else { muted_color() },
         );
         painter.text(
-            egui::pos2(rect.left() + 40.0, rect.center().y),
+            egui::pos2(rect.left() + 37.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
-            display_font(12.5),
+            FontId::new(12.0, egui::FontFamily::Proportional),
             if active { text_color() } else { muted_color() },
         );
+        if let Some(count) = count {
+            painter.text(
+                egui::pos2(rect.right() - 10.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                count,
+                mono_medium(8.5),
+                faint_color(),
+            );
+        }
     }
     pressed
 }
@@ -329,89 +346,81 @@ pub(super) fn nice_axis_max(max_seconds: i64) -> i64 {
 
 /// One of five equal stat cards: fixed height, label at the top, value in the
 /// middle and its note on the same baseline in every card.
+/// Ranked horizontal bars (label left, value right, thin track below), for
+/// top games and mood shares. Fractions are 0..1 of the widest row.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn stat_card(
+pub(super) fn ranked_row(
     ui: &mut Ui,
-    width: f32,
-    height: f32,
-    icon_name: &str,
     label: &str,
     value: &str,
-    note: &str,
+    fraction: f32,
+    strong: bool,
+    meta: &str,
 ) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let spoken = if note.is_empty() {
-        format!("{label}: {value}")
-    } else {
-        format!("{label}: {value}. {note}")
-    };
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), spoken.clone())
-    });
+    let width = ui.available_width();
+    let row_h = if meta.is_empty() { 40.0 } else { 46.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
     let painter = ui.painter();
-    painter.rect(
-        rect,
-        crate::ui_theme::CARD_RADIUS,
-        panel(),
-        Stroke::new(1.0_f32, line()),
-        StrokeKind::Inside,
-    );
-    let pad = 14.0;
-    let tile = Rect::from_min_size(rect.left_top() + Vec2::splat(pad), Vec2::splat(28.0));
-    painter.rect(
-        tile,
-        9.0,
-        panel_soft(),
-        Stroke::new(1.0_f32, with_alpha(line(), 190)),
-        StrokeKind::Inside,
-    );
-    paint_icon(
-        ui,
-        Rect::from_center_size(tile.center(), Vec2::splat(16.0)),
-        icon_name,
-        muted_color(),
-    );
-    let label_left = tile.right() + 9.0;
-    let label_w = (rect.right() - pad - label_left).max(20.0);
-    let label_font = mono_medium(8.0);
-    let label_text = fit_text(ui, &label.to_uppercase(), &label_font, label_w);
+    let label_font = FontId::new(11.5, egui::FontFamily::Proportional);
+    let value_font = mono_medium(10.0);
+    let value_w = painter
+        .layout_no_wrap(value.to_string(), value_font.clone(), text_color())
+        .size()
+        .x;
+    let label_text = fit_text(ui, label, &label_font, (width - value_w - GAP_MD).max(30.0));
     painter.text(
-        egui::pos2(label_left, tile.center().y),
+        egui::pos2(rect.left(), rect.top() + 11.0),
         Align2::LEFT_CENTER,
         label_text,
         label_font,
-        muted_color(),
-    );
-    let value_font = display_font(24.0);
-    painter.text(
-        egui::pos2(rect.left() + pad, rect.top() + height * 0.64),
-        Align2::LEFT_CENTER,
-        value,
-        value_font,
         text_color(),
     );
-    let note_font = FontId::proportional(9.5);
-    let note_text = if note.is_empty() {
-        " ".to_string()
-    } else {
-        fit_text(ui, note, &note_font, (width - pad * 2.0).max(30.0))
-    };
     painter.text(
-        egui::pos2(rect.left() + pad, rect.bottom() - 13.0),
-        Align2::LEFT_CENTER,
-        note_text,
-        note_font,
-        faint_color(),
+        egui::pos2(rect.right(), rect.top() + 11.0),
+        Align2::RIGHT_CENTER,
+        value,
+        value_font,
+        muted_color(),
     );
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() + 26.0),
+        egui::pos2(rect.right(), rect.top() + 31.0),
+    );
+    painter.rect_filled(track, 2.5, panel_soft());
+    let fill_w = (track.width() * fraction.clamp(0.0, 1.0)).max(3.0);
+    let fill = Rect::from_min_max(track.min, egui::pos2(track.left() + fill_w, track.bottom()));
+    let color = if strong {
+        accent()
+    } else {
+        with_alpha(
+            accent(),
+            if crate::ui_theme::is_light() {
+                125
+            } else {
+                150
+            },
+        )
+    };
+    painter.rect_filled(fill, 2.5, color);
+    if !meta.is_empty() {
+        painter.text(
+            egui::pos2(rect.left(), rect.top() + 40.0),
+            Align2::LEFT_CENTER,
+            meta,
+            FontId::new(9.5, egui::FontFamily::Proportional),
+            faint_color(),
+        );
+    }
 }
 
-/// Play-time rhythm chart: labelled axes, full bucket names, value labels and
-/// a hover readout. Works for a 7-day week, a 31-day month or 12 months.
+/// Play-time rhythm chart: a smooth area/line chart over the period buckets,
+/// with a gradient fill, a dashed marker on the peak, a dot on today and a
+/// hover tooltip card that follows the pointer.
 pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usize, i64)>) {
-    let height = 212.0;
+    let height = 232.0;
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let count = buckets.len().max(1);
@@ -422,30 +431,34 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
         .unwrap_or(0);
     let axis_max = nice_axis_max(raw_max).max(1);
     let plot = Rect::from_min_max(
-        egui::pos2(rect.left() + 54.0, rect.top() + 24.0),
-        egui::pos2(rect.right() - 8.0, rect.bottom() - 28.0),
+        egui::pos2(rect.left() + 48.0, rect.top() + 34.0),
+        egui::pos2(rect.right() - 10.0, rect.bottom() - 30.0),
     );
     let plot_w = plot.width().max(40.0);
     let plot_h = plot.height().max(30.0);
     let slot = plot_w / count as f32;
     let busiest_index = busiest.map(|(index, _)| index);
     let today = local_date(utcnow());
+    let painter = ui.painter_at(rect);
+    let point_x = |index: usize| plot.left() + slot * (index as f32 + 0.5);
+    let point_y = |seconds: i64| {
+        let ratio = (seconds as f32 / axis_max as f32).clamp(0.0, 1.0);
+        plot.bottom() - ratio * plot_h
+    };
     let pointer = response.hover_pos().filter(|pos| rect.contains(*pos));
     let hovered = pointer.map(|pos| {
         (((pos.x - plot.left()) / slot).floor() as isize).clamp(0, count as isize - 1) as usize
     });
-    let painter = ui.painter();
 
+    // Horizontal grid lines and y-axis ticks.
     for (tick, fraction) in [(0.0_f32, 0.0_f32), (0.5, 0.5), (1.0, 1.0)] {
         let y = plot.bottom() - fraction * plot_h;
-        let stroke = if tick == 0.0 {
-            Stroke::new(1.0_f32, with_alpha(line(), 230))
-        } else {
-            Stroke::new(1.0_f32, with_alpha(line(), 145))
-        };
         painter.line_segment(
             [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
-            stroke,
+            Stroke::new(
+                1.0_f32,
+                with_alpha(line(), if tick == 0.0 { 220 } else { 120 }),
+            ),
         );
         let tick_value = (axis_max as f32 * tick).round() as i64;
         painter.text(
@@ -457,73 +470,115 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
         );
     }
 
-    let show_every_label = count <= 12;
-    let label_step = if count <= 12 { 1 } else { 5 };
+    let points: Vec<egui::Pos2> = buckets
+        .iter()
+        .enumerate()
+        .map(|(index, bucket)| egui::pos2(point_x(index), point_y(bucket.seconds)))
+        .collect();
+
+    // Gradient area fill under the line, built from real bucket values only.
+    if points.len() >= 2 {
+        let mut mesh = egui::epaint::Mesh::default();
+        let top_color = with_alpha(accent(), if crate::ui_theme::is_light() { 66 } else { 78 });
+        let bottom_color = with_alpha(accent(), 0);
+        for index in 0..points.len() - 1 {
+            let (a, b) = (points[index], points[index + 1]);
+            let a_bottom = egui::pos2(a.x, plot.bottom());
+            let b_bottom = egui::pos2(b.x, plot.bottom());
+            let base = mesh.vertices.len() as u32;
+            for (pos, color) in [
+                (a, top_color),
+                (b, top_color),
+                (b_bottom, bottom_color),
+                (a_bottom, bottom_color),
+            ] {
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos,
+                    uv: egui::epaint::WHITE_UV,
+                    color,
+                });
+            }
+            mesh.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+
+    // Dashed vertical marker on the busiest bucket.
+    if let Some((index, seconds)) = busiest {
+        if let Some(bucket) = buckets.get(index) {
+            let x = point_x(index);
+            let mut y = plot.bottom();
+            while y > plot.top() {
+                let next = (y - 5.0).max(plot.top());
+                painter.line_segment(
+                    [egui::pos2(x, y), egui::pos2(x, next)],
+                    Stroke::new(1.0_f32, with_alpha(accent(), 150)),
+                );
+                y = next - 4.0;
+            }
+            let label = bucket.label.clone();
+            let font = mono_medium(8.0);
+            let text_w = painter
+                .layout_no_wrap(label.clone(), font.clone(), accent())
+                .size()
+                .x;
+            let pill_w = text_w + 14.0;
+            let px = x.clamp(plot.left() + pill_w / 2.0, plot.right() - pill_w / 2.0);
+            let pill =
+                Rect::from_center_size(egui::pos2(px, rect.top() + 10.0), Vec2::new(pill_w, 18.0));
+            painter.rect_filled(
+                pill,
+                9.0,
+                with_alpha(accent(), if crate::ui_theme::is_light() { 36 } else { 44 }),
+            );
+            painter.text(pill.center(), Align2::CENTER_CENTER, label, font, accent());
+            let _ = seconds;
+        }
+    }
+
+    // Hover crosshair.
+    if let Some(index) = hovered {
+        if index < points.len() {
+            let x = points[index].x;
+            painter.line_segment(
+                [
+                    egui::pos2(x, plot.top() - 4.0),
+                    egui::pos2(x, plot.bottom()),
+                ],
+                Stroke::new(1.0_f32, with_alpha(accent(), 130)),
+            );
+        }
+    }
+
+    // Glow under the line, the line itself, then the point markers.
+    if points.len() >= 2 {
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(
+                6.0_f32,
+                with_alpha(accent(), if crate::ui_theme::is_light() { 26 } else { 40 }),
+            ),
+        ));
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(2.0_f32, accent()),
+        ));
+    }
+    let show_dots = count <= 12;
     for (index, bucket) in buckets.iter().enumerate() {
-        let center_x = plot.left() + slot * (index as f32 + 0.5);
-        let bar_w = (slot * 0.56).clamp(3.0, 28.0);
         let is_busiest = busiest_index == Some(index);
         let is_hovered = hovered == Some(index);
         let is_today = bucket.day == today;
-        if is_hovered {
-            let band = Rect::from_min_max(
-                egui::pos2(plot.left() + slot * index as f32, plot.top() - 4.0),
-                egui::pos2(plot.left() + slot * (index as f32 + 1.0), plot.bottom()),
-            );
-            painter.rect_filled(band, 4.0, with_alpha(line(), 55));
-        }
-        if bucket.seconds > 0 {
-            let ratio = (bucket.seconds as f32 / axis_max as f32).clamp(0.0, 1.0);
-            let bar_h = (ratio * plot_h).max(3.0);
-            let bar = Rect::from_min_max(
-                egui::pos2(center_x - bar_w / 2.0, plot.bottom() - bar_h),
-                egui::pos2(center_x + bar_w / 2.0, plot.bottom()),
-            );
-            let color = if is_busiest || is_hovered {
-                accent()
-            } else {
-                with_alpha(
-                    accent(),
-                    if crate::ui_theme::is_light() {
-                        125
-                    } else {
-                        105
-                    },
-                )
-            };
-            painter.rect_filled(bar, 3.0, color);
-            if show_every_label || is_busiest || is_hovered {
-                let label = crate::format::fmt_duration(bucket.seconds, false);
-                let font = mono_semibold(8.5);
-                let text_w = ui
-                    .painter()
-                    .layout_no_wrap(label.clone(), font.clone(), accent())
-                    .size()
-                    .x;
-                let x = center_x.clamp(plot.left() + text_w / 2.0, plot.right() - text_w / 2.0);
-                painter.text(
-                    egui::pos2(x, (plot.bottom() - bar_h - 9.0).max(rect.top() + 8.0)),
-                    Align2::CENTER_CENTER,
-                    label,
-                    font,
-                    if is_busiest || is_hovered {
-                        accent()
-                    } else {
-                        muted_color()
-                    },
-                );
+        if let Some(point) = points.get(index) {
+            if show_dots || is_busiest || is_hovered || is_today {
+                let radius = if is_busiest || is_hovered { 4.0 } else { 2.6 };
+                painter.circle_filled(*point, radius + 1.5, panel());
+                painter.circle_filled(*point, radius, accent());
             }
-        } else {
-            painter.rect_filled(
-                Rect::from_min_max(
-                    egui::pos2(center_x - bar_w / 2.0, plot.bottom() - 2.0),
-                    egui::pos2(center_x + bar_w / 2.0, plot.bottom()),
-                ),
-                1.0,
-                with_alpha(line(), 190),
-            );
         }
-
+        let show_every_label = count <= 12;
+        let label_step = if count <= 12 { 1 } else { 5 };
         let show_label = show_every_label
             || index == 0
             || index + 1 == count
@@ -537,11 +592,6 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             } else {
                 truncate(&bucket.label, 3)
             };
-            let font = if is_busiest || is_today {
-                mono_semibold(9.0)
-            } else {
-                mono_medium(9.0)
-            };
             let color = if is_busiest || is_hovered {
                 accent()
             } else if is_today {
@@ -549,26 +599,65 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             } else {
                 muted_color()
             };
+            let font = if is_busiest || is_today || is_hovered {
+                mono_medium(8.5)
+            } else {
+                mono(8.5)
+            };
+            let x = point_x(index).clamp(plot.left() + 10.0, plot.right() - 10.0);
             painter.text(
-                egui::pos2(center_x, plot.bottom() + 15.0),
+                egui::pos2(x, plot.bottom() + 15.0),
                 Align2::CENTER_CENTER,
                 label,
                 font,
                 color,
             );
             if is_today {
-                painter.circle_filled(egui::pos2(center_x, plot.bottom() + 26.0), 2.0, accent());
+                painter.circle_filled(
+                    egui::pos2(point_x(index), plot.bottom() + 26.0),
+                    2.0,
+                    accent(),
+                );
             }
         }
     }
 
+    // Hover tooltip card.
     if let Some(index) = hovered {
         if let Some(bucket) = buckets.get(index) {
-            let _ = response.on_hover_text(format!(
-                "{} · {}",
-                bucket.label,
-                crate::format::fmt_duration(bucket.seconds, true)
-            ));
+            let card_w = 136.0;
+            let card_h = 54.0;
+            let anchor_x = points.get(index).map(|p| p.x).unwrap_or(rect.left());
+            let anchor_y = points.get(index).map(|p| p.y).unwrap_or(plot.top());
+            let left = (anchor_x + 12.0).clamp(rect.left() + 4.0, rect.right() - card_w - 4.0);
+            let mut top = anchor_y - card_h - 12.0;
+            if top < rect.top() + 4.0 {
+                top = anchor_y + 14.0;
+            }
+            let card = Rect::from_min_size(egui::pos2(left, top), Vec2::new(card_w, card_h));
+            painter.rect(
+                card,
+                12.0,
+                panel(),
+                Stroke::new(1.0_f32, line()),
+                StrokeKind::Inside,
+            );
+            let label_font = FontId::new(9.5, egui::FontFamily::Proportional);
+            let label = fit_text(ui, &bucket.label, &label_font, card_w - 20.0);
+            painter.text(
+                egui::pos2(card.left() + 10.0, card.top() + 13.0),
+                Align2::LEFT_CENTER,
+                label,
+                label_font,
+                muted_color(),
+            );
+            painter.text(
+                egui::pos2(card.left() + 10.0, card.top() + 35.0),
+                Align2::LEFT_CENTER,
+                crate::format::fmt_duration(bucket.seconds, true),
+                display_font(13.0),
+                text_color(),
+            );
         }
     }
 }

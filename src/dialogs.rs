@@ -138,11 +138,11 @@ fn modal(title: &str, width: f32) -> ModalShell {
                 Frame::NONE
                     .fill(panel())
                     .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(16.0_f32)
-                    .inner_margin(Margin::same(20))
+                    .corner_radius(24.0_f32)
+                    .inner_margin(Margin::same(22))
                     .shadow(egui::epaint::Shadow {
-                        offset: [0, 10],
-                        blur: 28,
+                        offset: [0, 12],
+                        blur: 40,
                         spread: 0,
                         color: Color32::from_black_alpha(if is_light() { 36 } else { 96 }),
                     }),
@@ -160,10 +160,10 @@ fn modal_header(
     close: &mut bool,
 ) {
     ui.horizontal(|ui| {
-        let (tile, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+        let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
         ui.painter().rect(
             tile,
-            10.0,
+            12.0,
             panel_soft(),
             Stroke::new(1.0_f32, line()),
             StrokeKind::Inside,
@@ -1301,7 +1301,7 @@ fn draw_qr(ui: &mut Ui, matrix: &crate::qr::QrMatrix) -> f32 {
         Frame::NONE
             .fill(Color32::WHITE)
             .stroke(Stroke::new(1.0_f32, line()))
-            .corner_radius(10.0)
+            .corner_radius(16.0)
             .inner_margin(Margin::same(frame_pad as i8))
             .show(ui, |ui| {
                 let (rect, _) =

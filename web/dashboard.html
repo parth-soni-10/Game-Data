@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Your recap: Game Hours</title>
   <meta name="description" content="Your Game Hours recap: play time, games, finished games, ratings, mood, daily bars and posters.">
-  <meta name="theme-color" content="#f3f3ec" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0c0d0b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0a09" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/icon-256.png" type="image/png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
@@ -20,281 +20,416 @@
 <body class="recap-page">
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="recap-top">
-    <div class="recap-top__row">
-      <a class="recap-brand" href="/">
-        <span class="recap-brand__mark" aria-hidden="true">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
-        </span>
-        <span class="recap-brand__name">Game Hours</span>
-        <span class="recap-brand__chip">Recap</span>
-      </a>
-      <div class="recap-top__actions">
-        <div class="recap-account" id="account">
-          <button class="recap-account__btn" type="button" id="account-button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
-            <span class="recap-account__avatar" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#user-circle"></use></svg>
+  <div class="recap-canvas">
+    <div class="recap-frame">
+
+      <!-- Sidebar -->
+      <aside class="recap-side" aria-label="Recap sections">
+        <a class="recap-brand" href="/">
+          <span class="recap-brand__mark" aria-hidden="true">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
+          </span>
+          <span class="recap-brand__text">
+            <span class="recap-brand__name">Game Hours</span>
+            <span class="recap-brand__sub">Play recap</span>
+          </span>
+        </a>
+
+        <nav class="recap-nav" aria-label="Sections">
+          <p class="recap-nav__label">Recap</p>
+          <a class="recap-nav__row is-active" href="#overview" data-nav="overview" aria-current="true">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#dashboard-square-02"></use></svg>
+            <span class="recap-nav__text">Overview</span>
+          </a>
+          <a class="recap-nav__row" href="#rhythm" data-nav="rhythm">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
+            <span class="recap-nav__text">Rhythm</span>
+            <span class="recap-nav__count" id="nav-rhythm-count" aria-hidden="true"></span>
+          </a>
+          <a class="recap-nav__row" href="#library" data-nav="library">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#library"></use></svg>
+            <span class="recap-nav__text">Games</span>
+            <span class="recap-nav__count" id="nav-games-count" aria-hidden="true">0</span>
+          </a>
+
+          <p class="recap-nav__label">Insights</p>
+          <a class="recap-nav__row" href="#mood" data-nav="mood">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg>
+            <span class="recap-nav__text">How it felt</span>
+            <span class="recap-nav__count" id="nav-mood-count" aria-hidden="true">0</span>
+          </a>
+          <a class="recap-nav__row" href="#favourites" data-nav="favourites">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#star"></use></svg>
+            <span class="recap-nav__text">Five-star</span>
+            <span class="recap-nav__count" id="nav-star-count" aria-hidden="true">0</span>
+          </a>
+          <a class="recap-nav__row" href="#manage" data-nav="manage">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
+            <span class="recap-nav__text">Manage games</span>
+            <span class="recap-nav__count" id="nav-manage-count" aria-hidden="true">0</span>
+          </a>
+        </nav>
+
+        <div class="recap-side__card" role="region" aria-labelledby="side-week-label">
+          <div class="recap-side__card-head">
+            <span class="recap-side__card-title">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#clock-01"></use></svg>
+              <span id="side-week-label">This week</span>
             </span>
-            <span>Account</span>
-            <svg class="icon recap-account__chevron" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-down"></use></svg>
-          </button>
-          <div class="recap-menu" id="account-menu" role="menu" aria-labelledby="account-button" hidden>
-            <a class="recap-menu__item" role="menuitem" href="/">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#home-01"></use></svg>
-              <span>Home</span>
-            </a>
-            <a class="recap-menu__item" role="menuitem" href="/privacy">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#shield-01"></use></svg>
-              <span>Privacy</span>
-            </a>
-            <div class="recap-menu__divider" role="separator"></div>
-            <button class="recap-menu__item recap-menu__item--danger" type="button" role="menuitem" id="sign-out">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#logout-03"></use></svg>
-              <span>Sign out</span>
+            <span class="recap-side__card-range" id="side-week-range"></span>
+          </div>
+          <p class="recap-side__big" id="side-week-total">0m</p>
+          <div class="recap-side__bars" id="side-week-bars" role="img" aria-label="Daily play time this week"></div>
+        </div>
+
+        <div class="recap-user">
+          <span class="recap-user__avatar" id="side-avatar" aria-hidden="true">GH</span>
+          <span class="recap-user__text">
+            <strong id="side-name">Played on Game Hours</strong>
+            <span>Local play ledger</span>
+          </span>
+        </div>
+      </aside>
+
+      <!-- Main -->
+      <div class="recap-body">
+        <div class="recap-mobilebar">
+          <a class="recap-brand" href="/">
+            <span class="recap-brand__mark" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
+            </span>
+            <span class="recap-brand__text">
+              <span class="recap-brand__name">Game Hours</span>
+              <span class="recap-brand__sub">Play recap</span>
+            </span>
+          </a>
+          <span class="recap-mobilebar__chip">Recap</span>
+        </div>
+
+        <header class="recap-top">
+          <div class="recap-top__row">
+            <div class="recap-top__heading">
+              <h1 class="recap-top__title">Your recap</h1>
+              <p class="recap-top__sub" id="recap-subtitle"></p>
+            </div>
+            <div class="recap-top__actions">
+              <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
+                <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <path d="M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3"></path>
+                </svg>
+                <svg class="icon icon-moon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20.5 14.2A8.4 8.4 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"></path>
+                </svg>
+              </button>
+              <div class="recap-account" id="account">
+                <button class="recap-account__btn" type="button" id="account-button" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
+                  <span class="recap-account__avatar" aria-hidden="true">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#user-circle"></use></svg>
+                  </span>
+                  <span class="recap-account__label">Account</span>
+                  <svg class="icon recap-account__chevron" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-down"></use></svg>
+                </button>
+                <div class="recap-menu" id="account-menu" role="menu" aria-labelledby="account-button" hidden>
+                  <a class="recap-menu__item" role="menuitem" href="/">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#home-01"></use></svg>
+                    <span>Home</span>
+                  </a>
+                  <a class="recap-menu__item" role="menuitem" href="/privacy">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#shield-01"></use></svg>
+                    <span>Privacy</span>
+                  </a>
+                  <div class="recap-menu__divider" role="separator"></div>
+                  <button class="recap-menu__item recap-menu__item--danger" type="button" role="menuitem" id="sign-out">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#logout-03"></use></svg>
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </div>
+              <button class="recap-button recap-button--primary recap-export-btn" type="button" id="export-week">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
+                <span class="btn__text">Download this week</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="recap-controls" id="recap-controls" hidden>
+            <div class="recap-nav-pill">
+              <button class="recap-nav__btn" type="button" id="period-prev" aria-label="Previous period">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-left"></use></svg>
+              </button>
+              <p class="recap-nav__label" id="recap-period-label"></p>
+              <button class="recap-nav__btn" type="button" id="period-next" aria-label="Next period">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-right"></use></svg>
+              </button>
+            </div>
+            <div class="recap-tabs" role="group" aria-label="Recap period">
+              <button type="button" data-period="week" aria-pressed="false">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-03"></use></svg>
+                <span>Weekly</span>
+              </button>
+              <button type="button" data-period="month" aria-pressed="true" class="is-active">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-04"></use></svg>
+                <span>Monthly</span>
+              </button>
+              <button type="button" data-period="year" aria-pressed="false">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-05"></use></svg>
+                <span>Yearly</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main id="main" class="recap-main" tabindex="-1">
+          <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
+            <span class="recap-state__icon recap-state__icon--spin" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#loader-linear"></use></svg>
+            </span>
+            <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
+            <p class="state__text">Reading your play time and games from your private key.</p>
+          </div>
+
+          <div class="state recap-state" id="state-error" role="alert" hidden>
+            <span class="recap-state__icon recap-state__icon--error" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#danger-triangle-linear"></use></svg>
+            </span>
+            <p class="state__title" id="error-title" tabindex="-1">Could not load your recap.</p>
+            <p class="state__text" id="error-text">Check your connection, then try again.</p>
+            <button class="recap-button recap-button--primary" type="button" id="retry">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
+              <span class="btn__text">Try again</span>
             </button>
           </div>
-        </div>
-      </div>
-    </div>
 
-    <div class="recap-controls" id="recap-controls" hidden>
-      <div class="recap-nav">
-        <button class="recap-nav__btn" type="button" id="period-prev" aria-label="Previous period">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-left"></use></svg>
-        </button>
-        <p class="recap-nav__label" id="recap-period-label"></p>
-        <button class="recap-nav__btn" type="button" id="period-next" aria-label="Next period">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-right"></use></svg>
-        </button>
-      </div>
-      <div class="recap-tabs" role="group" aria-label="Recap period">
-        <button type="button" data-period="week" aria-pressed="false">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-03"></use></svg>
-          <span>Weekly</span>
-        </button>
-        <button type="button" data-period="month" aria-pressed="true" class="is-active">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-04"></use></svg>
-          <span>Monthly</span>
-        </button>
-        <button type="button" data-period="year" aria-pressed="false">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-05"></use></svg>
-          <span>Yearly</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <main id="main" class="recap-main" tabindex="-1">
-    <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
-      <span class="recap-state__icon recap-state__icon--spin" aria-hidden="true">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#loader-linear"></use></svg>
-      </span>
-      <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
-    </div>
-
-    <div class="state recap-state" id="state-error" role="alert" hidden>
-      <span class="recap-state__icon recap-state__icon--error" aria-hidden="true">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#danger-triangle-linear"></use></svg>
-      </span>
-      <p class="state__title" id="error-title" tabindex="-1">Could not load your recap.</p>
-      <p class="state__text" id="error-text">Check your connection, then try again.</p>
-      <button class="recap-button recap-button--primary" type="button" id="retry">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
-        <span class="btn__text">Try again</span>
-      </button>
-    </div>
-
-    <div class="state recap-state" id="state-empty" role="status" aria-live="polite" hidden>
-      <span class="recap-state__icon" aria-hidden="true">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#gamepad-linear"></use></svg>
-      </span>
-      <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
-      <p class="state__text">Game Hours has not recorded a session for this profile. The desktop app uploads at launch and when a session ends. Play a game on your PC, then check again.</p>
-      <div class="state__actions">
-        <button class="recap-button recap-button--primary" type="button" id="again">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
-          <span class="btn__text">Check again</span>
-        </button>
-        <a class="recap-button" href="/#download">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-01"></use></svg>
-          <span class="btn__text">Download the app</span>
-        </a>
-      </div>
-    </div>
-
-    <div id="recap-view" hidden>
-      <section class="recap-hero" id="recap-hero" aria-labelledby="recap-heading">
-        <img class="recap-hero__art" id="hero-art" alt="" decoding="async">
-        <div class="recap-hero__shade" aria-hidden="true"></div>
-        <div class="recap-hero__body">
-          <div class="recap-hero__meta">
-            <p class="recap-kicker">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
-              <span>Game Hours · Recap</span>
-            </p>
-          </div>
-          <p class="recap-who" id="profile-name"></p>
-          <h1 class="recap-hero__total" id="recap-heading">
-            <span id="recap-total">0h</span>
-            <span class="recap-hero__exact" id="recap-exact"></span>
-          </h1>
-          <p class="recap-hero__caption">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#clock-01"></use></svg>
-            <span>Total play time</span>
-          </p>
-        </div>
-      </section>
-
-      <section class="recap-stats" aria-label="Period totals">
-        <article class="recap-stat">
-          <div class="recap-stat__head">
-            <span class="recap-stat__icon" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#game-controller-02"></use></svg>
+          <div class="state recap-state" id="state-empty" role="status" aria-live="polite" hidden>
+            <span class="recap-state__icon" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#gamepad-linear"></use></svg>
             </span>
-            <p class="recap-stat__label">Games played</p>
-          </div>
-          <p class="recap-stat__value" id="stat-games">0</p>
-          <p class="recap-stat__note">&nbsp;</p>
-        </article>
-        <article class="recap-stat">
-          <div class="recap-stat__head">
-            <span class="recap-stat__icon" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#checkmark-badge-01"></use></svg>
-            </span>
-            <p class="recap-stat__label">Finished</p>
-          </div>
-          <p class="recap-stat__value" id="stat-finished">0</p>
-          <p class="recap-stat__note">marked by you</p>
-        </article>
-        <article class="recap-stat">
-          <div class="recap-stat__head">
-            <span class="recap-stat__icon" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#star"></use></svg>
-            </span>
-            <p class="recap-stat__label">Average rating</p>
-          </div>
-          <p class="recap-stat__value" id="stat-rating">—</p>
-          <p class="recap-stat__note" id="stat-rating-note">no ratings yet</p>
-        </article>
-        <article class="recap-stat">
-          <div class="recap-stat__head">
-            <span class="recap-stat__icon" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg>
-            </span>
-            <p class="recap-stat__label">Mood tags</p>
-          </div>
-          <p class="recap-stat__value" id="stat-moods">0</p>
-          <p class="recap-stat__note">tagged sessions</p>
-        </article>
-      </section>
-
-      <div class="recap-summary">
-        <p class="recap-mood" id="mood-headline"></p>
-        <p class="recap-change" id="period-change"></p>
-      </div>
-      <p class="stats__note" id="truncated-note" role="status" hidden>Some sessions could not be loaded. Totals may be incomplete.</p>
-
-      <div id="period-empty" class="recap-empty" role="status" aria-live="polite" hidden>
-        <span class="recap-empty__icon" aria-hidden="true">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#calendar-minimalistic-linear"></use></svg>
-        </span>
-        <h2>No play time recorded for this period.</h2>
-        <p>Open Game Hours on your PC and start a tracked game. You can also press <strong>Start</strong> on the desktop Track screen. Then come back here and check again.</p>
-        <button class="recap-button recap-button--primary" type="button" id="again-period">
-          <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
-          <span class="btn__text">Check again</span>
-        </button>
-      </div>
-
-      <div id="recap-content">
-        <section class="recap-section recap-bars" aria-labelledby="bars-title">
-          <div class="recap-section__head">
-            <div>
-              <p class="recap-eyebrow">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
-                <span>Rhythm</span>
-              </p>
-              <h2 id="bars-title">Play time rhythm</h2>
+            <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
+            <p class="state__text">Game Hours has not recorded a session for this profile. The desktop app uploads at launch and when a session ends. Play a game on your PC, then check again.</p>
+            <div class="state__actions">
+              <button class="recap-button recap-button--primary" type="button" id="again">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
+                <span class="btn__text">Check again</span>
+              </button>
+              <a class="recap-button" href="/#download">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-01"></use></svg>
+                <span class="btn__text">Download the app</span>
+              </a>
             </div>
-            <p class="recap-busiest" id="busiest-label"></p>
           </div>
-          <div class="recap-bars__chart" id="recap-bars" role="img"></div>
-        </section>
 
-        <section class="recap-section recap-games" aria-labelledby="games-title">
-          <div class="recap-section__head">
-            <div>
-              <p class="recap-eyebrow">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#library"></use></svg>
-                <span>Library</span>
-              </p>
-              <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> games</h2>
+          <div id="recap-view" hidden>
+            <!-- Hero: main stat + glance -->
+            <section class="recap-hero" id="recap-hero" aria-labelledby="recap-heading">
+              <div class="recap-hero__main">
+                <img class="recap-hero__art" id="hero-art" alt="" decoding="async">
+                <div class="recap-hero__shade" aria-hidden="true"></div>
+                <div class="recap-hero__hatch" aria-hidden="true"></div>
+                <div class="recap-hero__body">
+                  <div class="recap-hero__meta">
+                    <p class="recap-eyebrow">
+                      <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
+                      <span>Total play time</span>
+                    </p>
+                    <span class="recap-chip recap-chip--muted" id="hero-kind-chip">Recap</span>
+                  </div>
+                  <p class="recap-who" id="profile-name"></p>
+                  <h2 class="recap-hero__total" id="recap-heading">
+                    <span id="recap-total">0h</span>
+                    <span class="recap-hero__exact" id="recap-exact"></span>
+                  </h2>
+                  <p class="recap-change" id="period-change"></p>
+                  <div class="recap-share">
+                    <div class="recap-share__bar" id="share-bar" role="presentation"></div>
+                    <ul class="recap-share__legend" id="share-legend"></ul>
+                  </div>
+                </div>
+              </div>
+
+              <article class="recap-panel recap-glance" aria-labelledby="glance-title">
+                <div class="recap-panel__head">
+                  <div>
+                    <h2 id="glance-title">Period at a glance</h2>
+                    <p class="recap-note" id="glance-period"></p>
+                  </div>
+                  <span class="recap-chip recap-chip--good" id="glance-chip">Sessions</span>
+                </div>
+                <dl class="recap-glance__rows">
+                  <div class="recap-glance__row">
+                    <dt>Average rating</dt>
+                    <dd><span class="recap-glance__value" id="stat-rating">—</span><span class="recap-glance__note" id="stat-rating-note">no ratings yet</span></dd>
+                  </div>
+                  <div class="recap-glance__row">
+                    <dt>Busiest day</dt>
+                    <dd><span class="recap-glance__value recap-glance__value--sm" id="stat-busiest">—</span></dd>
+                  </div>
+                  <div class="recap-glance__row">
+                    <dt>Top game</dt>
+                    <dd><span class="recap-glance__value recap-glance__value--sm" id="stat-top-game">—</span><span class="recap-glance__note" id="stat-top-game-time"></span></dd>
+                  </div>
+                </dl>
+                <p class="recap-glance__mood" id="mood-headline"></p>
+              </article>
+            </section>
+
+            <p class="stats__note" id="truncated-note" role="status" hidden>Some sessions could not be loaded. Totals may be incomplete.</p>
+
+            <div id="period-empty" class="recap-empty" role="status" aria-live="polite" hidden>
+              <span class="recap-empty__icon" aria-hidden="true">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-03"></use></svg>
+              </span>
+              <h2>No play time recorded for this period.</h2>
+              <p>Open Game Hours on your PC and start a tracked game. You can also press <strong>Start</strong> on the desktop Track screen. Then come back here and check again.</p>
+              <button class="recap-button recap-button--primary" type="button" id="again-period">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
+                <span class="btn__text">Check again</span>
+              </button>
             </div>
-            <p class="recap-note">Sorted by time in this period</p>
-          </div>
-          <ul class="poster-grid" id="recap-games"></ul>
-        </section>
 
-        <section class="recap-section recap-insights" aria-label="How the period felt">
-          <article class="recap-panel recap-feel" aria-labelledby="feel-title">
-            <p class="recap-eyebrow">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg>
-              <span>Moods</span>
-            </p>
-            <h2 id="feel-title">How it felt</h2>
-            <div class="radar-wrap" id="mood-chart"></div>
-            <ul class="radar-legend" id="mood-legend"></ul>
-            <p class="recap-note" id="mood-note"></p>
-          </article>
+            <div id="recap-content">
+              <!-- KPI strip -->
+              <section class="recap-kpis" id="overview" aria-label="Period totals">
+                <article class="recap-kpi">
+                  <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#clock-01"></use></svg></span>Play time</p>
+                  <div class="recap-kpi__row">
+                    <div>
+                      <p class="recap-kpi__value" id="stat-total">0h</p>
+                      <p class="recap-kpi__note" id="stat-total-note">&nbsp;</p>
+                    </div>
+                    <div class="recap-kpi__spark" id="kpi-spark" aria-hidden="true"></div>
+                  </div>
+                </article>
+                <article class="recap-kpi">
+                  <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#game-controller-02"></use></svg></span>Games played</p>
+                  <div class="recap-kpi__row">
+                    <div>
+                      <p class="recap-kpi__value" id="stat-games">0</p>
+                      <p class="recap-kpi__note" id="stat-games-note">in this period</p>
+                    </div>
+                  </div>
+                </article>
+                <article class="recap-kpi">
+                  <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#checkmark-badge-01"></use></svg></span>Finished</p>
+                  <div class="recap-kpi__row">
+                    <div>
+                      <p class="recap-kpi__value" id="stat-finished">0</p>
+                      <p class="recap-kpi__note">marked by you</p>
+                    </div>
+                  </div>
+                </article>
+                <article class="recap-kpi">
+                  <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg></span>Mood tags</p>
+                  <div class="recap-kpi__row">
+                    <div>
+                      <p class="recap-kpi__value" id="stat-moods">0</p>
+                      <p class="recap-kpi__note">tagged sessions</p>
+                    </div>
+                  </div>
+                </article>
+              </section>
 
-          <article class="recap-panel recap-stars" aria-labelledby="stars-title">
-            <p class="recap-eyebrow">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#star"></use></svg>
-              <span>Favourites</span>
-            </p>
-            <h2 id="stars-title">Your 5-star games</h2>
-            <ul class="five-star" id="five-star"></ul>
-            <p class="recap-note" id="stars-note"></p>
-          </article>
-        </section>
+              <!-- Rhythm chart + top games -->
+              <div class="recap-chartrow">
+                <section class="recap-section recap-bars" id="rhythm" aria-labelledby="bars-title">
+                  <div class="recap-bars__head">
+                    <div>
+                      <h2 id="bars-title">Play time rhythm</h2>
+                      <p class="recap-note" id="bars-note">Time played across the period.</p>
+                    </div>
+                    <p class="recap-busiest" id="busiest-label"></p>
+                  </div>
+                  <div class="recap-bars__chart" id="recap-bars" role="img"></div>
+                </section>
 
-        <section class="recap-section recap-manage" aria-labelledby="manage-title">
-          <div class="recap-section__head">
-            <div>
-              <p class="recap-eyebrow">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
-                <span>Library controls</span>
-              </p>
-              <h2 id="manage-title">Manage games</h2>
+                <section class="recap-panel recap-ranked" aria-labelledby="ranked-title">
+                  <div class="recap-panel__head">
+                    <div>
+                      <h2 id="ranked-title">Top games</h2>
+                      <p class="recap-note" id="ranked-note">Share of play time</p>
+                    </div>
+                  </div>
+                  <ol class="ranked" id="top-games"></ol>
+                </section>
+              </div>
+
+              <!-- Games poster wall -->
+              <section class="recap-section recap-games" id="library" aria-labelledby="games-title">
+                <div class="recap-section__head">
+                  <div>
+                    <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> games</h2>
+                    <p class="recap-note">Sorted by time in this period</p>
+                  </div>
+                  <span class="recap-chip recap-chip--muted" id="games-chip">Library</span>
+                </div>
+                <ul class="poster-grid" id="recap-games"></ul>
+              </section>
+
+              <!-- Insights -->
+              <div class="recap-insights">
+                <article class="recap-panel recap-feel" id="mood" aria-labelledby="feel-title">
+                  <div class="recap-panel__head">
+                    <div>
+                      <h2 id="feel-title">How it felt</h2>
+                      <p class="recap-note" id="mood-note"></p>
+                    </div>
+                  </div>
+                  <div class="recap-feel__body">
+                    <div class="radar-wrap" id="mood-chart"></div>
+                    <ul class="ranked ranked--mood" id="mood-legend"></ul>
+                  </div>
+                </article>
+
+                <article class="recap-panel recap-stars" id="favourites" aria-labelledby="stars-title">
+                  <div class="recap-panel__head">
+                    <div>
+                      <h2 id="stars-title">Your 5-star games</h2>
+                      <p class="recap-note" id="stars-note"></p>
+                    </div>
+                  </div>
+                  <ul class="five-star" id="five-star"></ul>
+                </article>
+              </div>
+
+              <!-- Manage games -->
+              <section class="recap-section recap-manage" id="manage" aria-labelledby="manage-title">
+                <div class="recap-section__head">
+                  <div>
+                    <h2 id="manage-title" tabindex="-1">Manage games</h2>
+                    <p class="recap-note">Hide apps that are not games, or delete a game from your web profile.</p>
+                  </div>
+                  <span class="recap-chip recap-chip--muted" id="manage-chip">Library</span>
+                </div>
+                <p class="games__note" id="action-note" role="status" tabindex="-1" hidden></p>
+                <div class="recap-table__head" aria-hidden="true">
+                  <span>Game</span>
+                  <span class="is-right">Played</span>
+                  <span class="is-right">Last 7 days</span>
+                  <span class="is-right">Actions</span>
+                </div>
+                <ul class="games__list" id="games" role="list"></ul>
+                <div class="recap-export">
+                  <p class="recap-note">One small JSON file with this week’s sessions. Use <strong>Download this week</strong> at the top of the page.</p>
+                </div>
+              </section>
             </div>
-            <p class="recap-note">Hide apps that are not games, or delete a game from your library.</p>
           </div>
-          <p class="games__note" id="action-note" role="status" tabindex="-1" hidden></p>
-          <ul class="games__list" id="games" role="list"></ul>
-        </section>
+        </main>
 
-        <div class="recap-export">
-          <button class="recap-button" type="button" id="export-week">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
-            <span class="btn__text">Download this week</span>
-          </button>
-          <p class="recap-note">One small JSON file with this week’s sessions.</p>
-        </div>
+        <footer class="recap-footer">
+          <div class="recap-footer__row">
+            <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+            <nav aria-label="Footer">
+              <a href="/">Home</a>
+              <a href="/privacy">Privacy</a>
+              <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+            </nav>
+            <p class="site-footer__note">Made by Parth and Aaradhya</p>
+          </div>
+        </footer>
       </div>
     </div>
-  </main>
-
-  <footer class="recap-footer">
-    <div class="recap-footer__row">
-      <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
-      <nav aria-label="Footer">
-        <a href="/">Home</a>
-        <a href="/privacy">Privacy</a>
-        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
-      </nav>
-      <p class="site-footer__note">Made by Parth and Aaradhya</p>
-    </div>
-  </footer>
+  </div>
 
   <div class="recap-dialog" id="confirm-dialog" hidden>
     <div class="recap-dialog__backdrop" id="confirm-backdrop"></div>
@@ -305,7 +440,7 @@
           <svg class="icon icon-delete" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#trash"></use></svg>
         </span>
         <div class="recap-dialog__heading">
-          <p class="recap-kicker">Please confirm</p>
+          <p class="recap-eyebrow">Please confirm</p>
           <h2 id="confirm-title">Confirm action</h2>
         </div>
         <button class="recap-icon-button" type="button" id="confirm-close" aria-label="Close dialog">

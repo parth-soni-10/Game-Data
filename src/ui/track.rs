@@ -290,12 +290,15 @@ impl GameHoursApp {
                 }
                 ui.add_space(GAP_SM);
                 let clicked = ui
-                    .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add_enabled_ui(enabled, |ui| {
-                            primary_icon_button(ui, "play", "Start session")
+                    .horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_enabled_ui(enabled, |ui| {
+                                primary_icon_button(ui, "play", "Start session")
+                            })
+                            .inner
+                            .clicked()
                         })
                         .inner
-                        .clicked()
                     })
                     .inner;
                 if clicked {

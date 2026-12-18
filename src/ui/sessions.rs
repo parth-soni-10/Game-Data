@@ -356,49 +356,49 @@ pub(super) fn session_row_compact(
 }
 
 pub(super) fn text_action(ui: &mut Ui, icon_name: &str, label: &str, color: Color32) -> bool {
-    let font = mono_medium(8.0);
+    let font = FontId::new(10.0, egui::FontFamily::Proportional);
     let text_w = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), color)
         .size()
         .x;
-    let width = text_w + 14.0 + 4.0 + 8.0;
+    let width = text_w + 16.0 + 5.0 + 20.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     let active = response.hovered() || response.has_focus();
-    let ink = if active { text_color() } else { color };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if active {
-            painter.rect_stroke(
-                rect,
-                8.0,
-                Stroke::new(
-                    1.0_f32,
-                    if response.has_focus() {
-                        accent()
-                    } else {
-                        line()
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-        }
+        painter.rect(
+            rect,
+            13.0,
+            if active { hover_bg() } else { panel() },
+            Stroke::new(
+                1.0_f32,
+                if response.has_focus() {
+                    accent()
+                } else if active {
+                    with_alpha(line(), 255)
+                } else {
+                    line()
+                },
+            ),
+            StrokeKind::Inside,
+        );
         paint_icon(
             ui,
             Rect::from_center_size(
-                egui::pos2(rect.left() + 11.0, rect.center().y),
-                Vec2::splat(14.0),
+                egui::pos2(rect.left() + 14.0, rect.center().y),
+                Vec2::splat(12.0),
             ),
             icon_name,
-            ink,
+            if active { text_color() } else { color },
         );
         painter.text(
-            egui::pos2(rect.left() + 22.0, rect.center().y),
+            egui::pos2(rect.left() + 25.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             font,
-            ink,
+            if active { text_color() } else { color },
         );
     }
     response.clicked() || crate::ui_theme::activated(ui, &response)
