@@ -1354,7 +1354,7 @@ import { weekExportName, weekExportText } from './week-export.js';
         return;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
-      const loaded = await load();
+      const loaded = await load({ force: true, keepPeriod: true });
       if (loaded && !els.view.hidden) {
         els.actionNote.classList.add('is-ok');
         els.actionNote.textContent =
