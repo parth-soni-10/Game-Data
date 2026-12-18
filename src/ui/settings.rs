@@ -408,6 +408,7 @@ impl GameHoursApp {
         if changed {
             self.shared
                 .update_config(|config| config.disabled_stores = disabled);
+            self.shared.upload.request_sync();
             self.status_message = "Store filters updated — charts refresh immediately".into();
         }
     }
@@ -477,6 +478,7 @@ impl GameHoursApp {
         if let Some((title, hidden)) = change {
             self.shared
                 .update_config(|config| config.set_title_hidden(&title, hidden));
+            self.shared.upload.request_sync();
             self.status_message = format!(
                 "{} is now {}",
                 title,

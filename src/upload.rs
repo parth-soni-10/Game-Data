@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::apprules::{dir_pattern, exe_name, path_pattern, AppRule};
 use crate::config::{write_json, Config};
-use crate::shared::{session_exe_path, session_install_dir, session_store};
+use crate::shared::{session_exe_key, session_exe_path, session_install_dir, session_store};
 use crate::store::{write_atomic, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
@@ -79,12 +79,37 @@ impl Identity {
 
     /// Load the key made on first run, or make it now. The bool is true only
     /// when this call made the key, which is when the window shows it once.
+    /// A damaged file is kept as `identity.json.bak` before it is replaced,
+    /// so the old key is never lost.
     pub fn load_or_create(path: &Path) -> (Self, bool) {
+        let mut corrupt = false;
         if let Ok(text) = fs::read_to_string(path) {
             if let Ok(identity) = serde_json::from_str::<Identity>(&text) {
                 if valid_identity(&identity) {
                     return (identity, false);
                 }
+            }
+            corrupt = true;
+        } else if path.exists() {
+            corrupt = true;
+        }
+        if corrupt {
+            let mut backup_name = path.as_os_str().to_os_string();
+            backup_name.push(".bak");
+            let backup = PathBuf::from(backup_name);
+            match fs::copy(path, &backup) {
+                Ok(_) => {
+                    restrict_permissions(&backup);
+                    warn!(
+                        "{} could not be read; the old file is kept as {}",
+                        path.display(),
+                        backup.display()
+                    );
+                }
+                Err(err) => warn!(
+                    "{} could not be read and no backup was kept: {err}",
+                    path.display()
+                ),
             }
         }
         let identity = Identity::generate();
@@ -504,16 +529,96 @@ impl Worker {
             .unwrap_or_default()
     }
 
-    /// App start: send every local session and game, so a session that missed
-    /// an earlier upload is sent again. Queued ids that are now deleted (or no
-    /// longer in the history) go as deletes.
+    /// The same filters as `Shared::included_sessions()`.
+    fn uploadable(&self, record: &Session) -> bool {
+        if crate::nongames::is_non_game_title(&record.game) {
+            return false;
+        }
+        let Ok(config) = self.config.lock() else {
+            return true;
+        };
+        if config.is_hidden_title(&record.game) {
+            return false;
+        }
+        if config.is_session_ignored(
+            &record.game,
+            &session_exe_path(record),
+            &session_exe_key(record),
+        ) {
+            return false;
+        }
+        if config.is_app_removed(
+            &record.game,
+            &session_exe_path(record),
+            &session_install_dir(record),
+        ) {
+            return false;
+        }
+        let store = session_store(record);
+        !config
+            .disabled_stores
+            .iter()
+            .any(|item| crate::stores::normalize(item) == store)
+    }
+
+    /// Game names that have hidden sessions and no visible session left.
+    /// Names covered by an active "not a game" rule stay, because deleting a
+    /// game row on the server also drops its rules.
+    fn deleted_games_with(
+        &self,
+        excluded_names: &[String],
+        live_names: &HashSet<String>,
+    ) -> Vec<String> {
+        let mut out = self.deleted_names();
+        let rule_names = self
+            .config
+            .lock()
+            .map(|config| {
+                config
+                    .ignored_apps
+                    .iter()
+                    .filter(|rule| !rule.deleted)
+                    .map(|rule| crate::nongames::norm(&rule.name))
+                    .collect::<HashSet<_>>()
+            })
+            .unwrap_or_default();
+        for name in excluded_names {
+            let clean = name.trim();
+            if clean.is_empty() || live_names.contains(&clean.to_lowercase()) {
+                continue;
+            }
+            if rule_names.contains(&crate::nongames::norm(clean)) {
+                continue;
+            }
+            if out.iter().any(|item| item.eq_ignore_ascii_case(clean)) {
+                continue;
+            }
+            out.push(clean.to_string());
+        }
+        out
+    }
+
+    /// App start: send every visible local session and game, so a session that
+    /// missed an earlier upload is sent again. Hidden sessions get a tombstone
+    /// delete, and queued ids that are now deleted go as deletes too.
     fn sync_all(&self) -> bool {
         let records = self.sessions.records();
-        let live = records
-            .iter()
-            .filter(|record| !record.deleted)
-            .cloned()
-            .collect::<Vec<_>>();
+        let mut live = Vec::new();
+        let mut live_names = HashSet::new();
+        let mut excluded_names = Vec::new();
+        let mut deleted = Vec::new();
+        for record in &records {
+            if record.deleted {
+                continue;
+            }
+            if self.uploadable(record) {
+                live_names.insert(record.game.trim().to_lowercase());
+                live.push(record.clone());
+            } else {
+                deleted.push(record.id.clone());
+                excluded_names.push(record.game.clone());
+            }
+        }
         let live_ids = live
             .iter()
             .map(|record| record.id.clone())
@@ -523,12 +628,12 @@ impl Worker {
             .iter()
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
-        let deleted = queued
-            .iter()
-            .filter(|id| !live_ids.contains(*id))
-            .cloned()
-            .collect::<Vec<_>>();
-        let deleted_games = self.deleted_names();
+        for id in queued {
+            if !live_ids.contains(&id) && !deleted.contains(&id) {
+                deleted.push(id);
+            }
+        }
+        let deleted_games = self.deleted_games_with(&excluded_names, &live_names);
         if self.send(&live, &deleted, &deleted_games) {
             self.finish(&snapshot);
             self.clear_deleted_games();
@@ -547,9 +652,9 @@ impl Worker {
             .iter()
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
-        let deleted_games = self.deleted_names();
+        let queued_deleted_games = self.deleted_names();
         let has_rules = !self.ignored_rules().is_empty();
-        if pending.is_empty() && deleted_games.is_empty() && !has_rules {
+        if pending.is_empty() && queued_deleted_games.is_empty() && !has_rules {
             return true;
         }
         let records = self.sessions.records();
@@ -557,14 +662,34 @@ impl Worker {
             .iter()
             .map(|record| (record.id.as_str(), record))
             .collect::<HashMap<_, _>>();
-        let mut live = Vec::new();
+        let mut live_names = HashSet::new();
+        let mut excluded_names = Vec::new();
         let mut deleted = Vec::new();
-        for id in &pending {
-            match by_id.get(id.as_str()) {
-                Some(record) if !record.deleted => live.push((*record).clone()),
-                _ => deleted.push(id.clone()),
+        for record in &records {
+            if record.deleted {
+                continue;
+            }
+            if self.uploadable(record) {
+                live_names.insert(record.game.trim().to_lowercase());
+            } else {
+                deleted.push(record.id.clone());
+                excluded_names.push(record.game.clone());
             }
         }
+        let mut live = Vec::new();
+        for id in &pending {
+            match by_id.get(id.as_str()) {
+                Some(record) if !record.deleted && self.uploadable(record) => {
+                    live.push((*record).clone())
+                }
+                _ => {
+                    if !deleted.contains(id) {
+                        deleted.push(id.clone());
+                    }
+                }
+            }
+        }
+        let deleted_games = self.deleted_games_with(&excluded_names, &live_names);
         if self.send(&live, &deleted, &deleted_games) {
             self.finish(&snapshot);
             self.clear_deleted_games();
@@ -993,6 +1118,24 @@ mod tests {
     }
 
     #[test]
+    fn corrupt_identity_is_backed_up_before_a_new_key_is_made() {
+        let dir = temp_dir();
+        let path = dir.join(IDENTITY_FILE);
+        fs::write(&path, "{not valid json").expect("write corrupt file");
+        let (identity, created) = Identity::load_or_create(&path);
+        assert!(created);
+        let backup = dir.join("identity.json.bak");
+        assert_eq!(
+            fs::read_to_string(&backup).expect("backup file"),
+            "{not valid json"
+        );
+        let (saved, created_again) = Identity::load_or_create(&path);
+        assert!(!created_again);
+        assert_eq!(saved, identity);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn offline_session_stays_queued_and_is_sent_at_next_start() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
@@ -1117,10 +1260,10 @@ mod tests {
     fn game_metadata_and_deleted_games_are_sent() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
-        let mut saved = record("s1", "VLC media player");
+        let mut saved = record("s1", "Hollow Knight");
         saved.extra.insert(
             "exePath".into(),
-            json!(r"C:\Program Files\VideoLAN\VLC\vlc.exe"),
+            json!(r"C:\Games\Hollow Knight\hollow_knight.exe"),
         );
         sessions.add_session(saved);
         let (url, handle) = mock_server(200, r#"{"ok":true}"#);
@@ -1130,14 +1273,14 @@ mod tests {
             .deleted_games
             .lock()
             .expect("queue")
-            .add("VLC media player");
+            .add("Hollow Knight");
         assert!(worker.flush_pending());
         let (_, payload) = sent_payload(handle.join().expect("mock server"));
-        assert_eq!(payload["deletedGames"], json!(["VLC media player"]));
-        assert_eq!(payload["games"][0]["exe"], "vlc.exe");
+        assert_eq!(payload["deletedGames"], json!(["Hollow Knight"]));
+        assert_eq!(payload["games"][0]["exe"], "hollow_knight.exe");
         assert_eq!(
             payload["games"][0]["pathPattern"],
-            r"*\program files\videolan\vlc\vlc.exe"
+            r"*\games\hollow knight\hollow_knight.exe"
         );
         assert!(DeletedGames::load(dir.join(DELETED_GAMES_FILE))
             .names
@@ -1220,6 +1363,58 @@ mod tests {
                 assert_eq!(delete_count, 1);
             }
         }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hidden_title_and_disabled_store_are_not_uploaded_and_are_tombstoned() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("keep", "Elden Ring"));
+        sessions.add_session(record("hide", "Hollow Knight"));
+        let mut epic = record("epic", "Epic Game");
+        epic.extra.insert("store".into(), json!("Epic"));
+        sessions.add_session(epic);
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        {
+            let mut config = sender.config.lock().expect("config");
+            config.set_title_hidden("Hollow Knight", true);
+            config.disabled_stores.push("Epic".into());
+        }
+        assert!(sender.sync_all());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        let session_ids = payload["sessions"]
+            .as_array()
+            .expect("sessions")
+            .iter()
+            .map(|row| row["id"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(session_ids, vec!["keep".to_string()]);
+        let game_names = payload["games"]
+            .as_array()
+            .expect("games")
+            .iter()
+            .map(|row| row["name"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(game_names, vec!["Elden Ring".to_string()]);
+        let deleted: HashSet<String> = payload["deletedSessions"]
+            .as_array()
+            .expect("deletedSessions")
+            .iter()
+            .map(|value| value.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert!(deleted.contains("hide"));
+        assert!(deleted.contains("epic"));
+        let deleted_games: HashSet<String> = payload["deletedGames"]
+            .as_array()
+            .expect("deletedGames")
+            .iter()
+            .map(|value| value.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert!(deleted_games.contains("Hollow Knight"));
+        assert!(deleted_games.contains("Epic Game"));
+        assert!(!deleted_games.contains("Elden Ring"));
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -471,7 +471,7 @@ impl Shared {
         self.remove_manual_app(&rule);
         self.steam_dirty.store(true, Ordering::SeqCst);
         self.bump();
-        self.upload.request_rules();
+        self.upload.request_sync();
     }
 
     /// Undo one "not a game" rule. The app comes back in the library, search
@@ -484,7 +484,7 @@ impl Shared {
         });
         self.steam_dirty.store(true, Ordering::SeqCst);
         self.bump();
-        self.upload.request_rules();
+        self.upload.request_sync();
     }
 
     /// Delete an app and its sessions for good. One confirm in the UI calls
