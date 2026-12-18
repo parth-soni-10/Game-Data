@@ -192,6 +192,36 @@ test('delete removes the game row, its sessions and its rules', async () => {
   assert.equal(db.ignored_apps.length, 0);
 });
 
+test('a nameless delete matches the app by exe and pathPattern', async () => {
+  const res = await post({
+    key: KEY,
+    action: 'delete',
+    exe: 'vlc.exe',
+    pathPattern: '*\\program files\\videolan\\vlc\\vlc.exe',
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.deleted, 1);
+  assert.equal(db.games.some((row) => row.name === 'VLC media player'), false);
+  assert.equal(db.games.some((row) => row.name === 'Hollow Knight'), true);
+  assert.equal(db.sessions.some((row) => row.id === 's1'), false);
+  assert.equal(db.sessions.some((row) => row.id === 's2'), true);
+});
+
+test('two name-only rules for different apps do not overwrite each other', async () => {
+  const first = await post({ key: KEY, action: 'ignore', name: 'App Alpha' });
+  assert.equal(first.status, 200);
+  const second = await post({ key: KEY, action: 'ignore', name: 'App Beta' });
+  assert.equal(second.status, 200);
+  assert.equal(db.ignored_apps.length, 2);
+  const keys = db.ignored_apps.map((rule) => rule.rule_key).sort();
+  assert.deepEqual(keys, ['name:app alpha', 'name:app beta']);
+
+  const again = await post({ key: KEY, action: 'ignore', name: 'App Alpha' });
+  assert.equal(again.status, 200);
+  assert.equal(db.ignored_apps.length, 2, 'the same name updates its own rule');
+});
+
 test('bad requests and an unknown key are refused', async () => {
   const get = await onRequest({
     request: new Request('https://gamehours.pages.dev/api/app-rule', { method: 'GET' }),

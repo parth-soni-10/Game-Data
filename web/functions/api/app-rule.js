@@ -105,7 +105,12 @@ function publicRule(row) {
 }
 
 function ruleKey(rule) {
-  return `${String(rule.exe || '').toLowerCase()}\u001f${String(rule.pathPattern || '').toLowerCase()}`;
+  const exe = String(rule.exe || '').toLowerCase();
+  const pathPattern = String(
+    rule.pathPattern !== undefined ? rule.pathPattern : rule.path_pattern || rule.path || '',
+  ).toLowerCase();
+  if (exe || pathPattern) return `app:${exe}\u001f${pathPattern}`;
+  return `name:${normalizeRuleName(rule.name)}`;
 }
 
 async function findProfile(env, keyHash) {
@@ -151,20 +156,32 @@ async function saveRules(env, profileId, rules) {
   for (let index = 0; index < rules.length; index += 200) {
     const chunk = rules.slice(index, index + 200).map((rule) => ({
       profile_id: profileId,
+      rule_key: ruleKey(rule),
       exe: String(rule.exe || '').toLowerCase(),
       path_pattern: String(rule.pathPattern || '').toLowerCase(),
       name: rule.name || '',
       deleted: rule.deleted === true,
       updated: Number(rule.updated) || 0,
     }));
-    const res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+    const headers = {
+      'content-type': 'application/json',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    };
+    let res = await rest(env, 'ignored_apps?on_conflict=profile_id,rule_key', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        prefer: 'resolution=merge-duplicates,return=minimal',
-      },
+      headers,
       body: JSON.stringify(chunk),
     });
+    if (!res.ok) {
+      // Before app-rule-key.sql runs there is no rule_key column. Keep the old
+      // conflict key working until the migration is applied.
+      const legacy = chunk.map(({ rule_key, ...row }) => row);
+      res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(legacy),
+      });
+    }
     if (!res.ok) throw new HttpError(502);
   }
 }
@@ -223,7 +240,14 @@ async function handleIgnore(env, profileId, body, name) {
   if (!exe && !pathPattern && !name) return json({ error: 'bad_request' }, 400);
   const rules = await fetchRules(env, profileId);
   if (rules === null) return json({ error: 'unavailable' }, 503);
-  const key = ruleKey({ exe, pathPattern });
+  const rule = {
+    exe,
+    pathPattern,
+    name,
+    deleted: false,
+    updated: 0,
+  };
+  const key = ruleKey(rule);
   const existing = rules.find((rule) => ruleKey(rule) === key);
   const sameNameExisting = rules.filter(
     (rule) => !rule.deleted && sameName(rule.name, name),
@@ -232,13 +256,7 @@ async function handleIgnore(env, profileId, body, name) {
     existing ? existing.updated + 1 : 0,
     ...sameNameExisting.map((rule) => rule.updated + 1),
   );
-  const rule = {
-    exe,
-    pathPattern,
-    name,
-    deleted: false,
-    updated: Math.max(Date.now(), floor),
-  };
+  rule.updated = Math.max(Date.now(), floor);
   await saveRules(env, profileId, [rule]);
   const next = await fetchRules(env, profileId);
   return json({ ok: true, action: 'ignore', rule, ignoredApps: next || [rule] });
@@ -283,8 +301,19 @@ async function handleUndo(env, profileId, body, name) {
 }
 
 async function handleDelete(env, profileId, name, exe, pathPattern) {
+  const wantExe = exe.trim().toLowerCase();
+  const wantPath = pathPattern.trim().toLowerCase();
+  const hasIdentity = Boolean(wantExe || wantPath);
   const games = await fetchGames(env, profileId);
-  const targets = games.filter((game) => (name && sameName(game.name, name)));
+  const targets = games.filter((game) => {
+    if (name) return sameName(game.name, name);
+    if (!hasIdentity) return false;
+    const gameExe = String(game.exe || '').toLowerCase();
+    const gamePath = String(game.pathPattern || '').toLowerCase();
+    if (wantExe && gameExe !== wantExe) return false;
+    if (wantPath && gamePath !== wantPath) return false;
+    return true;
+  });
   await deleteGameRows(
     env,
     profileId,
@@ -292,10 +321,13 @@ async function handleDelete(env, profileId, name, exe, pathPattern) {
   );
   const rules = await fetchRules(env, profileId);
   if (rules !== null) {
-    const key = ruleKey({ exe, pathPattern });
-    const drop = rules.filter(
-      (rule) => (name && sameName(rule.name, name)) || (exe && ruleKey(rule) === key),
-    );
+    const drop = rules.filter((rule) => {
+      if (name) return sameName(rule.name, name);
+      if (!hasIdentity) return false;
+      if (wantExe && String(rule.exe || '').toLowerCase() !== wantExe) return false;
+      if (wantPath && String(rule.pathPattern || '').toLowerCase() !== wantPath) return false;
+      return true;
+    });
     const pid = encodeURIComponent(profileId);
     for (const rule of drop) {
       const res = await rest(

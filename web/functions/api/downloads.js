@@ -71,6 +71,24 @@ function rest(env, path, init = {}) {
 }
 
 async function readDownloads(env) {
+  // Prefer the SQL total, so a homepage visit reads one number instead of
+  // every day row. A database without the function yet falls back to pages.
+  try {
+    const res = await rest(env, 'rpc/download_total', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    if (res.ok) {
+      const value = await res.json();
+      const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+      if (typeof n === 'number' && Number.isFinite(n) && n >= 0) return n;
+      return null;
+    }
+    if (res.status !== 404 && res.status !== 400) return null;
+  } catch {
+    // Network error: try the page read below.
+  }
   // Read every day row, 1000 at a time, so the total never stops at the first
   // page when the table has more than 1000 days. Returns null on a bad read.
   let total = 0;

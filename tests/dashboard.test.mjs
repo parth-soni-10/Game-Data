@@ -321,6 +321,28 @@ test('game rows describe the game, confirm both actions and announce success', a
   assert.equal(deleteCall.body.action, 'delete');
 });
 
+test('a rule action keeps the period the visitor is looking at', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  page.els['period-prev'].click();
+  await page.settle();
+  const first = page.calls.fetch.filter((call) => call.url === '/api/summary').at(-1);
+  assert.equal(first.body.anchor, '2026-11-16');
+
+  const row = page.els.games.children[0];
+  const actions = row.children.find((child) => child.className === 'game__actions');
+  actions.children[0].click();
+  page.els['confirm-ok'].click();
+  await page.settle();
+  const afterRule = page.calls.fetch.filter((call) => call.url === '/api/summary').at(-1);
+  assert.equal(afterRule.body.anchor, '2026-11-16', 'the reload keeps the chosen month');
+
+  page.els['period-prev'].click();
+  await page.settle();
+  const second = page.calls.fetch.filter((call) => call.url === '/api/summary').at(-1);
+  assert.equal(second.body.anchor, '2026-10-16', 'the next step starts from the kept month');
+});
+
 test('cancelling the confirm dialog sends no rule request and returns focus', async () => {
   const page = runDashboard({ summary: SUMMARY });
   await page.settle();

@@ -118,6 +118,18 @@ function runSite({ getFails = false } = {}) {
   return { button, counter, label, fetches, post, click, settle };
 }
 
+test('the content security policy allows IGDB and Steam poster images', () => {
+  const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
+  const csp = headers.split('\n').find((line) => line.includes('Content-Security-Policy'));
+  assert.ok(csp, 'CSP header missing');
+  const imgSrc = csp.match(/img-src([^;]+)/);
+  assert.ok(imgSrc, 'img-src missing');
+  assert.match(imgSrc[1], /https:\/\/images\.igdb\.com/);
+  assert.match(imgSrc[1], /https:\/\/cdn\.cloudflare\.steamstatic\.com/);
+  const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
+  assert.match(privacy, /Poster search[^<]*Steam[^<]*store search[^<]*IGDB/);
+});
+
 test('a click starts the native download at once and counts it in the background', async () => {
   const page = runSite();
   await page.settle();

@@ -154,7 +154,7 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
     app, catching small 2D and unknown games. False positives are removed from
     the tray and remembered.
 - **Store/operator switches:** exclude Steam, Epic, GOG, Xbox, etc. Disabled
-  stores are not tracked and are omitted from charts.
+  stores are not tracked and are omitted from charts and from the web dashboard.
 - **Sessions:** 5-second polling by default, 60-second grace for relaunches,
   crash recovery via `active_sessions.json`, and end time taken from the last
   sighting. Focus-only and idle-pause modes stop counting while a game is in the
@@ -181,8 +181,8 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   reports what was removed, and any title that only looked like a non-game is
   listed as kept.
 - **Hide any title:** Settings → **Titles** switches a title off, which hides
-  it from the charts and stops tracking. Switch it back on at any time; no
-  session is deleted.
+  it from the charts and from the web dashboard and stops tracking. Switch it
+  back on at any time; no session is deleted.
 - **Optional sync:** `local` by default. The app still uploads your hours to
   your private dashboard key. Set `sync_mode` to `github`, `cloud`, or `folder`
   only if you want the extra sync mode. Tokens are encrypted with Windows DPAPI
@@ -234,7 +234,8 @@ desktop app, logs or the repository:
 Setup steps:
 
 1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
-   `recap.sql`, `downloads.sql` and `ignored-apps.sql`. `recap.sql` adds the
+   `recap.sql`, `downloads.sql`, `ignored-apps.sql` and `app-rule-key.sql`.
+   `recap.sql` adds the
    optional poster columns to `gamehours.games` and the optional `rating`,
    `moods` and `finished` columns to `gamehours.sessions`. Existing rows keep
    their values. See **Web deploy** for the live migration checklist.
@@ -283,25 +284,31 @@ Writes are atomic. The SQLite database is the source of truth on disk;
 {
   "sync_mode": "local",
   "sync_folder": "",
-  "notifications": true,
-  "poll_seconds": 5,
+  "settings": [
+    "aggressive_detection",
+    "detect_all_games",
+    "detect_steam",
+    "notifications",
+    "scan_all_disks",
+    "start_minimized"
+  ],
+  "poll_seconds": 1,
   "grace_seconds": 60,
-  "detect_steam": true,
-  "detect_all_games": true,
-  "aggressive_detection": true,
-  "count_only_focused": false,
   "idle_pause_seconds": 300,
   "daily_goal_minutes": 0,
   "disabled_stores": [],
   "theme_mode": "system",
-  "start_minimized": true,
   "game_folders": [],
   "steam_ignored": [],
   "hidden_titles": [],
-  "scan_all_disks": true,
-  "non_game_purge_version": 1
+  "non_game_purge_version": 2
 }
 ```
+
+`non_game_purge_version` is `0` on a new install and becomes `2` after the
+one-time non-game history cleanup runs. Older config files with separate bool
+switches (`notifications`, `detect_steam`, etc.) are converted to `settings` on
+load.
 
 `games.json` maps an executable name to a display name:
 
@@ -355,10 +362,12 @@ when a file changes):
 
 - `web/supabase/recap.sql`: poster columns on `gamehours.games` and `rating`,
   `moods`, `finished` on `gamehours.sessions`. Uploads fail without these.
-- `web/supabase/downloads.sql`: `gamehours.downloads` and the service role
-  grants.
+- `web/supabase/downloads.sql`: `gamehours.downloads`, its service role
+  grants, and the `bump_download()` and `download_total()` functions.
 - `web/supabase/ignored-apps.sql`: `gamehours.ignored_apps` and the app identity
   columns on `gamehours.games`.
+- `web/supabase/app-rule-key.sql`: the `rule_key` column and primary key on
+  `gamehours.ignored_apps`, so name-only rules for different apps stay apart.
 
 The `Irish-Visa-Tracker` deploy workflow runs
 `scripts/check-supabase-schema.mjs` before it deploys. It reads the columns from

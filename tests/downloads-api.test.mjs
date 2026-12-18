@@ -28,6 +28,15 @@ function fakeSupabase(table, calls, options = {}) {
       if (options.onBump) options.onBump(table);
       return new Response(String(options.bumpReturn ?? 3), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    if (target.pathname.endsWith('/rpc/download_total')) {
+      if (options.failReads) return new Response('unavailable', { status: 500 });
+      if (options.missingTotalFn) return new Response('missing', { status: 404 });
+      const total = table.reduce((sum, row) => sum + (Number(row.count) || 0), 0);
+      return new Response(String(options.total ?? total), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     if (target.pathname.endsWith('/downloads')) {
       if (options.failReads) return new Response('unavailable', { status: 500 });
       const range = headers.get('range');
@@ -42,25 +51,29 @@ function fakeSupabase(table, calls, options = {}) {
   };
 }
 
-test('GET reads every page and sums the full total', async () => {
+test('GET reads the total from download_total without paging day rows', async () => {
   const table = rows();
   const calls = [];
   globalThis.fetch = fakeSupabase(table, calls);
   const res = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { downloads: 1500 });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].range, '0-999');
-  assert.equal(calls[1].range, '1000-1999');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, '/rest/v1/rpc/download_total');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].body, '{}');
 });
 
-test('GET stops after one short page', async () => {
+test('GET falls back to paging day rows before the SQL function is added', async () => {
   const calls = [];
-  globalThis.fetch = fakeSupabase(rows().slice(0, 5), calls);
+  globalThis.fetch = fakeSupabase(rows().slice(0, 5), calls, { missingTotalFn: true });
   const res = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { downloads: 5 });
-  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, '/rest/v1/rpc/download_total');
+  assert.equal(calls[1].path, '/rest/v1/downloads');
+  assert.equal(calls[1].range, '0-999');
+  assert.equal(calls.length, 2);
 });
 
 test('POST bumps once, then reads the new total instead of a stale RPC answer', async () => {
@@ -80,8 +93,8 @@ test('POST bumps once, then reads the new total instead of a stale RPC answer', 
   assert.equal(calls[0].path, '/rest/v1/rpc/bump_download');
   assert.equal(calls[0].method, 'POST');
   assert.equal(calls[0].body, '{}');
-  assert.equal(calls[1].path, '/rest/v1/downloads');
-  assert.equal(calls[1].method, 'GET');
+  assert.equal(calls[1].path, '/rest/v1/rpc/download_total');
+  assert.equal(calls[1].method, 'POST');
 });
 
 test('POST returns 502 when the total cannot be read after the bump', async () => {
@@ -94,7 +107,7 @@ test('POST returns 502 when the total cannot be read after the bump', async () =
   assert.equal(res.status, 502);
   assert.deepEqual(await res.json(), { error: 'unavailable' });
   assert.equal(calls[0].path, '/rest/v1/rpc/bump_download');
-  assert.equal(calls[1].path, '/rest/v1/downloads');
+  assert.equal(calls[1].path, '/rest/v1/rpc/download_total');
 });
 
 test('a failing Supabase answer returns 502 for reads and bumps', async () => {

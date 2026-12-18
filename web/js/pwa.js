@@ -22,6 +22,16 @@
     return null;
   }
 
+  function isSecretField(el, type) {
+    if (type === 'password') return true;
+    const auto = String(el.autocomplete || '').toLowerCase();
+    if (auto === 'current-password' || auto === 'new-password' || auto === 'one-time-code') {
+      return true;
+    }
+    const label = `${el.id || ''} ${el.name || ''}`.toLowerCase();
+    return /(^|[-_\s])(key|password|passwd|secret|token|otp)([-_\s]|$)/.test(label);
+  }
+
   function saveOpenForm() {
     const store = storage();
     if (!store) return;
@@ -30,6 +40,7 @@
       const key = fieldKey(el);
       if (!key) continue;
       const type = String(el.type || '').toLowerCase();
+      if (isSecretField(el, type)) continue;
       if (
         type === 'submit' ||
         type === 'button' ||

@@ -84,7 +84,7 @@ const UNIQUE = {
   devices: [['id']],
   games: [['id'], ['profile_id', 'name']],
   sessions: [['id']],
-  ignored_apps: [['profile_id', 'exe', 'path_pattern']],
+  ignored_apps: [['profile_id', 'rule_key']],
 };
 
 async function fakeFetch(url, init = {}) {
@@ -545,6 +545,29 @@ test('ignored app rules sync both ways and keep the newer change', async () => {
   assert.equal(third.status, 200);
   assert.equal((await third.json()).ignoredApps[0].deleted, true);
   assert.equal(db.ignored_apps[0].deleted, true);
+});
+
+test('name-only rules for different apps are kept side by side', async () => {
+  const key = 'lime-otter-42';
+  const body = payloadFor(key, {
+    ignoredApps: [
+      { name: 'App Alpha', deleted: false, updated: 100 },
+      { name: 'App Beta', deleted: false, updated: 100 },
+    ],
+  });
+  const res = await upload(body);
+  assert.equal(res.status, 200);
+  const reply = await res.json();
+  assert.equal(reply.ignoredApps.length, 2);
+  assert.deepEqual(
+    reply.ignoredApps.map((rule) => rule.name).sort(),
+    ['App Alpha', 'App Beta'],
+  );
+  assert.equal(db.ignored_apps.length, 2);
+  assert.deepEqual(
+    db.ignored_apps.map((rule) => rule.rule_key).sort(),
+    ['name:app alpha', 'name:app beta'],
+  );
 });
 
 test('deleted games remove their game row, sessions and rules', async () => {

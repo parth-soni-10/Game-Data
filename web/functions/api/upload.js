@@ -416,8 +416,21 @@ function cleanRule(raw) {
   return { exe, pathPattern, name, deleted, updated };
 }
 
+function normalizeRuleName(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9+#]+/g, ' ')
+    .trim();
+}
+
 function ruleKey(rule) {
-  return `${String(rule.exe || '')}\u001f${String(rule.pathPattern || '')}`;
+  const exe = String(rule.exe || '').toLowerCase();
+  const pathPattern = String(
+    rule.pathPattern !== undefined ? rule.pathPattern : rule.path_pattern || rule.path || '',
+  ).toLowerCase();
+  if (exe || pathPattern) return `app:${exe}\u001f${pathPattern}`;
+  return `name:${normalizeRuleName(rule.name)}`;
 }
 
 function publicRule(row) {
@@ -478,20 +491,32 @@ async function syncIgnoredApps(env, profileId, rawRules) {
   for (let index = 0; index < winners.length; index += 200) {
     const chunk = winners.slice(index, index + 200).map((rule) => ({
       profile_id: profileId,
+      rule_key: ruleKey(rule),
       exe: rule.exe,
       path_pattern: rule.pathPattern,
       name: rule.name,
       deleted: rule.deleted,
       updated: rule.updated,
     }));
-    const res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+    const headers = {
+      'content-type': 'application/json',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    };
+    let res = await rest(env, 'ignored_apps?on_conflict=profile_id,rule_key', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        prefer: 'resolution=merge-duplicates,return=minimal',
-      },
+      headers,
       body: JSON.stringify(chunk),
     });
+    if (!res.ok) {
+      // Before app-rule-key.sql runs there is no rule_key column. Keep the old
+      // conflict key working until the migration is applied.
+      const legacy = chunk.map(({ rule_key, ...rule }) => rule);
+      res = await rest(env, 'ignored_apps?on_conflict=profile_id,exe,path_pattern', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(legacy),
+      });
+    }
     if (!res.ok) return null;
   }
   return [...byKey.values()];
