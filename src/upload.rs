@@ -854,6 +854,33 @@ impl Worker {
                             self.revision.fetch_add(1, Ordering::SeqCst);
                         }
                     }
+                    // The account's username and leaderboard opt-in follow the
+                    // account. Copy them from each upload answer so every
+                    // device shows the same state and turning it off hides
+                    // the account on this device too.
+                    if let Some(account) = value.get("account") {
+                        if let Ok(state) = crate::leaderboard::parse_account_state(account) {
+                            let changed = self
+                                .config
+                                .lock()
+                                .map(|mut config| {
+                                    if crate::leaderboard::apply_account_state(&mut config, &state)
+                                    {
+                                        let path = self.root.join("config.json");
+                                        if let Err(err) = config.save(&path) {
+                                            warn!("could not save synced account settings: {err}");
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                })
+                                .unwrap_or(false);
+                            if changed {
+                                self.revision.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                    }
                 }
                 info!(
                     "upload ok: {} session(s), {} delete(s), {} deleted game(s)",
@@ -1372,6 +1399,48 @@ mod tests {
         let (_, second) = sent_payload(second_server.join().expect("second server"));
         assert_eq!(second["sessions"][0]["game"], "New Name");
         assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn upload_reply_carries_account_state_and_settings_follow_it() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Hades II"));
+        let (url, server) = mock_server(
+            200,
+            r#"{"ok":true,"account":{"username":"Parth_7","displayName":"Parth_7","leaderboardOptIn":true}}"#,
+        );
+        let sender = worker(&dir, sessions, url);
+        assert!(sender.send(&[record("s1", "Hades II")], &[], &[]));
+        let _ = server.join().expect("server");
+        {
+            let config = sender.config.lock().expect("config");
+            assert_eq!(config.leaderboard_username, "Parth_7");
+            assert_eq!(config.leaderboard_display_name, "Parth_7");
+            assert!(config.leaderboard_opt_in);
+        }
+        assert_eq!(sender.revision.load(Ordering::SeqCst), 2);
+
+        // Another device turns the opt-in off. The next upload answer hides
+        // the account on this device too.
+        let (url, server) = mock_server(
+            200,
+            r#"{"ok":true,"account":{"username":"Parth_7","displayName":"Parth_7","leaderboardOptIn":false}}"#,
+        );
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let sender = worker(&dir, sessions, url);
+        {
+            let mut config = sender.config.lock().expect("config");
+            config.leaderboard_opt_in = true;
+            config.leaderboard_username = "Parth_7".into();
+            config.leaderboard_display_name = "Parth_7".into();
+        }
+        assert!(sender.send(&[record("s1", "Hades II")], &[], &[]));
+        let _ = server.join().expect("server");
+        let config = sender.config.lock().expect("config");
+        assert!(!config.leaderboard_opt_in);
+        assert_eq!(config.leaderboard_username, "Parth_7");
         let _ = fs::remove_dir_all(dir);
     }
 

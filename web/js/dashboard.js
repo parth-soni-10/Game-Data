@@ -108,6 +108,18 @@ import { weekExportName, weekExportText } from './week-export.js';
     navMoodCount: document.getElementById('nav-mood-count'),
     navStarCount: document.getElementById('nav-star-count'),
     navManageCount: document.getElementById('nav-manage-count'),
+    leaderboard: document.getElementById('leaderboard'),
+    usernameForm: document.getElementById('username-form'),
+    usernameInput: document.getElementById('leaderboard-username'),
+    saveUsername: document.getElementById('save-username'),
+    accountNote: document.getElementById('leaderboard-account-note'),
+    optIn: document.getElementById('leaderboard-opt-in'),
+    current: document.getElementById('leaderboard-current'),
+    leaderboardGames: document.getElementById('leaderboard-games'),
+    leaderboardUsers: document.getElementById('leaderboard-users'),
+    leaderboardGamesEmpty: document.getElementById('leaderboard-games-empty'),
+    leaderboardUsersEmpty: document.getElementById('leaderboard-users-empty'),
+    leaderboardStatus: document.getElementById('leaderboard-status'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -1385,6 +1397,249 @@ import { weekExportName, weekExportText } from './week-export.js';
     }
   }
 
+  // ---------- leaderboard ----------
+
+  let account = null;
+  let accountBusy = false;
+
+  function setNote(el, text, ok) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+    if (el.classList) {
+      el.classList.toggle('is-ok', Boolean(text) && ok === true);
+      el.classList.toggle('is-error', Boolean(text) && ok !== true);
+    }
+  }
+
+  function accountErrorText(status, body, fallback) {
+    const code = body && body.error;
+    if (code === 'reserved_username') return 'That username is reserved. Pick another.';
+    if (code === 'invalid_username') return 'Use 3 to 20 letters, numbers or underscore.';
+    if (code === 'username_taken' || status === 409) return 'That username is already taken.';
+    if (body && typeof body.message === 'string' && body.message.trim()) return body.message;
+    return fallback;
+  }
+
+  function applyAccount(next) {
+    account = next || { username: '', displayName: '', leaderboardOptIn: false };
+    if (els.usernameInput && document.activeElement !== els.usernameInput) {
+      els.usernameInput.value = String(account.username || '');
+    }
+    if (els.optIn) els.optIn.checked = account.leaderboardOptIn === true;
+    if (els.current) {
+      els.current.textContent = account.leaderboardOptIn === true
+        ? `Shown on the public leaderboard as ${account.displayName || 'Player'}.`
+        : 'Not on the public leaderboard. Your name stays private.';
+    }
+  }
+
+  function signedOut() {
+    clearKey();
+    location.assign('/login');
+  }
+
+  function leaderboardList(listEl, rows, nameKey, emptyEl) {
+    if (!listEl) return;
+    listEl.textContent = '';
+    const entries = Array.isArray(rows) ? rows : [];
+    const top = entries.length ? Number(entries[0].seconds) || 0 : 0;
+    entries.forEach((row, index) => {
+      const name = String((row && row[nameKey]) || '').trim();
+      if (!name) return;
+      const seconds = clampSeconds(row.seconds);
+      const li = document.createElement('li');
+      li.className = 'ranked__item leaderboard-item';
+      const line = div('ranked__row');
+      line.append(
+        span('leaderboard-rank', String(Number(row.rank) || index + 1)),
+        span('ranked__name', name),
+        span('ranked__value', formatDuration(seconds)),
+      );
+      const track = div('ranked__track');
+      const fill = span('ranked__fill');
+      const width = top > 0 ? Math.max(4, Math.min(100, (seconds / top) * 100)) : 0;
+      fill.style.setProperty('--w', `${width.toFixed(1)}%`);
+      track.appendChild(fill);
+      li.append(line, track);
+      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatDuration(seconds)}`);
+      listEl.appendChild(li);
+    });
+    if (emptyEl) emptyEl.hidden = entries.length > 0;
+  }
+
+  function renderLeaderboard(next) {
+    const games = Array.isArray(next && next.games) ? next.games : [];
+    const players = Array.isArray(next && next.players) ? next.players : [];
+    leaderboardList(els.leaderboardGames, games, 'name', els.leaderboardGamesEmpty);
+    leaderboardList(els.leaderboardUsers, players, 'username', els.leaderboardUsersEmpty);
+    if (els.leaderboardStatus) {
+      els.leaderboardStatus.hidden = true;
+      els.leaderboardStatus.textContent = '';
+    }
+  }
+
+  async function loadLeaderboard() {
+    const key = getKey();
+    if (!key) return;
+    let accountRes = null;
+    let boardRes = null;
+    try {
+      [accountRes, boardRes] = await Promise.all([
+        fetch('/api/account', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ key }),
+        }).catch(() => null),
+        fetch('/api/leaderboard', {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+        }).catch(() => null),
+      ]);
+    } catch (_) {
+      accountRes = null;
+      boardRes = null;
+    }
+    if (accountRes && accountRes.ok) {
+      try {
+        const payload = await accountRes.json();
+        if (payload && payload.account) applyAccount(payload.account);
+      } catch (_) {
+        // Keep the last shown account state.
+      }
+    } else if (els.accountNote && !els.accountNote.textContent) {
+      setNote(els.accountNote, 'Leaderboard settings could not be loaded right now.', false);
+    }
+    if (boardRes && boardRes.ok) {
+      try {
+        renderLeaderboard(await boardRes.json());
+      } catch (_) {
+        if (els.leaderboardStatus) {
+          els.leaderboardStatus.hidden = false;
+          els.leaderboardStatus.textContent = 'Could not load the leaderboard right now.';
+        }
+      }
+    } else if (els.leaderboardStatus) {
+      els.leaderboardStatus.hidden = false;
+      els.leaderboardStatus.textContent = 'Could not load the leaderboard right now.';
+    }
+  }
+
+  function showLeaderboard() {
+    if (els.leaderboard) els.leaderboard.hidden = false;
+    loadLeaderboard();
+  }
+
+  function setAccountBusy(busy) {
+    accountBusy = busy;
+    if (els.saveUsername) els.saveUsername.disabled = busy;
+    if (els.optIn) els.optIn.disabled = busy;
+    if (els.usernameInput) els.usernameInput.readOnly = busy;
+  }
+
+  async function accountPost(payload) {
+    const key = getKey();
+    if (!key) {
+      location.replace('/login');
+      return null;
+    }
+    const res = await fetch('/api/account', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ key, ...payload }),
+    });
+    let body = {};
+    try {
+      body = await res.json();
+    } catch (_) {
+      body = {};
+    }
+    return { res, body };
+  }
+
+  async function saveUsername(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    if (accountBusy) return;
+    const username = els.usernameInput ? String(els.usernameInput.value || '').trim() : '';
+    setAccountBusy(true);
+    setNote(els.accountNote, '', true);
+    try {
+      // Read-only availability lookup first. It excludes this account's own name.
+      const check = await accountPost({ action: 'check', username });
+      if (!check) return;
+      if (check.res.status === 401) {
+        signedOut();
+        return;
+      }
+      if (!check.res.ok) {
+        setNote(els.accountNote, accountErrorText(check.res.status, check.body, 'Use 3 to 20 letters, numbers or underscore.'), false);
+        return;
+      }
+      if (check.body && check.body.available === false) {
+        setNote(els.accountNote, 'That username is already taken.', false);
+        focusEl(els.usernameInput);
+        return;
+      }
+      const saved = await accountPost({ action: 'username', username });
+      if (!saved) return;
+      if (saved.res.status === 401) {
+        signedOut();
+        return;
+      }
+      if (saved.res.status === 409 || (saved.body && saved.body.error === 'username_taken')) {
+        setNote(els.accountNote, 'That username is already taken.', false);
+        focusEl(els.usernameInput);
+        return;
+      }
+      if (!saved.res.ok || !saved.body || !saved.body.account) {
+        setNote(els.accountNote, accountErrorText(saved.res.status, saved.body, 'Could not save the username. Try again.'), false);
+        return;
+      }
+      applyAccount(saved.body.account);
+      if (els.usernameInput) els.usernameInput.value = saved.body.account.username || username;
+      setNote(els.accountNote, `Username saved as ${saved.body.account.displayName}.`, true);
+      loadLeaderboard();
+    } catch (_) {
+      setNote(els.accountNote, 'Could not save the username. Try again.', false);
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function toggleLeaderboardOptIn() {
+    if (accountBusy) return;
+    const wanted = Boolean(els.optIn && els.optIn.checked);
+    setAccountBusy(true);
+    setNote(els.accountNote, '', true);
+    try {
+      const saved = await accountPost({ action: 'leaderboard', leaderboardOptIn: wanted });
+      if (!saved) return;
+      if (saved.res.status === 401) {
+        signedOut();
+        return;
+      }
+      if (!saved.res.ok || !saved.body || !saved.body.account) {
+        if (els.optIn) els.optIn.checked = !wanted;
+        setNote(els.accountNote, 'Could not update the leaderboard setting. Try again.', false);
+        return;
+      }
+      applyAccount(saved.body.account);
+      setNote(
+        els.accountNote,
+        wanted
+          ? 'You are on the public leaderboard.'
+          : 'You are off the public leaderboard. Your name is hidden.',
+        true,
+      );
+      loadLeaderboard();
+    } catch (_) {
+      if (els.optIn) els.optIn.checked = !wanted;
+      setNote(els.accountNote, 'Could not update the leaderboard setting. Try again.', false);
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
   // ---------- states and loading ----------
 
   function showState(state) {
@@ -1393,6 +1648,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.empty.hidden = state !== 'empty';
     els.view.hidden = state !== 'data';
     els.controls.hidden = state !== 'data';
+    if (els.leaderboard && state !== 'data' && state !== 'empty') els.leaderboard.hidden = true;
   }
 
   function showError(title, text, mode) {
@@ -1452,6 +1708,7 @@ import { weekExportName, weekExportText } from './week-export.js';
         data = null;
         renderWeekSide(next || {});
         showState('empty');
+        showLeaderboard();
         focusEl(els.emptyTitle);
         return true;
       }
@@ -1462,6 +1719,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       }
       render();
       showState('data');
+      showLeaderboard();
       return true;
     } catch (_) {
       if (request !== requestId) return false;
@@ -1548,6 +1806,13 @@ import { weekExportName, weekExportText } from './week-export.js';
     reduceMotion.addEventListener('change', applyReduceMotion);
   }
   applyReduceMotion();
+
+  if (els.usernameForm) {
+    els.usernameForm.addEventListener('submit', saveUsername);
+  }
+  if (els.optIn) {
+    els.optIn.addEventListener('change', toggleLeaderboardOptIn);
+  }
 
   load({ showLoading: true });
 })();

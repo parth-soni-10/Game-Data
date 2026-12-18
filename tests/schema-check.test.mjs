@@ -43,6 +43,9 @@ test('the schema check reads every migration column and its file', () => {
   }
   assert.equal(byKey.get('games.exe'), 'downloads.sql');
   assert.equal(byKey.get('games.path_pattern'), 'downloads.sql');
+  for (const column of ['username', 'leaderboard_opt_in', 'username_key']) {
+    assert.equal(byKey.get(`profiles.${column}`), 'leaderboard.sql');
+  }
 });
 
 test('the live schema check passes when every column exists', async () => {

@@ -1,0 +1,109 @@
+// GET /api/leaderboard
+//
+// Public, read-only global leaderboard for all time. The page needs no key.
+// The two database functions return only opted-in usernames/game totals; they
+// never return sessions, key hashes or profile ids. Both are limited to 50
+// rows here and clamp their own limit to 100.
+//
+// Response: { ok, range: 'all', rangeLabel: 'All time', limit: 50,
+//             games: [{ rank, name, seconds }],
+//             players: [{ rank, username, seconds }] }
+//
+// Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs web/supabase/leaderboard.sql.
+
+const SCHEMA = 'gamehours';
+const LIMIT = 50;
+
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
+}
+
+function rest(env, path, init = {}) {
+  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
+  return fetch(`${base}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_KEY,
+      authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+      accept: 'application/json',
+      'accept-profile': SCHEMA,
+      'content-profile': SCHEMA,
+      ...(init.headers || {}),
+    },
+  });
+}
+
+function seconds(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function cleanGames(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .slice(0, LIMIT)
+    .map((row) => ({
+      rank: Math.max(1, Math.trunc(Number(row && row.rank_no)) || 0),
+      name: String((row && row.name) || '').slice(0, 200),
+      seconds: seconds(row && row.seconds),
+    }))
+    .filter((row) => row.name && row.seconds > 0);
+}
+
+function cleanPlayers(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .slice(0, LIMIT)
+    .map((row) => ({
+      rank: Math.max(1, Math.trunc(Number(row && row.rank_no)) || 0),
+      username: String((row && row.username) || '').slice(0, 60),
+      seconds: seconds(row && row.seconds),
+    }))
+    .filter((row) => row.username && row.seconds > 0);
+}
+
+async function rpc(env, name) {
+  const res = await rest(env, `rpc/${name}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ p_limit: LIMIT }),
+  });
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('supabase shape');
+  return rows;
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json({ error: 'method_not_allowed' }, 405, { allow: 'GET' });
+  }
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
+    return json({ error: 'unavailable' }, 503);
+  }
+  try {
+    const [games, players] = await Promise.all([
+      rpc(env, 'public_leaderboard_games'),
+      rpc(env, 'public_leaderboard_players'),
+    ]);
+    return json({
+      ok: true,
+      range: 'all',
+      rangeLabel: 'All time',
+      limit: LIMIT,
+      games: cleanGames(games),
+      players: cleanPlayers(players),
+    });
+  } catch {
+    return json({ error: 'unavailable' }, 502);
+  }
+}

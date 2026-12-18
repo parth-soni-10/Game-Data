@@ -1,0 +1,168 @@
+// Tests for the public leaderboard page and its script.
+// Run with: node --test tests/leaderboard-page.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('../web/leaderboard.html', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../web/js/leaderboard.js', import.meta.url), 'utf8');
+
+function makeEl(tag = 'div') {
+  let text = '';
+  const attrs = new Map();
+  const classes = new Set();
+  const listeners = new Map();
+  const el = {
+    tagName: tag.toUpperCase(),
+    dataset: {},
+    hidden: false,
+    children: [],
+    style: { setProperty() {} },
+    classList: {
+      add(...names) { for (const name of names) classes.add(name); },
+      remove(...names) { for (const name of names) classes.delete(name); },
+      toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+      contains(name) { return classes.has(name); },
+    },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    appendChild(child) { this.children.push(child); return child; },
+    append(...items) { this.children.push(...items); },
+    dispatch(type) { const fn = listeners.get(type); if (fn) return fn({ preventDefault() {} }); },
+  };
+  Object.defineProperty(el, 'textContent', {
+    get() { return text; },
+    set(value) {
+      text = String(value);
+      if (text === '') el.children = [];
+    },
+  });
+  return el;
+}
+
+function runPage(fetchImpl) {
+  const ids = [
+    'leaderboard-status', 'leaderboard-content', 'leaderboard-games',
+    'leaderboard-users', 'leaderboard-games-empty', 'leaderboard-users-empty',
+    'leaderboard-range', 'theme-toggle',
+  ];
+  const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
+  const storage = new Map();
+  const meta = makeEl('meta');
+  const document = {
+    documentElement: makeEl('html'),
+    getElementById(id) { return els[id] || null; },
+    createElement(tag) { return makeEl(tag); },
+    querySelectorAll(selector) { return selector === 'meta[name="theme-color"]' ? [meta] : []; },
+  };
+  const window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const localStorage = {
+    getItem(name) { return storage.has(name) ? storage.get(name) : null; },
+    setItem(name, value) { storage.set(name, String(value)); },
+  };
+  vm.runInNewContext(source, {
+    window,
+    document,
+    localStorage,
+    fetch: fetchImpl,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console,
+  }, { filename: 'leaderboard.js' });
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { els, storage, meta, settle };
+}
+
+test('the public page is read only, keyless and linked from the site', () => {
+  assert.match(html, /<script type="module" src="\/js\/leaderboard\.js"><\/script>/);
+  assert.match(html, /id="leaderboard-games"/);
+  assert.match(html, /id="leaderboard-users"/);
+  assert.match(html, /Only players who turned it on appear here\./);
+  assert.match(html, /You can turn it off at any time\./);
+  assert.doesNotMatch(html, /<input|<form|type="password"/i);
+  assert.doesNotMatch(source, /localStorage\.setItem\([^)]*key|api\/account|keyHash/);
+  assert.match(source, /fetch\('\/api\/leaderboard'/);
+  assert.doesNotMatch(source, /innerHTML/);
+  for (const page of ['index.html', 'login.html', 'dashboard.html', 'privacy.html']) {
+    const other = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
+    assert.match(other, /href="\/leaderboard"/, `${page} links the leaderboard`);
+  }
+});
+
+test('the public page draws both lists for anonymous visitors and shows the all time label', async () => {
+  const requests = [];
+  const page = runPage(async (url, init) => {
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        range: 'all',
+        rangeLabel: 'All time',
+        games: [
+          { rank: 1, name: 'Hades II', seconds: 7200 },
+          { rank: 2, name: '<img src=x onerror=alert(1)>', seconds: 3600 },
+        ],
+        players: [
+          { rank: 1, username: 'Parth_7', seconds: 9000 },
+          { rank: 2, username: 'Player-4ee7ee', seconds: 3600 },
+        ],
+      }),
+    };
+  });
+  await page.settle();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/leaderboard');
+  assert.equal(page.els['leaderboard-content'].hidden, false);
+  assert.equal(page.els['leaderboard-status'].hidden, true);
+  assert.equal(page.els['leaderboard-games'].children.length, 2);
+  assert.equal(page.els['leaderboard-users'].children.length, 2);
+  assert.equal(page.els['leaderboard-games-empty'].hidden, true);
+  assert.equal(page.els['leaderboard-users-empty'].hidden, true);
+  assert.match(page.els['leaderboard-range'].textContent, /^All time play time across Game Hours players/);
+  const second = page.els['leaderboard-games'].children[1];
+  assert.equal(second.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(second.children[0].children[1].children.length, 0, 'the name is text, not HTML');
+  const firstPlayer = page.els['leaderboard-users'].children[0];
+  assert.equal(firstPlayer.children[0].children[1].textContent, 'Parth_7');
+});
+
+test('the public page shows the empty and error states', async () => {
+  const empty = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, rangeLabel: 'All time', games: [], players: [] }),
+  }));
+  await empty.settle();
+  assert.equal(empty.els['leaderboard-games'].children.length, 0);
+  assert.equal(empty.els['leaderboard-games-empty'].hidden, false);
+  assert.equal(empty.els['leaderboard-users-empty'].hidden, false);
+  assert.equal(empty.els['leaderboard-content'].hidden, false);
+
+  const failed = runPage(async () => ({ ok: false, status: 502, json: async () => ({}) }));
+  await failed.settle();
+  assert.equal(failed.els['leaderboard-content'].hidden, true);
+  assert.equal(failed.els['leaderboard-status'].hidden, false);
+  assert.match(failed.els['leaderboard-status'].textContent, /Could not load the leaderboard right now/);
+  assert.equal(failed.els['theme-toggle'].getAttribute('aria-label'), 'Switch to dark theme');
+});
+
+test('the theme button switches the public page and remembers the choice', async () => {
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, games: [], players: [] }),
+  }));
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
+  assert.equal(page.meta.getAttribute('content'), '#0a0a09');
+});

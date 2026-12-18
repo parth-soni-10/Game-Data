@@ -134,6 +134,8 @@ pub struct GameHoursApp {
     key_notice: Option<String>,
     track_game: String,
     track_error: String,
+    username_input: String,
+    username_synced: String,
     session_game: Option<String>,
     session_period: SessionPeriod,
     undo_toast: Option<UndoToast>,
@@ -153,6 +155,7 @@ impl GameHoursApp {
         tray: Option<TrayState>,
     ) -> Self {
         let theme_mode = shared.config().theme_mode;
+        let cached_username = shared.config().leaderboard_username;
         crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
@@ -200,6 +203,8 @@ impl GameHoursApp {
             key_notice,
             track_game: String::new(),
             track_error: String::new(),
+            username_input: cached_username.clone(),
+            username_synced: cached_username,
             session_game: None,
             session_period: SessionPeriod::All,
             undo_toast: None,
@@ -505,6 +510,7 @@ impl GameHoursApp {
                 self.shared.reload_local();
                 self.rebuild();
                 self.screen = Screen::Settings;
+                self.shared.refresh_leaderboard();
                 self.show_window(ctx);
             }
             "remove" => {
@@ -917,6 +923,9 @@ impl GameHoursApp {
             self.screen = screen;
             if screen == Screen::Sessions {
                 self.focus_search = false;
+            }
+            if screen == Screen::Settings {
+                self.shared.refresh_leaderboard();
             }
         }
 
@@ -1362,12 +1371,25 @@ impl eframe::App for GameHoursApp {
                 ctx.pixels_per_point()
             );
         }
-        let theme_mode = self.shared.config().theme_mode;
+        let app_config = self.shared.config();
+        let theme_mode = app_config.theme_mode;
         if theme_mode != self.theme_mode
             || crate::ui_theme::resolve_light(&theme_mode) != crate::ui_theme::is_light()
         {
             crate::ui_theme::apply_theme(ctx, &theme_mode);
             self.theme_mode = theme_mode;
+        }
+        if let Some(message) = self.shared.take_account_message() {
+            self.status_message = message;
+        }
+        // Keep the username field in step with the cached account state that
+        // arrives from the account endpoint and each upload answer.
+        if app_config.leaderboard_username != self.username_synced {
+            if self.username_input == self.username_synced || self.username_input.trim().is_empty()
+            {
+                self.username_input = app_config.leaderboard_username.clone();
+            }
+            self.username_synced = app_config.leaderboard_username.clone();
         }
         if self.geometry_enabled {
             self.update_window_geometry(ctx, frame);
@@ -1450,6 +1472,7 @@ impl eframe::App for GameHoursApp {
             }
             if shortcuts.5 {
                 self.screen = Screen::Settings;
+                self.shared.refresh_leaderboard();
             }
             if shortcuts.6 {
                 self.screen = Screen::Library;

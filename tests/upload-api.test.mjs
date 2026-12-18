@@ -691,3 +691,33 @@ test('a database error answers 502 and a later send can finish the job', async (
   assert.equal(db.profiles.length, 1);
   assert.equal(db.sessions.length, 1);
 });
+
+test('upload replies carry the account username and leaderboard flag so the desktop cache follows the account', async () => {
+  const id = '44254e58-5389-47f9-aed6-76e565df6821';
+  db.profiles.push({
+    id,
+    name: 'Player',
+    key_hash: keyHash('lime-otter-42'),
+    username: 'Parth_7',
+    leaderboard_opt_in: true,
+  });
+  const res = await upload(payloadFor('lime-otter-42'));
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.doesNotMatch(text, /lime-otter-42/i, 'the raw key is never echoed');
+  const data = JSON.parse(text);
+  assert.deepEqual(data.account, {
+    username: 'Parth_7',
+    displayName: 'Parth_7',
+    leaderboardOptIn: true,
+  });
+});
+
+test('upload replies give the neutral fallback name and off-by-default flag when no username is set', async () => {
+  const res = await upload(payloadFor('fresh-key-99'));
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.account.username, '');
+  assert.match(data.account.displayName, /^Player-[0-9a-f]{6}$/);
+  assert.equal(data.account.leaderboardOptIn, false);
+});

@@ -77,6 +77,9 @@ function runDashboard({
   failSummary = false,
   failRule = false,
   confirmResult = true,
+  initialAccount = { username: '', displayName: 'Player-abc123', leaderboardOptIn: false },
+  taken = [],
+  boardStatus = 200,
 } = {}) {
   const ids = [
     'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
@@ -90,6 +93,10 @@ function runDashboard({
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
     'confirm-backdrop',
+    'leaderboard', 'username-form', 'leaderboard-username', 'save-username',
+    'leaderboard-account-note', 'leaderboard-opt-in', 'leaderboard-current',
+    'leaderboard-games', 'leaderboard-games-empty', 'leaderboard-users',
+    'leaderboard-users-empty', 'leaderboard-status',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
@@ -103,6 +110,20 @@ function runDashboard({
   els['action-note'].hidden = true;
   els['account-menu'].hidden = true;
   els['confirm-dialog'].hidden = true;
+  els['leaderboard'].hidden = true;
+  els['leaderboard-account-note'].hidden = true;
+  els['leaderboard-games-empty'].hidden = true;
+  els['leaderboard-users-empty'].hidden = true;
+  els['leaderboard-status'].hidden = true;
+  const accountState = { ...initialAccount };
+  const takenNames = new Set(taken.map((name) => name.toLowerCase()));
+  const board = {
+    ok: true,
+    range: 'all',
+    rangeLabel: 'All time',
+    games: [{ rank: 1, name: 'Hades II', seconds: 3600 }],
+    players: [{ rank: 1, username: 'Parth_7', seconds: 7200 }],
+  };
   const menuItems = ['home', 'privacy', 'sign-out'].map((name) => {
     const item = makeEl(name === 'sign-out' ? 'button' : 'a');
     item.dataset.menu = name;
@@ -165,6 +186,46 @@ function runDashboard({
         if (failRule) return { status: 500, ok: false, json: async () => ({}) };
         return { status: 200, ok: true, json: async () => ({ ok: true }) };
       }
+      if (url === '/api/leaderboard') {
+        if (boardStatus !== 200) {
+          return { status: boardStatus, ok: false, json: async () => ({ error: 'unavailable' }) };
+        }
+        return { status: 200, ok: true, json: async () => board };
+      }
+      if (url === '/api/account') {
+        const body = JSON.parse(init.body || '{}');
+        const action = body.action || 'get';
+        const reply = (status, data) => ({
+          status,
+          ok: status >= 200 && status < 300,
+          json: async () => data,
+        });
+        if (action === 'get') return reply(200, { ok: true, account: { ...accountState } });
+        if (action === 'check') {
+          const name = String(body.username || '').trim();
+          if (name.length < 3 || name.length > 20 || !/^[A-Za-z0-9_]+$/.test(name)) {
+            return reply(400, { error: 'invalid_username' });
+          }
+          const lower = name.toLowerCase();
+          const available = lower === accountState.username.toLowerCase() || !takenNames.has(lower);
+          return reply(200, { ok: true, available, username: name });
+        }
+        if (action === 'username') {
+          const name = String(body.username || '').trim();
+          const lower = name.toLowerCase();
+          if (takenNames.has(lower) && lower !== accountState.username.toLowerCase()) {
+            return reply(409, { error: 'username_taken' });
+          }
+          accountState.username = name;
+          accountState.displayName = name;
+          return reply(200, { ok: true, account: { ...accountState } });
+        }
+        if (action === 'leaderboard') {
+          accountState.leaderboardOptIn = body.leaderboardOptIn === true;
+          return reply(200, { ok: true, account: { ...accountState } });
+        }
+        return reply(400, { error: 'bad_request' });
+      }
       return { status: 404, ok: false, json: async () => ({}) };
     },
     AbortController,
@@ -185,7 +246,7 @@ function runDashboard({
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, tabs, calls, storage, menuItems, settle, document };
+  return { els, tabs, calls, storage, menuItems, settle, document, accountState, takenNames };
 }
 
 const PERIOD = {
@@ -297,8 +358,10 @@ test('game rows describe the game, confirm both actions and announce success', a
   await page.settle();
   assert.equal(page.els['confirm-dialog'].hidden, true);
   assert.equal(page.calls.confirm.length, 0, 'the native window.confirm is no longer used');
-  assert.equal(page.calls.fetch[1].url, '/api/app-rule');
-  assert.equal(page.calls.fetch[1].body.action, 'ignore');
+  const ruleCall = page.calls.fetch.find((call) => call.url === '/api/app-rule');
+  assert.ok(ruleCall, 'rule request was sent');
+  assert.equal(ruleCall.url, '/api/app-rule');
+  assert.equal(ruleCall.body.action, 'ignore');
   assert.match(page.els['action-note'].textContent, /You can undo this in the desktop app under Settings\./);
   assert.equal(page.els['action-note'].hidden, false);
   assert.equal(page.els['action-note'].classList.contains('is-ok'), true);
@@ -465,4 +528,113 @@ test('a missing key goes to login without a request', async () => {
   await page.settle();
   assert.deepEqual(page.calls.replace, ['/login']);
   assert.equal(page.calls.fetch.length, 0);
+});
+
+test('the leaderboard section loads the account and public lists after the recap', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    initialAccount: { username: 'Parth_7', displayName: 'Parth_7', leaderboardOptIn: true },
+  });
+  await page.settle();
+  assert.equal(page.els['leaderboard'].hidden, false, 'leaderboard shows in the data state');
+  const accountCall = page.calls.fetch.find((call) => call.url === '/api/account');
+  assert.equal(accountCall.method, 'POST');
+  assert.equal(accountCall.body.key, 'test-key');
+  assert.equal(page.els['leaderboard-username'].value, 'Parth_7');
+  assert.equal(page.els['leaderboard-opt-in'].checked, true);
+  assert.match(page.els['leaderboard-current'].textContent, /Shown on the public leaderboard as Parth_7\./);
+  assert.ok(page.calls.fetch.some((call) => call.url === '/api/leaderboard'));
+  assert.equal(page.els['leaderboard-games'].children.length, 1);
+  assert.equal(page.els['leaderboard-users'].children.length, 1);
+  assert.equal(page.els['leaderboard-games-empty'].hidden, true);
+  assert.equal(page.els['leaderboard-users-empty'].hidden, true);
+  const firstGame = page.els['leaderboard-games'].children[0];
+  assert.match(firstGame.children[0].children.map((child) => child.textContent).join(' '), /Hades II/);
+});
+
+test('the leaderboard section also shows with an empty recap', async () => {
+  const page = runDashboard({ summary: { ...SUMMARY, totalSeconds: 0, weekSeconds: 0, games: [] } });
+  await page.settle();
+  assert.equal(page.els['state-empty'].hidden, false);
+  assert.equal(page.els['leaderboard'].hidden, false);
+  assert.equal(page.els['leaderboard-games'].children.length, 1);
+});
+
+test('a taken username shows the error and never sends a save', async () => {
+  const page = runDashboard({ summary: SUMMARY, taken: ['Taken_Name'] });
+  await page.settle();
+  page.els['leaderboard-username'].value = '  taken_name ';
+  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
+  await page.settle();
+  const accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  const check = accountCalls.find((call) => call.body.action === 'check');
+  assert.ok(check, 'availability lookup runs before saving');
+  assert.equal(check.body.username, 'taken_name');
+  assert.equal(accountCalls.some((call) => call.body.action === 'username'), false, 'taken name is not saved');
+  assert.equal(page.els['leaderboard-account-note'].textContent, 'That username is already taken.');
+  assert.equal(page.els['leaderboard-account-note'].hidden, false);
+  assert.equal(page.els['leaderboard-account-note'].classList.contains('is-error'), true);
+  assert.equal(page.els['leaderboard-username'].focused, true);
+  assert.equal(page.accountState.username, '');
+});
+
+test('a free username is checked, saved, and saving the same name is allowed', async () => {
+  const page = runDashboard({ summary: SUMMARY, taken: ['Other_Name'] });
+  await page.settle();
+  page.els['leaderboard-username'].value = '  New_Name ';
+  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
+  await page.settle();
+  let accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  let save = accountCalls.find((call) => call.body.action === 'username');
+  assert.ok(save, 'free name is saved');
+  assert.equal(save.body.username, 'New_Name');
+  assert.equal(page.accountState.username, 'New_Name');
+  assert.equal(page.els['leaderboard-username'].value, 'New_Name');
+  assert.equal(page.els['leaderboard-account-note'].textContent, 'Username saved as New_Name.');
+  assert.equal(page.els['leaderboard-account-note'].classList.contains('is-ok'), true);
+
+  // Saving the unchanged own name goes through the check and the save.
+  page.els['leaderboard-username'].value = 'new_name';
+  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
+  await page.settle();
+  accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  const ownSave = accountCalls.filter((call) => call.body.action === 'username').at(-1);
+  assert.equal(ownSave.body.username, 'new_name');
+  assert.equal(page.els['leaderboard-account-note'].textContent, 'Username saved as new_name.');
+});
+
+test('the opt-in toggle sends the account flag and turning it off hides the user at once', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  assert.equal(page.els['leaderboard-opt-in'].checked, false, 'off by default');
+  assert.match(page.els['leaderboard-current'].textContent, /Not on the public leaderboard/);
+
+  page.els['leaderboard-opt-in'].checked = true;
+  await page.els['leaderboard-opt-in'].dispatch('change');
+  await page.settle();
+  let accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  let toggle = accountCalls.find((call) => call.body.action === 'leaderboard');
+  assert.equal(toggle.body.leaderboardOptIn, true);
+  assert.equal(page.accountState.leaderboardOptIn, true);
+  assert.equal(page.els['leaderboard-opt-in'].checked, true);
+  assert.match(page.els['leaderboard-current'].textContent, /Shown on the public leaderboard as Player-abc123\./);
+  assert.equal(page.els['leaderboard-account-note'].textContent, 'You are on the public leaderboard.');
+
+  page.els['leaderboard-opt-in'].checked = false;
+  await page.els['leaderboard-opt-in'].dispatch('change');
+  await page.settle();
+  accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  toggle = accountCalls.filter((call) => call.body.action === 'leaderboard').at(-1);
+  assert.equal(toggle.body.leaderboardOptIn, false);
+  assert.equal(page.accountState.leaderboardOptIn, false);
+  assert.equal(page.els['leaderboard-opt-in'].checked, false);
+  assert.match(page.els['leaderboard-current'].textContent, /Not on the public leaderboard/);
+  assert.match(page.els['leaderboard-account-note'].textContent, /You are off the public leaderboard/);
+});
+
+test('a failed leaderboard request shows a status note', async () => {
+  const page = runDashboard({ summary: SUMMARY, boardStatus: 502 });
+  await page.settle();
+  assert.equal(page.els['leaderboard-status'].hidden, false);
+  assert.equal(page.els['leaderboard-status'].textContent, 'Could not load the leaderboard right now.');
 });

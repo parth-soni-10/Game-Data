@@ -448,6 +448,11 @@ pub struct Config {
     pub removed_apps: Vec<crate::apprules::AppRule>,
     /// 0 until the non-game history cleanup has run once.
     pub non_game_purge_version: u32,
+    /// Cached account state from the web profile. The leaderboard is off by
+    /// default; the account endpoint and each upload answer keep this in sync.
+    pub leaderboard_username: String,
+    pub leaderboard_display_name: String,
+    pub leaderboard_opt_in: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -475,6 +480,9 @@ impl Default for Config {
             allowed_apps: Vec::new(),
             removed_apps: Vec::new(),
             non_game_purge_version: 0,
+            leaderboard_username: String::new(),
+            leaderboard_display_name: String::new(),
+            leaderboard_opt_in: false,
             extra: Map::new(),
         }
     }
