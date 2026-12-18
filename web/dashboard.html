@@ -63,6 +63,10 @@
             <span class="recap-nav__text">Five-star</span>
             <span class="recap-nav__count" id="nav-star-count" aria-hidden="true">0</span>
           </a>
+          <a class="recap-nav__row" href="#leaderboard" data-nav="leaderboard">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
+            <span class="recap-nav__text">Leaderboard</span>
+          </a>
           <a class="recap-nav__row" href="#manage" data-nav="manage">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
             <span class="recap-nav__text">Manage games</span>
@@ -134,6 +138,10 @@
                   <a class="recap-menu__item" role="menuitem" href="/">
                     <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#home-01"></use></svg>
                     <span>Home</span>
+                  </a>
+                  <a class="recap-menu__item" role="menuitem" href="/leaderboard">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
+                    <span>Leaderboard</span>
                   </a>
                   <a class="recap-menu__item" role="menuitem" href="/privacy">
                     <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#shield-01"></use></svg>
@@ -414,6 +422,66 @@
               </section>
             </div>
           </div>
+
+          <section class="recap-section recap-leaderboard" id="leaderboard" aria-labelledby="leaderboard-title" hidden>
+            <div class="recap-section__head">
+              <div>
+                <h2 id="leaderboard-title" tabindex="-1">Leaderboard</h2>
+                <p class="recap-note">Top games and players by total play time, all time. Only players who turned it on appear here.</p>
+              </div>
+              <span class="recap-chip recap-chip--muted">All time</span>
+            </div>
+            <div class="leaderboard-grid">
+              <article class="recap-panel leaderboard-settings" aria-labelledby="leaderboard-settings-title">
+                <div class="recap-panel__head">
+                  <div>
+                    <h2 id="leaderboard-settings-title">Your public profile</h2>
+                    <p class="recap-note">Pick a username and choose if you want to join. You can turn it off at any time.</p>
+                  </div>
+                </div>
+                <form class="leaderboard-form" id="username-form" novalidate>
+                  <label class="leaderboard-label" for="leaderboard-username">Username</label>
+                  <div class="leaderboard-form__row">
+                    <input class="leaderboard-input" id="leaderboard-username" name="username" type="text" maxlength="20" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="3–20 letters, numbers or underscore">
+                    <button class="recap-button recap-button--primary" type="submit" id="save-username">Save</button>
+                  </div>
+                  <p class="leaderboard-hint">3 to 20 letters, numbers or underscore. One name per account; it is not case-sensitive.</p>
+                  <p class="leaderboard-note" id="leaderboard-account-note" role="status" aria-live="polite"></p>
+                </form>
+                <div class="leaderboard-toggle">
+                  <label class="leaderboard-switch">
+                    <input type="checkbox" id="leaderboard-opt-in">
+                    <span>Show me on the public leaderboard</span>
+                  </label>
+                  <p class="leaderboard-note">Turning this on shows your username and total playtime on the public leaderboard. You can turn it off at any time.</p>
+                  <p class="leaderboard-current" id="leaderboard-current"></p>
+                </div>
+              </article>
+              <div class="leaderboard-lists">
+                <article class="recap-panel" aria-labelledby="leaderboard-games-title">
+                  <div class="recap-panel__head">
+                    <div>
+                      <h2 id="leaderboard-games-title">Top games</h2>
+                      <p class="recap-note">Most played, all time.</p>
+                    </div>
+                  </div>
+                  <ol class="ranked leaderboard-list" id="leaderboard-games"></ol>
+                  <p class="leaderboard-empty" id="leaderboard-games-empty" hidden>No play time on the leaderboard yet.</p>
+                </article>
+                <article class="recap-panel" aria-labelledby="leaderboard-users-title">
+                  <div class="recap-panel__head">
+                    <div>
+                      <h2 id="leaderboard-users-title">Top players</h2>
+                      <p class="recap-note">Most play time, all time.</p>
+                    </div>
+                  </div>
+                  <ol class="ranked leaderboard-list" id="leaderboard-users"></ol>
+                  <p class="leaderboard-empty" id="leaderboard-users-empty" hidden>No opted-in players yet.</p>
+                </article>
+              </div>
+            </div>
+            <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite" hidden></p>
+          </section>
         </main>
 
         <footer class="recap-footer">
@@ -421,6 +489,7 @@
             <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
             <nav aria-label="Footer">
               <a href="/">Home</a>
+              <a href="/leaderboard">Leaderboard</a>
               <a href="/privacy">Privacy</a>
               <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
             </nav>

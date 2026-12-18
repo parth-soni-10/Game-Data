@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Leaderboard: Game Hours</title>
+  <meta name="description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0a09" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="stylesheet" href="/css/recap.css">
+  <script src="/js/pwa.js" defer></script>
+  <script type="module" src="/js/leaderboard.js"></script>
+</head>
+<body class="recap-page leaderboard-public">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="leaderboard-public__wrap leaderboard-public__top">
+    <a class="leaderboard-public__brand" href="/">
+      <span class="recap-brand__mark" aria-hidden="true">
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
+      </span>
+      <span class="recap-brand__name">Game Hours</span>
+    </a>
+    <nav class="leaderboard-public__nav" aria-label="Main">
+      <a href="/">Home</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/login">Sign in</a>
+      <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
+        <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3"></path>
+        </svg>
+        <svg class="icon icon-moon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.5 14.2A8.4 8.4 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"></path>
+        </svg>
+      </button>
+    </nav>
+  </header>
+
+  <main id="main" class="leaderboard-public__wrap leaderboard-public__main" tabindex="-1">
+    <p class="recap-eyebrow">Global leaderboard</p>
+    <h1 class="leaderboard-public__title">Most played</h1>
+    <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
+
+    <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite">Loading the leaderboard…</p>
+
+    <div class="leaderboard-public__grid" id="leaderboard-content" hidden>
+      <section class="recap-panel" aria-labelledby="public-games-title">
+        <div class="recap-panel__head">
+          <div>
+            <h2 id="public-games-title">Top games</h2>
+            <p class="recap-note">Most played, all time.</p>
+          </div>
+        </div>
+        <ol class="ranked leaderboard-list" id="leaderboard-games"></ol>
+        <p class="leaderboard-empty" id="leaderboard-games-empty" hidden>No play time on the leaderboard yet.</p>
+      </section>
+
+      <section class="recap-panel" aria-labelledby="public-users-title">
+        <div class="recap-panel__head">
+          <div>
+            <h2 id="public-users-title">Top players</h2>
+            <p class="recap-note">Most play time, all time.</p>
+          </div>
+        </div>
+        <ol class="ranked leaderboard-list" id="leaderboard-users"></ol>
+        <p class="leaderboard-empty" id="leaderboard-users-empty" hidden>No opted-in players yet.</p>
+      </section>
+    </div>
+
+    <p class="leaderboard-public__foot">Want to join? Sign in to your <a href="/login">dashboard</a>, or open Game Hours on your PC and turn on the leaderboard in Settings. You can turn it off at any time.</p>
+  </main>
+
+  <footer class="leaderboard-public__wrap leaderboard-public__footbar">
+    <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+    <nav aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+    </nav>
+    <p class="site-footer__note">Made by Parth and Aaradhya</p>
+  </footer>
+</body>
+</html>

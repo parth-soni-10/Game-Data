@@ -1,0 +1,139 @@
+// Tests for the public GET /api/leaderboard function.
+// Run with: node --test tests/leaderboard-api.test.mjs
+import test, { beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequest } from '../web/functions/api/leaderboard.js';
+
+const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
+const realFetch = globalThis.fetch;
+
+let calls;
+let rpcRows;
+let failRpc;
+
+function reset() {
+  calls = [];
+  failRpc = false;
+  rpcRows = {
+    public_leaderboard_games: [
+      { rank_no: 1, name: 'Hades II', seconds: 7200, key_hash: 'leak', profile_id: 'p1' },
+      { rank_no: 2, name: 'Celeste', seconds: 3600 },
+    ],
+    public_leaderboard_players: [
+      { rank_no: 1, username: 'Parth_7', seconds: 9000, key_hash: 'leak', id: 'p1' },
+      { rank_no: 2, username: 'Player-4ee7ee', seconds: 3600 },
+    ],
+  };
+}
+
+async function fakeFetch(url, init = {}) {
+  const target = new URL(url);
+  const headers = new Headers(init.headers || {});
+  calls.push({
+    method: (init.method || 'GET').toUpperCase(),
+    path: target.pathname,
+    headers,
+    body: init.body ? JSON.parse(init.body) : null,
+  });
+  assert.equal(headers.get('apikey'), ENV.SUPABASE_SERVICE_KEY);
+  assert.equal(headers.get('authorization'), `Bearer ${ENV.SUPABASE_SERVICE_KEY}`);
+  assert.equal(headers.get('accept-profile'), 'gamehours');
+  assert.equal(headers.get('content-profile'), 'gamehours');
+  if (failRpc) return new Response(JSON.stringify({ message: 'boom' }), { status: 500 });
+  const match = target.pathname.match(/^\/rest\/v1\/rpc\/(public_leaderboard_(?:games|players))$/);
+  if (!match) return new Response(JSON.stringify({ message: 'unexpected path' }), { status: 404 });
+  return new Response(JSON.stringify(rpcRows[match[1]]), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function get() {
+  return onRequest({
+    request: new Request('https://gamehours.pages.dev/api/leaderboard', { method: 'GET' }),
+    env: ENV,
+  });
+}
+
+beforeEach(() => {
+  reset();
+  globalThis.fetch = fakeFetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+test('the public leaderboard reads the two RPCs with a 50 row limit and leaks nothing extra', async () => {
+  const res = await get();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  const text = await res.text();
+  assert.doesNotMatch(text, /key_hash|profile_id|leak/i);
+  const data = JSON.parse(text);
+  assert.equal(data.ok, true);
+  assert.equal(data.range, 'all');
+  assert.equal(data.rangeLabel, 'All time');
+  assert.equal(data.limit, 50);
+  assert.deepEqual(data.games, [
+    { rank: 1, name: 'Hades II', seconds: 7200 },
+    { rank: 2, name: 'Celeste', seconds: 3600 },
+  ]);
+  assert.deepEqual(data.players, [
+    { rank: 1, username: 'Parth_7', seconds: 9000 },
+    { rank: 2, username: 'Player-4ee7ee', seconds: 3600 },
+  ]);
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.method, 'POST', 'RPCs are read through POST with a limit argument');
+    assert.deepEqual(call.body, { p_limit: 50 });
+    assert.match(call.path, /^\/rest\/v1\/rpc\/public_leaderboard_(games|players)$/);
+  }
+});
+
+test('the API caps the lists at 50 rows and drops empty or zero-second rows', async () => {
+  rpcRows.public_leaderboard_games = Array.from({ length: 120 }, (_, index) => ({
+    rank_no: index + 1,
+    name: `Game ${index + 1}`,
+    seconds: (index + 1) * 60,
+  }));
+  rpcRows.public_leaderboard_games.push({ rank_no: 121, name: '', seconds: 100 });
+  rpcRows.public_leaderboard_games.push({ rank_no: 122, name: 'Zero', seconds: 0 });
+  rpcRows.public_leaderboard_players = Array.from({ length: 70 }, (_, index) => ({
+    rank_no: index + 1,
+    username: `Player_${index + 1}`,
+    seconds: 3000 - index,
+  }));
+  const data = await (await get()).json();
+  assert.equal(data.games.length, 50);
+  assert.equal(data.games[0].name, 'Game 1');
+  assert.equal(data.games.at(-1).name, 'Game 50');
+  assert.equal(data.players.length, 50);
+  assert.equal(data.players[0].username, 'Player_1');
+});
+
+test('the public endpoint rejects writes and handles missing env or a database error', async () => {
+  const post = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/leaderboard', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'hack' }),
+    }),
+    env: ENV,
+  });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET');
+  assert.equal(calls.length, 0, 'a write never reaches the database');
+
+  const noEnv = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/leaderboard', { method: 'GET' }),
+    env: {},
+  });
+  assert.equal(noEnv.status, 503);
+
+  failRpc = true;
+  const failed = await get();
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { error: 'unavailable' });
+});

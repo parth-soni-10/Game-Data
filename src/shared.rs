@@ -22,6 +22,7 @@ use crate::upload::UploadHandle;
 
 mod covers;
 mod games;
+mod leaderboard;
 mod library;
 mod sessions;
 mod settings;
@@ -151,6 +152,12 @@ pub struct Shared {
     pub pending_review: Arc<Mutex<Vec<String>>>,
     /// The last session deleted from the ledger, waiting for the Undo toast.
     pub last_deleted_session: Arc<Mutex<Option<Session>>>,
+    /// Leaderboard account request state and the public leaderboard snapshot.
+    pub account_busy: AtomicBool,
+    pub account_message: Arc<Mutex<Option<String>>>,
+    pub leaderboard: Arc<Mutex<Option<crate::leaderboard::LeaderboardData>>>,
+    pub leaderboard_status: Arc<Mutex<String>>,
+    pub leaderboard_busy: AtomicBool,
 }
 
 /// Real executable path saved on a session, if known.
@@ -406,6 +413,11 @@ impl Shared {
             manual: Arc::new(Mutex::new(None)),
             pending_review: Arc::new(Mutex::new(Vec::new())),
             last_deleted_session: Arc::new(Mutex::new(None)),
+            account_busy: AtomicBool::new(false),
+            account_message: Arc::new(Mutex::new(None)),
+            leaderboard: Arc::new(Mutex::new(None)),
+            leaderboard_status: Arc::new(Mutex::new(String::new())),
+            leaderboard_busy: AtomicBool::new(false),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),

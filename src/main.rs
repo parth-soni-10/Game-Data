@@ -10,6 +10,7 @@ mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
+mod leaderboard;
 mod nongames;
 mod notify;
 mod picker;
@@ -122,6 +123,7 @@ fn main() {
         }
     }
     shared.check_updates();
+    shared.refresh_leaderboard();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
     let start_minimized = shared.config().enabled(Setting::StartMinimized) && !show_key;

@@ -390,6 +390,20 @@ fn header_controls_fit_the_page_at_640() {
 }
 
 #[test]
+fn leaderboard_username_field_fits_the_card_at_640() {
+    let button_w = with_test_ui(|ui| pill_button_width(ui, None, "Save"));
+    let card_inner = page_content_width(640.0) - 32.0;
+    let field = leaderboard_field_width(card_inner, button_w);
+    assert!(field >= 120.0, "leaderboard field too narrow: {field}");
+    assert!(
+        field + button_w + GAP_SM <= card_inner + 0.5,
+        "leaderboard row overflows the card at 640: {} > {card_inner}",
+        field + button_w + GAP_SM
+    );
+    assert!(leaderboard_field_width(100.0, 80.0) >= 120.0);
+}
+
+#[test]
 fn library_narrow_actions_fit_the_card_at_640() {
     let needed = with_test_ui(|ui| {
         action_width(ui, "DELETE FROM LIBRARY") + GAP_SM + action_width(ui, "THIS IS NOT A GAME")

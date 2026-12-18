@@ -197,10 +197,25 @@ async function sessionUuid(profileId, localId) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// Account fields the desktop app caches so its Settings show the same
+// username and leaderboard opt-in as the web profile. Never includes the key hash.
+function accountFromProfile(profile) {
+  const id = String((profile && profile.id) || '');
+  const username = typeof (profile && profile.username) === 'string'
+    ? profile.username.trim()
+    : '';
+  const fallback = `Player-${id.replace(/-/g, '').toLowerCase().slice(0, 6)}`;
+  return {
+    username,
+    displayName: username || fallback,
+    leaderboardOptIn: Boolean(profile && profile.leaderboard_opt_in === true),
+  };
+}
+
 async function findProfile(env, keyHash) {
   const res = await rest(
     env,
-    `profiles?select=id,name&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`,
+    `profiles?select=id,name,username,leaderboard_opt_in&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`,
   );
   if (!res.ok) throw new HttpError(502);
   const rows = await res.json();
@@ -212,7 +227,7 @@ async function ensureProfile(env, keyHash) {
   const found = await findProfile(env, keyHash);
   if (found) return found;
 
-  const created = await rest(env, 'profiles?on_conflict=key_hash&select=id,name', {
+  const created = await rest(env, 'profiles?on_conflict=key_hash&select=id,name,username,leaderboard_opt_in', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -786,6 +801,7 @@ export async function onRequest(context) {
       deleted: removed,
       deletedGames,
       ignoredApps: Array.isArray(rulesNow) ? rulesNow : synced || [],
+      account: accountFromProfile(profile),
     });
   } catch (err) {
     if (err instanceof HttpError) return json({ error: 'unavailable' }, err.status);

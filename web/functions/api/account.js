@@ -1,0 +1,274 @@
+// POST /api/account   body: {
+//   "key": "<key>" | "keyHash": "<64 lower-case hex>",
+//   "action": "get" | "check" | "username" | "leaderboard",
+//   "username": "<new username>",
+//   "leaderboardOptIn": true | false
+// }
+//
+// Reads and edits the account's leaderboard settings. The account is found by
+// the SHA-256 hash of the access key (normalised the same way as summary.js).
+// The desktop app sends only its key hash; the signed-in dashboard sends the
+// key. The raw key is never stored, logged or returned.
+//
+// get         returns { ok, account: { username, displayName, leaderboardOptIn } }
+// check       read-only availability lookup for a username. It excludes the
+//             account's own current name, so saving the same name is fine.
+// username    validates the name, does the same availability lookup, then
+//             saves it. The database unique constraint is the final guard
+//             against two accounts taking the same name at the same time.
+// leaderboard saves the opt-in flag. Turning it off hides the account from
+//             the public leaderboard at once, on every device.
+//
+// Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs web/supabase/leaderboard.sql.
+
+const SCHEMA = 'gamehours';
+const USERNAME_MIN = 3;
+const USERNAME_MAX = 20;
+const USERNAME_RE = /^[A-Za-z0-9_]+$/;
+const RESERVED = new Set([
+  'admin', 'administrator', 'moderator', 'mod', 'official', 'support',
+  'staff', 'system', 'owner', 'root', 'gamehours', 'null', 'undefined',
+  'anonymous',
+]);
+const KEY_HASH_RE = /^[0-9a-f]{64}$/;
+const PROFILE_FIELDS = 'id,name,username,leaderboard_opt_in';
+
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
+}
+
+function rest(env, path, init = {}) {
+  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
+  return fetch(`${base}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_KEY,
+      authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+      accept: 'application/json',
+      'accept-profile': SCHEMA,
+      'content-profile': SCHEMA,
+      ...(init.headers || {}),
+    },
+  });
+}
+
+function normalizeKey(value) {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+async function hashKey(key) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  let hex = '';
+  for (const byte of new Uint8Array(digest)) hex += byte.toString(16).padStart(2, '0');
+  return hex;
+}
+
+// The neutral name shown when an account has no username yet. It matches the
+// SQL public_leaderboard_players() function exactly.
+export function fallbackDisplayName(profileId) {
+  const hex = String(profileId || '').replace(/-/g, '').toLowerCase();
+  return `Player-${hex.slice(0, 6)}`;
+}
+
+export function validateUsername(raw) {
+  if (typeof raw !== 'string') return { error: 'invalid_username' };
+  const name = raw.trim();
+  if (name.length < USERNAME_MIN || name.length > USERNAME_MAX) {
+    return { error: 'invalid_username' };
+  }
+  if (!USERNAME_RE.test(name)) return { error: 'invalid_username' };
+  if (RESERVED.has(name.toLowerCase())) return { error: 'reserved_username' };
+  return { username: name };
+}
+
+function accountFromProfile(profile) {
+  const username = typeof profile.username === 'string' ? profile.username.trim() : '';
+  return {
+    username,
+    displayName: username || fallbackDisplayName(profile.id),
+    leaderboardOptIn: profile.leaderboard_opt_in === true,
+  };
+}
+
+async function findProfile(env, keyHash) {
+  const res = await rest(
+    env,
+    `profiles?select=${PROFILE_FIELDS}&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`,
+  );
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('supabase shape');
+  return rows[0] || null;
+}
+
+// Read-only availability lookup. The account's own row is excluded, so the
+// name the account already has counts as available for that account.
+async function usernameTaken(env, profileId, username) {
+  const lookup = username.trim().toLowerCase();
+  const res = await rest(
+    env,
+    `profiles?select=id&username_key=eq.${encodeURIComponent(lookup)}&id=neq.${encodeURIComponent(profileId)}&limit=1`,
+  );
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('supabase shape');
+  return rows.length > 0;
+}
+
+async function checkUsername(env, profile, raw) {
+  const checked = validateUsername(raw);
+  if (checked.error) {
+    return { ok: false, status: 400, body: { error: checked.error } };
+  }
+  const taken = await usernameTaken(env, String(profile.id), checked.username);
+  return { ok: true, status: 200, body: { ok: true, available: !taken, username: checked.username } };
+}
+
+async function saveUsername(env, profile, raw) {
+  const checked = validateUsername(raw);
+  if (checked.error) {
+    return { ok: false, status: 400, body: { error: checked.error } };
+  }
+  const name = checked.username;
+  const taken = await usernameTaken(env, String(profile.id), name);
+  if (taken) {
+    return {
+      ok: false,
+      status: 409,
+      body: { error: 'username_taken', message: 'That username is already taken.' },
+    };
+  }
+  const pid = encodeURIComponent(String(profile.id));
+  const keyHash = encodeURIComponent(String(profile.key_hash));
+  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${keyHash}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      prefer: 'return=representation',
+    },
+    body: JSON.stringify({ username: name }),
+  });
+  if (res.status === 409) {
+    return {
+      ok: false,
+      status: 409,
+      body: { error: 'username_taken', message: 'That username is already taken.' },
+    };
+  }
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  let rows = [];
+  try {
+    const parsed = await res.json();
+    if (Array.isArray(parsed)) rows = parsed;
+  } catch (_) {
+    // A no-content reply is fine; read the saved row again below.
+  }
+  const saved = rows[0] || null;
+  const account = accountFromProfile({
+    id: profile.id,
+    username: saved ? saved.username : name,
+    leaderboard_opt_in: saved ? saved.leaderboard_opt_in : profile.leaderboard_opt_in,
+  });
+  return { ok: true, status: 200, body: { ok: true, account } };
+}
+
+async function saveOptIn(env, profile, value) {
+  if (typeof value !== 'boolean') {
+    return { ok: false, status: 400, body: { error: 'bad_request' } };
+  }
+  const pid = encodeURIComponent(String(profile.id));
+  const keyHash = encodeURIComponent(String(profile.key_hash));
+  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${keyHash}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      prefer: 'return=representation',
+    },
+    body: JSON.stringify({ leaderboard_opt_in: value }),
+  });
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  let rows = [];
+  try {
+    const parsed = await res.json();
+    if (Array.isArray(parsed)) rows = parsed;
+  } catch (_) {
+    // A no-content reply is fine; use the requested value below.
+  }
+  const saved = rows[0] || null;
+  const account = accountFromProfile({
+    id: profile.id,
+    username: saved ? saved.username : profile.username,
+    leaderboard_opt_in: saved ? saved.leaderboard_opt_in === true : value,
+  });
+  return { ok: true, status: 200, body: { ok: true, account } };
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  if (request.method !== 'POST') {
+    return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
+  }
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
+    return json({ error: 'unavailable' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'bad_request' }, 400);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json({ error: 'bad_request' }, 400);
+  }
+
+  let keyHash = '';
+  if (typeof body.key === 'string' && body.key.trim()) {
+    const key = normalizeKey(body.key);
+    if (!key || key.length > 200) return json({ error: 'invalid_key' }, 401);
+    keyHash = await hashKey(key);
+  } else if (typeof body.keyHash === 'string') {
+    keyHash = body.keyHash.trim().toLowerCase();
+  }
+  if (!KEY_HASH_RE.test(keyHash)) return json({ error: 'invalid_key' }, 401);
+
+  const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : 'get';
+  if (!['get', 'check', 'username', 'leaderboard'].includes(action)) {
+    return json({ error: 'bad_request' }, 400);
+  }
+
+  try {
+    const profile = await findProfile(env, keyHash);
+    if (!profile) return json({ error: 'invalid_key' }, 401);
+    profile.key_hash = keyHash;
+
+    if (action === 'get') {
+      return json({ ok: true, account: accountFromProfile(profile) });
+    }
+    if (action === 'check') {
+      const result = await checkUsername(env, profile, body.username);
+      return json(result.body, result.status);
+    }
+    if (action === 'username') {
+      const result = await saveUsername(env, profile, body.username);
+      return json(result.body, result.status);
+    }
+    const value = body.leaderboardOptIn !== undefined ? body.leaderboardOptIn : body.optIn;
+    const result = await saveOptIn(env, profile, value);
+    return json(result.body, result.status);
+  } catch {
+    return json({ error: 'unavailable' }, 502);
+  }
+}
+
+export async function onRequestPost(context) {
+  return onRequest(context);
+}
