@@ -15,15 +15,16 @@ pub(super) const COL_STARTED: f32 = 132.0;
 
 pub(super) const COL_HOURS: f32 = 88.0;
 
+/// Minimum space for the two action pills. Their measured width can reserve
+/// more; the pills are always right-aligned inside this column.
 pub(super) const COL_ACTIONS: f32 = 164.0;
+
+/// Minimum game column width before the table layout is used. Below this the
+/// compact row gives the name, store and times the full card width.
+pub(super) const COL_GAME_MIN: f32 = 240.0;
 
 const ACTION_H: f32 = 26.0;
 const ACTION_FONT_SIZE: f32 = 10.0;
-
-/// Below this table width the compact row is used, so the five fixed columns
-/// and the action pair never overflow.
-pub(super) const TABLE_BREAKPOINT: f32 =
-    180.0 + COL_STORE + COL_STARTED + COL_HOURS + COL_ACTIONS + GAP_SM * 4.0;
 
 pub(super) fn action_width(ui: &Ui, label: &str) -> f32 {
     let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
@@ -36,9 +37,20 @@ pub(super) fn action_width(ui: &Ui, label: &str) -> f32 {
 }
 
 /// Width of both session action pills and the gap between them.
-#[cfg(test)]
 pub(super) fn actions_width(ui: &Ui) -> f32 {
     action_width(ui, "DELETE") + GAP_SM + action_width(ui, "EDIT")
+}
+
+/// Space reserved for the action column: the measured pills plus a little
+/// slack, and never below `COL_ACTIONS`.
+pub(super) fn table_actions_width(ui: &Ui) -> f32 {
+    (actions_width(ui) + GAP_XS).ceil().max(COL_ACTIONS)
+}
+
+/// Table width at which the game column reaches `COL_GAME_MIN`.
+pub(super) fn table_breakpoint(actions_col: f32) -> f32 {
+    let actions = actions_col.max(COL_ACTIONS);
+    COL_GAME_MIN + COL_STORE + COL_STARTED + COL_HOURS + actions + GAP_SM * 4.0
 }
 
 pub(super) enum RowAction {
@@ -149,15 +161,16 @@ pub(super) struct CompactMetrics {
 
 /// Fixed places in the compact row: poster, text column and action pair never
 /// overlap, even in the card at the 640 px minimum window.
-pub(super) fn compact_row_metrics(row: Rect) -> CompactMetrics {
+pub(super) fn compact_row_metrics(row: Rect, actions_col: f32) -> CompactMetrics {
+    let actions_col = actions_col.max(COL_ACTIONS);
     let poster = Rect::from_min_size(
         egui::pos2(row.left(), row.top() + 12.0),
         Vec2::new(32.0, 48.0),
     );
     let text_left = poster.right() + GAP_SM;
     let actions = Rect::from_min_size(
-        egui::pos2(row.right() - COL_ACTIONS, row.center().y - ACTION_H * 0.5),
-        Vec2::new(COL_ACTIONS, ACTION_H),
+        egui::pos2(row.right() - actions_col, row.center().y - ACTION_H * 0.5),
+        Vec2::new(actions_col, ACTION_H),
     );
     let text_width = (actions.left() - GAP_SM - text_left).max(0.0);
     CompactMetrics {
@@ -168,93 +181,177 @@ pub(super) fn compact_row_metrics(row: Rect) -> CompactMetrics {
     }
 }
 
-/// A fixed-width column. `allocate_ui_with_layout` shrinks to its content, so
-/// the table builds every cell on an exact rect instead.
-pub(super) fn column_ui(
-    ui: &mut Ui,
-    width: f32,
-    height: f32,
-    layout: Layout,
-    add: impl FnOnce(&mut Ui),
-) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
-    child.set_clip_rect(ui.clip_rect().intersect(rect));
-    add(&mut child);
+/// Exact cell rectangles shared by the table header and every table row.
+pub(super) struct TableRects {
+    pub game: Rect,
+    pub store: Rect,
+    pub started: Rect,
+    pub hours: Rect,
+    pub actions: Rect,
 }
 
-pub(super) fn table_columns(total: f32) -> [f32; 5] {
-    let game =
-        (total - COL_STORE - COL_STARTED - COL_HOURS - COL_ACTIONS - GAP_SM * 4.0).max(180.0);
-    [game, COL_STORE, COL_STARTED, COL_HOURS, COL_ACTIONS]
+pub(super) fn table_columns(total: f32, actions_col: f32) -> [f32; 5] {
+    let actions = actions_col.max(COL_ACTIONS);
+    let fixed = COL_STORE + COL_STARTED + COL_HOURS + actions + GAP_SM * 4.0;
+    let game = (total - fixed).max(COL_GAME_MIN);
+    [game, COL_STORE, COL_STARTED, COL_HOURS, actions]
+}
+
+pub(super) fn table_column_rects(row: Rect, actions_col: f32) -> TableRects {
+    let [game, store, started, hours, actions] = table_columns(row.width(), actions_col);
+    let mut x = row.left();
+    let mut next = |width: f32| {
+        let rect = Rect::from_min_size(egui::pos2(x, row.top()), Vec2::new(width, row.height()));
+        x += width + GAP_SM;
+        rect
+    };
+    let game_rect = next(game);
+    let store_rect = next(store);
+    let started_rect = next(started);
+    let hours_rect = next(hours);
+    let actions_rect = next(actions);
+    TableRects {
+        game: game_rect,
+        store: store_rect,
+        started: started_rect,
+        hours: hours_rect,
+        actions: actions_rect,
+    }
+}
+
+/// Paints one bounded cell: the text is shortened to the cell width and the
+/// painter is clipped to the cell, so it can never reach a neighbouring column.
+fn paint_cell_text(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32, align: Align2) {
+    if rect.width() <= 1.0 || !ui.is_rect_visible(rect) {
+        return;
+    }
+    let fitted = fit_text(ui, text, &font, rect.width());
+    let pos = if align == Align2::RIGHT_CENTER {
+        egui::pos2(rect.right(), rect.center().y)
+    } else {
+        egui::pos2(rect.left(), rect.center().y)
+    };
+    ui.painter()
+        .with_clip_rect(ui.clip_rect().intersect(rect))
+        .text(pos, align, fitted, font, color);
+}
+
+/// Store badge shortened to the store column; long store names end in an
+/// ellipsis instead of spilling into the started column.
+fn paint_store_badge(ui: &mut Ui, rect: Rect, store: &str) {
+    if rect.width() <= 1.0 {
+        return;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.set_clip_rect(ui.clip_rect().intersect(rect));
+    let label = store.to_uppercase();
+    let font = FontId::new(9.0, egui::FontFamily::Proportional);
+    let fitted = fit_text(ui, &label, &font, (rect.width() - 30.0).max(12.0));
+    let _ = badge(&mut child, &fitted);
+}
+
+/// Right-aligned EDIT/DELETE pills, clipped to their reserved column.
+fn row_actions(ui: &mut Ui, rect: Rect, session: &Session) -> Option<RowAction> {
+    let mut actions = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    actions.set_clip_rect(ui.clip_rect().intersect(rect));
+    let mut action = None;
+    if text_action(&mut actions, "trash", "DELETE", crate::ui_theme::bad()) {
+        action = Some(RowAction::Delete(session.clone()));
+    }
+    actions.add_space(GAP_SM);
+    if text_action(&mut actions, "edit-02", "EDIT", muted_color()) {
+        action = Some(RowAction::Edit(session.clone()));
+    }
+    action
 }
 
 pub(super) fn table_header(ui: &mut Ui) {
+    let actions_col = table_actions_width(ui);
     let width = ui.available_width();
-    if width < TABLE_BREAKPOINT {
-        ui.horizontal(|ui| {
-            ui.add_space(40.0);
-            ui.label(mono_label("GAME", 7.5));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(mono_label("ACTIONS", 7.5));
-            });
-        });
-        ui.add_space(GAP_SM);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, line());
-        ui.add_space(GAP_XS);
-        return;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
+    let font = mono_medium(7.5);
+    let color = muted_color();
+    if width < table_breakpoint(actions_col) {
+        let actions_x = (rect.right() - actions_col).max(rect.left());
+        let game_rect = Rect::from_min_max(
+            egui::pos2(rect.left() + 40.0, rect.top()),
+            egui::pos2((actions_x - GAP_SM).max(rect.left() + 40.0), rect.bottom()),
+        );
+        paint_cell_text(
+            ui,
+            game_rect,
+            "GAME",
+            font.clone(),
+            color,
+            Align2::LEFT_CENTER,
+        );
+        let actions_rect = Rect::from_min_max(
+            egui::pos2(actions_x, rect.top()),
+            egui::pos2(rect.right(), rect.bottom()),
+        );
+        paint_cell_text(
+            ui,
+            actions_rect,
+            "ACTIONS",
+            font,
+            color,
+            Align2::RIGHT_CENTER,
+        );
+    } else {
+        let cols = table_column_rects(rect, actions_col);
+        let game_rect = Rect::from_min_max(
+            egui::pos2(cols.game.left() + 40.0, rect.top()),
+            egui::pos2(cols.game.right(), rect.bottom()),
+        );
+        paint_cell_text(
+            ui,
+            game_rect,
+            "GAME",
+            font.clone(),
+            color,
+            Align2::LEFT_CENTER,
+        );
+        paint_cell_text(
+            ui,
+            cols.store,
+            "STORE",
+            font.clone(),
+            color,
+            Align2::LEFT_CENTER,
+        );
+        paint_cell_text(
+            ui,
+            cols.started,
+            "STARTED",
+            font.clone(),
+            color,
+            Align2::LEFT_CENTER,
+        );
+        paint_cell_text(
+            ui,
+            cols.hours,
+            "PLAYED",
+            font.clone(),
+            color,
+            Align2::RIGHT_CENTER,
+        );
+        paint_cell_text(
+            ui,
+            cols.actions,
+            "ACTIONS",
+            font,
+            color,
+            Align2::RIGHT_CENTER,
+        );
     }
-    let [game, store, started, hours, actions] = table_columns(width);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        column_ui(ui, game, 22.0, Layout::left_to_right(Align::Center), |ui| {
-            // The poster sits first in every row, so the header sits over the
-            // name, not over the poster.
-            ui.add_space(40.0);
-            ui.label(mono_label("GAME", 7.5));
-        });
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            store,
-            22.0,
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.label(mono_label("STORE", 7.5));
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            started,
-            22.0,
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.label(mono_label("STARTED", 7.5));
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            hours,
-            22.0,
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                ui.label(mono_label("PLAYED", 7.5));
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            actions,
-            22.0,
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                ui.label(mono_label("ACTIONS", 7.5));
-            },
-        );
-    });
     ui.add_space(GAP_SM);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, line());
@@ -267,126 +364,75 @@ pub(super) fn session_row(
     covers: &mut CoverCache,
     root: &std::path::Path,
 ) -> Option<RowAction> {
+    let actions_col = table_actions_width(ui);
     let width = ui.available_width();
-    if width < TABLE_BREAKPOINT {
+    if width < table_breakpoint(actions_col) {
         return session_row_compact(ui, session, covers, root);
     }
-    let [game, store, started, hours, actions] = table_columns(width);
-    let mut action = None;
-    let (row_rect, row_response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::hover());
+    let (row_rect, row_response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
     if row_response.hovered() {
         ui.painter()
             .rect_filled(row_rect, RADIUS - 2.0, with_alpha(panel_soft(), 90));
     }
-    let mut row = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row_rect)
-            .layout(Layout::left_to_right(Align::Center)),
+    let cols = table_column_rects(row_rect, actions_col);
+    let poster_rect = Rect::from_min_size(
+        egui::pos2(cols.game.left(), cols.game.top() + 4.0),
+        Vec2::new(32.0, ROW_H - 8.0),
     );
-    row.spacing_mut().item_spacing.x = 0.0;
-    {
-        let ui = &mut row;
-        column_ui(
-            ui,
-            game,
-            ROW_H,
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                let (rect, _) =
-                    ui.allocate_exact_size(Vec2::new(32.0, ROW_H - 8.0), Sense::hover());
-                if ui.is_rect_visible(rect) {
-                    let appid = crate::covers::appid_for_record(session, &covers.by_name);
-                    let texture = match &appid {
-                        Some(appid) => cover_texture(ui.ctx(), covers, root, appid),
-                        None => title_texture(ui.ctx(), covers, root, &session.game),
-                    };
-                    match texture {
-                        Some(texture) => {
-                            let uv = crop_uv(&texture, rect.width() / rect.height());
-                            ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
-                            ui.painter().rect_stroke(
-                                rect,
-                                GAP_XS,
-                                Stroke::new(1.0_f32, line()),
-                                StrokeKind::Inside,
-                            );
-                        }
-                        None => placeholder(ui, rect, &session.game, rect.height()),
-                    }
-                }
-                ui.add_space(GAP_SM);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(&session.game)
-                            .font(display_font(12.5))
-                            .color(text_color()),
-                    )
-                    .truncate(),
+    if ui.is_rect_visible(poster_rect) {
+        let appid = crate::covers::appid_for_record(session, &covers.by_name);
+        let texture = match &appid {
+            Some(appid) => cover_texture(ui.ctx(), covers, root, appid),
+            None => title_texture(ui.ctx(), covers, root, &session.game),
+        };
+        match texture {
+            Some(texture) => {
+                let uv = crop_uv(&texture, poster_rect.width() / poster_rect.height());
+                ui.painter()
+                    .image(texture.id(), poster_rect, uv, Color32::WHITE);
+                ui.painter().rect_stroke(
+                    poster_rect,
+                    GAP_XS,
+                    Stroke::new(1.0_f32, line()),
+                    StrokeKind::Inside,
                 );
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            store,
-            ROW_H,
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                badge(ui, &session_store(session));
-            },
-        );
-        ui.add_space(GAP_SM);
-        let started_text = parse_iso(&session.start)
-            .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
-            .unwrap_or_default();
-        column_ui(
-            ui,
-            started,
-            ROW_H,
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(started_text)
-                            .font(mono(9.5))
-                            .color(muted_color()),
-                    )
-                    .truncate(),
-                );
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            hours,
-            ROW_H,
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                ui.label(
-                    RichText::new(fmt_duration(session.duration, false))
-                        .font(mono_semibold(10.0))
-                        .color(text_color()),
-                );
-            },
-        );
-        ui.add_space(GAP_SM);
-        column_ui(
-            ui,
-            actions,
-            ROW_H,
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                if text_action(ui, "trash", "DELETE", crate::ui_theme::bad()) {
-                    action = Some(RowAction::Delete(session.clone()));
-                }
-                ui.add_space(GAP_SM);
-                if text_action(ui, "edit-02", "EDIT", muted_color()) {
-                    action = Some(RowAction::Edit(session.clone()));
-                }
-            },
-        );
+            }
+            None => placeholder(ui, poster_rect, &session.game, poster_rect.height()),
+        }
     }
+    let name_rect = Rect::from_min_max(
+        egui::pos2(poster_rect.right() + GAP_SM, cols.game.top()),
+        egui::pos2(cols.game.right(), cols.game.bottom()),
+    );
+    paint_cell_text(
+        ui,
+        name_rect,
+        &session.game,
+        display_font(12.5),
+        text_color(),
+        Align2::LEFT_CENTER,
+    );
+    paint_store_badge(ui, cols.store, &session_store(session));
+    let started_text = parse_iso(&session.start)
+        .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
+        .unwrap_or_default();
+    paint_cell_text(
+        ui,
+        cols.started,
+        &started_text,
+        mono(9.5),
+        muted_color(),
+        Align2::LEFT_CENTER,
+    );
+    paint_cell_text(
+        ui,
+        cols.hours,
+        &fmt_duration(session.duration, false),
+        mono_semibold(10.0),
+        text_color(),
+        Align2::RIGHT_CENTER,
+    );
+    let action = row_actions(ui, cols.actions, session);
     ui.painter().line_segment(
         [
             egui::pos2(row_rect.left(), row_rect.bottom()),
@@ -406,6 +452,7 @@ pub(super) fn session_row_compact(
     covers: &mut CoverCache,
     root: &std::path::Path,
 ) -> Option<RowAction> {
+    let actions_col = table_actions_width(ui);
     let width = ui.available_width();
     let (row_rect, row_response) =
         ui.allocate_exact_size(Vec2::new(width, COMPACT_ROW_H), Sense::hover());
@@ -413,7 +460,7 @@ pub(super) fn session_row_compact(
         ui.painter()
             .rect_filled(row_rect, RADIUS - 2.0, with_alpha(panel_soft(), 90));
     }
-    let metrics = compact_row_metrics(row_rect);
+    let metrics = compact_row_metrics(row_rect, actions_col);
     let poster_rect = metrics.poster;
     if ui.is_rect_visible(poster_rect) {
         let appid = crate::covers::appid_for_record(session, &covers.by_name);
@@ -454,13 +501,7 @@ pub(super) fn session_row_compact(
         egui::pos2(metrics.text_left, row_rect.top() + 26.0),
         Vec2::new(metrics.text_width, 18.0),
     );
-    let mut meta = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(badge_rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    meta.set_clip_rect(ui.clip_rect().intersect(badge_rect));
-    badge(&mut meta, &session_store(session));
+    paint_store_badge(ui, badge_rect, &session_store(session));
     let started_text = parse_iso(&session.start)
         .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
         .unwrap_or_default();
@@ -490,19 +531,7 @@ pub(super) fn session_row_compact(
         duration_font,
         text_color(),
     );
-    let mut action = None;
-    let mut actions = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(metrics.actions)
-            .layout(Layout::right_to_left(Align::Center)),
-    );
-    if text_action(&mut actions, "trash", "DELETE", crate::ui_theme::bad()) {
-        action = Some(RowAction::Delete(session.clone()));
-    }
-    actions.add_space(GAP_SM);
-    if text_action(&mut actions, "edit-02", "EDIT", muted_color()) {
-        action = Some(RowAction::Edit(session.clone()));
-    }
+    let action = row_actions(ui, metrics.actions, session);
     ui.painter().line_segment(
         [
             egui::pos2(row_rect.left(), row_rect.bottom()),
