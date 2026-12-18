@@ -48,6 +48,15 @@ fn failed_tracker_thread_start_shows_an_error_and_does_not_panic() {
 }
 
 #[test]
+fn web_dashboard_url_uses_the_same_login_link_as_the_qr_code() {
+    let root = std::env::temp_dir().join(format!("gh-dashboard-url-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let key = shared.upload.key().to_string();
+    assert_eq!(shared.web_dashboard_url(), Some(crate::qr::login_url(&key)));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_scan_thread_clears_scanning_and_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-scan-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

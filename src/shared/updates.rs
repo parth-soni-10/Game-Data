@@ -65,6 +65,20 @@ impl Shared {
         let _ = open::that(&self.paths.root);
     }
 
+    /// The web dashboard link with this device's key, or `None` when there is
+    /// no key yet.
+    pub fn web_dashboard_url(&self) -> Option<String> {
+        crate::qr::dashboard_url(self.upload.key())
+    }
+
+    /// Open the web dashboard in the default browser, already signed in.
+    pub fn open_web_dashboard(&self) -> Result<(), String> {
+        let url = self
+            .web_dashboard_url()
+            .ok_or_else(|| "No account key yet".to_string())?;
+        open::that(&url).map_err(|err| err.to_string())
+    }
+
     /// Stop the tracker and sync worker, giving them a moment to flush.
     pub fn shutdown(&self, wait: Duration) {
         self.stop.store(true, Ordering::SeqCst);

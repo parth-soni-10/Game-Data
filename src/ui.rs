@@ -531,6 +531,7 @@ impl GameHoursApp {
         let mut open_search = false;
         let mut next_screen = None;
         let mut toggle_theme = false;
+        let mut open_web = false;
         egui::ScrollArea::vertical()
             .id_salt("sidebar-scroll")
             .max_height(scroll_h)
@@ -711,7 +712,30 @@ impl GameHoursApp {
                 if response.clicked() || crate::ui_theme::activated(ui, &response) {
                     toggle_theme = true;
                 }
+                ui.add_space(GAP_SM);
+                let has_key = self.shared.web_dashboard_url().is_some();
+                let response = web_dashboard_button(ui, has_key, "Open Web Dashboard");
+                if has_key && (response.clicked() || crate::ui_theme::activated(ui, &response)) {
+                    open_web = true;
+                }
+                if !has_key {
+                    ui.add_space(GAP_XS);
+                    ui.label(
+                        RichText::new("No account key yet — check Settings.")
+                            .font(FontId::proportional(9.5))
+                            .color(muted_color()),
+                    );
+                }
             });
+        if open_web {
+            match self.shared.open_web_dashboard() {
+                Ok(()) => self.status_message = "Opened the web dashboard in your browser".into(),
+                Err(err) => {
+                    log::warn!("could not open web dashboard: {err}");
+                    self.status_message = format!("Could not open the web dashboard: {err}");
+                }
+            }
+        }
         if toggle_theme {
             let next = if crate::ui_theme::is_light() {
                 "dark"
@@ -934,12 +958,13 @@ impl GameHoursApp {
         let current = self.kind;
         let mut chosen = None;
         // Absolute placement so the three buttons keep this order inside any
-        // parent layout (left-to-right or right-to-left).
-        const PAD: f32 = 3.0;
-        const GAP: f32 = 2.0;
-        const BTN_W: f32 = 68.0;
-        let width = PAD * 2.0 + BTN_W * 3.0 + GAP * 2.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
+        // parent layout (left-to-right or right-to-left). The pills are painted
+        // by hand: the theme's 34 px interactive height would make an egui
+        // Button taller than its 28 px slot and push it to the bottom edge.
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(period_selector_width(), CONTROL_H),
+            Sense::hover(),
+        );
         ui.painter().rect(
             rect,
             PILL,
@@ -948,43 +973,67 @@ impl GameHoursApp {
             StrokeKind::Inside,
         );
         let font = FontId::new(11.5, egui::FontFamily::Proportional);
-        let mut x = rect.left() + PAD;
-        for kind in [PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Yearly] {
+        for (kind, button) in [PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Yearly]
+            .into_iter()
+            .zip(period_button_rects(rect))
+        {
             let selected = current == kind;
-            let button = Rect::from_min_size(
-                egui::pos2(x, rect.top() + PAD),
-                Vec2::new(BTN_W, CONTROL_H - PAD * 2.0),
+            let response = ui.interact(
+                button,
+                ui.make_persistent_id(("period-tab", kind.label())),
+                Sense::click(),
             );
-            let mut slot = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(button)
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
-            let response = slot.add_sized(
-                button.size(),
-                egui::Button::new(RichText::new(kind.label()).font(font.clone()).color(
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    selected,
+                    kind.label(),
+                )
+            });
+            let keyboard = crate::ui_theme::activated(ui, &response);
+            if ui.is_rect_visible(button) {
+                let active = response.hovered() || response.has_focus();
+                let fill = if selected {
+                    if response.hovered() {
+                        hover_bg()
+                    } else {
+                        panel()
+                    }
+                } else if response.hovered() {
+                    hover_bg()
+                } else {
+                    Color32::TRANSPARENT
+                };
+                let stroke = if response.has_focus() || (active && !selected) {
+                    Stroke::new(1.0_f32, accent())
+                } else if selected {
+                    Stroke::new(1.0_f32, line())
+                } else {
+                    Stroke::NONE
+                };
+                ui.painter().rect(
+                    button,
+                    button.height() * 0.5,
+                    fill,
+                    stroke,
+                    StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    button.center(),
+                    Align2::CENTER_CENTER,
+                    kind.label(),
+                    font.clone(),
                     if selected {
                         text_color()
                     } else {
                         muted_color()
                     },
-                ))
-                .fill(if selected {
-                    panel()
-                } else {
-                    Color32::TRANSPARENT
-                })
-                .stroke(if selected {
-                    Stroke::new(1.0_f32, line())
-                } else {
-                    Stroke::NONE
-                })
-                .corner_radius((CONTROL_H - PAD * 2.0) * 0.5),
-            );
-            if response.clicked() {
+                );
+            }
+            if response.clicked() || keyboard {
                 chosen = Some(kind);
             }
-            x += BTN_W + GAP;
         }
         if let Some(kind) = chosen {
             self.kind = kind;
@@ -992,6 +1041,85 @@ impl GameHoursApp {
             self.rebuild();
         }
     }
+}
+
+const PERIOD_PAD: f32 = 3.0;
+const PERIOD_GAP: f32 = 2.0;
+const PERIOD_BTN_W: f32 = 68.0;
+
+fn period_selector_width() -> f32 {
+    PERIOD_PAD * 2.0 + PERIOD_BTN_W * 3.0 + PERIOD_GAP * 2.0
+}
+
+/// The three period tab rects inside the outer pill, each inset by 3 px on
+/// every side with a 2 px gap between them.
+fn period_button_rects(outer: Rect) -> [Rect; 3] {
+    let mut rects = [Rect::from_min_size(outer.min, Vec2::ZERO); 3];
+    let mut x = outer.left() + PERIOD_PAD;
+    for rect in &mut rects {
+        *rect = Rect::from_min_size(
+            egui::pos2(x, outer.top() + PERIOD_PAD),
+            Vec2::new(PERIOD_BTN_W, outer.height() - PERIOD_PAD * 2.0),
+        );
+        x += PERIOD_BTN_W + PERIOD_GAP;
+    }
+    rects
+}
+
+/// Sidebar button that opens the web dashboard already signed in with this
+/// account's key. It matches the theme switch row and keeps a keyboard focus
+/// label. With no key it is shown disabled next to a short hint.
+fn web_dashboard_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(width, 32.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled() && enabled, label)
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let active = enabled && (response.hovered() || response.has_focus());
+        painter.rect(
+            rect,
+            RADIUS,
+            if active { hover_bg() } else { panel() },
+            Stroke::new(1.0_f32, if active { accent() } else { line() }),
+            StrokeKind::Inside,
+        );
+        let ink = if !enabled {
+            faint_color()
+        } else if active {
+            text_color()
+        } else {
+            muted_color()
+        };
+        let icon_rect = Rect::from_center_size(
+            egui::pos2(rect.left() + 18.0, rect.center().y),
+            Vec2::splat(15.0),
+        );
+        paint_icon(ui, icon_rect, "dashboard-square-02", ink);
+        painter.text(
+            egui::pos2(rect.left() + 34.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::new(11.5, egui::FontFamily::Proportional),
+            ink,
+        );
+        painter.text(
+            egui::pos2(rect.right() - 10.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            "WEB",
+            mono_medium(7.5),
+            faint_color(),
+        );
+    }
+    response
 }
 
 /// Sidebar theme switch: sun or moon glyph plus a plain label. Clicking it

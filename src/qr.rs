@@ -38,6 +38,17 @@ pub fn login_url(key: &str) -> String {
     format!("{WEB_LOGIN_URL}#key={}", percent_encode(key.trim()))
 }
 
+/// The link for the desktop "Open Web Dashboard" button, or `None` when the
+/// app has no key yet.
+pub fn dashboard_url(key: &str) -> Option<String> {
+    let key = key.trim();
+    if key.is_empty() {
+        None
+    } else {
+        Some(login_url(key))
+    }
+}
+
 /// Build the QR code for the login link of one account key.
 pub fn login_qr(key: &str) -> Result<QrMatrix, String> {
     let link = login_url(key);
@@ -67,6 +78,16 @@ mod tests {
             "https://gamehours.pages.dev/login.html#key=Lime%20Otter-42"
         );
         assert!(!login_url("abcd-efgh-jkmn-pqrs").contains("?key="));
+    }
+
+    #[test]
+    fn dashboard_link_is_absent_without_a_key() {
+        assert_eq!(dashboard_url(""), None);
+        assert_eq!(dashboard_url("   "), None);
+        assert_eq!(
+            dashboard_url("  Lime Otter-42 "),
+            Some(login_url("Lime Otter-42"))
+        );
     }
 
     #[test]

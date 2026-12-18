@@ -695,7 +695,8 @@ pub fn text_field(
     height: f32,
 ) -> egui::Response {
     let inner_w = (width - 22.0).max(24.0);
-    let inner_h = (height - 14.0).max(16.0);
+    // The frame adds 7 px padding and a 1 px stroke on both vertical sides.
+    let inner_h = (height - 16.0).max(16.0);
     let id = ui.make_persistent_id(id_salt);
     let radius = height * 0.5;
     let output = Frame::NONE
@@ -704,6 +705,9 @@ pub fn text_field(
         .corner_radius(radius)
         .inner_margin(Margin::symmetric(11, 7))
         .show(ui, |ui| {
+            // The theme floors interactive widgets at CONTROL_H; lower it for
+            // the inner edit so the outer frame keeps the requested height.
+            ui.spacing_mut().interact_size.y = inner_h;
             ui.add_sized(
                 [inner_w, inner_h],
                 egui::TextEdit::singleline(value)
@@ -712,7 +716,8 @@ pub fn text_field(
                     .hint_text(RichText::new(hint).color(faint_color()))
                     .font(FontId::proportional(12.0))
                     .text_color(text_color())
-                    .margin(Margin::ZERO),
+                    .margin(Margin::ZERO)
+                    .align(Align2::LEFT_CENTER),
             )
         });
     if output.inner.has_focus() || output.inner.is_pointer_button_down_on() {
@@ -737,7 +742,8 @@ pub fn search_field(
     height: f32,
 ) -> egui::Response {
     let inner_w = (width - 47.0).max(24.0);
-    let inner_h = (height - 14.0).max(16.0);
+    // Match text_field: padding and stroke take 16 px of the set height.
+    let inner_h = (height - 16.0).max(16.0);
     let radius = height * 0.5;
     let id = ui.make_persistent_id(id_salt);
     let output = Frame::NONE
@@ -746,6 +752,9 @@ pub fn search_field(
         .corner_radius(radius)
         .inner_margin(Margin::symmetric(12, 7))
         .show(ui, |ui| {
+            // Lower the interactive height floor to the inner slot so the
+            // search field matches the 34 px button beside it.
+            ui.spacing_mut().interact_size.y = inner_h;
             ui.allocate_ui_with_layout(
                 Vec2::new((inner_w + 15.0 + 6.0).max(24.0), inner_h),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -760,7 +769,8 @@ pub fn search_field(
                             .hint_text(RichText::new(hint).color(faint_color()))
                             .font(FontId::proportional(12.0))
                             .text_color(text_color())
-                            .margin(Margin::ZERO),
+                            .margin(Margin::ZERO)
+                            .align(Align2::LEFT_CENTER),
                     )
                 },
             )

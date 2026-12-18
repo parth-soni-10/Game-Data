@@ -119,3 +119,100 @@ fn placeholder_initials_are_one_or_two_letters() {
     assert_eq!(initials("Cyberpunk 2077"), "C2");
     assert_eq!(initials(""), "?");
 }
+
+fn with_test_ui<R>(f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark");
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            Vec2::new(800.0, 600.0),
+        )),
+        ..Default::default()
+    };
+    let mut f = Some(f);
+    let mut out = None;
+    let output = ctx.run_ui(input, |ui| {
+        out = Some((f.take().expect("ui runs once"))(ui));
+    });
+    output.drop_without_applying_deltas();
+    out.expect("ui ran")
+}
+
+#[test]
+fn period_tabs_keep_a_three_px_inset_on_every_side() {
+    let outer = Rect::from_min_size(
+        egui::pos2(10.0, 20.0),
+        Vec2::new(period_selector_width(), CONTROL_H),
+    );
+    let tabs = period_button_rects(outer);
+    for tab in tabs {
+        assert!((tab.top() - outer.top() - 3.0).abs() < 0.01);
+        assert!((outer.bottom() - tab.bottom() - 3.0).abs() < 0.01);
+        assert!((tab.height() - 28.0).abs() < 0.01);
+    }
+    assert!((tabs[0].left() - outer.left() - 3.0).abs() < 0.01);
+    assert!((outer.right() - tabs[2].right() - 3.0).abs() < 0.01);
+    assert!((tabs[1].left() - tabs[0].right() - 2.0).abs() < 0.01);
+    assert!((tabs[2].left() - tabs[1].right() - 2.0).abs() < 0.01);
+}
+
+#[test]
+fn text_and_search_fields_keep_their_height_and_center_text() {
+    for kind in ["text", "search"] {
+        let (outer_h, inner_h, outer_center, inner_center) = with_test_ui(|ui| {
+            let mut value = String::new();
+            let output = egui::Frame::NONE.show(ui, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                if kind == "text" {
+                    crate::ui_theme::text_field(
+                        ui,
+                        "test-text",
+                        &mut value,
+                        "Game name",
+                        240.0,
+                        CONTROL_H,
+                    )
+                } else {
+                    crate::ui_theme::search_field(
+                        ui,
+                        "test-search",
+                        &mut value,
+                        "Search sessions or stores…",
+                        240.0,
+                        CONTROL_H,
+                    )
+                }
+            });
+            let outer = output.response.rect;
+            let inner = output.inner.rect;
+            (
+                outer.height(),
+                inner.height(),
+                outer.center().y,
+                inner.center().y,
+            )
+        });
+        assert!(
+            (outer_h - CONTROL_H).abs() <= 0.5,
+            "{kind} field height {outer_h}"
+        );
+        assert!(
+            (inner_h - (CONTROL_H - 16.0)).abs() <= 0.5,
+            "{kind} inner height {inner_h}"
+        );
+        assert!(
+            (outer_center - inner_center).abs() <= 0.5,
+            "{kind} text sits high"
+        );
+    }
+}
+
+#[test]
+fn session_action_pills_fit_the_actions_column() {
+    let needed = with_test_ui(|ui| actions_width(ui));
+    assert!(
+        needed <= COL_ACTIONS + 0.01,
+        "actions need {needed}, column has {COL_ACTIONS}"
+    );
+}
