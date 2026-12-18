@@ -31,6 +31,7 @@ mod ui_icons;
 mod ui_theme;
 mod updater;
 mod upload;
+mod window_state;
 
 use std::fs;
 use std::path::Path;
@@ -103,6 +104,7 @@ fn main() {
         return;
     }
 
+    let saved_window = crate::window_state::load(&paths.window_file());
     let shared = shared::Shared::new(paths, config, games, sessions);
     // On the first run the window opens so the new key is seen once, even
     // when the app normally starts in the tray.
@@ -130,17 +132,24 @@ fn main() {
         .ok()
         .and_then(|text| {
             let (width, height) = text.split_once('x')?;
-            Some([width.parse::<f32>().ok()?, height.parse::<f32>().ok()?])
+            Some(eframe::egui::Vec2::new(
+                width.parse::<f32>().ok()?,
+                height.parse::<f32>().ok()?,
+            ))
         })
-        .unwrap_or([1320.0, 900.0]);
+        .unwrap_or_else(|| saved_window.size());
     #[cfg(not(debug_assertions))]
-    let size = [1320.0, 900.0];
+    let size = saved_window.size();
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_inner_size(size)
+        .with_min_inner_size(crate::window_state::MIN_SIZE)
+        .with_title("Game Hours")
+        .with_visible(!start_minimized);
+    if let Some(position) = saved_window.position() {
+        viewport = viewport.with_position(position);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size(size)
-            .with_min_inner_size([640.0, 600.0])
-            .with_title("Game Hours")
-            .with_visible(!start_minimized),
+        viewport,
         ..Default::default()
     };
     let result = eframe::run_native(

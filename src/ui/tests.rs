@@ -5,6 +5,8 @@ use self::settings::*;
 use self::widgets::*;
 use super::copy_key_with;
 use super::*;
+use crate::aggregate::{period_bounds, PeriodKind};
+use crate::timeutil::{format_iso, local_midnight};
 
 #[test]
 fn copy_key_reports_failure_and_asks_to_try_again() {
@@ -214,5 +216,187 @@ fn session_action_pills_fit_the_actions_column() {
     assert!(
         needed <= COL_ACTIONS + 0.01,
         "actions need {needed}, column has {COL_ACTIONS}"
+    );
+}
+
+fn filter_session(
+    id: &str,
+    game: &str,
+    store: &str,
+    start: chrono::DateTime<chrono::Utc>,
+    minutes: i64,
+) -> Session {
+    let end = start + chrono::Duration::minutes(minutes);
+    let mut extra = serde_json::Map::new();
+    extra.insert("store".into(), serde_json::Value::String(store.into()));
+    Session {
+        id: id.into(),
+        game: game.into(),
+        start: format_iso(start),
+        end: format_iso(end),
+        duration: minutes * 60,
+        deleted: false,
+        extra,
+    }
+}
+
+#[test]
+fn session_filters_combine_search_game_and_period() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).expect("date");
+    let (week_start, week_end) = period_bounds(PeriodKind::Weekly, today);
+    assert!(week_start <= today && today <= week_end);
+    let noon = local_midnight(today).expect("midnight") + chrono::Duration::hours(12);
+    let earlier_this_month = local_midnight(today - chrono::Duration::days(16)).expect("midnight")
+        + chrono::Duration::hours(12);
+    let last_month = local_midnight(today - chrono::Duration::days(18)).expect("midnight")
+        + chrono::Duration::hours(12);
+    let sessions = [
+        filter_session("today", "Hades II", "Steam", noon, 30),
+        filter_session("dec2", "Hades II", "Steam", earlier_this_month, 45),
+        filter_session(
+            "knight",
+            "Hollow Knight",
+            "Steam",
+            noon + chrono::Duration::hours(6),
+            60,
+        ),
+        filter_session("nov", "Hades II", "GOG", last_month, 90),
+    ];
+    let week = |needle: &str, game: Option<&str>| {
+        sessions
+            .iter()
+            .filter(|s| session_matches_filter(s, needle, game, SessionPeriod::Week, today))
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(week("hades", Some("Hades II")), vec!["today"]);
+    assert_eq!(week("", Some("Hades II")), vec!["today"]);
+    assert_eq!(week("", Some("Hollow Knight")), vec!["knight"]);
+    assert!(week("hades", Some("Nope")).is_empty());
+    assert_eq!(week("steam", None), vec!["today", "knight"]);
+    assert_eq!(week("", None), vec!["today", "knight"]);
+    assert_eq!(week("gog", None), Vec::<&str>::new());
+
+    let month = sessions
+        .iter()
+        .filter(|s| session_matches_filter(s, "hades", None, SessionPeriod::Month, today))
+        .map(|s| s.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(month, vec!["today", "dec2"]);
+    let all = sessions
+        .iter()
+        .filter(|s| session_matches_filter(s, "gog", None, SessionPeriod::All, today))
+        .map(|s| s.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(all, vec!["nov"]);
+
+    let mut broken = filter_session("bad", "Hades II", "Steam", noon, 30);
+    broken.start = "not a date".into();
+    assert!(!session_matches_filter(
+        &broken,
+        "",
+        None,
+        SessionPeriod::Week,
+        today
+    ));
+    assert!(session_matches_filter(
+        &broken,
+        "",
+        None,
+        SessionPeriod::All,
+        today
+    ));
+}
+
+#[test]
+fn session_game_list_is_unique_and_sorted() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).expect("date");
+    let noon = local_midnight(today).expect("midnight");
+    let sessions = vec![
+        filter_session("a", "Hades II", "Steam", noon, 30),
+        filter_session("b", "hades ii", "Steam", noon, 30),
+        filter_session("c", "Celeste", "Steam", noon, 30),
+        filter_session("d", "  ", "Steam", noon, 30),
+    ];
+    assert_eq!(
+        session_games(&sessions),
+        vec!["Celeste".to_string(), "Hades II".to_string()]
+    );
+}
+
+#[test]
+fn session_filters_fit_the_card_at_640() {
+    for available in [288.0_f32, 320.0, 352.0, 1008.0] {
+        let (game_w, period_w) = session_filter_widths(available);
+        assert!(game_w >= 96.0, "game box too narrow: {game_w}");
+        assert!(period_w >= 112.0, "period box too narrow: {period_w}");
+        assert!(
+            game_w + period_w + GAP_SM <= available + 0.01,
+            "filters overflow: {game_w} + {period_w} + gap > {available}"
+        );
+    }
+}
+
+#[test]
+fn compact_session_row_keeps_text_and_actions_apart_at_640() {
+    for card_width in [320.0_f32, 352.0, 500.0] {
+        let row = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(card_width, COMPACT_ROW_H));
+        let metrics = compact_row_metrics(row);
+        assert!(
+            metrics.text_width >= 100.0,
+            "text column too narrow at {card_width}: {}",
+            metrics.text_width
+        );
+        assert!(metrics.poster.right() < metrics.text_left);
+        assert!(
+            metrics.text_left + metrics.text_width + GAP_SM <= metrics.actions.left() + 0.01,
+            "text can overlap actions at {card_width}"
+        );
+        assert!(metrics.actions.right() <= row.right() + 0.01);
+        assert!(metrics.actions.left() >= row.left());
+    }
+}
+
+#[test]
+fn header_controls_fit_the_page_at_640() {
+    let page = page_content_width(640.0);
+    let (add_w, rescan_w, refresh_w) = with_test_ui(|ui| {
+        (
+            pill_button_width(ui, Some("add-01"), "Add game"),
+            pill_button_width(ui, Some("refresh-01"), "Rescan"),
+            pill_button_width(ui, Some("refresh-01"), "Refresh"),
+        )
+    });
+    // Sessions header: Add game and the search field on one row.
+    let sessions_search = 240.0_f32.min((page - add_w - GAP_SM).max(120.0));
+    assert!(
+        add_w + GAP_SM + sessions_search <= page + 0.01,
+        "sessions header needs {} of {page}",
+        add_w + GAP_SM + sessions_search
+    );
+    // Library header: Rescan, search and Add game on one row.
+    let library_search = 260.0_f32.min((page - rescan_w - add_w - GAP_SM * 2.0).max(100.0));
+    assert!(
+        rescan_w + library_search + add_w + GAP_SM * 2.0 <= page + 0.01,
+        "library header overflows {page}"
+    );
+    // Home second row: Refresh and the three period tabs.
+    assert!(
+        refresh_w + GAP_SM + period_selector_width() <= page + 0.5,
+        "home controls need {} of {page}",
+        refresh_w + GAP_SM + period_selector_width()
+    );
+    assert!(208.0 <= page, "period navigator fits on its own row");
+}
+
+#[test]
+fn library_narrow_actions_fit_the_card_at_640() {
+    let needed = with_test_ui(|ui| {
+        action_width(ui, "DELETE FROM LIBRARY") + GAP_SM + action_width(ui, "THIS IS NOT A GAME")
+    });
+    let card_inner = page_content_width(640.0) - 32.0;
+    assert!(
+        needed <= card_inner + 0.01,
+        "library actions need {needed}, row has {card_inner}"
     );
 }

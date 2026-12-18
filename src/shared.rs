@@ -149,6 +149,8 @@ pub struct Shared {
     /// the optional review prompt after they end.
     pub manual: Arc<Mutex<Option<ManualSession>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
+    /// The last session deleted from the ledger, waiting for the Undo toast.
+    pub last_deleted_session: Arc<Mutex<Option<Session>>>,
 }
 
 /// Real executable path saved on a session, if known.
@@ -403,6 +405,7 @@ impl Shared {
             poster_inflight: Arc::new(Mutex::new(HashSet::new())),
             manual: Arc::new(Mutex::new(None)),
             pending_review: Arc::new(Mutex::new(Vec::new())),
+            last_deleted_session: Arc::new(Mutex::new(None)),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),

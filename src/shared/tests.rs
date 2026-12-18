@@ -57,6 +57,123 @@ fn web_dashboard_url_uses_the_same_login_link_as_the_qr_code() {
 }
 
 #[test]
+fn undo_after_delete_restores_review_fields_and_keeps_one_row() {
+    let root = std::env::temp_dir().join(format!("gh-undo-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let mut extra = serde_json::Map::new();
+    extra.insert("store".into(), serde_json::json!("Steam"));
+    extra.insert("appid".into(), serde_json::json!("1145350"));
+    extra.insert(
+        "exePath".into(),
+        serde_json::json!(r"D:\Steam\Hades II.exe"),
+    );
+    extra.insert("updated".into(), serde_json::json!(10));
+    extra.insert("rating".into(), serde_json::json!(5));
+    extra.insert("moods".into(), serde_json::json!(["focused"]));
+    extra.insert("finished".into(), serde_json::json!(true));
+    shared.sessions.add_session(Session {
+        id: "undo-shared".into(),
+        game: "Hades II".into(),
+        start: "2026-12-15T10:00:00Z".into(),
+        end: "2026-12-15T11:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra,
+    });
+    let visible = |shared: &Shared| {
+        shared
+            .included_sessions()
+            .into_iter()
+            .filter(|record| !record.deleted)
+            .count()
+    };
+    assert_eq!(visible(&shared), 1);
+    assert!(shared.delete_session("undo-shared"));
+    let deleted = shared.take_deleted_session().expect("undo toast data");
+    assert_eq!(deleted.id, "undo-shared");
+    assert_eq!(deleted.game, "Hades II");
+    assert!(deleted.deleted);
+    assert_eq!(visible(&shared), 0, "deleted row is hidden");
+
+    assert!(shared.undo_delete_session("undo-shared"));
+    assert!(
+        shared.take_deleted_session().is_none(),
+        "the toast is cleared"
+    );
+    let records = shared.sessions.records();
+    assert_eq!(records.len(), 1, "undo must not create a second row");
+    let restored = &records[0];
+    assert!(!restored.deleted);
+    assert_eq!(restored.id, "undo-shared");
+    assert_eq!(restored.extra.get("rating"), Some(&serde_json::json!(5)));
+    assert_eq!(
+        restored.extra.get("moods"),
+        Some(&serde_json::json!(["focused"]))
+    );
+    assert_eq!(
+        restored.extra.get("finished"),
+        Some(&serde_json::json!(true))
+    );
+    assert_eq!(
+        restored.extra.get("appid"),
+        Some(&serde_json::json!("1145350"))
+    );
+    let deleted_updated = deleted
+        .extra
+        .get("updated")
+        .and_then(serde_json::Value::as_i64)
+        .expect("deleted updated");
+    let restored_updated = restored
+        .extra
+        .get("updated")
+        .and_then(serde_json::Value::as_i64)
+        .expect("restored updated");
+    assert!(restored_updated > deleted_updated);
+    assert_eq!(visible(&shared), 1);
+    assert!(!shared.undo_delete_session("missing"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn today_playtime_counts_only_the_local_day() {
+    let root = std::env::temp_dir().join(format!("gh-today-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).expect("date");
+    let start =
+        crate::timeutil::local_midnight(today).expect("midnight") + chrono::Duration::hours(10);
+    let end = start + chrono::Duration::minutes(30);
+    let yesterday = start - chrono::Duration::days(1);
+    shared.sessions.add_session(Session {
+        id: "today1".into(),
+        game: "Hades II".into(),
+        start: format_iso(start),
+        end: format_iso(end),
+        duration: 1800,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    shared.sessions.add_session(Session {
+        id: "yesterday1".into(),
+        game: "Hollow Knight".into(),
+        start: format_iso(yesterday),
+        end: format_iso(yesterday + chrono::Duration::hours(2)),
+        duration: 7200,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    assert_eq!(shared.today_playtime_seconds(today), 1800);
+    assert_eq!(
+        shared.today_playtime_seconds(today - chrono::Duration::days(1)),
+        7200
+    );
+    assert_eq!(
+        shared.today_playtime_seconds(today + chrono::Duration::days(2)),
+        0
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_scan_thread_clears_scanning_and_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-scan-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

@@ -1219,6 +1219,53 @@ mod tests {
     }
 
     #[test]
+    fn restored_session_is_sent_live_again_after_a_delete() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut saved = record("undo", "Hades II");
+        saved.extra.insert("rating".into(), json!(4));
+        sessions.add_session(saved);
+        assert!(sessions.delete_session("undo"));
+
+        // First the delete reaches the server.
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let first = worker(&dir, sessions.clone(), url);
+        first.enqueue("undo");
+        assert!(first.flush_pending());
+        let (_, deleted_payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(deleted_payload["sessions"], json!([]));
+        assert_eq!(deleted_payload["deletedSessions"], json!(["undo"]));
+
+        // Undo restores the same id with its fields, so the next upload puts
+        // the session back and does not leave a tombstone.
+        assert!(sessions.restore_session("undo"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let second = worker(&dir, sessions.clone(), url);
+        second.enqueue("undo");
+        assert!(second.flush_pending());
+        let (_, restored_payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(
+            restored_payload["sessions"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(restored_payload["sessions"][0]["id"], "undo");
+        assert_eq!(restored_payload["sessions"][0]["game"], "Hades II");
+        assert_eq!(restored_payload["deletedSessions"], json!([]));
+
+        // A delete and undo before the flush still sends only the live row.
+        assert!(sessions.delete_session("undo"));
+        assert!(sessions.restore_session("undo"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let third = worker(&dir, sessions.clone(), url);
+        third.enqueue("undo");
+        assert!(third.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["deletedSessions"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn rules_are_sent_and_remote_rules_are_merged_and_saved() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));

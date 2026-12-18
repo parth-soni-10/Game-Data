@@ -87,9 +87,11 @@ pub(super) fn library_row(
             Vec2::new(LIB_ACTION_W, 24.0),
         )
     } else {
+        // Both labels use the full row width at 640, so the pair never runs
+        // past the left edge of the card.
         Rect::from_min_size(
             egui::pos2(rect.left(), rect.top() + LIB_ROW_H),
-            Vec2::new((rect.width() - 64.0).max(120.0), 28.0),
+            Vec2::new(rect.width().max(120.0), 28.0),
         )
     };
     let mut actions_ui = ui.new_child(

@@ -1,13 +1,91 @@
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use eframe::egui;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::config::Setting;
+use crate::detector::LiveSession;
 use crate::format::fmt_duration;
 use crate::shared::Shared;
+use crate::timeutil::{local_midnight, next_local_midnight, parse_iso};
+
+/// Seconds a live session has run so far. A bad start time counts as zero.
+pub fn live_elapsed_seconds(start: &str, now: DateTime<Utc>) -> i64 {
+    let Some(started) = parse_iso(start) else {
+        return 0;
+    };
+    (now - started).num_seconds().max(0)
+}
+
+/// Part of a live session that falls inside one local day, so a game left
+/// open over midnight does not count yesterday in today's total.
+pub fn live_seconds_today(start: &str, today: NaiveDate, now: DateTime<Utc>) -> i64 {
+    let Some(started) = parse_iso(start) else {
+        return 0;
+    };
+    let Some(day_start) = local_midnight(today) else {
+        return 0;
+    };
+    let Some(day_end) = next_local_midnight(today) else {
+        return 0;
+    };
+    let from = started.min(now).max(day_start);
+    let to = now.min(day_end);
+    if to <= from {
+        0
+    } else {
+        (to - from).num_seconds()
+    }
+}
+
+/// Tray tooltip: the same active games with elapsed time, plus today's total.
+/// Idle shows today's total when there is one, otherwise just idle.
+pub fn tray_tooltip_text(live: &[LiveSession], today_total: i64, now: DateTime<Utc>) -> String {
+    let today = fmt_duration(today_total.max(0), false);
+    if live.is_empty() {
+        return if today_total > 0 {
+            format!("Game Hours — {today} today")
+        } else {
+            "Game Hours — idle".into()
+        };
+    }
+    let parts = live
+        .iter()
+        .map(|session| {
+            format!(
+                "{} {}",
+                session.game,
+                fmt_duration(live_elapsed_seconds(&session.start, now), false)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Game Hours — {parts} · {today} today")
+}
+
+/// One short line for the app header while a session is active.
+pub fn tracking_now_text(
+    live: &[LiveSession],
+    today_total: i64,
+    now: DateTime<Utc>,
+) -> Option<String> {
+    let first = live.first()?;
+    let mut head = format!(
+        "{} {}",
+        first.game.trim(),
+        fmt_duration(live_elapsed_seconds(&first.start, now), false)
+    );
+    if live.len() > 1 {
+        head.push_str(&format!(" +{}", live.len() - 1));
+    }
+    Some(format!(
+        "{head} · {} today",
+        fmt_duration(today_total.max(0), false)
+    ))
+}
 
 pub struct TrayState {
     pub tray: TrayIcon,
@@ -171,29 +249,15 @@ impl TrayState {
                 let _ = self.tray.set_icon(Some(icon));
             }
         }
-        let title = if snapshot.live.is_empty() {
-            "Game Hours — idle".to_string()
-        } else {
-            let parts = snapshot
-                .live
-                .iter()
-                .map(|session| {
-                    format!(
-                        "{} {}",
-                        session.game,
-                        fmt_duration(
-                            (chrono::Utc::now()
-                                - crate::timeutil::parse_iso(&session.start)
-                                    .unwrap_or_else(chrono::Utc::now))
-                            .num_seconds(),
-                            true
-                        )
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("Game Hours — {parts}")
-        };
+        let now = Utc::now();
+        let today = crate::timeutil::local_date(now);
+        let saved_today = shared.today_playtime_seconds(today);
+        let live_today = snapshot
+            .live
+            .iter()
+            .map(|session| live_seconds_today(&session.start, today, now))
+            .sum::<i64>();
+        let title = tray_tooltip_text(&snapshot.live, saved_today + live_today, now);
         if title != self.last_title {
             self.last_title = title.clone();
             let _ = self
@@ -271,4 +335,83 @@ fn make_icon(tracking: bool) -> Option<Icon> {
         }
     }
     Icon::from_rgba(rgba, size, size).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeutil::format_iso;
+
+    fn live(game: &str, start: DateTime<Utc>) -> LiveSession {
+        LiveSession {
+            game: game.into(),
+            start: format_iso(start),
+        }
+    }
+
+    #[test]
+    fn tooltip_shows_today_when_idle_and_live_time_when_playing() {
+        let now = parse_iso("2026-12-18T12:00:00Z").expect("now");
+        assert_eq!(tray_tooltip_text(&[], 0, now), "Game Hours — idle");
+        assert_eq!(
+            tray_tooltip_text(&[], 4800, now),
+            "Game Hours — 1h 20m today"
+        );
+        let one = [live("Hades II", now - chrono::Duration::minutes(42))];
+        assert_eq!(
+            tray_tooltip_text(&one, 4800, now),
+            "Game Hours — Hades II 42m · 1h 20m today"
+        );
+        let two = [
+            live("Hades II", now - chrono::Duration::minutes(42)),
+            live("Hollow Knight", now - chrono::Duration::minutes(10)),
+        ];
+        assert_eq!(
+            tray_tooltip_text(&two, 4800, now),
+            "Game Hours — Hades II 42m, Hollow Knight 10m · 1h 20m today"
+        );
+    }
+
+    #[test]
+    fn header_line_is_absent_when_idle_and_short_when_playing() {
+        let now = parse_iso("2026-12-18T12:00:00Z").expect("now");
+        assert_eq!(tracking_now_text(&[], 4800, now), None);
+        let one = [live("Hades II", now - chrono::Duration::minutes(42))];
+        assert_eq!(
+            tracking_now_text(&one, 4800, now).as_deref(),
+            Some("Hades II 42m · 1h 20m today")
+        );
+        let two = [
+            live("Hades II", now - chrono::Duration::minutes(42)),
+            live("Hollow Knight", now - chrono::Duration::minutes(10)),
+        ];
+        assert_eq!(
+            tracking_now_text(&two, 0, now).as_deref(),
+            Some("Hades II 42m +1 · 0s today")
+        );
+    }
+
+    #[test]
+    fn live_time_today_stops_at_local_midnight() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 18).expect("date");
+        let midnight = local_midnight(today).expect("midnight");
+        let now = midnight + chrono::Duration::minutes(30);
+        let yesterday = midnight - chrono::Duration::hours(2);
+        assert_eq!(live_seconds_today(&format_iso(yesterday), today, now), 1800);
+        let tomorrow = now + chrono::Duration::hours(24);
+        assert_eq!(
+            live_seconds_today(&format_iso(now), today, tomorrow),
+            live_seconds_today(
+                &format_iso(now),
+                today,
+                next_local_midnight(today).expect("end")
+            )
+        );
+        assert_eq!(live_seconds_today("not a date", today, now), 0);
+        assert_eq!(live_elapsed_seconds("not a date", now), 0);
+        assert_eq!(
+            live_elapsed_seconds(&format_iso(now - chrono::Duration::minutes(5)), now),
+            300
+        );
+    }
 }

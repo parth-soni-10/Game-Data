@@ -96,11 +96,60 @@ impl Shared {
     pub fn delete_session(&self, id: &str) -> bool {
         let result = self.sessions.delete_session(id);
         if result {
+            if let Some(record) = self.sessions.records().into_iter().find(|r| r.id == id) {
+                if let Ok(mut slot) = self.last_deleted_session.lock() {
+                    *slot = Some(record);
+                }
+            }
             self.bump();
             self.sync.request_push();
             self.upload.request_session(id);
         }
         result
+    }
+
+    /// The session deleted most recently, taken once for the Undo toast.
+    pub fn take_deleted_session(&self) -> Option<Session> {
+        self.last_deleted_session
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+    }
+
+    /// Undo a session delete. The same id comes back with its sync metadata
+    /// and review fields, a newer change time, and a fresh sync push and upload
+    /// request. No duplicate row is made and no tombstone is left locally.
+    pub fn undo_delete_session(&self, id: &str) -> bool {
+        let result = self.sessions.restore_session(id);
+        if result {
+            if let Ok(mut slot) = self.last_deleted_session.lock() {
+                if slot.as_ref().map(|record| record.id == id).unwrap_or(false) {
+                    *slot = None;
+                }
+            }
+            self.bump();
+            self.sync.request_push();
+            self.upload.request_session(id);
+        }
+        result
+    }
+
+    /// Saved play time for one local day, using the same day chunks as the
+    /// recap so a session across midnight counts each day's part.
+    pub fn today_playtime_seconds(&self, today: chrono::NaiveDate) -> i64 {
+        let records = self.included_sessions();
+        let period = crate::aggregate::build_period(
+            &records,
+            crate::aggregate::PeriodKind::Weekly,
+            today,
+            None,
+        );
+        period
+            .buckets
+            .iter()
+            .find(|bucket| bucket.day == today)
+            .map(|bucket| bucket.seconds)
+            .unwrap_or(0)
     }
 
     /// Delete one saved session for good (used by Delete from library). The
