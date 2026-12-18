@@ -500,6 +500,25 @@ test('the site names and links each credited 3D model page', () => {
   assert.match(html, /CC BY 4\.0/);
 });
 
+test('the landing page shows the six real app screenshots at their real size', () => {
+  const html = readWeb('/index.html');
+  const shots = [
+    ['/assets/img/app/settings.webp', 1111, 814],
+    ['/assets/img/app/phone-signin-qr.webp', 426, 470],
+    ['/assets/img/app/dashboard-this-week.webp', 229, 215],
+    ['/assets/img/app/dashboard-stats-week.webp', 1086, 203],
+    ['/assets/img/app/dashboard-rhythm.webp', 1075, 270],
+    ['/assets/img/app/manual-session.webp', 1075, 263],
+  ];
+  for (const [src, width, height] of shots) {
+    assert.ok(html.includes(`src="${src}"`), src);
+    assert.ok(html.includes(`width="${width}" height="${height}"`), `${src} size`);
+    const bytes = readFileSync(webUrl(src));
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', src);
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', src);
+  }
+});
+
 test('the film music credit names the track and its license', () => {
   const html = readWeb('/index.html');
   assert.match(html, /“Somewhere Sunny \(ver 2\)” by Kevin MacLeod/);
