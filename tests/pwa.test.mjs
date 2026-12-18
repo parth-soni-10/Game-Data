@@ -354,12 +354,12 @@ function runPwa({ controller, input, formStore }) {
 test('a new worker reloads the page once and an open form keeps what was typed', () => {
   const formStore = new Map();
   const firstInput = {
-    id: 'key',
-    name: 'key',
+    id: 'profile',
+    name: 'profile',
     type: 'text',
-    value: 'an-open-key',
+    value: 'an-open-value',
     selectionStart: 4,
-    selectionEnd: 11,
+    selectionEnd: 13,
     focus() {},
     setSelectionRange() {},
   };
@@ -371,8 +371,8 @@ test('a new worker reloads the page once and an open form keeps what was typed',
   assert.ok(formStore.has('gamehours.open-form'));
 
   const secondInput = {
-    id: 'key',
-    name: 'key',
+    id: 'profile',
+    name: 'profile',
     type: 'text',
     value: '',
     selectionStart: 0,
@@ -384,11 +384,27 @@ test('a new worker reloads the page once and an open form keeps what was typed',
     },
   };
   const second = runPwa({ controller: true, input: secondInput, formStore });
-  assert.equal(secondInput.value, 'an-open-key');
+  assert.equal(secondInput.value, 'an-open-value');
   assert.equal(secondInput.selectionStart, 4);
-  assert.equal(secondInput.selectionEnd, 11);
+  assert.equal(secondInput.selectionEnd, 13);
   assert.ok(!formStore.has('gamehours.open-form'), 'saved form is used only once');
   assert.equal(second.reloads.length, 0);
+});
+
+test('password, key and secret fields are not saved across a reload', () => {
+  for (const field of [
+    { id: 'password', name: 'password', type: 'password', value: 'hunter2' },
+    { id: 'key', name: 'key', type: 'text', value: 'login-key' },
+    { id: 'api_token', name: 'api_token', type: 'text', value: 'tok' },
+    { id: 'code', name: 'code', type: 'text', autocomplete: 'one-time-code', value: '123456' },
+  ]) {
+    const formStore = new Map();
+    const input = { ...field, selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} };
+    const page = runPwa({ controller: true, input, formStore });
+    page.fireControllerChange();
+    assert.equal(page.reloads.length, 1, field.id);
+    assert.ok(!formStore.has('gamehours.open-form'), `secret field ${field.id} was saved`);
+  }
 });
 
 test('the first visit does not reload when the new worker claims the page', () => {
