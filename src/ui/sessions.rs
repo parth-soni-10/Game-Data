@@ -399,7 +399,7 @@ pub(super) struct CompactMetrics {
 /// Fixed places in the compact row: poster, text column and action pair never
 /// overlap, even in the card at the 640 px minimum window.
 pub(super) fn compact_row_metrics(row: Rect, actions_col: f32) -> CompactMetrics {
-    let actions_col = actions_col.max(COL_ACTIONS);
+    let actions_col = actions_col.max(1.0);
     let poster = Rect::from_min_size(
         egui::pos2(row.left(), row.top() + 12.0),
         Vec2::new(32.0, 48.0),
@@ -725,20 +725,6 @@ pub(super) fn session_row_compact(
         Vec2::new(metrics.text_width, COMPACT_ROW_H - 10.0),
     );
     let text_clip = ui.clip_rect().intersect(text_rect);
-    let name_font = poster_title_font(ui, &session.game, metrics.text_width);
-    let name = fit_text(ui, &session.game, &name_font, metrics.text_width);
-    ui.painter().with_clip_rect(text_clip).text(
-        egui::pos2(metrics.text_left, row_rect.top() + 17.0),
-        Align2::LEFT_CENTER,
-        name,
-        name_font,
-        text_color(),
-    );
-    let badge_rect = Rect::from_min_size(
-        egui::pos2(metrics.text_left, row_rect.top() + 26.0),
-        Vec2::new(metrics.text_width, crate::ui_theme::BADGE_HEIGHT),
-    );
-    paint_store_badge(ui, badge_rect, &session_store(session));
     let started_text = parse_iso(&session.start)
         .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
         .unwrap_or_default();
@@ -749,25 +735,96 @@ pub(super) fn session_row_compact(
         .layout_no_wrap(duration_text.clone(), duration_font.clone(), text_color())
         .size()
         .x;
-    let started_max = (metrics.text_width - duration_w - GAP_SM).max(20.0);
     let started_font = mono(8.5);
+    let started_full_w = ui
+        .painter()
+        .layout_no_wrap(started_text.clone(), started_font.clone(), muted_color())
+        .size()
+        .x;
+    // The date column gets the whole text width when the date and duration fit
+    // together at 640 px. On a narrower card the duration moves up beside the
+    // name so the date still shows in full without an ellipsis.
+    let time_on_one_line = started_full_w + GAP_SM + duration_w <= metrics.text_width + 0.01;
+    let name_max = if time_on_one_line {
+        metrics.text_width
+    } else {
+        (metrics.text_width - duration_w - GAP_SM).max(20.0)
+    };
+    let name_font = poster_title_font(ui, &session.game, name_max);
+    let name = fit_text(ui, &session.game, &name_font, name_max);
+    ui.painter().with_clip_rect(text_clip).text(
+        egui::pos2(metrics.text_left, row_rect.top() + 17.0),
+        Align2::LEFT_CENTER,
+        name.as_str(),
+        name_font,
+        text_color(),
+    );
+    if !time_on_one_line {
+        ui.painter().with_clip_rect(text_clip).text(
+            egui::pos2(
+                metrics.text_left + metrics.text_width,
+                row_rect.top() + 17.0,
+            ),
+            Align2::RIGHT_CENTER,
+            duration_text.as_str(),
+            duration_font.clone(),
+            text_color(),
+        );
+    }
+    let badge_rect = Rect::from_min_size(
+        egui::pos2(metrics.text_left, row_rect.top() + 26.0),
+        Vec2::new(metrics.text_width, crate::ui_theme::BADGE_HEIGHT),
+    );
+    paint_store_badge(ui, badge_rect, &session_store(session));
+    let started_max = if time_on_one_line {
+        (metrics.text_width - duration_w - GAP_SM).max(20.0)
+    } else {
+        metrics.text_width
+    };
     let started = fit_text(ui, &started_text, &started_font, started_max);
     let line_y = row_rect.top() + 55.0;
     let painter = ui.painter().with_clip_rect(text_clip);
     painter.text(
         egui::pos2(metrics.text_left, line_y),
         Align2::LEFT_CENTER,
-        started,
+        started.as_str(),
         started_font,
         muted_color(),
     );
-    painter.text(
-        egui::pos2(metrics.text_left + metrics.text_width, line_y),
-        Align2::RIGHT_CENTER,
-        duration_text,
-        duration_font,
-        text_color(),
-    );
+    if time_on_one_line {
+        painter.text(
+            egui::pos2(metrics.text_left + metrics.text_width, line_y),
+            Align2::RIGHT_CENTER,
+            duration_text,
+            duration_font,
+            text_color(),
+        );
+    }
+    if name != session.game || started != started_text || !time_on_one_line {
+        let name_rect = Rect::from_min_size(
+            egui::pos2(metrics.text_left, row_rect.top() + 6.0),
+            Vec2::new(metrics.text_width, 24.0),
+        );
+        let hover = format!("{}\n{}", session.game, started_text);
+        ui.interact(
+            name_rect,
+            ui.scope_id().with(("compact-name", &session.id)),
+            Sense::hover(),
+        )
+        .on_hover_text(hover);
+    }
+    if !started_text.is_empty() {
+        let date_rect = Rect::from_min_size(
+            egui::pos2(metrics.text_left, line_y - 8.0),
+            Vec2::new(started_full_w.min(metrics.text_width), 16.0),
+        );
+        ui.interact(
+            date_rect,
+            ui.scope_id().with(("compact-date", &session.id)),
+            Sense::hover(),
+        )
+        .on_hover_text(&started_text);
+    }
     let action = row_actions(ui, metrics.actions, session);
     ui.painter().line_segment(
         [

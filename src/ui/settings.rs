@@ -4,6 +4,43 @@ use super::*;
 
 pub(super) const LEFT_OUT_LIMIT: usize = 200;
 
+/// The web sign-in key is masked like the web login page. Dashes stay so the
+/// key groups are easy to count; every other character is a bullet.
+pub(super) fn mask_key(key: &str) -> String {
+    key.chars()
+        .map(|ch| if ch == '-' { '-' } else { '•' })
+        .collect()
+}
+
+/// Opens the native JSON file picker. rfd sets up COM on the calling thread;
+/// on Windows the picker gets its own thread so an apartment model already set
+/// by the window loop cannot make the dialog return as an empty pick.
+pub(super) fn pick_import_file() -> Option<std::path::PathBuf> {
+    let open = || {
+        rfd::FileDialog::new()
+            .set_title("Import sessions from JSON")
+            .add_filter("JSON", &["json"])
+            .pick_file()
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("import-picker".into())
+            .spawn(move || {
+                let _ = tx.send(open());
+            });
+        if spawned.is_err() {
+            return None;
+        }
+        rx.recv().ok().flatten()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open()
+    }
+}
+
 /// The real key handlers in `ui.rs`: dashboard, settings, sessions search,
 /// library, reload local data and quit.
 pub(super) const SHORTCUTS: [(&str, &str); 6] = [
@@ -746,6 +783,7 @@ impl GameHoursApp {
     }
 
     fn data_card(&mut self, ui: &mut Ui) {
+        let mut pick_import = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "database", "Data & maintenance", Some("Local ledger"));
@@ -837,34 +875,7 @@ impl GameHoursApp {
                     )));
                 }
                 if secondary_icon_button(ui, "upload-01", "Import JSON…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Import sessions from JSON")
-                        .add_filter("JSON", &["json"])
-                        .pick_file()
-                    {
-                        let name = path
-                            .file_name()
-                            .and_then(|part| part.to_str())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| path.display().to_string());
-                        match self.shared.sessions.import_json(&path) {
-                            Ok(result) => {
-                                let summary = result.summary(&name);
-                                self.shared.bump();
-                                self.rebuild();
-                                self.shared.sync.request_push();
-                                self.status_message = summary;
-                                self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(
-                                    result, name,
-                                )));
-                            }
-                            Err(err) => {
-                                self.status_message = format!("Import failed ({name}): {err}")
-                            }
-                        }
-                    } else {
-                        self.status_message = "Import cancelled — no file chosen".into();
-                    }
+                    pick_import = true;
                 }
                 if secondary_icon_button(ui, "upload-01", "Use import.json").clicked() {
                     let source = root.join("import.json");
@@ -901,6 +912,31 @@ impl GameHoursApp {
                     .color(faint_color()),
             );
         });
+        if pick_import {
+            match pick_import_file() {
+                Some(path) => self.import_sessions_from(&path),
+                None => self.status_message = "Import cancelled — no file chosen".into(),
+            }
+        }
+    }
+
+    fn import_sessions_from(&mut self, path: &std::path::Path) {
+        let name = path
+            .file_name()
+            .and_then(|part| part.to_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| path.display().to_string());
+        match self.shared.sessions.import_json(path) {
+            Ok(result) => {
+                let summary = result.summary(&name);
+                self.shared.bump();
+                self.rebuild();
+                self.shared.sync.request_push();
+                self.status_message = summary;
+                self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(result, name)));
+            }
+            Err(err) => self.status_message = format!("Import failed ({name}): {err}"),
+        }
     }
 
     /// The account key for the web dashboard, with copy and QR actions.
@@ -910,6 +946,12 @@ impl GameHoursApp {
         let mut copy = false;
         let mut show_qr = false;
         let mut reset_key = false;
+        let mut toggle_key = false;
+        let shown_key = if self.key_hidden {
+            mask_key(&key)
+        } else {
+            key.clone()
+        };
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "key-01", "Web sign-in", Some("Phone"));
@@ -923,7 +965,7 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             ui.add(
                 egui::Label::new(
-                    RichText::new(&key)
+                    RichText::new(&shown_key)
                         .font(mono_semibold(13.0))
                         .color(text_color()),
                 )
@@ -933,6 +975,15 @@ impl GameHoursApp {
             ui.horizontal_wrapped(|ui| {
                 if primary_icon_button(ui, "key-01", "Copy key").clicked() {
                     copy = true;
+                }
+                if secondary_icon_button(
+                    ui,
+                    "eye-off",
+                    if self.key_hidden { "Show key" } else { "Hide key" },
+                )
+                .clicked()
+                {
+                    toggle_key = true;
                 }
                 if secondary_icon_button(ui, "qr-code-01", "Show QR").clicked() {
                     show_qr = true;
@@ -958,6 +1009,9 @@ impl GameHoursApp {
         });
         if copy {
             self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+        }
+        if toggle_key {
+            self.key_hidden = !self.key_hidden;
         }
         if show_qr {
             self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));

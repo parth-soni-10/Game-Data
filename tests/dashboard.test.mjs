@@ -733,6 +733,12 @@ test('the dashboard shows a gentle stale note when the last upload is over a day
   assert.match(html, /id="stale-note"[^>]*>[^<]*over a day/);
 });
 
+test('the dashboard says the totals cover every device signed in with the key', () => {
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  assert.match(html, /id="devices-note"[^>]*>[^<]*every device signed in with your key/);
+  assert.match(html, /id="devices-note"[^>]*>[^<]*desktop app shows only this PC/);
+});
+
 test('the dashboard hides freshness when the summary has no valid timestamp', async () => {
   for (const lastUpdated of [undefined, null, '', 'bad-date']) {
     const page = runDashboard({ summary: { ...SUMMARY, lastUpdated } });

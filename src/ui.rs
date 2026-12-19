@@ -52,8 +52,9 @@ use self::widgets::{
 };
 
 /// Global shortcuts stay off while a dialog or text field owns the keyboard.
-pub(super) fn shortcuts_allowed(dialog_open: bool, wants_keyboard_input: bool) -> bool {
-    !dialog_open && !wants_keyboard_input
+pub(super) fn shortcuts_allowed(dialog_open: bool, _wants_keyboard_input: bool) -> bool {
+    // Ctrl combos never type text, so they stay live while a field has focus.
+    !dialog_open
 }
 
 /// Escape clears a Sessions search only when no dialog is open.
@@ -138,6 +139,7 @@ pub struct GameHoursApp {
     tray: Option<TrayState>,
     quit: bool,
     status_message: String,
+    key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
     screen: Screen,
@@ -214,6 +216,7 @@ impl GameHoursApp {
             tray,
             quit: false,
             status_message: String::new(),
+            key_hidden: true,
             first_frame: false,
             theme_mode,
             screen: initial_screen,
@@ -1683,9 +1686,7 @@ impl eframe::App for GameHoursApp {
                 return;
             }
             if shortcuts.2 {
-                self.shared.reload_local();
-                self.rebuild();
-                self.status_message = "Reloaded from local data".into();
+                self.reload_data();
             }
             if shortcuts.3 {
                 self.screen = Screen::Sessions;

@@ -117,6 +117,18 @@ impl GameHoursApp {
         ctx: &egui::Context,
         game: &str,
     ) -> Option<egui::TextureHandle> {
+        self.poster_with_appid(ctx, game, None)
+    }
+
+    /// Poster for a game name, with an optional store app id known from the
+    /// library scan. The chosen poster wins, then the app id cover, then the
+    /// title cache.
+    pub(super) fn poster_with_appid(
+        &mut self,
+        ctx: &egui::Context,
+        game: &str,
+        appid: Option<&str>,
+    ) -> Option<egui::TextureHandle> {
         let root = self.shared.paths.root.clone();
         // A chosen IGDB or uploaded poster wins over automatic store art.
         if let Some(choice) = self.shared.poster_choice(game) {
@@ -131,10 +143,31 @@ impl GameHoursApp {
                 }
             }
         }
-        if let Some(appid) = self.covers.by_name.get(&game.to_lowercase()).cloned() {
+        let appid = appid
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.covers.by_name.get(&game.to_lowercase()).cloned());
+        if let Some(appid) = appid {
             return cover_texture(ctx, &mut self.covers, &root, &appid);
         }
         title_texture(ctx, &mut self.covers, &root, game)
+    }
+
+    /// Poster for one Library row. A scanned game carries its store app id, so
+    /// its cover is requested and drawn the same way as on Home and Sessions.
+    pub(super) fn library_poster(
+        &mut self,
+        ctx: &egui::Context,
+        game: &crate::scan::ScannedGame,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(appid) = game.appid.as_deref().filter(|value| !value.is_empty()) {
+            self.shared.ensure_cover(appid);
+        }
+        let texture = self.poster_with_appid(ctx, &game.name, game.appid.as_deref());
+        if texture.is_none() {
+            self.shared.ensure_cover_for_title(&game.name);
+        }
+        texture
     }
 
     /// Hero art: the chosen wide artwork when there is one, else the poster.

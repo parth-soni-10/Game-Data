@@ -20,6 +20,9 @@ pub enum DialogAnswer {
     Yes,
     No,
     Failed(String),
+    /// The question is open or waits behind another open question. The game
+    /// is not tracked yet, and the tracking loop keeps running.
+    Pending,
 }
 
 #[derive(Default)]
@@ -27,6 +30,7 @@ pub struct ScreenPlan {
     pub allowed: Vec<AutoGame>,
     pub excluded: Vec<AutoGame>,
     pub failed: Vec<(AutoGame, String)>,
+    pub pending: Vec<AutoGame>,
 }
 
 pub struct ScreenContext<'a> {
@@ -171,6 +175,7 @@ pub fn screen_auto_games(
             }
             DialogAnswer::No => plan.excluded.push(game),
             DialogAnswer::Failed(reason) => plan.failed.push((game, reason)),
+            DialogAnswer::Pending => plan.pending.push(game),
         }
     }
     *auto_games = keep;
@@ -179,6 +184,81 @@ pub fn screen_auto_games(
 
 pub fn show_unknown_app_dialog(name: &str) -> DialogAnswer {
     platform::confirm(&dialog_text(name))
+}
+
+/// Unknown-app questions that never block the tracking thread. Each question
+/// opens on its own worker thread; the tracker polls the answers and keeps
+/// ticking every tracked game while a question is open. Only one question is
+/// shown at a time, so several unknown apps do not stack dialogs.
+pub struct UnknownAppPrompts {
+    pending: std::collections::HashMap<String, AutoGame>,
+    tx: std::sync::mpsc::Sender<(String, DialogAnswer)>,
+    rx: std::sync::mpsc::Receiver<(String, DialogAnswer)>,
+}
+
+impl Default for UnknownAppPrompts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UnknownAppPrompts {
+    pub fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        Self {
+            pending: std::collections::HashMap::new(),
+            tx,
+            rx,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Ask about one game without waiting for the answer. Returns immediately
+    /// with `Pending`; when a question is already open, the new game waits its
+    /// turn and is asked again on a later tracker tick.
+    pub fn ask(&mut self, game: &AutoGame) -> DialogAnswer {
+        self.ask_with(game, show_unknown_app_dialog)
+    }
+
+    fn ask_with(
+        &mut self,
+        game: &AutoGame,
+        open: impl FnOnce(&str) -> DialogAnswer + Send + 'static,
+    ) -> DialogAnswer {
+        let key = game.key.clone();
+        if self.pending.contains_key(&key) || !self.pending.is_empty() {
+            return DialogAnswer::Pending;
+        }
+        self.pending.insert(key.clone(), game.clone());
+        let tx = self.tx.clone();
+        let name = game.name.clone();
+        let spawned = std::thread::Builder::new()
+            .name("unknown-app-dialog".into())
+            .spawn(move || {
+                let answer = open(&name);
+                let _ = tx.send((key, answer));
+            });
+        if spawned.is_err() {
+            self.pending.remove(&game.key);
+            return DialogAnswer::Failed("could not start the unknown-app prompt".into());
+        }
+        DialogAnswer::Pending
+    }
+
+    /// Answers that are ready now. Never waits.
+    pub fn poll(&mut self) -> Vec<(AutoGame, DialogAnswer)> {
+        let mut done = Vec::new();
+        while let Ok((key, answer)) = self.rx.try_recv() {
+            if let Some(game) = self.pending.remove(&key) {
+                done.push((game, answer));
+            }
+        }
+        done
+    }
 }
 
 #[cfg(windows)]
@@ -531,5 +611,95 @@ mod tests {
         );
         assert_eq!(prompts, 0);
         assert!(auto_again.is_empty());
+    }
+
+    #[test]
+    fn pending_prompt_does_not_block_and_known_games_keep_tracking() {
+        let config = Config::default();
+        let game = opencode();
+        let snapshot = snapshot_for(&game.exe_path);
+        let mut auto = vec![game.clone()];
+        let plan = screen_auto_games(
+            &config,
+            &mut auto,
+            ctx!(&snapshot, &BTreeMap::new(), &[], &HashSet::new()),
+            |_| DialogAnswer::Pending,
+        );
+        assert_eq!(plan.pending.len(), 1);
+        assert!(plan.allowed.is_empty());
+        assert!(plan.excluded.is_empty());
+        assert!(auto.is_empty(), "a pending app is not tracked yet");
+
+        // A known game passes the same screening tick while a prompt is open.
+        let known = AutoGame {
+            key: "auto:known".into(),
+            name: "Known".into(),
+            exe_path: r"C:\Apps\Known\Known.exe".into(),
+            score: 12,
+            reasons: vec![],
+            store: "Steam".into(),
+        };
+        let known_snapshot = snapshot_for(&known.exe_path);
+        let mut autos = vec![known];
+        let plan = screen_auto_games(
+            &config,
+            &mut autos,
+            ctx!(&known_snapshot, &BTreeMap::new(), &[], &HashSet::new()),
+            |_| DialogAnswer::Pending,
+        );
+        assert!(plan.pending.is_empty());
+        assert_eq!(autos.len(), 1);
+        assert_eq!(
+            tick_starts(autos, &known_snapshot),
+            1,
+            "a known game starts while a prompt is open"
+        );
+    }
+
+    #[test]
+    fn unknown_app_prompt_returns_at_once_and_delivers_the_answer_later() {
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let mut prompts = UnknownAppPrompts::new();
+        let game = opencode();
+        let started = std::time::Instant::now();
+        let answer = prompts.ask_with(&game, move |_| {
+            let _ = release_rx.recv();
+            DialogAnswer::No
+        });
+        assert_eq!(answer, DialogAnswer::Pending);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(prompts.is_pending());
+
+        // A second unknown app waits behind the open question.
+        let mut other = opencode();
+        other.key = "auto:other".into();
+        other.name = "Other".into();
+        other.exe_path = r"C:\Apps\Other\Other.exe".into();
+        assert_eq!(
+            prompts.ask_with(&other, |_| DialogAnswer::Yes),
+            DialogAnswer::Pending
+        );
+        assert!(
+            prompts.poll().is_empty(),
+            "no answer while the dialog is open"
+        );
+
+        drop(release_tx);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let done = loop {
+            let done = prompts.poll();
+            if !done.is_empty() {
+                break done;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "dialog answer never arrived"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].0.key, game.key);
+        assert!(matches!(done[0].1, DialogAnswer::No));
+        assert!(!prompts.is_pending());
     }
 }

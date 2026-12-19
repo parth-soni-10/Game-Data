@@ -49,6 +49,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     }
     let mut detector = AutoDetector::new();
     let mut failed_confirms: HashSet<String> = HashSet::new();
+    let mut prompts = crate::confirm::UnknownAppPrompts::new();
     let Ok(mut system) = sysinfo::System::new() else {
         warn!("could not create the process list; the tracker stops");
         return;
@@ -60,6 +61,11 @@ fn tracker_loop(shared: Arc<Shared>) {
             break;
         }
         let started = Instant::now();
+        // Answers from a question opened on a worker thread. Polling never
+        // waits, so the tracker keeps ticking while a dialog is open.
+        for (game, answer) in prompts.poll() {
+            apply_prompt_answer(&shared, &mut failed_confirms, &game, answer);
+        }
         let config = shared.config();
         engine.set_rules(
             config.grace_seconds as i64,
@@ -168,7 +174,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 idle_pause: config.idle_pause_seconds as i64,
                 failed_keys: &failed_confirms,
             },
-            |game| crate::confirm::show_unknown_app_dialog(&game.name),
+            |game| prompts.ask(game),
         );
         for game in &confirm_plan.allowed {
             let rule = crate::apprules::AppRule::new(
@@ -272,6 +278,48 @@ fn tracker_loop(shared: Arc<Shared>) {
         snapshot.game_running = false;
     }
     info!("tracker stopped");
+}
+
+/// Applies a Yes, No or Failed answer from an unknown-app question. Yes adds
+/// the app rule so the next tick starts its session like any known game.
+fn apply_prompt_answer(
+    shared: &Shared,
+    failed_confirms: &mut HashSet<String>,
+    game: &crate::gamedetect::AutoGame,
+    answer: crate::confirm::DialogAnswer,
+) {
+    match answer {
+        crate::confirm::DialogAnswer::Yes => {
+            let rule = crate::apprules::AppRule::new(
+                &game.name,
+                &game.exe_path,
+                &crate::confirm::install_dir(&game.exe_path),
+            );
+            shared.update_config(|config| {
+                config.set_app_allowed(rule);
+            });
+            info!(
+                "unknown app confirmed as a game: {} ({})",
+                game.name, game.exe_path
+            );
+        }
+        crate::confirm::DialogAnswer::No => {
+            let dir = crate::confirm::install_dir(&game.exe_path);
+            warn!(
+                "unknown app excluded by user: {} ({})",
+                game.name, game.exe_path
+            );
+            shared.mark_not_a_game(&game.name, &game.exe_path, &dir);
+        }
+        crate::confirm::DialogAnswer::Failed(reason) => {
+            warn!(
+                "could not show confirmation dialog for {} ({}): {}; not tracking",
+                game.name, game.exe_path, reason
+            );
+            failed_confirms.insert(game.key.clone());
+        }
+        crate::confirm::DialogAnswer::Pending => {}
+    }
 }
 
 fn finish_session(shared: &Shared, session: Session) {
