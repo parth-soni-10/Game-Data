@@ -149,6 +149,21 @@ test('dashboard full play time totals wrap and stay readable at 390, 768 and 128
   assert.match(phone, /\.recap-kpis\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
+test('dashboard game names wrap on phones instead of hiding behind an ellipsis', () => {
+  const phoneStart = recapCss.indexOf('@media (max-width: 40rem)');
+  assert.notEqual(phoneStart, -1, 'missing phone breakpoint');
+  const phone = blockAfter(recapCss, phoneStart);
+  const ranked = rule(phone, '.ranked__name');
+  assert.match(ranked, /white-space:\s*normal/);
+  assert.match(ranked, /overflow-wrap:\s*anywhere/);
+  assert.match(ranked, /text-overflow:\s*clip/);
+  assert.doesNotMatch(ranked, /text-overflow:\s*ellipsis/);
+  const poster = rule(phone, '.poster-tile__name');
+  assert.match(poster, /display:\s*block/);
+  assert.match(poster, /overflow-wrap:\s*anywhere/);
+  assert.match(poster, /-webkit-line-clamp:\s*unset/);
+});
+
 test('the site resets form controls, keeps touch targets and respects reduced motion', () => {
   assert.match(css, /button,\s*\ninput,\s*\ntextarea\s*\{/);
   assert.match(rule(css, '.field__toggle'), /min-height:\s*2\.75rem/);
