@@ -81,9 +81,9 @@ pub const GAP_XL: f32 = 24.0;
 /// Every button, input and switch sits in a row this high.
 pub const CONTROL_H: f32 = 34.0;
 /// One corner radius for small chips and painted rows.
-pub const RADIUS: f32 = 10.0;
-/// Rounded card corners, shared by every panel on every screen.
-pub const CARD_RADIUS: f32 = 20.0;
+pub const RADIUS: f32 = 12.0;
+/// Rounded card corners, shared by every panel, dialog and screen.
+pub const CARD_RADIUS: f32 = 24.0;
 /// Pill radius for search fields, filters and action buttons.
 pub const PILL: f32 = CONTROL_H / 2.0;
 
@@ -1153,7 +1153,7 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
     let font = FontId::new(11.5, FontFamily::Proportional);
     Frame::NONE
         .fill(panel_soft())
-        .stroke(Stroke::new(1.0_f32, line()))
+        .stroke(Stroke::new(1.0_f32, with_alpha(line(), 190)))
         .corner_radius(PILL)
         .inner_margin(Margin::same(3))
         .show(ui, |ui| {
@@ -1175,12 +1175,12 @@ pub fn segmented(ui: &mut Ui, current: &str, options: &[(&str, &str)]) -> Option
                             Color32::TRANSPARENT
                         })
                         .stroke(if selected {
-                            Stroke::new(1.0_f32, line())
+                            Stroke::new(1.0_f32, with_alpha(line(), 220))
                         } else {
                             Stroke::NONE
                         })
                         .corner_radius((CONTROL_H - 6.0) * 0.5)
-                        .min_size(Vec2::new(66.0, CONTROL_H - 6.0)),
+                        .min_size(Vec2::new(62.0, CONTROL_H - 6.0)),
                     );
                     if response.clicked() {
                         clicked = Some((*value).to_string());

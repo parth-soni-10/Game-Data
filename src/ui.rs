@@ -1433,7 +1433,7 @@ impl GameHoursApp {
 
 const PERIOD_PAD: f32 = 3.0;
 const PERIOD_GAP: f32 = 2.0;
-const PERIOD_BTN_W: f32 = 68.0;
+const PERIOD_BTN_W: f32 = 58.0;
 
 fn period_selector_width() -> f32 {
     PERIOD_PAD * 2.0 + PERIOD_BTN_W * 3.0 + PERIOD_GAP * 2.0
