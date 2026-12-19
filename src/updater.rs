@@ -325,6 +325,15 @@ fn restart_script(downloaded: &Path, current: &Path) -> String {
     )
 }
 
+fn restart_command(script: &Path) -> std::process::Command {
+    // Run the script directly with `/C`. `start` would launch a `.cmd` file with
+    // `cmd.exe /K`, which stays open at a prompt after the update and keeps the
+    // updater temp folder in use.
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/C", script.to_string_lossy().as_ref()]);
+    command
+}
+
 pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
     let current = std::env::current_exe().map_err(|err| err.to_string())?;
     let dir = update_dir();
@@ -332,8 +341,7 @@ pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
     let script = dir.join(UPDATE_SCRIPT_NAME);
     let body = restart_script(downloaded, &current);
     std::fs::write(&script, body).map_err(|err| err.to_string())?;
-    std::process::Command::new("cmd")
-        .args(["/C", "start", "", "/B", script.to_string_lossy().as_ref()])
+    restart_command(&script)
         .spawn()
         .map_err(|err| format!("could not start updater: {err}"))?;
     Ok(())
@@ -411,6 +419,24 @@ mod tests {
         assert!(!body.contains("\r\ndel \"%~f0\""));
         assert!(body
             .contains("start \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\""));
+    }
+
+    #[test]
+    fn restart_command_runs_the_script_directly_without_leaving_a_cmd_open() {
+        let script = Path::new(r"C:\Temp\gamehours-update\gamehours-update.cmd");
+        let command = restart_command(script);
+        assert_eq!(command.get_program(), "cmd");
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec!["/C".to_string(), script.to_string_lossy().into_owned()]
+        );
+        assert!(!args
+            .iter()
+            .any(|arg| arg.eq_ignore_ascii_case("start") || arg.eq_ignore_ascii_case("/K")));
     }
 
     #[cfg(windows)]
