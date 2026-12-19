@@ -72,6 +72,9 @@ fn tracker_loop(shared: Arc<Shared>) {
             shared.touch_manual();
         }
         if let Some(manual) = shared.manual_active() {
+            // Automatic sessions keep their history but stop counting while the
+            // manual session runs, so the same minutes cannot be saved twice.
+            engine.pause_all();
             if let Ok(mut snapshot) = shared.snapshot.lock() {
                 snapshot.live = vec![LiveSession {
                     game: manual.game.clone(),

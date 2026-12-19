@@ -464,6 +464,25 @@ impl UploadHandle {
         }
     }
 
+    /// Queue session ids that were removed locally in bulk (for example by a
+    /// backup restore), so the next sync sends them as deletes.
+    pub fn request_delete_ids(&self, ids: &[String]) {
+        if let Ok(mut queue) = self.queue.lock() {
+            let mut changed = false;
+            for id in ids {
+                if queue.add(id) {
+                    changed = true;
+                }
+            }
+            if changed {
+                queue.save();
+            }
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Request::Flush);
+        }
+    }
+
     /// Queue a deleted app's session ids and name, then send them now. The
     /// server removes the game row, its sessions and its rules.
     pub fn request_app_delete(&self, name: &str, session_ids: &[String]) {
@@ -1380,6 +1399,22 @@ mod tests {
         let (_, payload) = sent_payload(handle.join().expect("mock server"));
         assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
         assert_eq!(payload["deletedSessions"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn queued_delete_ids_for_missing_sessions_are_saved_for_the_next_sync() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let config = Arc::new(Mutex::new(Config::default()));
+        let handle = UploadHandle::start(&dir, sessions, config, Arc::new(AtomicU64::new(1)));
+        handle.request_delete_ids(&["removed-a".into(), "removed-b".into()]);
+        let ids = handle.queue.lock().expect("queue").ids.clone();
+        assert_eq!(ids, vec!["removed-a".to_string(), "removed-b".to_string()]);
+        assert_eq!(
+            Queue::load(dir.join(QUEUE_FILE)).ids,
+            vec!["removed-a".to_string(), "removed-b".to_string()]
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

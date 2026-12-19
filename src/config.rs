@@ -212,7 +212,8 @@ fn unprotect(value: &str) -> String {
         return value.to_string();
     };
     let Ok(data) = BASE64.decode(encoded) else {
-        return value.to_string();
+        log::warn!("saved token could not be decoded; enter the token again");
+        return String::new();
     };
     let input = CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
@@ -234,7 +235,8 @@ fn unprotect(value: &str) -> String {
         )
     };
     if ok == 0 {
-        return value.to_string();
+        log::warn!("saved token could not be decrypted on this account; enter the token again");
+        return String::new();
     }
     let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
     let text = String::from_utf8_lossy(slice).to_string();

@@ -370,8 +370,15 @@ fn load_data(path: &Path) -> Vec<Session> {
             _ => false,
         };
         if json_newer {
-            let sessions = SessionStore::read_file(path);
-            let _ = write_db(path, &sessions);
+            let (sessions, readable) = SessionStore::read_file(path);
+            if readable {
+                let _ = write_db(path, &sessions);
+                return sessions;
+            }
+            if let Some(rows) = read_db(path) {
+                log::warn!("newer JSON snapshot unreadable; keeping SQLite history");
+                return rows;
+            }
             return sessions;
         }
         if let Some(rows) = read_db(path) {
@@ -379,8 +386,8 @@ fn load_data(path: &Path) -> Vec<Session> {
         }
         log::warn!("sessions database unreadable; falling back to JSON snapshot");
     }
-    let sessions = SessionStore::read_file(path);
-    if path.exists() {
+    let (sessions, readable) = SessionStore::read_file(path);
+    if path.exists() && readable {
         let _ = write_db(path, &sessions);
     }
     sessions
@@ -403,10 +410,12 @@ impl SessionStore {
         }
     }
 
-    fn read_file(path: &Path) -> Vec<Session> {
+    /// Returns the sessions and whether the JSON snapshot was readable. A
+    /// corrupt newer snapshot must not erase a healthy SQLite database.
+    fn read_file(path: &Path) -> (Vec<Session>, bool) {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
-            Err(_) => return Vec::new(),
+            Err(_) => return (Vec::new(), false),
         };
         let value: Value = match serde_json::from_str(&text) {
             Ok(value) => value,
@@ -418,8 +427,8 @@ impl SessionStore {
                         .map(|d| d.as_secs())
                         .unwrap_or(0)
                 ));
-                let _ = fs::copy(path, backup);
-                return Vec::new();
+                let _ = fs::copy(path, &backup);
+                return (Vec::new(), false);
             }
         };
         let items = if let Some(list) = value.as_array() {
@@ -427,7 +436,7 @@ impl SessionStore {
         } else if let Some(list) = value.get("sessions").and_then(Value::as_array) {
             list.clone()
         } else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let total = items.len();
         let sessions = items
@@ -445,7 +454,7 @@ impl SessionStore {
                 backup.display()
             );
         }
-        sessions
+        (sessions, true)
     }
 
     pub fn reload(&self) {
@@ -1261,6 +1270,35 @@ mod tests {
         .normalize()
         .expect("session");
         assert!(session.deleted);
+    }
+
+    #[test]
+    fn corrupt_newer_json_keeps_healthy_sqlite_history() {
+        let dir = std::env::temp_dir().join(format!("gh-corrupt-newer-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        store.add_session(Session {
+            id: "kept".into(),
+            game: "Kept Game".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        fs::write(&path, "{not valid json").expect("write corrupt newer json");
+        let reloaded = SessionStore::load(path.clone());
+        let records = reloaded.records();
+        assert_eq!(records.len(), 1, "SQLite history must survive a corrupt newer JSON file");
+        assert_eq!(records[0].game, "Kept Game");
+        let corrupt_backup = fs::read_dir(&dir)
+            .expect("read temp dir")
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("sessions.corrupt-"));
+        assert!(corrupt_backup, "the corrupt JSON file is kept as a backup");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -12,6 +12,14 @@ test('install.ps1 points the shortcuts at the installed copy', () => {
   assert.match(install, /\$desktopShortcut\.TargetPath = \$exe/);
 });
 
+test('install.ps1 finds the release executable name and stops a running copy first', () => {
+  assert.match(install, /gamehours-windows-x64\.exe/);
+  assert.match(install, /target\\release\\gamehours\.exe/);
+  assert.match(install, /Stop-Process/);
+  assert.match(install, /while \(\(Get-Process gamehours/);
+  assert.ok(install.indexOf('Stop-Process') < install.indexOf('Copy-Item -Force \$Source \$exe'));
+});
+
 test('uninstall.ps1 waits for the app to exit before deleting the exe', () => {
   assert.match(uninstall, /Stop-Process/);
   assert.match(uninstall, /while \(\(Get-Process gamehours/);

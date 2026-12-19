@@ -154,7 +154,10 @@
     try {
       const init = {
         method,
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
+        },
         signal: controller.signal,
       };
       if (keepalive) init.keepalive = true;

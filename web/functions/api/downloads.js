@@ -8,6 +8,7 @@
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 40;
+const UPSTREAM_TIMEOUT_MS = 8000;
 const DOWNLOAD_WINDOW_MS = 60 * 1000;
 const MAX_DOWNLOAD_POSTS_PER_WINDOW = 30;
 const downloadLimits = new Map();
@@ -59,6 +60,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -117,6 +119,13 @@ export async function onRequest(context) {
 
   try {
     if (request.method === 'POST') {
+      const mediaType = String(request.headers.get('content-type') || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      if (mediaType !== 'application/json') {
+        return json({ error: 'bad_request' }, 415);
+      }
       const limit = takeRateLimit(
         downloadLimits,
         clientAddress(request),

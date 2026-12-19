@@ -4,7 +4,7 @@ import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { onRequest } from '../web/functions/api/app-rule.js';
+import { onRequest, resetAppRuleLimits } from '../web/functions/api/app-rule.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
 const realFetch = globalThis.fetch;
@@ -137,11 +137,28 @@ function post(body) {
 
 beforeEach(() => {
   resetDb();
+  resetAppRuleLimits();
   globalThis.fetch = fakeFetch;
 });
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+test('app rule requests are rate limited per client', async () => {
+  const send = () => onRequest({
+    request: new Request('https://gamehours.pages.dev/api/app-rule', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.82' },
+      body: JSON.stringify({ key: '', action: 'ignore', name: 'App' }),
+    }),
+    env: ENV,
+  });
+  for (let i = 0; i < 120; i += 1) assert.equal((await send()).status, 401, `request ${i + 1}`);
+  const blocked = await send();
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
 });
 
 test('ignore saves a rule keyed by exe and path from the game row', async () => {

@@ -135,16 +135,16 @@ test('a QR hash link signs in and removes the key from the URL and history', asy
   assert.equal(page.statusEl.textContent, 'Signed in. Opening your dashboard…');
 });
 
-test('a query link is cleaned too and keeps other link parts', async () => {
+test('a legacy query key is stripped but never used to sign in', async () => {
   const page = runLogin({
     href: 'https://gamehours.pages.dev/login?key=Lime%20Otter-42&from=qr#tab=week',
   });
   assert.deepEqual(page.calls.replaceState, ['/login?from=qr#tab=week']);
   assert.equal(page.location.href, 'https://gamehours.pages.dev/login?from=qr#tab=week');
   await page.settle();
-  assert.equal(page.calls.fetch[0].body.key, 'Lime Otter-42');
-  assert.equal(page.calls.storage.get('gamehours.key'), 'Lime Otter-42');
-  assert.deepEqual(page.calls.assign, ['/dashboard']);
+  assert.equal(page.calls.fetch.length, 0);
+  assert.equal(page.calls.storage.has('gamehours.key'), false);
+  assert.deepEqual(page.calls.assign, []);
 });
 
 test('a bad key from a link is reported after the URL is cleaned', async () => {

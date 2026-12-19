@@ -4,20 +4,19 @@
 
 - **New recap screen.** The desktop Home screen and the browser dashboard now
   follow the same dark recap design for Week, Month and Year: hero background
-  art, big total hours, games, finished count, average rating, a one-line mood
-  headline, the change from the previous period, one bar per day (months for
-  the year view) with the busiest day highlighted and labelled, a dense poster
-  grid of every game played, a "How it felt" radar chart and the five-star game
-  strip. An empty period says so and explains how to start a session.
+  art, big total hours, period totals (average rating, busiest day, top game),
+  the change from the previous period, games played, finished count, one bar
+  per day (months for the year view) with the busiest bucket highlighted, a
+  play-time rhythm chart, a top-games share list and a poster grid of every
+  game played. An empty period says so and explains how to start a session.
 - **Tracking on its own screen.** Start/Stop and the live timer moved to the
   Track screen. A manual session pauses automatic detection while it runs, and
   finished sessions open an optional review prompt. The desktop app still
   starts and stops automatic sessions by itself.
-- **Optional session ratings, finished marks and mood tags.** After a session,
-  rate it 1–5, mark it finished and tag `funny`, `scary`, `cozy`, `tense` or
-  `emotional`. Stats use only these entries. Old data is kept: existing
-  sessions become unrated, not finished and untagged, and `sessions.json` keeps
-  its format.
+- **Optional session ratings and finished marks.** After a session, rate it
+  1–5 and mark it finished. Recap stats use only these entries. Old data is
+  kept: existing sessions become unrated and not finished, and `sessions.json`
+  keeps its format.
 - **Poster and artwork choices.** Poster matching cleans exe and folder names,
   searches IGDB through the web poster proxy, and lets you pick a match or
   upload a JPG/PNG poster. Choices are saved per game in `posters.json` so they
@@ -27,6 +26,15 @@
   and Client Secret stored only as Cloudflare Pages environment variables.
   Desktop poster search uses that proxy too. Run `web/supabase/recap.sql` once
   to add the optional columns.
+- **Reliability and hardening fixes.** Sleep and resume gaps no longer count as
+  play time, manual sessions pause automatic detection without double counting,
+  DST changes keep totals and recaps aligned, corrupt active or snapshot files
+  are kept as backups instead of losing history, backup copies include WAL
+  data, the updater restart loop is bounded, the installer finds the release
+  exe name and stops a running copy first, uploads cap body and list sizes,
+  all upstream calls have timeouts, downloads reject non-JSON POSTs, legacy
+  `?key=` login links are stripped without signing in, and the privacy page
+  matches the stored fields and public leaderboard.
 
 ## 2.6.19
 

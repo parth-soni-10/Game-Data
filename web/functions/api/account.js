@@ -27,7 +27,14 @@
 //
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs web/supabase/leaderboard.sql.
 
+import { clientAddress, createRateLimiter } from '../lib/rate-limit.js';
+
 const SCHEMA = 'gamehours';
+const accountLimiter = createRateLimiter(60);
+
+export function resetAccountLimits() {
+  accountLimiter.reset();
+}
 const USERNAME_MIN = 3;
 const USERNAME_MAX = 20;
 const USERNAME_RE = /^[A-Za-z0-9_]+$/;
@@ -38,6 +45,7 @@ const RESERVED = new Set([
 ]);
 const KEY_HASH_RE = /^[0-9a-f]{64}$/;
 const PROFILE_FIELDS = 'id,name,username,leaderboard_opt_in';
+const UPSTREAM_TIMEOUT_MS = 8000;
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -55,6 +63,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -269,6 +278,12 @@ export async function onRequest(context) {
   }
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return json({ error: 'unavailable' }, 503);
+  }
+  const limit = accountLimiter.take(clientAddress(request));
+  if (!limit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(limit.retryAfter),
+    });
   }
 
   let body;

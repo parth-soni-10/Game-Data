@@ -12,6 +12,7 @@
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs web/supabase/leaderboard.sql.
 
 const SCHEMA = 'gamehours';
+const UPSTREAM_TIMEOUT_MS = 8000;
 const LIMIT = 50;
 
 function json(data, status = 200, extra = {}) {
@@ -30,6 +31,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,

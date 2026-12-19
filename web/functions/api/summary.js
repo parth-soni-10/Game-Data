@@ -13,7 +13,15 @@ import { buildRecap } from '../lib/recap.js';
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 40;
+import { clientAddress, createRateLimiter } from '../lib/rate-limit.js';
+
 const DAY_MS = 86400000;
+const UPSTREAM_TIMEOUT_MS = 8000;
+const summaryLimiter = createRateLimiter(120);
+
+export function resetSummaryLimits() {
+  summaryLimiter.reset();
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -31,6 +39,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -451,7 +460,7 @@ export function buildSummary(
     const id = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
     return !ignoredIds.has(id);
   });
-  const recap = buildRecap(recapGames, recapSessions, tzOffset, nowMs, anchorDate);
+  const recap = buildRecap(recapGames, recapSessions, tzOffset, nowMs, anchorDate, tz.timeZone);
   const goalNumber = Number(profile && profile.daily_goal_minutes);
   const dailyGoalMinutes = Number.isFinite(goalNumber)
     ? Math.max(0, Math.min(1440, Math.round(goalNumber)))
@@ -481,6 +490,12 @@ export async function onRequest(context) {
   }
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return json({ error: 'unavailable' }, 503);
+  }
+  const limit = summaryLimiter.take(clientAddress(request));
+  if (!limit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(limit.retryAfter),
+    });
   }
 
   let body;

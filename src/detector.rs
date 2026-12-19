@@ -13,6 +13,10 @@ use crate::steam::SteamGame;
 use crate::store::Session;
 use crate::timeutil::{format_iso, parse_iso, utcnow};
 
+/// A tick gap longer than this means the PC was asleep or the tracker stalled.
+/// Close the segment at the last sighting so the gap is not counted as play.
+const MAX_CREDIT_GAP_SECONDS: i64 = 60;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveSegment {
     pub start: DateTime<Utc>,
@@ -241,6 +245,22 @@ impl DetectionEngine {
         self.idle_pause = idle_pause.max(0);
     }
 
+    /// Pause every active automatic session before a manual session starts.
+    /// When the manual session ends, the next tick opens a new segment at that
+    /// time, so the manual minutes are not counted twice.
+    pub fn pause_all(&mut self) {
+        let mut changed = false;
+        for session in self.active.values_mut() {
+            if !session.paused {
+                session.paused = true;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_state();
+        }
+    }
+
     pub fn recover(&mut self) -> Vec<Session> {
         let records = self.read_state();
         let now = utcnow();
@@ -434,9 +454,15 @@ impl DetectionEngine {
                         started.push(session);
                     }
                     Some(session) => {
-                        if session.paused || session.segments.is_empty() {
-                            // Play resumed after a pause: start a new segment so
-                            // the gap is not added to the session.
+                        let stalled = now - session.last_seen > Duration::seconds(MAX_CREDIT_GAP_SECONDS);
+                        if session.paused || session.segments.is_empty() || stalled {
+                            // Play resumed after a pause, or after sleep/resume:
+                            // start a new segment so the gap is not counted.
+                            if stalled {
+                                if let Some(segment) = session.segments.last_mut() {
+                                    segment.end = session.last_seen.max(segment.start);
+                                }
+                            }
                             session.segments.push(ActiveSegment {
                                 start: now,
                                 end: now,
@@ -617,7 +643,30 @@ impl DetectionEngine {
         let Ok(text) = fs::read_to_string(&self.state_path) else {
             return Vec::new();
         };
-        serde_json::from_str::<Vec<ActiveRecord>>(&text).unwrap_or_default()
+        match serde_json::from_str::<Vec<ActiveRecord>>(&text) {
+            Ok(records) => records,
+            Err(err) => {
+                // Keep the unreadable file before recover() can remove it.
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0);
+                let name = self
+                    .state_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("active_sessions.json");
+                let backup = self
+                    .state_path
+                    .with_file_name(format!("{name}.corrupt-{stamp}.json"));
+                let _ = fs::copy(&self.state_path, &backup);
+                log::warn!(
+                    "active_sessions.json unreadable ({err}); backup kept at {}",
+                    backup.display()
+                );
+                Vec::new()
+            }
+        }
     }
 
     fn save_state(&self) {
@@ -1155,5 +1204,92 @@ mod tests {
         );
         assert!(engine.live().is_empty());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn manual_session_pause_starts_a_new_segment_without_double_counting() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-manual-pause-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let manual = std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let snapshot = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let stores = HashMap::new();
+        assert_eq!(
+            engine.tick(&snapshot, &manual, &[], &[], &stores, now).started.len(),
+            1
+        );
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(10));
+        engine.pause_all();
+        // The manual session runs for an hour while the automatic tick is skipped.
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(3600));
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(3610));
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].duration, 20, "10s before plus 10s after the manual session");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn sleep_gap_between_ticks_is_not_counted_as_play_time() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-sleep-gap-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let manual = std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let snapshot = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let stores = HashMap::new();
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now);
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(10));
+        // The PC sleeps for two hours, then the next tick sees the same game.
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(7210));
+        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(7220));
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].duration, 20, "the two-hour sleep gap is excluded");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn corrupt_active_state_is_kept_as_a_backup() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-active-corrupt-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        fs::write(&path, "{not valid json").expect("write corrupt state");
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        assert!(engine.recover().is_empty());
+        let prefix = format!(
+            "{}.corrupt-",
+            path.file_name().and_then(|name| name.to_str()).unwrap_or_default()
+        );
+        let dir = path.parent().expect("temp dir");
+        let backup = fs::read_dir(dir)
+            .expect("read temp dir")
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|candidate| {
+                candidate
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.starts_with(&prefix))
+                    .unwrap_or(false)
+            });
+        let backup = backup.expect("corrupt active state backup");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "{not valid json");
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(backup);
     }
 }

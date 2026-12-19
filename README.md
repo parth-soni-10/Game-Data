@@ -45,11 +45,19 @@ data next to the exe when that folder is writable, otherwise in
 "Start with Windows" entry under `HKCU\...\CurrentVersion\Run`.
 
 For a per-user install (copy to `%LOCALAPPDATA%\GameHours`, Start Menu and
-Desktop shortcuts, optional autostart), use `installer\install.ps1`:
+Desktop shortcuts, optional autostart), use `install.ps1`. The release zip
+contains `gamehours-windows-x64.exe`, `install.ps1` and `uninstall.ps1`, so
+extract it and run:
 
 ```powershell
-.\installer\install.ps1 -StartWithWindows
+.\install.ps1 -StartWithWindows
 ```
+
+From a source checkout after `cargo build --release`, run
+`.\installer\install.ps1 -StartWithWindows`; the script also checks for
+`gamehours-windows-x64.exe` next to itself and `target\release\gamehours.exe`.
+It stops a running Game Hours copy and waits for it to exit before replacing
+the installed exe.
 
 > **Vendored dependency:** `vendor/tray-icon` is tray-icon 0.20.1 with a small
 > Windows patch. Upstream drops all tray click events when `Shell_NotifyIconGetRect`
@@ -347,14 +355,22 @@ Releases for a newer build.
 cargo test
 ```
 
+The web Functions, pages and scripts have Node tests (Node.js 22 or newer):
+
+```powershell
+node --test tests/*.test.mjs
+```
+
 ## Releases
 
 Pushes to `main` run `.github/workflows/release.yml`, which tests and builds the
 Windows release, then publishes a GitHub Release with:
 
 - `gamehours-windows-x64.exe`
-- `gamehours-windows-x64.zip`
+- `gamehours-windows-x64.zip` (exe plus `install.ps1` and `uninstall.ps1`)
 - `gamehours-windows-x64.sha256`
+- `install.ps1`
+- `uninstall.ps1`
 
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so every update to `main` gets its own downloadable release.

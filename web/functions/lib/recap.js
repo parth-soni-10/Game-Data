@@ -35,6 +35,80 @@ function localDate(ms, tzOffset) {
   return new Date(ms - tzOffset * 60000);
 }
 
+const ZONE_FORMATTERS = new Map();
+
+function validTimeZone(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const zone = value.trim();
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return '';
+  }
+}
+
+function zoneFormatter(timeZone) {
+  let formatter = ZONE_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    ZONE_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function zonedParts(ms, timeZone) {
+  const parts = {};
+  for (const part of zoneFormatter(timeZone).formatToParts(new Date(ms))) parts[part.type] = part.value;
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  };
+}
+
+function zoneDay(ms, timeZone) {
+  const p = zonedParts(ms, timeZone);
+  return Math.floor(Date.UTC(p.year, p.month - 1, p.day) / DAY_MS);
+}
+
+function zoneOffset(ms, timeZone) {
+  const p = zonedParts(ms, timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return Math.round((Math.floor(ms / 1000) * 1000 - asUtc) / 60000);
+}
+
+function dayStartMs(dayNum, tz) {
+  if (!tz.timeZone) return dayNum * DAY_MS + tz.tzOffset * 60000;
+  const utcMidnight = dayNum * DAY_MS;
+  const offset = zoneOffset(utcMidnight, tz.timeZone);
+  let start = utcMidnight + offset * 60000;
+  const refined = zoneOffset(start, tz.timeZone);
+  if (refined !== offset) start = utcMidnight + refined * 60000;
+  return start;
+}
+
+function localDayNumber(ms, tz) {
+  if (tz.timeZone) return zoneDay(ms, tz.timeZone);
+  return dayNumber(localDate(ms, tz.tzOffset));
+}
+
+function makeTz(tzOffset, timeZone) {
+  return { tzOffset, timeZone: validTimeZone(timeZone) };
+}
+
 export function cleanRating(raw) {
   const value = Number(raw);
   if (!Number.isFinite(value)) return null;
@@ -134,13 +208,14 @@ function previousLabel(kind, start) {
   return MONTH_NAMES[month];
 }
 
-function splitByLocalDay(startMs, seconds, tzOffset) {
+function splitByLocalDay(startMs, seconds, tz) {
   const chunks = [];
   let cursor = Math.floor(startMs / 1000) * 1000;
   let remainingMs = seconds * 1000;
-  for (let guard = 0; remainingMs > 0 && guard < 800; guard += 1) {
-    const day = dayNumber(localDate(cursor, tzOffset));
-    const boundary = (day + 1) * DAY_MS + tzOffset * 60000;
+  for (let guard = 0; remainingMs > 0 && guard < 4000; guard += 1) {
+    const day = localDayNumber(cursor, tz);
+    let boundary = dayStartMs(day + 1, tz);
+    if (!(boundary > cursor)) boundary = cursor + DAY_MS;
     const take = Math.min(remainingMs, boundary - cursor);
     if (take <= 0) break;
     chunks.push({ day, seconds: take / 1000 });
@@ -171,13 +246,13 @@ function normalizedSessions(sessions) {
   return out;
 }
 
-function totalInRange(list, start, end, tzOffset) {
-  const startMs = start * DAY_MS + tzOffset * 60000;
-  const endMs = (end + 1) * DAY_MS + tzOffset * 60000;
+function totalInRange(list, start, end, tz) {
+  const startMs = dayStartMs(start, tz);
+  const endMs = dayStartMs(end + 1, tz);
   let total = 0;
   for (const session of list) {
     if (session.start >= endMs || session.end <= startMs) continue;
-    for (const chunk of splitByLocalDay(session.start, session.seconds, tzOffset)) {
+    for (const chunk of splitByLocalDay(session.start, session.seconds, tz)) {
       if (chunk.day >= start && chunk.day <= end) total += chunk.seconds;
     }
   }
@@ -208,13 +283,14 @@ function buildBuckets(kind, start, end) {
   return out;
 }
 
-export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs) {
+export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs, timeZone = '') {
+  const tz = makeTz(tzOffset, timeZone);
   const bounds = periodBounds(kind, anchor);
   const { start, end } = bounds;
   const cache = normalizedSessions(sessions);
   const buckets = buildBuckets(kind, start, end);
-  const startMs = start * DAY_MS + tzOffset * 60000;
-  const endMs = (end + 1) * DAY_MS + tzOffset * 60000;
+  const startMs = dayStartMs(start, tz);
+  const endMs = dayStartMs(end + 1, tz);
 
   const byGame = new Map();
   for (const game of Array.isArray(games) ? games : []) {
@@ -231,7 +307,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
   for (const session of cache) {
     if (session.start >= endMs || session.end <= startMs) continue;
     let sessionGame = null;
-    for (const chunk of splitByLocalDay(session.start, session.seconds, tzOffset)) {
+    for (const chunk of splitByLocalDay(session.start, session.seconds, tz)) {
       let bucket = null;
       if (kind === 'year') {
         const dayDate = dateFromNumber(chunk.day);
@@ -283,7 +359,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
   }
 
   const prevBounds = periodBounds(kind, shiftPeriod(kind, bounds.anchor, -1));
-  const previousSeconds = totalInRange(cache, prevBounds.start, prevBounds.end, tzOffset);
+  const previousSeconds = totalInRange(cache, prevBounds.start, prevBounds.end, tz);
   const changePercent = previousSeconds > 0
     ? Math.round(((totalSeconds - previousSeconds) / previousSeconds) * 100)
     : null;
@@ -320,8 +396,9 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
   };
 }
 
-export function buildRecap(games, sessions, tzOffset, nowMs, anchorDate) {
-  let anchor = dayNumber(localDate(Number.isFinite(nowMs) ? nowMs : Date.now(), tzOffset));
+export function buildRecap(games, sessions, tzOffset, nowMs, anchorDate, timeZone = '') {
+  const tz = makeTz(tzOffset, timeZone);
+  let anchor = localDayNumber(Number.isFinite(nowMs) ? nowMs : Date.now(), tz);
   if (typeof anchorDate === 'string') {
     const match = anchorDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (match) {
@@ -342,9 +419,9 @@ export function buildRecap(games, sessions, tzOffset, nowMs, anchorDate) {
   }
   return {
     anchor: dateText(anchor),
-    week: buildRecapPeriod(games, sessions, 'week', anchor, tzOffset, nowMs),
-    month: buildRecapPeriod(games, sessions, 'month', anchor, tzOffset, nowMs),
-    year: buildRecapPeriod(games, sessions, 'year', anchor, tzOffset, nowMs),
+    week: buildRecapPeriod(games, sessions, 'week', anchor, tzOffset, nowMs, tz.timeZone),
+    month: buildRecapPeriod(games, sessions, 'month', anchor, tzOffset, nowMs, tz.timeZone),
+    year: buildRecapPeriod(games, sessions, 'year', anchor, tzOffset, nowMs, tz.timeZone),
   };
 }
 

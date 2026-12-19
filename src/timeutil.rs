@@ -40,7 +40,21 @@ pub fn local_to_utc(naive: NaiveDateTime) -> Option<DateTime<Utc>> {
     match Local.from_local_datetime(&naive) {
         LocalResult::Single(dt) => Some(dt.with_timezone(&Utc)),
         LocalResult::Ambiguous(first, _second) => Some(first.with_timezone(&Utc)),
-        LocalResult::None => None,
+        // A DST spring-forward can skip local midnight. Use the first valid
+        // local instant after the missing time so that day still gets bounds.
+        LocalResult::None => {
+            for minutes in 1..=180 {
+                let candidate = naive + chrono::Duration::minutes(minutes);
+                match Local.from_local_datetime(&candidate) {
+                    LocalResult::Single(dt) => return Some(dt.with_timezone(&Utc)),
+                    LocalResult::Ambiguous(first, _second) => {
+                        return Some(first.with_timezone(&Utc))
+                    }
+                    LocalResult::None => {}
+                }
+            }
+            None
+        }
     }
 }
 

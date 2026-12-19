@@ -211,17 +211,23 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+fn restart_script(downloaded: &Path, current: &Path) -> String {
+    // Retry the file replace for up to 30 seconds. If it still fails, stop the
+    // loop instead of spinning forever with the app closed.
+    format!(
+        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        downloaded.display(),
+        current.display(),
+        current.display()
+    )
+}
+
 pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
     let current = std::env::current_exe().map_err(|err| err.to_string())?;
     let dir = std::env::temp_dir().join("gamehours-update");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     let script = dir.join("gamehours-update.cmd");
-    let body = format!(
-        "@echo off\r\n:retry\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif errorlevel 1 goto retry\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
-        downloaded.display(),
-        current.display(),
-        current.display()
-    );
+    let body = restart_script(downloaded, &current);
     std::fs::write(&script, body).map_err(|err| err.to_string())?;
     std::process::Command::new("cmd")
         .args(["/C", "start", "", "/B", script.to_string_lossy().as_ref()])
@@ -282,6 +288,17 @@ mod tests {
         assert!(verify_checksum(bytes, "").is_err());
         assert!(verify_checksum(bytes, "   \n").is_err());
         assert!(verify_checksum(bytes, &format!("{}  other", "0".repeat(64))).is_err());
+    }
+
+    #[test]
+    fn restart_script_bounds_retries_and_restarts_after_the_move() {
+        let body = restart_script(Path::new("C:\\Temp\\new.exe"), Path::new("C:\\App\\gamehours.exe"));
+        assert!(body.contains("set tries=0"));
+        assert!(body.contains("set /a tries+=1"));
+        assert!(body.contains("if %tries% GEQ 30 exit /b 1"));
+        assert!(body.contains("if not errorlevel 1 goto moved"));
+        assert!(body.contains(":moved"));
+        assert!(body.contains("start \"\" \"C:\\App\\gamehours.exe\""));
     }
 
     #[test]

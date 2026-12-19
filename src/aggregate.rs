@@ -179,6 +179,17 @@ fn session_day_chunks(record: &Session) -> Vec<(NaiveDate, i64)> {
     day_chunks_between(start, end)
 }
 
+/// Seconds of one session that fall inside the local date range, including the
+/// segment gaps and midnight splits. Recap game totals use this so they match
+/// the period total even when a session crosses a month or year boundary.
+pub fn clipped_seconds(record: &Session, start: NaiveDate, end: NaiveDate) -> i64 {
+    session_day_chunks(record)
+        .into_iter()
+        .filter(|(day, _)| *day >= start && *day <= end)
+        .map(|(_, seconds)| seconds)
+        .sum()
+}
+
 pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) -> Vec<Session> {
     let Some(period_start) = local_midnight(start) else {
         return Vec::new();
@@ -190,6 +201,11 @@ pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) 
         .iter()
         .filter(|record| !record.deleted)
         .filter(|record| {
+            if let Some(spans) = record.segment_spans() {
+                return spans
+                    .iter()
+                    .any(|(span_start, span_end)| *span_start < period_end && *span_end > period_start);
+            }
             let Some(rec_start) = record.start_dt() else {
                 return false;
             };
@@ -363,6 +379,29 @@ mod tests {
         assert!(chunks.len() > 800, "{}", chunks.len());
         let total: i64 = chunks.iter().map(|(_, seconds)| *seconds).sum();
         assert_eq!(total, (end - start).num_seconds());
+    }
+
+    #[test]
+    fn records_in_period_checks_real_segment_spans_not_the_pause_gap() {
+        let first = local_midnight(chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("date"))
+            .expect("midnight");
+        let third = local_midnight(chrono::NaiveDate::from_ymd_opt(2026, 12, 3).expect("date"))
+            .expect("midnight");
+        let mut extra = Map::new();
+        extra.insert(
+            "segments".into(),
+            serde_json::json!([
+                {"start": format_iso(first + chrono::Duration::hours(10)), "end": format_iso(first + chrono::Duration::hours(11))},
+                {"start": format_iso(third + chrono::Duration::hours(10)), "end": format_iso(third + chrono::Duration::hours(11))}
+            ]),
+        );
+        let mut record = session(first + chrono::Duration::hours(10), third + chrono::Duration::hours(11));
+        record.extra = extra;
+        let dec2 = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("date");
+        assert!(records_in_period(&[record.clone()], dec2, dec2).is_empty(), "no play on 2 Dec");
+        assert_eq!(records_in_period(&[record.clone()], dec2 - chrono::Duration::days(1), dec2 - chrono::Duration::days(1)).len(), 1);
+        assert_eq!(clipped_seconds(&record, dec2, dec2), 0);
+        assert_eq!(clipped_seconds(&record, dec2 - chrono::Duration::days(1), dec2 - chrono::Duration::days(1)), 3600);
     }
 
     #[test]
