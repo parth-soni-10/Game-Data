@@ -164,6 +164,21 @@ test('dashboard game names wrap on phones instead of hiding behind an ellipsis',
   assert.match(poster, /-webkit-line-clamp:\s*unset/);
 });
 
+test('the dashboard uses the soft reference palette in light and dark themes', () => {
+  const light = recapCss.slice(0, recapCss.indexOf(':root[data-theme="dark"]'));
+  assert.match(light, /--recap-accent:\s*#4c5fe6/);
+  assert.match(light, /--recap-glow-a:/);
+  assert.match(light, /--recap-glow-b:/);
+  assert.match(light, /--recap-hero-bg:/);
+  assert.match(recapCss, /:root\[data-theme="dark"\] body\.recap-page/);
+  assert.match(recapCss, /@media \(prefers-color-scheme: dark\)/);
+  assert.match(recapCss, /--recap-accent:\s*#e9b25d/);
+  const canvas = rule(recapCss, '.recap-canvas');
+  assert.match(canvas, /radial-gradient\(var\(--recap-dots\)/);
+  assert.match(canvas, /var\(--recap-glow-b\)/);
+  assert.match(canvas, /var\(--recap-glow-a\)/);
+});
+
 test('the site resets form controls, keeps touch targets and respects reduced motion', () => {
   assert.match(css, /button,\s*\ninput,\s*\ntextarea\s*\{/);
   assert.match(rule(css, '.field__toggle'), /min-height:\s*2\.75rem/);
