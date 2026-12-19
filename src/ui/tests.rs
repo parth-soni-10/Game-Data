@@ -1,4 +1,5 @@
 use self::home::*;
+use self::library::*;
 use self::posters::*;
 use self::sessions::*;
 use self::settings::*;
@@ -10,10 +11,29 @@ use crate::aggregate::{period_bounds, Bucket, PeriodKind};
 use crate::timeutil::{format_iso, local_midnight};
 
 #[test]
-fn shortcuts_wait_while_dialog_or_text_input_is_active() {
+fn shortcuts_work_on_every_screen_and_wait_only_for_a_dialog() {
     assert!(shortcuts_allowed(false, false));
+    assert!(shortcuts_allowed(false, true));
     assert!(!shortcuts_allowed(true, false));
-    assert!(!shortcuts_allowed(false, true));
+    assert!(!shortcuts_allowed(true, true));
+}
+
+#[test]
+fn web_sign_in_key_is_masked_by_default_and_copy_keeps_the_real_key() {
+    assert_eq!(mask_key("8wn5-q9e2-rtx9-x53k"), "••••-••••-••••-••••");
+    assert_eq!(mask_key(""), "");
+    let masked = mask_key("secretkeyvalue");
+    assert!(
+        !masked.chars().any(|ch| ch.is_ascii_alphanumeric()),
+        "{masked}"
+    );
+    let mut copied = String::new();
+    let message = copy_key_with("8wn5-q9e2-rtx9-x53k", |text| {
+        copied = text.to_string();
+        Ok(())
+    });
+    assert_eq!(message, "Key copied");
+    assert_eq!(copied, "8wn5-q9e2-rtx9-x53k");
 }
 
 #[test]
@@ -452,6 +472,71 @@ fn compact_session_row_keeps_text_and_actions_apart_at_640() {
         );
         assert!(metrics.actions.right() <= row.right() + 0.01);
         assert!(metrics.actions.left() >= row.left());
+    }
+}
+
+#[test]
+fn compact_date_fits_without_truncation_at_640() {
+    let card_width = page_content_width(640.0) - 32.0;
+    let (actions_col, date_w, duration_w) = with_test_ui(|ui| {
+        let date_font = mono(8.5);
+        let date_w = ui
+            .painter()
+            .layout_no_wrap("Dec 06 · 23:59".into(), date_font, muted_color())
+            .size()
+            .x;
+        let duration_font = mono_semibold(9.0);
+        let duration_w = ["0s", "12m 34s", "12h 34m", "123h 45m"]
+            .iter()
+            .map(|text| {
+                ui.painter()
+                    .layout_no_wrap((*text).into(), duration_font.clone(), text_color())
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max);
+        (table_actions_width(ui), date_w, duration_w)
+    });
+    let row = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(card_width, COMPACT_ROW_H));
+    let metrics = compact_row_metrics(row, actions_col);
+    // The full date fits in the text column at 640 without an ellipsis. When
+    // the duration does not fit beside it, it moves up beside the name.
+    assert!(
+        date_w <= metrics.text_width + 0.01,
+        "compact date {date_w} does not fit the text column ({}) at 640",
+        metrics.text_width
+    );
+    let _ = duration_w;
+    // Even on the smallest card the date alone still fits in full.
+    let small = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(288.0, COMPACT_ROW_H));
+    let small_metrics = compact_row_metrics(small, actions_col);
+    assert!(
+        date_w <= small_metrics.text_width + 0.01,
+        "compact date {date_w} does not fit the 288 px card ({})",
+        small_metrics.text_width
+    );
+}
+
+#[test]
+fn library_row_poster_and_badge_fit_the_card_at_640() {
+    let narrow = page_content_width(640.0) - 32.0;
+    for (width, wide) in [(narrow, false), (900.0, true)] {
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(width, LIB_ROW_H));
+        let metrics = library_row_metrics(rect, wide);
+        assert!(metrics.poster.width() > 0.0 && metrics.poster.height() > 0.0);
+        assert!(metrics.poster.right() < metrics.text_left);
+        assert!(
+            metrics.name_max >= 60.0,
+            "name column too narrow: {}",
+            metrics.name_max
+        );
+        assert!(
+            metrics.badge.right() <= rect.right() - 56.0 - GAP_MD + 0.01,
+            "badge {:.1} passes switch at {:.1}",
+            metrics.badge.right(),
+            rect.right() - 56.0
+        );
+        assert!(metrics.badge.right() <= metrics.switch.left() + 0.01);
     }
 }
 

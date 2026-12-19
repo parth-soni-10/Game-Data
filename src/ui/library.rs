@@ -1,9 +1,53 @@
+use super::posters::*;
 use super::sessions::text_action;
 use super::widgets::*;
 use super::*;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
 const LIB_ACTION_W: f32 = 252.0;
+const LIB_POSTER_W: f32 = 32.0;
+const LIB_POSTER_H: f32 = 48.0;
+const LIB_POSTER_TOP: f32 = 8.0;
+
+pub(super) struct LibraryRowMetrics {
+    pub poster: Rect,
+    pub text_left: f32,
+    pub name_max: f32,
+    pub badge: Rect,
+    pub switch: Rect,
+}
+
+/// Fixed places in a Library row: poster, text column, store badge and the
+/// track switch never overlap, even in the card at the 640 px minimum window.
+pub(super) fn library_row_metrics(rect: Rect, wide: bool) -> LibraryRowMetrics {
+    let poster = Rect::from_min_size(
+        egui::pos2(rect.left(), rect.top() + LIB_POSTER_TOP),
+        Vec2::new(LIB_POSTER_W, LIB_POSTER_H),
+    );
+    let text_left = poster.right() + GAP_SM;
+    let text_right = if wide {
+        rect.right() - 56.0 - GAP_MD - LIB_ACTION_W
+    } else {
+        rect.right() - 56.0 - GAP_MD
+    };
+    let badge_w = 140.0;
+    let name_max = (text_right - text_left - badge_w - GAP_SM).clamp(60.0, 300.0);
+    let badge = Rect::from_min_size(
+        egui::pos2(text_left + name_max + GAP_SM, rect.top() + 12.0),
+        Vec2::new(badge_w, 24.0),
+    );
+    let switch = Rect::from_min_size(
+        egui::pos2(rect.right() - 56.0, rect.top()),
+        Vec2::new(56.0, LIB_ROW_H),
+    );
+    LibraryRowMetrics {
+        poster,
+        text_left,
+        name_max,
+        badge,
+        switch,
+    }
+}
 
 pub(super) enum LibraryAction {
     None,
@@ -16,6 +60,7 @@ pub(super) fn library_row(
     ui: &mut Ui,
     game: &crate::scan::ScannedGame,
     tracked: &mut bool,
+    poster: Option<&egui::TextureHandle>,
 ) -> LibraryAction {
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
@@ -23,30 +68,38 @@ pub(super) fn library_row(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
     // Painted on fixed lines: name over location, so both rows of every entry
     // share one baseline and one left edge.
-    let text_right = if wide {
-        rect.right() - 56.0 - GAP_MD - LIB_ACTION_W
-    } else {
-        rect.right() - 56.0 - GAP_MD
-    };
+    let metrics = library_row_metrics(rect, wide);
+    if ui.is_rect_visible(metrics.poster) {
+        match poster {
+            Some(texture) => {
+                let uv = crop_uv(texture, metrics.poster.width() / metrics.poster.height());
+                ui.painter()
+                    .image(texture.id(), metrics.poster, uv, Color32::WHITE);
+                ui.painter().rect_stroke(
+                    metrics.poster,
+                    GAP_XS,
+                    Stroke::new(1.0_f32, line()),
+                    StrokeKind::Inside,
+                );
+            }
+            None => placeholder(ui, metrics.poster, &game.name, metrics.poster.height()),
+        }
+    }
+    let text_left = metrics.text_left;
     let name_font = display_font(13.0);
     // One name column for every row, so every store badge starts at the same
     // x and the badges read down a clean line.
-    let name_max = (text_right - rect.left() - 200.0).clamp(110.0, 300.0);
-    let name = fit_text(ui, &game.name, &name_font, name_max);
+    let name = fit_text(ui, &game.name, &name_font, metrics.name_max);
     ui.painter().text(
-        egui::pos2(rect.left(), rect.top() + 24.0),
+        egui::pos2(text_left, rect.top() + 24.0),
         Align2::LEFT_CENTER,
         name,
         name_font,
         text_color(),
     );
-    let badge_rect = Rect::from_min_size(
-        egui::pos2(rect.left() + name_max + GAP_SM, rect.top() + 12.0),
-        Vec2::new(140.0, 24.0),
-    );
     let mut badge_ui = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(badge_rect)
+            .max_rect(metrics.badge)
             .layout(Layout::left_to_right(Align::Center)),
     );
     badge(&mut badge_ui, &game.store);
@@ -56,21 +109,22 @@ pub(super) fn library_row(
         format!("{} · {}", game.source, game.install_dir)
     };
     let note_font = mono(8.5);
-    let note = fit_text(ui, &note, &note_font, text_right - rect.left());
+    let note_right = if wide {
+        metrics.badge.right() + GAP_SM
+    } else {
+        rect.right() - 56.0 - GAP_MD
+    };
+    let note = fit_text(ui, &note, &note_font, note_right - text_left);
     ui.painter().text(
-        egui::pos2(rect.left(), rect.top() + 46.0),
+        egui::pos2(text_left, rect.top() + 46.0),
         Align2::LEFT_CENTER,
         note,
         note_font,
         faint_color(),
     );
-    let switch_rect = Rect::from_min_size(
-        egui::pos2(rect.right() - 56.0, rect.top()),
-        Vec2::new(56.0, LIB_ROW_H),
-    );
     let mut switch_ui = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(switch_rect)
+            .max_rect(metrics.switch)
             .layout(Layout::right_to_left(Align::Center)),
     );
     if switch(&mut switch_ui, &format!("Track {}", game.name), tracked).changed() {
@@ -243,7 +297,8 @@ impl GameHoursApp {
                         for game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(game, &config, &manual, &detected);
-                            match library_row(ui, game, &mut tracked) {
+                            let poster = self.library_poster(ui.ctx(), game);
+                            match library_row(ui, game, &mut tracked, poster.as_ref()) {
                                 LibraryAction::Toggle(on) => toggle = Some((game.clone(), on)),
                                 LibraryAction::Ignore => ignore = Some(game.clone()),
                                 LibraryAction::Delete => delete = Some(game.clone()),

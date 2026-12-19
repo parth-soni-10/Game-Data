@@ -1753,6 +1753,7 @@ pub struct RenameGameDialog {
     case_insensitive: bool,
     error: String,
     result: Option<String>,
+    picker_open: bool,
     pub open: bool,
 }
 
@@ -1776,6 +1777,7 @@ impl RenameGameDialog {
             case_insensitive: false,
             error: String::new(),
             result: None,
+            picker_open: false,
             open: true,
         }
     }
@@ -1839,22 +1841,62 @@ impl RenameGameDialog {
                 .selected
                 .clone()
                 .unwrap_or_else(|| "Choose a game".into());
-            egui::ComboBox::from_id_salt("rename-game-pick")
-                .width(width)
-                .selected_text(
+            // The list opens inside the dialog body, directly under its button,
+            // so it is always above the modal layer and every row can be clicked.
+            let toggle = ui.add_sized(
+                [width, CONTROL_H],
+                egui::Button::new(
                     RichText::new(truncate(&selected_label, 40))
-                        .font(FontId::proportional(11.5)),
+                        .font(FontId::proportional(11.5))
+                        .color(text_color()),
                 )
-                .show_ui(ui, |ui| {
-                    for (game, count) in &self.games {
-                        let selected = self.selected.as_deref() == Some(game.as_str());
-                        let label = format!("{game} ({count})");
-                        if ui.selectable_label(selected, label).clicked() {
-                            self.selected = Some(game.clone());
-                            self.error.clear();
-                        }
-                    }
-                });
+                .fill(field_bg())
+                .stroke(Stroke::new(1.0_f32, line()))
+                .corner_radius(12.0),
+            );
+            toggle.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!("Game to rename: {selected_label}"),
+                )
+            });
+            if toggle.clicked() {
+                self.picker_open = !self.picker_open;
+            }
+            if self.picker_open {
+                ui.add_space(GAP_XS);
+                Frame::NONE
+                    .fill(panel_soft())
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(12.0)
+                    .inner_margin(Margin::same(6))
+                    .show(ui, |ui| {
+                        ui.set_width((width - 12.0).max(60.0));
+                        egui::ScrollArea::vertical()
+                            .id_salt("rename-game-list")
+                            .max_height(200.0)
+                            .show(ui, |ui| {
+                                for (game, count) in &self.games {
+                                    let selected = self.selected.as_deref() == Some(game.as_str());
+                                    let label = format!("{game} ({count})");
+                                    let row = ui.add_sized(
+                                        [ui.available_width(), 28.0],
+                                        egui::Button::selectable(
+                                            selected,
+                                            RichText::new(label)
+                                                .font(FontId::proportional(11.5)),
+                                        ),
+                                    );
+                                    if row.clicked() {
+                                        self.selected = Some(game.clone());
+                                        self.error.clear();
+                                        self.picker_open = false;
+                                    }
+                                }
+                            });
+                    });
+            }
             ui.add_space(GAP_MD);
             field(
                 ui,
