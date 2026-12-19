@@ -1,4 +1,9 @@
-# Old screenshot URLs redirect to the versioned replacements.
+# Old screenshot and social card URLs redirect to the versioned replacements.
+/assets/img/social-card.jpg /assets/img/social-card-2026-12.jpg 301
+/assets/img/about-card.jpg /assets/img/about-card-2026-12.jpg 301
+/assets/img/contact-card.jpg /assets/img/contact-card-2026-12.jpg 301
+/assets/img/privacy-card.jpg /assets/img/privacy-card-2026-12.jpg 301
+/assets/img/leaderboard-card.jpg /assets/img/leaderboard-card-2026-12.jpg 301
 /assets/img/headers/01-live-timer.webp /assets/img/shots/dashboard-phone-light-2026-12.webp 301
 /assets/img/headers/01-live-timer-480.webp /assets/img/shots/dashboard-phone-light-2026-12.webp 301
 /assets/img/headers/01-live-timer-800.webp /assets/img/shots/dashboard-phone-light-2026-12.webp 301
