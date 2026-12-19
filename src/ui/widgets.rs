@@ -215,6 +215,40 @@ pub(super) fn nav_item_count(
     pressed
 }
 
+/// Progress toward the daily goal: fill fraction (0..1), short note and
+/// whether today's goal is met. A goal of zero means the feature is off.
+pub(super) fn daily_goal_status(seconds: i64, goal_minutes: u64) -> (f32, String, bool) {
+    let goal_seconds = goal_minutes.min(1440) as i64 * 60;
+    if goal_seconds <= 0 {
+        return (0.0, String::new(), false);
+    }
+    let played = seconds.max(0);
+    if played >= goal_seconds {
+        return (1.0, "Goal met".into(), true);
+    }
+    let pct = (played as f32 / goal_seconds as f32).clamp(0.0, 1.0);
+    let left_minutes = (goal_seconds - played + 59) / 60;
+    (
+        pct,
+        format!("{} left", fmt_duration(left_minutes * 60, false)),
+        false,
+    )
+}
+
+/// Thin horizontal progress bar used by the daily goal on Home and Settings.
+pub(super) fn goal_progress_bar(ui: &mut Ui, pct: f32, met: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(rect, 3.0, with_alpha(line(), 150));
+    if pct > 0.0 {
+        let width = (rect.width() * pct.clamp(0.0, 1.0))
+            .max(4.0)
+            .min(rect.width());
+        let fill = Rect::from_min_size(rect.min, Vec2::new(width, rect.height()));
+        ui.painter()
+            .rect_filled(fill, 3.0, if met { accent() } else { accent_fill() });
+    }
+}
+
 /// Seven-day mini chart for the sidebar card. Every day has a slot and a
 /// weekday letter, so the week reads as a chart even when only one day has
 /// play time. The busiest day gets a value label.

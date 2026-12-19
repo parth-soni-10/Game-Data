@@ -48,6 +48,7 @@ test('the schema check reads every migration column and its file', () => {
   for (const column of ['username', 'leaderboard_opt_in', 'username_key']) {
     assert.equal(byKey.get(`profiles.${column}`), 'leaderboard.sql');
   }
+  assert.equal(byKey.get('profiles.daily_goal_minutes'), 'daily-goal.sql');
 });
 
 test('the live schema check passes when every column exists', async () => {

@@ -73,6 +73,14 @@
             <span class="recap-side__card-range" id="side-week-range"></span>
           </div>
           <p class="recap-side__big" id="side-week-total">0s</p>
+          <div class="recap-goal" id="side-goal" hidden>
+            <div class="recap-goal__head">
+              <span>Daily goal</span>
+              <strong id="side-goal-status">In progress</strong>
+            </div>
+            <div class="recap-goal__bar" id="side-goal-bar" role="progressbar" aria-label="Daily goal progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="side-goal-fill"></span></div>
+            <p class="recap-goal__note" id="side-goal-note"></p>
+          </div>
           <div class="recap-side__bars" id="side-week-bars" role="img" aria-label="Daily play time this week"></div>
         </div>
 
@@ -179,6 +187,16 @@
         </header>
 
         <main id="main" class="recap-main" tabindex="-1">
+          <div class="install-hint" id="install-hint" role="region" aria-label="Install Game Hours" hidden>
+            <span class="install-hint__icon" aria-hidden="true">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-01"></use></svg>
+            </span>
+            <p class="install-hint__text"><strong>Install Game Hours</strong><span>Add this dashboard to your home screen for one-tap access.</span></p>
+            <div class="install-hint__actions">
+              <button class="recap-button recap-button--primary" type="button" id="install-hint-install">Install</button>
+              <button class="recap-button" type="button" id="install-hint-dismiss">Dismiss</button>
+            </div>
+          </div>
           <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
             <span class="recap-state__icon recap-state__icon--spin" aria-hidden="true">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#loader-linear"></use></svg>
@@ -204,7 +222,7 @@
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#gamepad-linear"></use></svg>
             </span>
             <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
-            <p class="state__text">Game Hours has not recorded a session for this profile. The desktop app uploads at launch and when a session ends. Play a game on your PC, then check again.</p>
+            <p class="state__text">Game Hours has not recorded a session for this profile yet. On your PC, open the desktop app, add a game in Library or scan for games, then play it. Sessions upload at launch and when a game ends — come back and check again.</p>
             <div class="state__actions">
               <button class="recap-button recap-button--primary" type="button" id="again">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
@@ -269,6 +287,17 @@
               </article>
             </section>
 
+            <article class="recap-panel recap-goal-card" id="goal-card" aria-labelledby="goal-title" hidden>
+              <div class="recap-panel__head">
+                <div>
+                  <h2 id="goal-title">Today's daily goal</h2>
+                  <p class="recap-note" id="goal-note"></p>
+                </div>
+                <span class="recap-chip" id="goal-status">In progress</span>
+              </div>
+              <div class="recap-goal__bar recap-goal__bar--lg" id="goal-bar" role="progressbar" aria-label="Daily goal progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="goal-fill"></span></div>
+            </article>
+
             <p class="stats__note" id="truncated-note" role="status" hidden>Some sessions could not be loaded. Totals may be incomplete.</p>
 
             <div id="period-empty" class="recap-empty" role="status" aria-live="polite" hidden>
@@ -276,7 +305,7 @@
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-03"></use></svg>
               </span>
               <h2>No play time recorded for this period.</h2>
-              <p>Open Game Hours on your PC and start a tracked game. You can also press <strong>Start</strong> on the desktop Track screen. Then come back here and check again.</p>
+              <p>Nothing was recorded for this period yet. On your PC, open Game Hours, add a game in Library or scan for games, then start it. You can also press <strong>Start</strong> on the desktop Track screen. Sessions upload when they end — check again after you play.</p>
               <button class="recap-button recap-button--primary" type="button" id="again-period">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
                 <span class="btn__text">Check again</span>

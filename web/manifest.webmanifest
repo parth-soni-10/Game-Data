@@ -20,5 +20,44 @@
       "type": "image/png",
       "purpose": "any"
     }
+  ],
+  "screenshots": [
+    {
+      "src": "/assets/img/pwa/dashboard-narrow.png",
+      "sizes": "540x720",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Game Hours dashboard on a phone"
+    },
+    {
+      "src": "/assets/img/pwa/dashboard-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Game Hours dashboard on a desktop"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "This week",
+      "short_name": "This week",
+      "description": "See this week's play time and daily bars",
+      "url": "/dashboard#overview",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Games and play time",
+      "short_name": "Games",
+      "description": "Open the games list in your recap",
+      "url": "/dashboard#games",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Leaderboard",
+      "short_name": "Leaderboard",
+      "description": "See public leaderboards",
+      "url": "/leaderboard",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

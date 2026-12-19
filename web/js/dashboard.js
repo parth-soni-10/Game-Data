@@ -93,6 +93,16 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     sideWeekTotal: document.getElementById('side-week-total'),
     sideWeekRange: document.getElementById('side-week-range'),
     sideWeekBars: document.getElementById('side-week-bars'),
+    sideGoal: document.getElementById('side-goal'),
+    sideGoalStatus: document.getElementById('side-goal-status'),
+    sideGoalBar: document.getElementById('side-goal-bar'),
+    sideGoalFill: document.getElementById('side-goal-fill'),
+    sideGoalNote: document.getElementById('side-goal-note'),
+    goalCard: document.getElementById('goal-card'),
+    goalStatus: document.getElementById('goal-status'),
+    goalBar: document.getElementById('goal-bar'),
+    goalFill: document.getElementById('goal-fill'),
+    goalNote: document.getElementById('goal-note'),
     sideAvatar: document.getElementById('side-avatar'),
     sideName: document.getElementById('side-name'),
     navRhythmCount: document.getElementById('nav-rhythm-count'),
@@ -1052,6 +1062,59 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     );
   }
 
+  function renderGoal(summaryData) {
+    const rawGoal = summaryData && summaryData.dailyGoalMinutes !== undefined
+      ? summaryData.dailyGoalMinutes
+      : summaryData && summaryData.profile && summaryData.profile.dailyGoalMinutes;
+    const goalNumber = Number(rawGoal);
+    const goal = Number.isFinite(goalNumber) ? Math.max(0, Math.min(1440, Math.round(goalNumber))) : 0;
+    if (goal <= 0) {
+      if (els.sideGoal) els.sideGoal.hidden = true;
+      if (els.goalCard) els.goalCard.hidden = true;
+      return;
+    }
+    const days = Array.isArray(summaryData.days) ? summaryData.days : [];
+    const today = String(summaryData.today || '');
+    const todayDay = days.find((day) => day.date === today) || days[days.length - 1] || null;
+    const seconds = clampSeconds(todayDay ? todayDay.seconds : 0);
+    const goalSeconds = goal * 60;
+    const met = seconds >= goalSeconds;
+    const pct = met ? 100 : Math.min(100, Math.round((seconds / goalSeconds) * 1000) / 10);
+    const leftMinutes = met ? 0 : Math.ceil((goalSeconds - seconds) / 60);
+    const played = formatDuration(seconds);
+    const target = formatDuration(goalSeconds);
+    const note = met
+      ? `${played} of ${target} — goal met`
+      : `${played} of ${target} · ${formatDuration(leftMinutes * 60)} left`;
+    const status = met ? 'Goal met' : 'In progress';
+    setText(els.sideGoalStatus, status);
+    setText(els.goalStatus, status);
+    setText(els.sideGoalNote, note);
+    setText(els.goalNote, note);
+    for (const el of [els.goalStatus]) {
+      if (el && el.classList) {
+        el.classList.toggle('recap-chip--good', met);
+        el.classList.toggle('recap-chip--muted', !met);
+      }
+    }
+    if (els.sideGoal) els.sideGoal.hidden = false;
+    if (els.goalCard) els.goalCard.hidden = false;
+    for (const [bar, fill] of [
+      [els.sideGoalBar, els.sideGoalFill],
+      [els.goalBar, els.goalFill],
+    ]) {
+      if (bar) {
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+        bar.setAttribute('aria-label', `Daily goal: ${note}`);
+      }
+      if (fill && fill.style && typeof fill.style.setProperty === 'function') {
+        fill.style.setProperty('--pct', `${pct}%`);
+      }
+    }
+  }
+
   function renderChange(period) {
     const current = clampSeconds(period.totalSeconds);
     const previous = clampSeconds(period.previousSeconds);
@@ -1135,6 +1198,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!period) return;
     setActiveTabs();
     renderWeekSide(data);
+    renderGoal(data);
     renderHero(period);
     renderKpis(period);
     renderGlance(period);

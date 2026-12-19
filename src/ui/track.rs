@@ -450,7 +450,7 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             if sessions.is_empty() {
                 ui.label(muted(
-                    "No sessions yet. Start a manual session above, or play a tracked game — it appears here when it ends.",
+                    "No sessions yet. Start a manual session above, play a tracked game, or add a game in Library and scan — it appears here when it ends.",
                 ));
                 return;
             }

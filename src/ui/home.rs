@@ -1,4 +1,5 @@
 use super::posters::*;
+use super::sessions::SessionPeriod;
 use super::widgets::*;
 use super::*;
 
@@ -363,6 +364,9 @@ impl GameHoursApp {
     fn recap_empty(&mut self, ui: &mut Ui) {
         let label = self.cache.period.label.clone();
         let kind = self.kind;
+        let mut go_track = false;
+        let mut add_game = false;
+        let mut open_library = false;
         soft_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.vertical_centered(|ui| {
@@ -390,20 +394,40 @@ impl GameHoursApp {
                 ui.add_space(GAP_SM);
                 ui.label(
                     RichText::new(match kind {
-                        PeriodKind::Weekly => "Start or stop a session on the Track screen, or play a tracked game. Your week appears here as soon as a session ends.",
-                        PeriodKind::Monthly => "Start or stop a session on the Track screen, or play a tracked game. Your month appears here as soon as a session ends.",
-                        PeriodKind::Yearly => "Start or stop a session on the Track screen, or play a tracked game. Your year appears here as soon as a session ends.",
+                        PeriodKind::Weekly => "Play a tracked game, add a game in Library, or start a manual session on Track. Your week appears here as soon as a session ends.",
+                        PeriodKind::Monthly => "Play a tracked game, add a game in Library, or start a manual session on Track. Your month appears here as soon as a session ends.",
+                        PeriodKind::Yearly => "Play a tracked game, add a game in Library, or start a manual session on Track. Your year appears here as soon as a session ends.",
                     })
                     .font(FontId::proportional(11.0))
                     .color(muted_color()),
                 );
                 ui.add_space(GAP_MD);
-                if primary_button(ui, "Go to Track").clicked() {
-                    self.screen = Screen::Track;
-                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                    if primary_button(ui, "Go to Track").clicked() {
+                        go_track = true;
+                    }
+                    if secondary_button(ui, "Add game").clicked() {
+                        add_game = true;
+                    }
+                    if secondary_button(ui, "Open Library").clicked() {
+                        open_library = true;
+                    }
+                });
                 ui.add_space(GAP_LG);
             });
         });
+        if add_game {
+            self.dialog = Some(Dialog::Track(TrackProcess::new(
+                self.shared.config().game_folders,
+            )));
+        }
+        if open_library {
+            self.screen = Screen::Library;
+        }
+        if go_track {
+            self.screen = Screen::Track;
+        }
     }
 
     /// KPI strip: one wide card with hairline dividers (reference image 2).
@@ -823,7 +847,9 @@ impl GameHoursApp {
                         .truncate(),
                 );
                 if response.clicked() || crate::ui_theme::activated(ui, &response) {
-                    self.search = game.to_string();
+                    self.search.clear();
+                    self.session_game = Some(game.to_string());
+                    self.session_period = SessionPeriod::All;
                     self.screen = Screen::Sessions;
                 }
             },

@@ -786,12 +786,18 @@ impl Worker {
                 })
             })
             .collect::<Vec<_>>();
+        let daily_goal_minutes = self
+            .config
+            .lock()
+            .map(|config| config.daily_goal_minutes.min(1440))
+            .unwrap_or(0);
         json!({
             "keyHash": hash_key(&self.identity.key),
             "device": {
                 "id": self.identity.device_id,
                 "name": self.identity.device_name,
             },
+            "dailyGoalMinutes": daily_goal_minutes,
             "games": game_rows,
             "sessions": rows,
             "deletedSessions": deleted,
@@ -1200,7 +1206,22 @@ mod tests {
         assert_eq!(payload["sessions"][0]["endedAt"], "2026-12-15T11:00:00Z");
         assert_eq!(payload["sessions"][0]["seconds"], 3600);
         assert_eq!(payload["deletedSessions"], json!([]));
+        assert_eq!(payload["dailyGoalMinutes"], 0);
         assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_custom_daily_goal_is_sent_with_the_upload() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Hollow Knight"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        sender.config.lock().expect("config").daily_goal_minutes = 95;
+        assert!(sender.sync_all());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["dailyGoalMinutes"], 95);
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -665,3 +665,66 @@ fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
         }
     }
 }
+
+#[test]
+fn daily_goal_progress_reports_minutes_left_and_goal_met() {
+    let (pct, note, met) = daily_goal_status(600, 30);
+    assert!((pct - 0.333).abs() < 0.01, "pct was {pct}");
+    assert_eq!(note, "20m left");
+    assert!(!met);
+
+    let (pct, note, met) = daily_goal_status(1800, 30);
+    assert_eq!(pct, 1.0);
+    assert_eq!(note, "Goal met");
+    assert!(met);
+
+    let (pct, _note, met) = daily_goal_status(5000, 30);
+    assert_eq!(pct, 1.0);
+    assert!(met);
+
+    let (pct, note, met) = daily_goal_status(500, 0);
+    assert_eq!(pct, 0.0);
+    assert!(note.is_empty());
+    assert!(!met);
+}
+
+#[test]
+fn focused_game_uses_the_exact_game_filter_or_exact_search() {
+    let games = vec!["Celeste".to_string(), "Hades II".to_string()];
+    assert_eq!(focused_game(Some("hades ii"), "", &games), Some("Hades II"));
+    assert_eq!(focused_game(None, "Hades II", &games), Some("Hades II"));
+    assert_eq!(focused_game(None, "Hades", &games), None);
+    assert_eq!(focused_game(None, "  ", &games), None);
+}
+
+#[test]
+fn game_summary_totals_week_month_last_played_and_count() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).expect("date");
+    let noon = local_midnight(today).expect("midnight") + chrono::Duration::hours(12);
+    let earlier_this_month =
+        local_midnight(chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("date"))
+            .expect("midnight")
+            + chrono::Duration::hours(12);
+    let last_month = local_midnight(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("date"))
+        .expect("midnight")
+        + chrono::Duration::hours(12);
+    let mut deleted = filter_session("deleted", "Hades II", "Steam", noon, 10);
+    deleted.deleted = true;
+    let sessions = vec![
+        filter_session("today", "Hades II", "Steam", noon, 30),
+        filter_session("dec2", "Hades II", "Steam", earlier_this_month, 45),
+        filter_session("nov", "Hades II", "Steam", last_month, 90),
+        filter_session("other", "Celeste", "Steam", noon, 60),
+        deleted,
+    ];
+    let summary = game_summary("Hades II", &sessions, today);
+    assert_eq!(summary.game, "Hades II");
+    assert_eq!(summary.total_seconds, (30 + 45 + 90) * 60);
+    assert_eq!(summary.week_seconds, 30 * 60);
+    assert_eq!(summary.month_seconds, (30 + 45) * 60);
+    assert_eq!(summary.sessions, 3);
+    assert!(summary
+        .last_played
+        .as_deref()
+        .is_some_and(|text| text.contains("Dec 18")));
+}

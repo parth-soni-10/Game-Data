@@ -178,6 +178,9 @@ impl GameHoursApp {
         let mut toggle: Option<(crate::scan::ScannedGame, bool)> = None;
         let mut ignore: Option<crate::scan::ScannedGame> = None;
         let mut delete: Option<crate::scan::ScannedGame> = None;
+        let mut rescan = false;
+        let mut add_game = false;
+        let mut clear_search = false;
         egui::ScrollArea::vertical()
             .id_salt("library-scroll")
             .auto_shrink([false, false])
@@ -222,6 +225,20 @@ impl GameHoursApp {
                             "Try a different search."
                         };
                         empty_state(ui, "search-01", "No games found", note);
+                        ui.vertical_centered(|ui| {
+                            ui.horizontal(|ui| {
+                                if state.results.is_empty() {
+                                    if primary_button(ui, "Rescan").clicked() {
+                                        rescan = true;
+                                    }
+                                    if secondary_button(ui, "Add game").clicked() {
+                                        add_game = true;
+                                    }
+                                } else if secondary_button(ui, "Clear search").clicked() {
+                                    clear_search = true;
+                                }
+                            });
+                        });
                     } else {
                         for game in filtered {
                             let mut tracked =
@@ -237,6 +254,19 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_LG);
             });
+        if rescan {
+            self.scan_started = true;
+            self.shared.start_scan();
+            self.status_message = "Scanning for games…".into();
+        }
+        if add_game {
+            self.dialog = Some(Dialog::Track(TrackProcess::new(
+                self.shared.config().game_folders,
+            )));
+        }
+        if clear_search {
+            self.scan_search.clear();
+        }
         if let Some((game, on)) = toggle {
             self.shared.set_game_tracking(&game, on);
             self.status_message = format!(

@@ -127,6 +127,73 @@
 
   restoreOpenForm();
 
+  const INSTALL_KEY = 'gamehours.install-dismissed';
+
+  function installDismissed() {
+    try {
+      return Boolean(window.localStorage && window.localStorage.getItem(INSTALL_KEY));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function saveInstallDismissed() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(INSTALL_KEY, '1');
+    } catch (_) {
+      // Private mode can block storage; the hint still hides for this visit.
+    }
+  }
+
+  // The install hint appears only where the browser offers an install prompt.
+  function setupInstallHint() {
+    if (typeof document.getElementById !== 'function') return;
+    const hint = document.getElementById('install-hint');
+    if (!hint) return;
+    const installButton = document.getElementById('install-hint-install');
+    const dismissButton = document.getElementById('install-hint-dismiss');
+    let deferred = null;
+    function standalone() {
+      return (
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches
+      );
+    }
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      if (installDismissed() || standalone()) return;
+      deferred = event;
+      hint.hidden = false;
+    });
+    if (dismissButton) {
+      dismissButton.addEventListener('click', () => {
+        hint.hidden = true;
+        deferred = null;
+        saveInstallDismissed();
+      });
+    }
+    if (installButton) {
+      installButton.addEventListener('click', async () => {
+        if (!deferred) return;
+        const prompt = deferred;
+        deferred = null;
+        hint.hidden = true;
+        try {
+          await prompt.prompt();
+          await prompt.userChoice;
+        } catch (_) {
+          // A dismissed or blocked prompt needs no further action.
+        }
+      });
+    }
+    window.addEventListener('appinstalled', () => {
+      deferred = null;
+      hint.hidden = true;
+    });
+  }
+
+  setupInstallHint();
+
   if (!('serviceWorker' in navigator)) return;
 
   const hadController = Boolean(navigator.serviceWorker.controller);
