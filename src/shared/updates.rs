@@ -12,6 +12,7 @@ const AUTO_UPDATE_AFTER_DAYS: i64 = 3;
 const UPDATE_WATCH_INTERVAL: Duration = Duration::from_secs(1);
 const AUTO_UPDATE_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 const UPDATE_RECHECK_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+const UPDATE_RETRY_AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
 
 /// Saved update notice state. The first-seen time belongs to one release
 /// version, so a later release starts a fresh three-day count.
@@ -165,22 +166,33 @@ impl Shared {
         let update = self.update.clone();
         let status = self.update_status.clone();
         let state = self.update_state.clone();
+        let failed = self.update_check_failed.clone();
         let root = self.paths.root.clone();
         let job: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let message = match updater::check() {
+            let result = updater::check();
+            failed.store(result.is_err(), Ordering::SeqCst);
+            let message = match result {
                 Ok(Some(info)) => {
                     let version = info.version.clone();
+                    info!("update available: {version}");
                     remember_available(&state, &update, &root, &info, utcnow());
                     format!("Update {version} available")
                 }
-                Ok(None) => "Game Hours is up to date".into(),
-                Err(err) => err,
+                Ok(None) => {
+                    info!("update check: up to date");
+                    "Game Hours is up to date".into()
+                }
+                Err(err) => {
+                    warn!("update check failed: {err}");
+                    err
+                }
             };
             if let Ok(mut guard) = status.lock() {
                 *guard = message;
             }
         });
         if let Err(err) = spawn(job) {
+            self.update_check_failed.store(true, Ordering::SeqCst);
             warn!("update check did not start: {err}");
             if let Ok(mut guard) = self.update_status.lock() {
                 *guard = format!("Update check failed: could not start the check ({err})");
@@ -390,6 +402,16 @@ pub(super) fn recheck_due(last: Instant, now: Instant, interval: Duration) -> bo
     now.saturating_duration_since(last) >= interval
 }
 
+/// Wait a full day after a completed check. A failed check retries much sooner,
+/// so a short network error or rate limit cannot hide a new release for a day.
+pub(super) fn recheck_interval(failed: bool) -> Duration {
+    if failed {
+        UPDATE_RETRY_AFTER_FAILURE
+    } else {
+        UPDATE_RECHECK_AFTER
+    }
+}
+
 fn update_watcher_loop(shared: Arc<Shared>) {
     let mut retry_after: Option<Instant> = None;
     let mut last_check = Instant::now();
@@ -397,7 +419,8 @@ fn update_watcher_loop(shared: Arc<Shared>) {
         if shared.stop.load(Ordering::SeqCst) || shared.update_quit.load(Ordering::SeqCst) {
             break;
         }
-        if recheck_due(last_check, Instant::now(), UPDATE_RECHECK_AFTER) {
+        let interval = recheck_interval(shared.update_check_failed.load(Ordering::SeqCst));
+        if recheck_due(last_check, Instant::now(), interval) {
             shared.check_updates();
             last_check = Instant::now();
         }
@@ -491,6 +514,18 @@ mod tests {
             auto_update_decision(Some(&release_info("2.7.0-build.120")), &state, due, true),
             AutoUpdateDecision::NotDue
         );
+    }
+
+    #[test]
+    fn failed_update_check_retries_after_fifteen_minutes() {
+        assert_eq!(recheck_interval(true), Duration::from_secs(15 * 60));
+        assert_eq!(recheck_interval(false), Duration::from_secs(24 * 60 * 60));
+        let start = Instant::now();
+        let fourteen = start + Duration::from_secs(14 * 60);
+        let fifteen = start + Duration::from_secs(15 * 60);
+        assert!(!recheck_due(start, fourteen, recheck_interval(true)));
+        assert!(recheck_due(start, fifteen, recheck_interval(true)));
+        assert!(!recheck_due(start, fifteen, recheck_interval(false)));
     }
 
     #[test]

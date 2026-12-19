@@ -147,6 +147,8 @@ pub struct Shared {
     pub update: Arc<Mutex<Option<UpdateInfo>>>,
     pub update_status: Arc<Mutex<String>>,
     pub update_state: Arc<Mutex<UpdateState>>,
+    /// True when the last update check failed, so the watcher retries soon.
+    pub update_check_failed: Arc<AtomicBool>,
     pub update_installing: AtomicBool,
     pub update_quit: AtomicBool,
     pub cover_failed: Arc<Mutex<HashSet<String>>>,
@@ -422,6 +424,7 @@ impl Shared {
             update: Arc::new(Mutex::new(None)),
             update_status: Arc::new(Mutex::new("Not checked".into())),
             update_state,
+            update_check_failed: Arc::new(AtomicBool::new(false)),
             update_installing: AtomicBool::new(false),
             update_quit: AtomicBool::new(false),
             cover_failed: Arc::new(Mutex::new(HashSet::new())),

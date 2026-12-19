@@ -371,6 +371,9 @@ fn failed_update_check_thread_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-update-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
     shared.check_updates_with(|_job| Err(std::io::Error::other("no threads")));
+    assert!(shared
+        .update_check_failed
+        .load(std::sync::atomic::Ordering::SeqCst));
     let status = shared.update_status();
     assert!(
         status.to_lowercase().contains("could not start"),
