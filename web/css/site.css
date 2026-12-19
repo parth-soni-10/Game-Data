@@ -1634,3 +1634,44 @@ input {
 .prose .notfound__actions .btn--quiet {
   color: var(--ink);
 }
+
+/* Contact form and compact mobile header */
+
+.contact-form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 38rem;
+  margin: 1.25rem 0 1.5rem;
+}
+.contact-form .field__label {
+  margin-top: 0.5rem;
+}
+.contact-form textarea.field__input {
+  min-height: 9rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+.contact-form .btn {
+  justify-self: start;
+  margin-top: 0.75rem;
+}
+.contact-form__note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+@media (max-width: 30rem) {
+  .site-header__row {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    padding-block: 0.25rem;
+  }
+  .nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-inline-end: -0.5rem;
+  }
+  .nav a {
+    padding-inline: 0.5rem;
+    font-size: 0.9375rem;
+  }
+}

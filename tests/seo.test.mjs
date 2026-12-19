@@ -13,6 +13,7 @@ const existsWeb = (path) => existsSync(webUrl(path));
 const pages = [
   { file: '/index.html', route: '/', title: 'Game Hours: automatic play time tracker for Windows' },
   { file: '/about.html', route: '/about', title: 'About Game Hours: how automatic play time tracking works' },
+  { file: '/contact.html', route: '/contact', title: 'Contact: Game Hours' },
   { file: '/privacy.html', route: '/privacy', title: 'Privacy: Game Hours' },
   { file: '/leaderboard.html', route: '/leaderboard', title: 'Leaderboard: Game Hours' },
   { file: '/login.html', route: '/login', title: 'Sign in: Game Hours' },
@@ -83,11 +84,21 @@ test('every page has a unique title, a 130-160 character description, canonical 
     assert.equal(metas.get('og:site_name'), 'Game Hours', `${page.file} og:site_name`);
     assert.equal(metas.get('og:locale'), 'en_US', `${page.file} og:locale`);
     assert.equal(metas.get('og:type'), 'website', `${page.file} og:type`);
-    assert.equal(metas.get('og:image'), `${BASE}/assets/img/social-card.jpg`, `${page.file} og:image`);
+    const ogImage = {
+      '/index.html': 'social-card.jpg',
+      '/about.html': 'about-card.jpg',
+      '/contact.html': 'contact-card.jpg',
+      '/privacy.html': 'privacy-card.jpg',
+      '/leaderboard.html': 'leaderboard-card.jpg',
+      '/login.html': 'social-card.jpg',
+      '/dashboard.html': 'social-card.jpg',
+      '/404.html': 'social-card.jpg',
+    }[page.file];
+    assert.equal(metas.get('og:image'), `${BASE}/assets/img/${ogImage}`, `${page.file} og:image`);
     assert.equal(metas.get('og:image:width'), '1200', `${page.file} og:image:width`);
     assert.equal(metas.get('og:image:height'), '630', `${page.file} og:image:height`);
     assert.equal(metas.get('twitter:card'), 'summary_large_image', `${page.file} twitter:card`);
-    assert.equal(metas.get('twitter:image'), `${BASE}/assets/img/social-card.jpg`, `${page.file} twitter:image`);
+    assert.equal(metas.get('twitter:image'), `${BASE}/assets/img/${ogImage}`, `${page.file} twitter:image`);
     for (const key of ['og:title', 'og:description', 'og:url', 'og:image:alt', 'twitter:title', 'twitter:description', 'twitter:image:alt']) {
       assert.ok(metas.get(key), `${page.file} missing ${key}`);
     }
@@ -145,20 +156,17 @@ test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcr
   const about = readWeb('/about.html');
   const aboutBlocks = jsonLdOn('/about.html');
   const aboutTypes = typesOf(aboutBlocks);
-  for (const type of ['AboutPage', 'BreadcrumbList', 'FAQPage']) {
+  for (const type of ['AboutPage', 'BreadcrumbList']) {
     assert.ok(aboutTypes.includes(type), `about JSON-LD missing ${type}`);
   }
-  const faq = collect(aboutBlocks, 'mainEntity')[0];
-  assert.ok(Array.isArray(faq) && faq.length >= 4, 'FAQPage needs real questions');
+  assert.equal(aboutTypes.includes('FAQPage'), false, 'FAQPage markup was removed because Google retired the rich result');
   const visible = about.replace(/<script[\s\S]*?<\/script>/g, '');
   const h3s = [...visible.matchAll(/<h3>([\s\S]*?)<\/h3>/g)].map((match) => match[1].replace(/<[^>]+>/g, '').trim());
-  assert.equal(h3s.length, faq.length, 'visible FAQ headings must match FAQPage questions');
-  for (const entry of faq) {
-    assert.ok(h3s.includes(entry.name), `FAQPage question not visible on page: ${entry.name}`);
-    assert.ok(entry.acceptedAnswer?.text?.length > 20, `FAQ answer too short: ${entry.name}`);
-  }
+  assert.ok(h3s.length >= 4, 'the visible FAQ answers must stay on the About page');
+  assert.ok(h3s.includes('Is Game Hours free?'), 'visible FAQ question missing');
+  assert.ok(h3s.includes('How do I remove my data?'), 'visible FAQ question missing');
 
-  for (const [file, pageType] of [['/privacy.html', 'WebPage'], ['/leaderboard.html', 'CollectionPage']]) {
+  for (const [file, pageType] of [['/contact.html', 'ContactPage'], ['/privacy.html', 'WebPage'], ['/leaderboard.html', 'CollectionPage']]) {
     const blocks = jsonLdOn(file);
     const types = typesOf(blocks);
     assert.ok(types.includes(pageType), `${file} missing ${pageType}`);
@@ -168,7 +176,7 @@ test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcr
     for (const item of items) assert.match(item.item, /^https:\/\/gamehours\.pages\.dev\//, `${file} breadcrumb URL`);
     assert.match(readWeb(file), /<nav class="crumbs" aria-label="Breadcrumb">/, `${file} visible breadcrumbs`);
   }
-  for (const file of ['/index.html', '/about.html', '/privacy.html', '/leaderboard.html']) {
+  for (const file of ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/leaderboard.html']) {
     for (const forbidden of ['aggregateRating', 'review', 'ratingValue', 'reviewCount']) {
       assert.equal(collect(jsonLdOn(file), forbidden).length, 0, `${file} must not invent ${forbidden}`);
     }
@@ -201,7 +209,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
+  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
   const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
   assert.equal(lastmods.length, locs.length);
   for (const date of lastmods) {
@@ -216,7 +224,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.doesNotMatch(llms, /<!doctype|<html/i, 'llms.txt must not be HTML');
   assert.match(llms, /^# Game Hours$/m);
   assert.match(llms, /^> /m);
-  for (const url of [`${BASE}/`, `${BASE}/about`, `${BASE}/privacy`, `${BASE}/leaderboard`]) {
+  for (const url of [`${BASE}/`, `${BASE}/about`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`]) {
     assert.ok(llms.includes(url), `llms.txt missing ${url}`);
   }
   assert.equal(llms.includes(`${BASE}/login`), false, 'llms.txt should not send agents to sign in');
@@ -246,8 +254,15 @@ test('favicon set, hero preload, image alt text and the social card are real and
   assert.equal(touch.readUInt32BE(16), 180);
   assert.equal(touch.readUInt32BE(20), 180);
   assert.equal(touch[25], 2, 'apple-touch-icon must be opaque RGB');
-  const card = jpegSize(readFileSync(webUrl('/assets/img/social-card.jpg')));
-  assert.deepEqual(card, { width: 1200, height: 630 });
+  const pageCards = ['/assets/img/social-card.jpg', '/assets/img/about-card.jpg', '/assets/img/contact-card.jpg', '/assets/img/privacy-card.jpg', '/assets/img/leaderboard-card.jpg'];
+  const seenCards = new Set();
+  for (const cardPath of pageCards) {
+    const bytes = readFileSync(webUrl(cardPath));
+    assert.ok(bytes.length > 5000, `${cardPath} too small to be a real card`);
+    assert.deepEqual(jpegSize(bytes), { width: 1200, height: 630 }, `${cardPath} dimensions`);
+    seenCards.add(cardPath);
+  }
+  assert.equal(seenCards.size, 5, 'each public page must have its own social card');
 
   const index = readWeb('/index.html');
   const hero = index.match(/<img src="(\/assets\/img\/headers\/02-weekly-hours\.webp)"[^>]*fetchpriority="high"/)?.[1];
@@ -270,21 +285,39 @@ test('favicon set, hero preload, image alt text and the social card are real and
 test('every page links to About, About links to the public pages, and every public page is discoverable', () => {
   for (const page of pages) {
     assert.match(readWeb(page.file), /href="\/about"/, `${page.file} must link to /about`);
+    assert.match(readWeb(page.file), /href="\/contact"/, `${page.file} must link to /contact`);
   }
   const about = readWeb('/about.html');
-  for (const route of ['/privacy', '/login', '/leaderboard']) {
+  for (const route of ['/contact', '/privacy', '/login', '/leaderboard']) {
     assert.ok(about.includes(`href="${route}"`), `/about must link to ${route}`);
   }
   const index = readWeb('/index.html');
-  for (const route of ['/about', '/privacy', '/leaderboard', '/login']) {
+  for (const route of ['/about', '/contact', '/privacy', '/leaderboard', '/login']) {
     assert.ok(index.includes(`href="${route}"`), `/ must link to ${route}`);
   }
+});
+
+test('the Contact page has a working GitHub issue form, real labels and no third-party script', () => {
+  const html = readWeb('/contact.html');
+  assert.match(html, /<form class="contact-form" action="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues\/new" method="get" target="_blank" rel="noopener">/);
+  assert.match(html, /<label class="field__label" for="contact-title">Title<\/label>/);
+  assert.match(html, /<input class="field__input" id="contact-title" name="title" type="text"/);
+  assert.match(html, /<label class="field__label" for="contact-body">Message<\/label>/);
+  assert.match(html, /<textarea class="field__input" id="contact-body" name="body"/);
+  assert.match(html, /<button class="btn btn--primary" type="submit">/);
+  assert.match(html, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"/);
+  assert.match(html, /href="\/privacy"/);
+  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(scripts, ['/js/pwa.js']);
+  assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
+  assert.match(html, /<nav class="crumbs" aria-label="Breadcrumb">/);
 });
 
 test('security headers stay in place and discovery files are served with sensible headers', () => {
   const headers = readWeb('/_headers');
   assert.match(headers, /Content-Security-Policy: default-src 'self';/);
   assert.match(headers, /frame-ancestors 'none'/);
+  assert.match(headers, /form-action 'self' https:\/\/github\.com/);
   assert.match(headers, /Strict-Transport-Security: max-age=31536000/);
   assert.match(headers, /X-Content-Type-Options: nosniff/);
   assert.match(headers, /X-Frame-Options: DENY/);
