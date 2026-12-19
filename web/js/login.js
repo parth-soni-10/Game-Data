@@ -16,9 +16,26 @@
   const input = document.getElementById('key');
   const submit = document.getElementById('submit');
   const label = submit.querySelector('.btn__text');
+  const toggle = document.getElementById('key-toggle');
   const error = document.getElementById('key-error');
   const status = document.getElementById('login-status');
   const restLabel = label.textContent;
+
+  function setKeyVisible(visible) {
+    if (!toggle) return;
+    input.type = visible ? 'text' : 'password';
+    toggle.textContent = visible ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    toggle.setAttribute('aria-label', visible ? 'Hide key' : 'Show key');
+  }
+
+  if (toggle) {
+    setKeyVisible(false);
+    toggle.addEventListener('click', () => {
+      setKeyVisible(input.type === 'password');
+      input.focus();
+    });
+  }
 
   function setStatus(message) {
     if (status) status.textContent = message;

@@ -69,7 +69,10 @@
 
       <form class="auth__form" id="login-form" novalidate>
         <label class="field__label" for="key">Key</label>
-        <input class="field__input" id="key" name="key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" required aria-describedby="key-error">
+        <div class="field__secret">
+          <input class="field__input field__input--secret" id="key" name="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" required aria-describedby="key-error">
+          <button class="field__toggle" id="key-toggle" type="button" aria-controls="key" aria-pressed="false" aria-label="Show key">Show</button>
+        </div>
         <p class="field__error" id="key-error" role="alert" hidden></p>
         <p class="sr-only" id="login-status" role="status" aria-live="polite"></p>
         <button class="btn btn--primary" id="submit" type="submit">

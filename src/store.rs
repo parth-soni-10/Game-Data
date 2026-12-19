@@ -557,6 +557,46 @@ impl SessionStore {
         false
     }
 
+    /// Rename the game on every live session with the chosen name. The match
+    /// is exact unless `case_insensitive` is set. Each changed record keeps
+    /// its id and extra fields, gets a newer `updated` time for sync, and the
+    /// store is saved once. Returns the changed session ids.
+    pub fn rename_game(&self, from: &str, to: &str, case_insensitive: bool) -> Vec<String> {
+        let from = from.trim();
+        let to = to.trim();
+        if from.is_empty() || to.is_empty() {
+            return Vec::new();
+        }
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return Vec::new(),
+        };
+        let mut changed = Vec::new();
+        for record in guard.iter_mut() {
+            if record.deleted || record.game == to {
+                continue;
+            }
+            let matched = if case_insensitive {
+                record.game.eq_ignore_ascii_case(from)
+            } else {
+                record.game == from
+            };
+            if !matched {
+                continue;
+            }
+            let next_updated = now_timestamp().max(record.updated().saturating_add(1));
+            record.game = to.to_string();
+            record
+                .extra
+                .insert("updated".into(), Value::from(next_updated));
+            changed.push(record.id.clone());
+        }
+        if !changed.is_empty() {
+            self.save_locked(&mut guard);
+        }
+        changed
+    }
+
     pub fn delete_session(&self, id: &str) -> bool {
         let mut guard = match self.data.lock() {
             Ok(guard) => guard,
@@ -1203,6 +1243,103 @@ mod tests {
         assert!(!store.restore_session("missing"));
         let _ = fs::remove_file(db_path(&path));
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn rename_game_changes_exact_matches_and_keeps_sync_metadata() {
+        let dir = std::env::temp_dir().join(format!("gh-rename-exact-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let store = SessionStore::load(dir.join("sessions.json"));
+        let make = |id: &str, game: &str| {
+            let mut extra = Map::new();
+            extra.insert("store".into(), serde_json::json!("Steam"));
+            extra.insert("rating".into(), serde_json::json!(4));
+            extra.insert("remoteId".into(), serde_json::json!("remote-1"));
+            extra.insert("updated".into(), serde_json::json!(100));
+            Session {
+                id: id.into(),
+                game: game.into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                duration: 3600,
+                deleted: false,
+                extra,
+            }
+        };
+        store.add_session(make("a", "Hades II"));
+        store.add_session(make("b", "hades ii"));
+        store.add_session(make("c", "Celeste"));
+        store.add_session(make("d", "Hades II"));
+        assert!(store.delete_session("d"));
+
+        let changed = store.rename_game("Hades II", "Hades", false);
+        assert_eq!(changed, vec!["a".to_string()]);
+        let records = store.records();
+        let a = records.iter().find(|r| r.id == "a").expect("a");
+        assert_eq!(a.game, "Hades");
+        assert_eq!(a.extra.get("store"), Some(&serde_json::json!("Steam")));
+        assert_eq!(a.extra.get("rating"), Some(&serde_json::json!(4)));
+        assert_eq!(
+            a.extra.get("remoteId"),
+            Some(&serde_json::json!("remote-1"))
+        );
+        assert!(a.updated() > 100, "updated time rises for sync");
+        assert_eq!(
+            records.iter().find(|r| r.id == "b").expect("b").game,
+            "hades ii",
+            "exact rename leaves a different case alone"
+        );
+        assert_eq!(
+            records.iter().find(|r| r.id == "c").expect("c").game,
+            "Celeste"
+        );
+        let d = records.iter().find(|r| r.id == "d").expect("d");
+        assert!(d.deleted);
+        assert_eq!(d.game, "Hades II", "a deleted row is left alone");
+
+        let again = store.rename_game("Hades", "Hades", false);
+        assert!(again.is_empty(), "same name is a no-op");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rename_game_can_ignore_case_and_save_once() {
+        let dir = std::env::temp_dir().join(format!("gh-rename-ci-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        let make = |id: &str, game: &str| Session {
+            id: id.into(),
+            game: game.into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        };
+        store.add_session(make("a", "HADES II"));
+        store.add_session(make("b", "hades ii"));
+        store.add_session(make("c", "Hades II"));
+        store.add_session(make("d", "Celeste"));
+
+        let changed = store.rename_game("hades ii", "Hades II", true);
+        assert_eq!(changed, vec!["a".to_string(), "b".to_string()]);
+        let reloaded = SessionStore::load(path);
+        let records = reloaded.records();
+        assert_eq!(records.len(), 4);
+        for id in ["a", "b", "c"] {
+            assert_eq!(
+                records.iter().find(|r| r.id == id).expect(id).game,
+                "Hades II"
+            );
+        }
+        assert_eq!(
+            records.iter().find(|r| r.id == "d").expect("d").game,
+            "Celeste"
+        );
+        assert!(store.rename_game("", "Hades", true).is_empty());
+        assert!(store.rename_game("Hades", "  ", true).is_empty());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

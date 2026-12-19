@@ -7,6 +7,14 @@ use crate::timeutil::{local_midnight, next_local_midnight};
 
 pub(super) const ROW_H: f32 = 48.0;
 
+/// Rows drawn in one page. The rest stay one click away on Load more, so a
+/// ledger with thousands of sessions stays fast.
+pub(super) const SESSION_PAGE_SIZE: usize = 100;
+
+pub(super) fn next_session_limit(current: usize) -> usize {
+    current.saturating_add(SESSION_PAGE_SIZE)
+}
+
 // -------------------------------------------------------------- table layout
 
 pub(super) const COL_STORE: f32 = 96.0;
@@ -119,6 +127,74 @@ pub(super) fn session_matches_filter(
             session_start < end && session_end > start
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SessionSort {
+    Newest,
+    Oldest,
+    Longest,
+    GameAZ,
+}
+
+impl SessionSort {
+    pub(super) const ALL: [SessionSort; 4] =
+        [Self::Newest, Self::Oldest, Self::Longest, Self::GameAZ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Newest => "Newest first",
+            Self::Oldest => "Oldest first",
+            Self::Longest => "Longest",
+            Self::GameAZ => "Game A to Z",
+        }
+    }
+}
+
+/// Sort the filtered ledger. Ties fall back to later start, then session id,
+/// so the order stays stable between frames.
+pub(super) fn sort_sessions(sessions: &mut [&Session], sort: SessionSort) {
+    sessions.sort_by(|a, b| match sort {
+        SessionSort::Newest => b.start.cmp(&a.start).then_with(|| b.id.cmp(&a.id)),
+        SessionSort::Oldest => a.start.cmp(&b.start).then_with(|| a.id.cmp(&b.id)),
+        SessionSort::Longest => b
+            .duration
+            .cmp(&a.duration)
+            .then_with(|| b.start.cmp(&a.start))
+            .then_with(|| b.id.cmp(&a.id)),
+        SessionSort::GameAZ => a
+            .game
+            .to_lowercase()
+            .cmp(&b.game.to_lowercase())
+            .then_with(|| a.game.cmp(&b.game))
+            .then_with(|| b.start.cmp(&a.start))
+            .then_with(|| b.id.cmp(&a.id)),
+    });
+}
+
+/// Exact game names in the ledger with their session counts, sorted A to Z.
+pub(super) fn rename_game_options(sessions: &[Session]) -> Vec<(String, usize)> {
+    let mut options: Vec<(String, usize)> = Vec::new();
+    for session in sessions {
+        if session.deleted {
+            continue;
+        }
+        let name = session.game.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(entry) = options.iter_mut().find(|(game, _)| game == name) {
+            entry.1 += 1;
+        } else {
+            options.push((name.to_string(), 1));
+        }
+    }
+    options.sort_by(|a, b| {
+        a.0.to_lowercase()
+            .cmp(&b.0.to_lowercase())
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    options
 }
 
 /// Distinct game names in the ledger, sorted for the filter list.
@@ -789,7 +865,8 @@ impl GameHoursApp {
         let poster = focus
             .as_deref()
             .and_then(|game| self.poster(ui.ctx(), game));
-        let filtered = self
+        let sort = self.session_sort;
+        let mut filtered = self
             .cache
             .all
             .iter()
@@ -797,12 +874,30 @@ impl GameHoursApp {
                 session_matches_filter(session, &needle, game_filter.as_deref(), period, today)
             })
             .collect::<Vec<_>>();
+        sort_sessions(&mut filtered, sort);
+        let page_key = format!(
+            "{}\u{1f}{}\u{1f}{:?}\u{1f}{:?}",
+            needle,
+            game_filter.as_deref().unwrap_or(""),
+            period,
+            sort
+        );
+        if self.session_page_key != page_key {
+            self.session_page_key = page_key;
+            self.session_limit = SESSION_PAGE_SIZE;
+        }
+        let limit = self.session_limit.max(1);
+        let rename_options = rename_game_options(&self.cache.all);
+        let rename_initial = focus.clone().or_else(|| game_filter.clone());
         let total_seconds = filtered.iter().map(|session| session.duration).sum::<i64>();
         let filters_active =
             !self.search.is_empty() || game_filter.is_some() || period != SessionPeriod::All;
         let mut action = None;
         let mut chosen_game: Option<Option<String>> = None;
         let mut chosen_period: Option<SessionPeriod> = None;
+        let mut chosen_sort: Option<SessionSort> = None;
+        let mut load_more = false;
+        let mut open_rename = false;
         let mut back_home = false;
         let mut clear_filters = false;
         let mut go_track = false;
@@ -886,6 +981,28 @@ impl GameHoursApp {
                                 }
                             });
                     });
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP_SM;
+                        egui::ComboBox::from_id_salt("sessions-sort")
+                            .width(150.0)
+                            .selected_text(
+                                RichText::new(sort.label()).font(FontId::proportional(10.5)),
+                            )
+                            .show_ui(ui, |ui| {
+                                for option in SessionSort::ALL {
+                                    if ui
+                                        .selectable_label(sort == option, option.label())
+                                        .clicked()
+                                    {
+                                        chosen_sort = Some(option);
+                                    }
+                                }
+                            });
+                        if secondary_button(ui, "Rename game").clicked() {
+                            open_rename = true;
+                        }
+                    });
                     ui.add_space(GAP_MD);
                     if filtered.is_empty() {
                         if filters_active {
@@ -920,19 +1037,28 @@ impl GameHoursApp {
                         }
                     } else {
                         table_header(ui);
-                        for session in filtered.iter().take(400) {
+                        let shown = filtered.len().min(limit);
+                        for session in filtered.iter().take(shown) {
                             if let Some(next) =
                                 session_row(ui, session, &mut self.covers, &self.shared.paths.root)
                             {
                                 action = Some(next);
                             }
                         }
-                        if filtered.len() > 400 {
+                        if filtered.len() > SESSION_PAGE_SIZE {
                             ui.add_space(GAP_SM);
-                            ui.label(mono_label(
-                                format!("SHOWING 400 OF {}", filtered.len()),
-                                7.5,
-                            ));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = GAP_SM;
+                                ui.label(mono_label(
+                                    format!("SHOWING {shown} OF {}", filtered.len()),
+                                    7.5,
+                                ));
+                                if shown < filtered.len()
+                                    && secondary_button(ui, "Load more").clicked()
+                                {
+                                    load_more = true;
+                                }
+                            });
                         }
                     }
                 });
@@ -943,6 +1069,18 @@ impl GameHoursApp {
         }
         if let Some(pick) = chosen_period {
             self.session_period = pick;
+        }
+        if let Some(pick) = chosen_sort {
+            self.session_sort = pick;
+        }
+        if load_more {
+            self.session_limit = next_session_limit(self.session_limit);
+        }
+        if open_rename {
+            self.dialog = Some(Dialog::Rename(RenameGameDialog::new(
+                rename_options,
+                rename_initial,
+            )));
         }
         if clear_filters {
             self.search.clear();
