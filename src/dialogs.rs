@@ -25,6 +25,8 @@ pub enum Dialog {
     KeyQr(KeyQrDialog),
     Restore(RestoreBackupDialog),
     KeyReset(KeyResetDialog),
+    Rename(RenameGameDialog),
+    Update(UpdateConfirmDialog),
 }
 
 #[derive(Clone, Default)]
@@ -83,6 +85,8 @@ impl Dialog {
                 Self::KeyQr(dialog) => dialog.open = false,
                 Self::Restore(dialog) => dialog.open = false,
                 Self::KeyReset(dialog) => dialog.open = false,
+                Self::Rename(dialog) => dialog.open = false,
+                Self::Update(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -96,6 +100,8 @@ impl Dialog {
             Self::KeyQr(dialog) => dialog.show(ctx),
             Self::Restore(dialog) => dialog.show(ctx, shared),
             Self::KeyReset(dialog) => dialog.show(ctx, shared),
+            Self::Rename(dialog) => dialog.show(ctx, shared),
+            Self::Update(dialog) => dialog.show(ctx, shared),
         };
         if !keep {
             finish_dialog(ctx);
@@ -1618,6 +1624,256 @@ impl KeyResetDialog {
     }
 }
 
+// -------------------------------------------------------------------- rename
+pub struct RenameGameDialog {
+    games: Vec<(String, usize)>,
+    selected: Option<String>,
+    new_name: String,
+    case_insensitive: bool,
+    error: String,
+    result: Option<String>,
+    pub open: bool,
+}
+
+impl RenameGameDialog {
+    pub fn new(games: Vec<(String, usize)>, initial: Option<String>) -> Self {
+        let selected = initial.and_then(|name| {
+            games
+                .iter()
+                .find(|(game, _)| game == &name)
+                .or_else(|| {
+                    games
+                        .iter()
+                        .find(|(game, _)| game.eq_ignore_ascii_case(&name))
+                })
+                .map(|(game, _)| game.clone())
+        });
+        Self {
+            games,
+            selected,
+            new_name: String::new(),
+            case_insensitive: false,
+            error: String::new(),
+            result: None,
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut rename = false;
+        modal("Rename game everywhere", 500.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "edit-02",
+                "Session ledger",
+                "Rename game everywhere",
+                "Change the game name on every matching session. Totals stay together under the new name.",
+                &mut keep,
+            );
+            if let Some(done) = &self.result {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(done)
+                            .font(FontId::proportional(11.5))
+                            .color(text_color()),
+                    );
+                });
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+                self.open = keep;
+                return;
+            }
+            if self.games.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("No sessions to rename yet.")
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    );
+                });
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Close").clicked() {
+                        keep = false;
+                    }
+                });
+                self.open = keep;
+                return;
+            }
+            ui.label(
+                RichText::new("Game to rename")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS);
+            let width = ui.available_width();
+            let selected_label = self
+                .selected
+                .clone()
+                .unwrap_or_else(|| "Choose a game".into());
+            egui::ComboBox::from_id_salt("rename-game-pick")
+                .width(width)
+                .selected_text(
+                    RichText::new(truncate(&selected_label, 40))
+                        .font(FontId::proportional(11.5)),
+                )
+                .show_ui(ui, |ui| {
+                    for (game, count) in &self.games {
+                        let selected = self.selected.as_deref() == Some(game.as_str());
+                        let label = format!("{game} ({count})");
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.selected = Some(game.clone());
+                            self.error.clear();
+                        }
+                    }
+                });
+            ui.add_space(GAP_MD);
+            field(
+                ui,
+                "rename-game-name",
+                "New game name",
+                &mut self.new_name,
+                "e.g. Hades II",
+            );
+            ui.add_space(GAP_MD);
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Match names ignoring upper/lower case")
+                                .font(FontId::proportional(12.0))
+                                .color(text_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        switch(ui, &mut self.case_insensitive);
+                    });
+                });
+            });
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "checkmark-circle-02", "Rename sessions").clicked() {
+                    rename = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if rename {
+            let Some(from) = self.selected.clone() else {
+                self.error = "Choose a game to rename.".into();
+                self.open = keep;
+                return keep;
+            };
+            match shared.rename_game_everywhere(&from, &self.new_name, self.case_insensitive) {
+                Ok(count) if count > 0 => {
+                    self.error.clear();
+                    self.result = Some(format!(
+                        "Renamed {count} session(s) to {}.",
+                        self.new_name.trim()
+                    ));
+                }
+                Ok(_) => {
+                    self.error = "No sessions matched that name.".into();
+                }
+                Err(err) => self.error = err,
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------------- update
+pub struct UpdateConfirmDialog {
+    version: String,
+    error: String,
+    pub open: bool,
+}
+
+pub(crate) fn update_confirm_message(version: &str) -> String {
+    format!(
+        "Game Hours {version} is ready to install. The app will close and restart to finish the update. Save any work before you continue."
+    )
+}
+
+impl UpdateConfirmDialog {
+    pub fn new(version: impl Into<String>) -> Self {
+        Self {
+            version: version.into(),
+            error: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut install = false;
+        let mut notes = false;
+        modal("Update Game Hours", 460.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "system-update-01",
+                "Update",
+                "Install this update?",
+                "",
+                &mut keep,
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(update_confirm_message(&self.version))
+                        .font(FontId::proportional(12.5))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "download-04", "Update and restart").clicked() {
+                    install = true;
+                }
+                if secondary_button(ui, "Release notes").clicked() {
+                    notes = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if notes {
+            if let Err(err) = shared.open_release_notes() {
+                self.error = err;
+            }
+        }
+        if install {
+            match shared.install_update() {
+                Ok(()) => keep = false,
+                Err(err) => self.error = err,
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
@@ -1695,7 +1951,17 @@ impl ConfirmDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::{modal_body_width, parse_local, validate_session_edit, SessionEditIssue};
+    use super::{
+        modal_body_width, parse_local, update_confirm_message, validate_session_edit,
+        SessionEditIssue,
+    };
+
+    #[test]
+    fn update_confirm_names_the_version_and_warns_about_restart() {
+        let text = update_confirm_message("2.7.0-build.125");
+        assert!(text.contains("2.7.0-build.125"), "{text}");
+        assert!(text.contains("restart"), "{text}");
+    }
 
     #[test]
     fn session_edit_rejects_future_start_and_end_times() {

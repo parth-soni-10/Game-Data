@@ -14,7 +14,8 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, KeyQrDialog, KeyResetDialog, PendingDelete, RemoveGames,
-    RestoreBackupDialog, ReviewDialog, SessionEditor, TrackProcess,
+    RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, TrackProcess,
+    UpdateConfirmDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -44,7 +45,7 @@ mod track;
 mod widgets;
 
 use self::home::{home_controls_split, home_header_stacked};
-use self::sessions::SessionPeriod;
+use self::sessions::{SessionPeriod, SessionSort, SESSION_PAGE_SIZE};
 use self::widgets::{
     count_label, mini_bars, nav_item_count, page_content_width, paint_grid, period_navigator,
     title_block, PAGE_PAD, SIDEBAR_W,
@@ -144,6 +145,9 @@ pub struct GameHoursApp {
     username_synced: String,
     session_game: Option<String>,
     session_period: SessionPeriod,
+    session_sort: SessionSort,
+    session_limit: usize,
+    session_page_key: String,
     undo_toast: Option<UndoToast>,
     dismissed_update: Option<String>,
     update_toast: Option<UpdateToast>,
@@ -215,6 +219,9 @@ impl GameHoursApp {
             username_synced: cached_username,
             session_game: None,
             session_period: SessionPeriod::All,
+            session_sort: SessionSort::Newest,
+            session_limit: SESSION_PAGE_SIZE,
+            session_page_key: String::new(),
             undo_toast: None,
             dismissed_update: None,
             update_toast: None,
@@ -698,10 +705,9 @@ impl GameHoursApp {
                 });
             });
         if update_now {
-            match self.shared.install_update() {
-                Ok(()) => self.status_message = "Updating Game Hours…".into(),
-                Err(err) => self.status_message = err,
-            }
+            self.dialog = Some(Dialog::Update(UpdateConfirmDialog::new(
+                info.version.clone(),
+            )));
         }
         if notes {
             if let Err(err) = self.shared.open_release_notes() {

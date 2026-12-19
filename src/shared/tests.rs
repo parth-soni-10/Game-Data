@@ -185,6 +185,69 @@ fn failed_scan_thread_clears_scanning_and_shows_the_error() {
 }
 
 #[test]
+fn rename_game_everywhere_validates_and_marks_changed_sessions_for_sync() {
+    let root = std::env::temp_dir().join(format!("gh-rename-shared-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let make = |id: &str, game: &str| crate::store::Session {
+        id: id.into(),
+        game: game.into(),
+        start: "2026-01-01T00:00:00Z".into(),
+        end: "2026-01-01T01:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: {
+            let mut extra = serde_json::Map::new();
+            extra.insert("updated".into(), serde_json::json!(10));
+            extra
+        },
+    };
+    shared.sessions.add_session(make("a", "Hades II"));
+    shared.sessions.add_session(make("b", "hades ii"));
+    shared.sessions.add_session(make("c", "Celeste"));
+
+    assert!(shared.rename_game_everywhere("  ", "Hades", false).is_err());
+    assert!(shared
+        .rename_game_everywhere("Hades II", "  ", false)
+        .is_err());
+    assert!(shared
+        .rename_game_everywhere("Hades II", "Hades II", false)
+        .is_err());
+    assert_eq!(
+        shared
+            .rename_game_everywhere("Missing", "Hades", false)
+            .expect("no match is not an error"),
+        0
+    );
+
+    let revision = shared.revision();
+    let changed = shared
+        .rename_game_everywhere("hades ii", "Hades II: Reborn", true)
+        .expect("rename works");
+    assert_eq!(changed, 2);
+    assert_eq!(
+        shared.revision(),
+        revision + 1,
+        "sync change count rises once"
+    );
+    let records = shared.sessions.records();
+    for id in ["a", "b"] {
+        let record = records.iter().find(|r| r.id == id).expect(id);
+        assert_eq!(record.game, "Hades II: Reborn");
+        assert!(
+            record.extra.get("updated").and_then(|v| v.as_i64()) > Some(10),
+            "changed row gets a newer updated time"
+        );
+    }
+    assert_eq!(
+        records.iter().find(|r| r.id == "c").expect("c").game,
+        "Celeste"
+    );
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_update_check_thread_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-update-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

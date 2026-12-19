@@ -11,6 +11,7 @@ const UPDATE_STATE_FILE: &str = "update_state.json";
 const AUTO_UPDATE_AFTER_DAYS: i64 = 3;
 const UPDATE_WATCH_INTERVAL: Duration = Duration::from_secs(1);
 const AUTO_UPDATE_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
+const UPDATE_RECHECK_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Saved update notice state. The first-seen time belongs to one release
 /// version, so a later release starts a fresh three-day count.
@@ -382,11 +383,22 @@ impl Shared {
     }
 }
 
+/// True when the daily update check is due again. The launch check runs
+/// first, so the next one is one day later while the app stays open.
+pub(super) fn recheck_due(last: Instant, now: Instant, interval: Duration) -> bool {
+    now.saturating_duration_since(last) >= interval
+}
+
 fn update_watcher_loop(shared: Arc<Shared>) {
     let mut retry_after: Option<Instant> = None;
+    let mut last_check = Instant::now();
     loop {
         if shared.stop.load(Ordering::SeqCst) || shared.update_quit.load(Ordering::SeqCst) {
             break;
+        }
+        if recheck_due(last_check, Instant::now(), UPDATE_RECHECK_AFTER) {
+            shared.check_updates();
+            last_check = Instant::now();
         }
         let idle = shared.tracking_idle();
         let decision = shared.auto_update_decision_at(utcnow(), idle);
@@ -420,6 +432,26 @@ mod tests {
             sha_url: Some("https://example.test/gamehours-windows-x64.sha256".into()),
             release_url: "https://example.test/releases".into(),
         }
+    }
+
+    #[test]
+    fn daily_recheck_is_due_after_a_full_day() {
+        let start = Instant::now();
+        assert!(!recheck_due(
+            start,
+            start + UPDATE_RECHECK_AFTER - Duration::from_secs(1),
+            UPDATE_RECHECK_AFTER
+        ));
+        assert!(recheck_due(
+            start,
+            start + UPDATE_RECHECK_AFTER,
+            UPDATE_RECHECK_AFTER
+        ));
+        assert!(recheck_due(
+            start,
+            start + UPDATE_RECHECK_AFTER + Duration::from_secs(3600),
+            UPDATE_RECHECK_AFTER
+        ));
     }
 
     #[test]

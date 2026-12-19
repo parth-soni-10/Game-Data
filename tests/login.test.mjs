@@ -31,6 +31,9 @@ function element(extra = {}) {
     hasAttribute(name) {
       return attrs.has(name);
     },
+    getAttribute(name) {
+      return attrs.has(name) ? attrs.get(name) : null;
+    },
     focus() {
       this.focused = true;
     },
@@ -41,9 +44,10 @@ function element(extra = {}) {
 function runLogin({ href = 'https://gamehours.pages.dev/login', storedKey = '', status = 200 } = {}) {
   const label = element({ textContent: 'Sign in' });
   const submit = element({ querySelector: () => label });
-  const input = element();
+  const input = element({ type: 'password' });
   const error = element({ hidden: true });
   const statusEl = element();
+  const toggle = element({ textContent: 'Show' });
   const form = element();
   const calls = { assign: [], replace: [], replaceState: [], fetch: [], storage: new Map() };
   if (storedKey) calls.storage.set('gamehours.key', storedKey);
@@ -73,6 +77,7 @@ function runLogin({ href = 'https://gamehours.pages.dev/login', storedKey = '', 
         submit,
         'key-error': error,
         'login-status': statusEl,
+        'key-toggle': toggle,
       }[id] || null;
     },
   };
@@ -109,7 +114,7 @@ function runLogin({ href = 'https://gamehours.pages.dev/login', storedKey = '', 
   };
   vm.runInNewContext(source, sandbox, { filename: 'login.js' });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { calls, input, error, statusEl, form, label, submit, location, settle };
+  return { calls, input, error, statusEl, form, label, submit, toggle, location, settle };
 }
 
 test('a QR hash link signs in and removes the key from the URL and history', async () => {
@@ -177,6 +182,40 @@ test('the form still signs in with a typed key', async () => {
   assert.equal(typeof page.calls.fetch[0].body.timeZone, 'string');
   assert.equal(page.calls.storage.get('gamehours.key'), 'typed-key');
   assert.deepEqual(page.calls.assign, ['/dashboard']);
+});
+
+test('the key is masked by default and Show/Hide toggles it without losing the value', async () => {
+  const page = runLogin();
+  assert.equal(page.input.type, 'password');
+  assert.equal(page.toggle.textContent, 'Show');
+  assert.equal(page.toggle.getAttribute('aria-pressed'), 'false');
+
+  page.input.value = 'typed-key';
+  page.toggle.listeners.get('click')();
+  assert.equal(page.input.type, 'text');
+  assert.equal(page.toggle.textContent, 'Hide');
+  assert.equal(page.toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(page.input.value, 'typed-key');
+
+  page.toggle.listeners.get('click')();
+  assert.equal(page.input.type, 'password');
+  assert.equal(page.toggle.textContent, 'Show');
+  assert.equal(page.toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(page.input.value, 'typed-key');
+});
+
+test('a pasted key stays masked until Show is pressed and still signs in', async () => {
+  const page = runLogin();
+  assert.equal(page.input.type, 'password');
+  // Pasting writes straight into the input value, as the browser does.
+  page.input.value = 'pasted-key';
+  assert.equal(page.input.value, 'pasted-key');
+  assert.equal(page.input.type, 'password');
+  page.form.listeners.get('submit')({ preventDefault() {} });
+  await page.settle();
+  assert.equal(page.calls.fetch.length, 1);
+  assert.equal(page.calls.fetch[0].body.key, 'pasted-key');
+  assert.equal(page.calls.storage.get('gamehours.key'), 'pasted-key');
 });
 
 test('an empty key asks for the key', async () => {

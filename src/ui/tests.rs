@@ -728,3 +728,93 @@ fn game_summary_totals_week_month_last_played_and_count() {
         .as_deref()
         .is_some_and(|text| text.contains("Dec 18")));
 }
+
+#[test]
+fn session_sort_orders_newest_oldest_longest_and_game_a_to_z() {
+    let at = |text: &str| parse_iso(text).expect("time");
+    let sessions = [
+        filter_session("old", "Hades II", "Steam", at("2026-12-01T10:00:00Z"), 60),
+        filter_session("new", "Celeste", "Steam", at("2026-12-03T10:00:00Z"), 30),
+        filter_session(
+            "long",
+            "A Short Hike",
+            "Steam",
+            at("2026-12-02T10:00:00Z"),
+            300,
+        ),
+        filter_session("tie", "hades ii", "Steam", at("2026-12-02T11:00:00Z"), 45),
+    ];
+    let ids = |rows: &[&Session]| rows.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+    let mut rows: Vec<&Session> = sessions.iter().collect();
+
+    sort_sessions(&mut rows, SessionSort::Newest);
+    assert_eq!(ids(&rows), ["new", "tie", "long", "old"]);
+    sort_sessions(&mut rows, SessionSort::Oldest);
+    assert_eq!(ids(&rows), ["old", "long", "tie", "new"]);
+    sort_sessions(&mut rows, SessionSort::Longest);
+    assert_eq!(ids(&rows), ["long", "old", "tie", "new"]);
+    sort_sessions(&mut rows, SessionSort::GameAZ);
+    assert_eq!(ids(&rows), ["long", "new", "old", "tie"]);
+
+    assert_eq!(SessionSort::Newest.label(), "Newest first");
+    assert_eq!(SessionSort::Oldest.label(), "Oldest first");
+    assert_eq!(SessionSort::Longest.label(), "Longest");
+    assert_eq!(SessionSort::GameAZ.label(), "Game A to Z");
+
+    let mut filtered: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| {
+            session_matches_filter(
+                s,
+                "hades",
+                None,
+                SessionPeriod::All,
+                local_date(at("2026-12-03T10:00:00Z")),
+            )
+        })
+        .collect();
+    sort_sessions(&mut filtered, SessionSort::Longest);
+    assert_eq!(
+        ids(&filtered),
+        ["old", "tie"],
+        "sort applies after filtering"
+    );
+}
+
+#[test]
+fn rename_game_options_count_exact_names_and_skip_deleted_rows() {
+    let noon = parse_iso("2026-12-01T12:00:00Z").expect("time");
+    let mut deleted = filter_session("del", "Hades II", "Steam", noon, 10);
+    deleted.deleted = true;
+    let sessions = [
+        filter_session("a", "Hades II", "Steam", noon, 30),
+        filter_session("b", "hades ii", "Steam", noon, 30),
+        filter_session("c", "Hades II", "Steam", noon, 30),
+        filter_session("d", "Celeste", "Steam", noon, 30),
+        deleted,
+    ];
+    assert_eq!(
+        rename_game_options(&sessions),
+        vec![
+            ("Celeste".to_string(), 1),
+            ("Hades II".to_string(), 2),
+            ("hades ii".to_string(), 1),
+        ]
+    );
+}
+
+#[test]
+fn session_pages_reach_every_row_with_load_more() {
+    assert_eq!(SESSION_PAGE_SIZE, 100);
+    let total = 1_037;
+    let mut limit = SESSION_PAGE_SIZE;
+    let mut pages = 0;
+    while limit < total {
+        assert!(total.min(limit) < total, "more rows stay reachable");
+        limit = next_session_limit(limit);
+        pages += 1;
+    }
+    assert!(limit >= total);
+    assert_eq!(pages, 10);
+    assert_eq!(total.min(limit), total);
+}

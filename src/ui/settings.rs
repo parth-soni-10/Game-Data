@@ -1238,9 +1238,8 @@ impl GameHoursApp {
             self.shared.check_updates();
         }
         if update_now {
-            match self.shared.install_update() {
-                Ok(()) => self.status_message = "Updating Game Hours…".into(),
-                Err(err) => self.status_message = err,
+            if let Some(info) = info {
+                self.dialog = Some(Dialog::Update(UpdateConfirmDialog::new(info.version)));
             }
         }
         if notes {

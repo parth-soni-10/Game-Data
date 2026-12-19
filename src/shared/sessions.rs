@@ -93,6 +93,39 @@ impl Shared {
         result
     }
 
+    /// Rename one game on every matching live session. The sync change is
+    /// bumped once, and every changed session is queued for upload with its
+    /// newer `updated` metadata.
+    pub fn rename_game_everywhere(
+        &self,
+        from: &str,
+        to: &str,
+        case_insensitive: bool,
+    ) -> Result<usize, String> {
+        let from = from.trim();
+        let to = to.trim();
+        if from.is_empty() {
+            return Err("Choose a game to rename.".into());
+        }
+        if to.is_empty() {
+            return Err("Enter a new game name.".into());
+        }
+        if from == to {
+            return Err("The new name is the same as the old name.".into());
+        }
+        let ids = self.sessions.rename_game(from, to, case_insensitive);
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        self.bump();
+        self.sync.request_push();
+        for id in &ids {
+            self.upload.request_session(id);
+        }
+        log::info!("renamed {from:?} to {to:?} on {} session(s)", ids.len());
+        Ok(ids.len())
+    }
+
     pub fn delete_session(&self, id: &str) -> bool {
         let result = self.sessions.delete_session(id);
         if result {
