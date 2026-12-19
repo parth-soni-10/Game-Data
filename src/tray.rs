@@ -111,7 +111,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let (click_tx, click_rx) = mpsc::channel();
     let repaint = ctx.clone();
     let menu_shared = shared.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let id = event.id.0.clone();
         match id.as_str() {
             // These need the dashboard. eframe stops repainting a hidden window
@@ -140,7 +140,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
                 repaint.request_repaint();
             }
         }
-    }));
+    })));
     let repaint = ctx.clone();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         // Open on a left click (a double click arrives as two clicks because

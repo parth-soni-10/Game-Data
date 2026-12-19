@@ -585,6 +585,82 @@ fn rects_overlap(a: Rect, b: Rect) -> bool {
     a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()
 }
 
+fn collect_rects_with_clip(shape: &egui::Shape, clip: Rect, out: &mut Vec<(Rect, Rect)>) {
+    match shape {
+        egui::Shape::Rect(rect) => out.push((rect.rect, clip)),
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_rects_with_clip(shape, clip, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn compact_row_store_badge_is_not_clipped_by_its_container() {
+    use chrono::TimeZone;
+    let start = chrono::Utc
+        .with_ymd_and_hms(2026, 12, 18, 10, 0, 0)
+        .unwrap();
+    let session = filter_session("row-badge", "Hollow Knight", "Steam", start, 44);
+    let card_width = page_content_width(640.0) - 32.0;
+    let root = std::path::Path::new(".");
+    let mut covers = CoverCache::default();
+    for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark");
+        ctx.set_pixels_per_point(ppp);
+        let screen = Vec2::new(card_width.max(800.0), 400.0);
+        let mut badges = Vec::new();
+        for frame in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(card_width, 300.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(card_width);
+                        ui.set_max_width(card_width);
+                        let _ = session_row(ui, &session, &mut covers, root);
+                    },
+                );
+            });
+            if frame == 1 {
+                let mut rects = Vec::new();
+                for clipped in &output.shapes {
+                    collect_rects_with_clip(&clipped.shape, clipped.clip_rect, &mut rects);
+                }
+                badges = rects
+                    .into_iter()
+                    .filter(|(rect, _)| {
+                        (rect.height() - crate::ui_theme::BADGE_HEIGHT).abs() <= 0.75
+                            && rect.width() >= 40.0
+                    })
+                    .collect();
+            }
+            output.drop_without_applying_deltas();
+        }
+        assert!(
+            !badges.is_empty(),
+            "store badge was not painted at {card_width} / {ppp}x"
+        );
+        for (badge, clip) in badges {
+            assert!(
+                rect_inside(badge, clip, 0.75),
+                "store badge is clipped at {ppp}x: badge {badge:?} clip {clip:?}"
+            );
+            assert!(
+                badge.bottom() <= COMPACT_ROW_H + 0.75,
+                "store badge leaves the compact row at {ppp}x: {badge:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
     use chrono::TimeZone;

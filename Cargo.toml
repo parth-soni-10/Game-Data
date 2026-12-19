@@ -24,7 +24,7 @@ regex = "1"
 # 0.41 is the first release that bundles the patched SQLite 3.54 (see README, Security).
 rusqlite = { version = "0.44", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-tray-icon = "0.20"
+tray-icon = "0.28"
 open = "5"
 fast_qr = { version = "0.15", default-features = false }
 log = "0.4"
@@ -47,7 +47,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 winreg = "0.56"
-winrt-notification = "0.5"
+tauri-winrt-notification = "0.8"
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Storage_EnhancedStorage",

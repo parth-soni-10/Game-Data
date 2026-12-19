@@ -956,6 +956,10 @@ pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> egui::Response {
     response
 }
 
+/// Height painted by `badge` and `status_chip`; callers size their container
+/// to this so the rounded background is never clipped.
+pub const BADGE_HEIGHT: f32 = 22.0;
+
 pub fn badge(ui: &mut Ui, text: &str) -> egui::Response {
     status_chip_with(ui, text, muted_color())
 }
@@ -975,7 +979,7 @@ fn status_chip_with(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
         .size()
         .x;
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new((text_width + 30.0).max(40.0), 22.0),
+        Vec2::new((text_width + 30.0).max(40.0), BADGE_HEIGHT),
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {

@@ -1,6 +1,6 @@
 #[cfg(windows)]
 pub fn notify(title: &str, message: &str) {
-    use winrt_notification::{Duration, Toast};
+    use tauri_winrt_notification::{Duration, Toast};
     let _ = Toast::new(crate::shortcut::app_id())
         .title(title)
         .text1(message)
