@@ -11,96 +11,123 @@
 
 [package]
 edition = "2021"
-rust-version = "1.71"
+rust-version = "1.92"
 name = "tray-icon"
-version = "0.20.1"
-build = false
+version = "0.28.0"
+build = "build.rs"
+include = [
+    "README.md",
+    "build.rs",
+    "src/**/*.rs",
+    "Cargo.toml",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE.spdx",
+]
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
 description = "Create tray icons for desktop applications"
-homepage = "https://github.com/tauri-apps/tray-icon"
 readme = "README.md"
 categories = ["gui"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/tauri-apps/tray-icon"
 
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-unknown-linux-gnu"
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+
 [features]
-common-controls-v6 = ["muda/common-controls-v6"]
-default = ["libxdo"]
-libxdo = ["muda/libxdo"]
+default = ["libappindicator"]
+ksni = [
+    "dep:ksni",
+    "muda-snapshot",
+]
+libappindicator = [
+    "dep:dirs",
+    "dep:libappindicator",
+    "muda-gtk3",
+]
+muda-common-controls-v6 = ["muda/common-controls-v6"]
+muda-gtk3 = ["muda/gtk3"]
+muda-gtk4 = ["muda/gtk4"]
+muda-serde = ["muda/serde"]
+muda-snapshot = ["muda/snapshot"]
 serde = [
-    "muda/serde",
     "dep:serde",
+    "muda-serde",
 ]
 
 [lib]
 name = "tray_icon"
 path = "src/lib.rs"
 
-[[example]]
-name = "egui"
-path = "examples/egui.rs"
-
-[[example]]
-name = "tao"
-path = "examples/tao.rs"
-
-[[example]]
-name = "winit"
-path = "examples/winit.rs"
-
 [dependencies.crossbeam-channel]
 version = "0.5"
 
 [dependencies.muda]
-version = "0.16"
+version = "0.22"
 default-features = false
-
-[dependencies.once_cell]
-version = "1"
 
 [dependencies.serde]
 version = "1"
 optional = true
 
 [dependencies.thiserror]
-version = "2.0"
+version = "2"
 
 [dev-dependencies.eframe]
 version = "0.31"
 
 [dev-dependencies.image]
 version = "0.25"
+features = ["png"]
+default-features = false
 
 [dev-dependencies.serde_json]
 version = "1"
 
 [dev-dependencies.tao]
-version = "0.33"
+version = "0.38"
 
 [dev-dependencies.winit]
 version = "0.30"
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies.png]
-version = "0.17"
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.dirs]
+version = "7"
+optional = true
 
-[target.'cfg(target_os = "linux")'.dependencies.dirs]
-version = "6"
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.ksni]
+version = "0.3.6"
+features = [
+    "async-io",
+    "blocking",
+]
+optional = true
+default-features = false
 
-[target.'cfg(target_os = "linux")'.dependencies.libappindicator]
-version = "0.9"
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.libappindicator]
+version = "0.10"
+optional = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies.gtk]
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies.gtk]
+version = "0.19"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.png]
 version = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2]
-version = "0.6.0"
+version = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
-version = "0.3.0"
+version = "0.3.2"
 features = [
     "std",
     "objc2-core-foundation",
@@ -121,7 +148,7 @@ features = [
 default-features = false
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-core-foundation]
-version = "0.3.0"
+version = "0.3.2"
 features = [
     "std",
     "CFCGTypes",
@@ -130,7 +157,7 @@ features = [
 default-features = false
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-core-graphics]
-version = "0.3.0"
+version = "0.3.2"
 features = [
     "std",
     "CGDirectDisplay",
@@ -138,12 +165,13 @@ features = [
 default-features = false
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
-version = "0.3.0"
+version = "0.3.2"
 features = [
     "std",
     "block2",
     "objc2-core-foundation",
     "NSArray",
+    "NSAttributedString",
     "NSData",
     "NSEnumerator",
     "NSGeometry",
@@ -153,7 +181,7 @@ features = [
 default-features = false
 
 [target.'cfg(target_os = "windows")'.dependencies.windows-sys]
-version = "0.59"
+version = ">=0.60, <=0.61"
 features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",

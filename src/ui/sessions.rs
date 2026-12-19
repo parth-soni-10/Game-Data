@@ -736,7 +736,7 @@ pub(super) fn session_row_compact(
     );
     let badge_rect = Rect::from_min_size(
         egui::pos2(metrics.text_left, row_rect.top() + 26.0),
-        Vec2::new(metrics.text_width, 18.0),
+        Vec2::new(metrics.text_width, crate::ui_theme::BADGE_HEIGHT),
     );
     paint_store_badge(ui, badge_rect, &session_store(session));
     let started_text = parse_iso(&session.start)

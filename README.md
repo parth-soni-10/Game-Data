@@ -59,7 +59,7 @@ From a source checkout after `cargo build --release`, run
 It stops a running Game Hours copy and waits for it to exit before replacing
 the installed exe.
 
-> **Vendored dependency:** `vendor/tray-icon` is tray-icon 0.20.1 with a small
+> **Vendored dependency:** `vendor/tray-icon` is tray-icon 0.28.0 with a small
 > Windows patch. Upstream drops all tray click events when `Shell_NotifyIconGetRect`
 > does not return `S_OK` (common for icons kept in the notification-area
 > overflow), which made the tray icon unresponsive. The patch still delivers the
@@ -76,9 +76,9 @@ The audit also lists warnings. A warning is not a vulnerability and does not
 fail the job. The current warnings are `chrono` (unmaintained; we only format
 and parse our own ISO timestamps), crates inside the egui/GTK tree
 (`proc-macro-error`, `ttf-parser`, yanked `owned_ttf_parser`, `zbus_names`,
-`zvariant`, `zvariant_derive`, and the unsound `glib` iterator), and `windows`
-0.24 behind the toast API (`winrt-notification`), which lacks a `Send` bound on
-its delegates. They need an egui or toast-crate update, not a patch today.
+`zvariant`, `zvariant_derive`). They need an egui or GTK-crate update, not a
+patch today. Toast notifications use `tauri-winrt-notification` 0.8 with
+`windows` 0.62.
 
 ### Fixed in 2.6.9
 

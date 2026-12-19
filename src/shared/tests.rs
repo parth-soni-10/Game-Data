@@ -826,7 +826,11 @@ fn successful_key_reset_keeps_the_device_and_saves_the_new_key() {
     let old_device = shared.upload.device_name();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
+        // Tell the test the server thread is running before waiting for the
+        // client, so a slow thread start cannot look like a refused connection.
+        let _ = ready_tx.send(());
         let (mut stream, _) = listener.accept().expect("accept");
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
@@ -841,6 +845,9 @@ fn successful_key_reset_keeps_the_device_and_saves_the_new_key() {
         let _ = stream.write_all(response.as_bytes());
         let _ = stream.flush();
     });
+    ready_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("server ready");
     let message = shared
         .perform_key_reset_at(&format!("http://{addr}/api/account"))
         .expect("key reset");

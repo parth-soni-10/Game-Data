@@ -15,6 +15,7 @@ use crate::procs::Snapshot;
 use crate::steam::SteamGame;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum DialogAnswer {
     Yes,
     No,
@@ -45,10 +46,11 @@ pub fn install_dir(exe_path: &str) -> String {
     if exe_path.starts_with("<protected>") {
         return String::new();
     }
-    Path::new(exe_path)
-        .parent()
-        .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or_default()
+    let trimmed = exe_path.trim_end_matches(['/', '\\']);
+    match trimmed.rfind(['/', '\\']) {
+        Some(index) => trimmed[..index].to_string(),
+        None => String::new(),
+    }
 }
 
 fn path_is_inside(path: &str, folder: &str) -> bool {
@@ -58,10 +60,12 @@ fn path_is_inside(path: &str, folder: &str) -> bool {
 }
 
 fn file_name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_lowercase())
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
         .unwrap_or_default()
+        .to_lowercase()
 }
 
 /// True when the tracker should start this program without asking.
@@ -285,6 +289,20 @@ mod tests {
         );
         let _ = std::fs::remove_file(path);
         result.started.len()
+    }
+
+    #[test]
+    fn windows_style_paths_find_the_exe_and_folder_on_every_platform() {
+        assert_eq!(file_name(r"C:\Apps\Fixture\FIXTURE.EXE"), "fixture.exe");
+        assert_eq!(
+            install_dir(r"C:\Apps\Fixture\fixture.exe"),
+            r"C:\Apps\Fixture"
+        );
+        assert_eq!(file_name("C:/Apps/Fixture/fixture.exe"), "fixture.exe");
+        assert_eq!(
+            install_dir("C:/Apps/Fixture/fixture.exe"),
+            "C:/Apps/Fixture"
+        );
     }
 
     #[test]
