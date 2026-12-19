@@ -10,8 +10,9 @@ starts a session when a game appears; when the process is gone, the session ends
 at the last sighting. Sessions are stored locally in a SQLite database
 (`sessions.db`).
 
-No account, social feed, store search, Python runtime, database, webview or cloud
-connection is required.
+No account, Python runtime or webview is required. Tracking and the local
+dashboard work offline. The private dashboard key, poster search, leaderboard
+and extra sync modes are optional.
 
 Changes to `main` go through a pull request, and the `check` CI job must pass before merge.
 
@@ -117,25 +118,28 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   `GameHours` app id, so toasts are attributed to Game Hours. If the shortcut
   cannot be created, notifications fall back to the PowerShell app id.
 - **Local dashboard:** open it from the tray's **Open dashboard** item, by
-  double-clicking the tray icon, or by launching the app again. It re-reads
-  `sessions.json`, `games.json` and `posters.json` from disk every time it
-  opens, and the **Refresh** button reloads them while it is open. It works
-  offline.
-- **Recap screen:** Home is a dark recap view for Week, Month or Year (year
-  bars are monthly). It shows hero artwork, the total hours, games, finished
-  count, average rating, the change from the previous period, one bar per day
-  with the busiest day highlighted and a poster grid of every game played.
-  An empty period says so and explains how to start a session.
+  clicking the tray icon, or by launching the app again. It reloads the
+  session ledger and games from disk every time it opens, and the **Refresh**
+  button reloads them while it is open. It works offline.
+- **Recap screen:** Home is a recap view for Week, Month or Year (Year bars
+  are monthly). It shows hero artwork, total hours, period-at-a-glance totals
+  (average rating, busiest day, top game), play-time stats (change from the
+  previous period, games played, finished count), a play-time rhythm chart
+  with the busiest bucket highlighted, a top-games share list and a poster
+  grid of every game played. An empty period says so and explains how to
+  start a session.
 - **Track screen:** Start/Stop and the live timer sit on their own screen. A
-  manual session pauses automatic detection while it runs. The desktop app
-  still starts and stops automatic sessions by itself.
+  manual session pauses automatic detection while it runs and is saved to
+  `active_manual.json`; after a restart, Track offers to save or discard it.
+  The desktop app still starts and stops automatic sessions by itself.
 - **Ratings and finished marks:** after a session, optionally give it 1–5
   stars and mark it finished. These fields are stored on the session (`rating`,
   `finished`) and all recap stats use only real entries. Old data is kept: no
   field means unrated and not finished.
 - **Posters and artwork:** the poster picker cleans messy exe and folder names
-  and searches IGDB through the web poster proxy. Pick a match when adding a
-  game, or upload a JPG/PNG poster (cropped to 2:3, saved as 600x900). The
+  and searches through the web poster proxy (IGDB when Twitch keys are set,
+  Steam's public store search otherwise). Pick a match when adding a game, or
+  upload a JPG/PNG poster (cropped to 2:3, saved as 600x900). The
   choice is saved per game in `posters.json`, so it is not fetched again. A game
   with no choice shows a named placeholder until you pick one. Chosen IGDB art
   is downloaded into `covers/` for offline use; Steam art stays the fallback.
@@ -152,12 +156,13 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
     the tray and remembered.
 - **Store/operator switches:** exclude Steam, Epic, GOG, Xbox, etc. Disabled
   stores are not tracked and are omitted from charts and from the web dashboard.
-- **Sessions:** 5-second polling by default, 60-second grace for relaunches,
-  crash recovery via `active_sessions.json`, and end time taken from the last
-  sighting. Focus-only and idle-pause modes stop counting while a game is in the
-  background or the machine is idle.
-- **Stats & goals:** a 12-week heatmap, store breakdown, week-over-week delta,
-  optional daily goal with streak, and a copyable text summary.
+- **Sessions:** 1-second polling (`poll_seconds` is clamped to 1 second),
+  60-second grace for relaunches, crash recovery via `active_sessions.json`
+  (and `active_manual.json` for manual sessions), and end time taken from the
+  last sighting. Focus-only and idle-pause modes stop counting while a game is
+  in the background or the machine is idle.
+- **Daily goal:** an optional daily playtime goal shows today's progress in the
+  sidebar and on the web dashboard. It is off by default.
 - **Library scan:** open **Library** (or Ctrl+L) to scan the PC for installed
   games — Steam, Epic, GOG, Xbox, Ubisoft and EA libraries, the programs
   Windows lists as installed, configured folders, plain game folders one or
@@ -202,13 +207,16 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   foreground/idle detection are best-effort there, and universal window/module
   scoring degrades gracefully (manual, SteamLibrary and folder games still
   track).
-- **Updates:** a background check against GitHub Releases, SHA-256 verification,
-  and a one-click **Install** button in Settings → Updates.
-- **Settings:** start with Windows, start minimized, notifications, universal
-  detection, Steam scan, aggressive detection, focus-only tracking, idle pause,
-  daily goal, store switches, open the data folder, and Dark/Light/System theme.
+- **Updates:** a background check against GitHub Releases, SHA-256
+  verification, an **Update now** button in Settings → Updates with a
+  confirmation dialog, and automatic install after 3 days when no game is
+  running.
+- **Settings:** start with Windows, start minimized, notifications, detection
+  switches, focus-only tracking, idle pause, daily goal, store switches, title
+  rules, updates, backups and restore, import/export, account key, leaderboard,
+  sync conflicts, keyboard shortcuts, and Dark/Light/System theme.
 - **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
-  search, `Ctrl+L` library scan, `Ctrl+R` refresh, `Ctrl+Q` quit.
+  search, `Ctrl+L` library scan, `Ctrl+R` reload local data, `Ctrl+Q` quit.
 - **Single instance:** launching the exe again focuses the existing dashboard
   instead of starting a second tracker.
 
@@ -257,6 +265,9 @@ force a folder. Debug builds use `data/` in the project folder.
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
 | `active_sessions.json` | open sessions for crash recovery |
+| `active_manual.json` | open manual session for recovery after a restart |
+| `identity.json` | local device identity for uploads |
+| `upload_queue.json` / `upload_deleted_games.json` | pending uploads for the dashboard |
 | `posters.json` | chosen poster and artwork per game (keyed by lowercase name) |
 | `covers/<appid>.jpg` | Steam cover art cache |
 | `covers/title-<hash>.jpg` | poster for a game matched by title |
@@ -267,8 +278,9 @@ force a folder. Debug builds use `data/` in the project folder.
 | `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
+| `backups/pre-restore-*.json` / `*.db` | safety copy made before a backup restore |
 | `sessions-export-*.json` / `*.csv` | exports from Settings → Data |
-| `import.json` | drop a file here and use Settings → Data → Import JSON |
+| `import.json` | drop a file here and use Settings → Data → Use import.json (renamed to `import.done-*.json` after import) |
 
 Writes are atomic. The SQLite database is the source of truth on disk;
 `sessions.json` is rewritten alongside it as a snapshot, and a legacy

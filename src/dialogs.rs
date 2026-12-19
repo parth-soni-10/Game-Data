@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 
 use crate::shared::{BackupEntry, Shared};
-use crate::store::Session;
+use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::*;
@@ -27,6 +27,7 @@ pub enum Dialog {
     KeyReset(KeyResetDialog),
     Rename(RenameGameDialog),
     Update(UpdateConfirmDialog),
+    ImportResult(ImportResultDialog),
 }
 
 #[derive(Clone, Default)]
@@ -87,6 +88,7 @@ impl Dialog {
                 Self::KeyReset(dialog) => dialog.open = false,
                 Self::Rename(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
+                Self::ImportResult(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -102,6 +104,7 @@ impl Dialog {
             Self::KeyReset(dialog) => dialog.show(ctx, shared),
             Self::Rename(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
+            Self::ImportResult(dialog) => dialog.show(ctx),
         };
         if !keep {
             finish_dialog(ctx);
@@ -1869,6 +1872,72 @@ impl UpdateConfirmDialog {
                 Err(err) => self.error = err,
             }
         }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------- import result
+pub struct ImportResultDialog {
+    result: ImportResult,
+    source: String,
+    pub open: bool,
+}
+
+impl ImportResultDialog {
+    pub fn new(result: ImportResult, source: impl Into<String>) -> Self {
+        Self {
+            result,
+            source: source.into(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let mut keep = self.open;
+        modal("Import result", 460.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "upload-01",
+                "Data & maintenance",
+                "Import complete",
+                "",
+                &mut keep,
+            );
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.result.summary(&self.source))
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                if self.result.invalid > 0 {
+                    ui.add_space(GAP_XS);
+                    ui.label(
+                        RichText::new("Invalid records have a bad date or missing fields.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    );
+                }
+                if self.result.duplicates > 0 {
+                    ui.add_space(GAP_XS);
+                    ui.label(
+                        RichText::new("Duplicate ids already exist in the session ledger or repeat in the file.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    );
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                    keep = false;
+                }
+            });
+        });
         self.open = keep;
         keep
     }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -832,7 +832,7 @@ impl SessionStore {
         write_atomic(path, &out)
     }
 
-    pub fn import_json(&self, path: &Path) -> Result<usize, String> {
+    pub fn import_json(&self, path: &Path) -> Result<ImportResult, String> {
         let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
         let value: Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
         let items = if let Some(items) = value.as_array() {
@@ -842,23 +842,114 @@ impl SessionStore {
         } else {
             return Err("expected a JSON array or {\"sessions\": [...]}".into());
         };
-        let total = items.len();
-        let sessions = items
+        let mut result = ImportResult {
+            total: items.len(),
+            ..ImportResult::default()
+        };
+        let existing_ids = self
+            .records()
             .into_iter()
-            .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-            .filter_map(Session::normalize)
-            .collect::<Vec<_>>();
-        let imported = sessions.len();
-        self.merge(sessions);
-        if imported < total {
-            log::warn!("imported {imported} of {total} session(s)");
+            .map(|record| record.id)
+            .collect::<HashSet<_>>();
+        let mut seen_ids = HashSet::new();
+        let mut sessions = Vec::new();
+        for item in items {
+            let Ok(raw) = serde_json::from_value::<Session>(item) else {
+                result.invalid += 1;
+                continue;
+            };
+            let Some(session) = raw.normalize() else {
+                result.invalid += 1;
+                continue;
+            };
+            if existing_ids.contains(&session.id) || !seen_ids.insert(session.id.clone()) {
+                result.duplicates += 1;
+                continue;
+            }
+            sessions.push(session);
         }
-        Ok(imported)
+        result.imported = sessions.len();
+        if result.imported > 0 {
+            self.merge(sessions);
+        }
+        if result.skipped() > 0 {
+            log::warn!(
+                "imported {} of {} session(s); skipped {} ({})",
+                result.imported,
+                result.total,
+                result.skipped(),
+                result.reason_text()
+            );
+        }
+        Ok(result)
+    }
+}
+
+/// Counts from one JSON import. Invalid records and duplicate ids are not
+/// imported and are reported to the user.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImportResult {
+    pub total: usize,
+    pub imported: usize,
+    pub invalid: usize,
+    pub duplicates: usize,
+}
+
+impl ImportResult {
+    pub fn skipped(&self) -> usize {
+        self.invalid + self.duplicates
+    }
+
+    fn reason_text(&self) -> String {
+        let mut reasons = Vec::new();
+        if self.invalid > 0 {
+            reasons.push(format!(
+                "{} invalid record{}",
+                self.invalid,
+                if self.invalid == 1 { "" } else { "s" }
+            ));
+        }
+        if self.duplicates > 0 {
+            reasons.push(format!(
+                "{} duplicate id{}",
+                self.duplicates,
+                if self.duplicates == 1 { "" } else { "s" }
+            ));
+        }
+        reasons.join(", ")
+    }
+
+    pub fn summary(&self, source: &str) -> String {
+        let sessions = if self.imported == 1 {
+            "session"
+        } else {
+            "sessions"
+        };
+        let skipped = self.skipped();
+        if skipped == 0 {
+            return format!(
+                "Imported {} {sessions} from {source}. No entries were skipped.",
+                self.imported
+            );
+        }
+        let entries = if skipped == 1 { "entry" } else { "entries" };
+        format!(
+            "Imported {} {sessions} from {source}. Skipped {skipped} {entries}: {}.",
+            self.imported,
+            self.reason_text()
+        )
     }
 }
 
 fn csv_escape(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
+    let trimmed = value.trim_start();
+    let guarded = if trimmed.starts_with(['=', '+', '-', '@']) {
+        let prefix = &value[..value.len() - trimmed.len()];
+        format!("{prefix}'{trimmed}")
+    } else {
+        value.to_string()
+    };
+    format!("\"{}\"", guarded.replace('"', "\"\""))
 }
 
 fn atomic_temp_path(path: &Path) -> PathBuf {
@@ -1012,9 +1103,120 @@ mod tests {
         let csv_text = fs::read_to_string(&csv).expect("csv text");
         assert!(csv_text.contains("\"Game, \"\"One\"\"\""));
         let other = SessionStore::load(dir.join("other.json"));
-        assert_eq!(other.import_json(&json).expect("import"), 1);
+        let result = other.import_json(&json).expect("import");
+        assert_eq!(
+            result,
+            ImportResult {
+                total: 1,
+                imported: 1,
+                invalid: 0,
+                duplicates: 0
+            }
+        );
+        assert_eq!(
+            result.summary("export.json"),
+            "Imported 1 session from export.json. No entries were skipped."
+        );
         assert_eq!(other.records().len(), 1);
         assert_eq!(other.records()[0].game, "Game, \"One\"");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn import_counts_invalid_and_duplicate_entries() {
+        let dir = std::env::temp_dir().join(format!("gh-import-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let store = SessionStore::load(dir.join("sessions.json"));
+        let path = dir.join("import.json");
+        let entries = serde_json::json!([
+            {
+                "id": "good-1",
+                "game": "Good One",
+                "start": "2026-01-01T00:00:00Z",
+                "end": "2026-01-01T01:00:00Z"
+            },
+            {
+                "id": "good-1",
+                "game": "Repeated One",
+                "start": "2026-01-01T02:00:00Z",
+                "end": "2026-01-01T03:00:00Z"
+            },
+            {
+                "id": "bad-date",
+                "game": "Bad Date",
+                "start": "not-a-date",
+                "end": "2026-01-01T01:00:00Z"
+            },
+            {
+                "id": "bad-shape",
+                "game": 42,
+                "start": "2026-01-01T00:00:00Z",
+                "end": "2026-01-01T01:00:00Z"
+            },
+            {
+                "id": "good-2",
+                "game": "Good Two",
+                "start": "2026-01-02T00:00:00Z",
+                "end": "2026-01-02T01:00:00Z"
+            }
+        ]);
+        fs::write(&path, serde_json::to_string(&entries).unwrap()).expect("write import");
+        let result = store.import_json(&path).expect("import");
+        assert_eq!(result.total, 5);
+        assert_eq!(result.imported, 2);
+        assert_eq!(result.invalid, 2);
+        assert_eq!(result.duplicates, 1);
+        assert_eq!(result.skipped(), 3);
+        assert_eq!(result.summary("backup.json"), "Imported 2 sessions from backup.json. Skipped 3 entries: 2 invalid records, 1 duplicate id.");
+        assert_eq!(store.records().len(), 2);
+        assert_eq!(store.records()[0].game, "Good One");
+
+        // The same file again has no new sessions: all valid ids are duplicates.
+        let again = store.import_json(&path).expect("second import");
+        assert_eq!(again.imported, 0);
+        assert_eq!(again.invalid, 2);
+        assert_eq!(again.duplicates, 3);
+        assert_eq!(again.skipped(), 5);
+        assert_eq!(store.records().len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn csv_escape_guards_formula_prefixes_and_keeps_normal_values() {
+        assert_eq!(csv_escape("Hades"), "\"Hades\"");
+        assert_eq!(csv_escape("Game, \"One\""), "\"Game, \"\"One\"\"\"");
+        assert_eq!(csv_escape("  Plain"), "\"  Plain\"");
+        assert_eq!(csv_escape("=1+1"), "\"'=1+1\"");
+        assert_eq!(csv_escape("+SUM(A1)"), "\"'+SUM(A1)\"");
+        assert_eq!(csv_escape("-2"), "\"'-2\"");
+        assert_eq!(csv_escape("@cmd"), "\"'@cmd\"");
+        assert_eq!(
+            csv_escape("  =HYPERLINK(\"x\")"),
+            "\"  '=HYPERLINK(\"\"x\"\")\""
+        );
+    }
+
+    #[test]
+    fn csv_export_guards_game_and_store_formula_cells() {
+        let dir = std::env::temp_dir().join(format!("gh-csv-guard-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let store = SessionStore::load(dir.join("sessions.json"));
+        let mut extra = Map::new();
+        extra.insert("store".into(), serde_json::json!("@SUM(1,2)"));
+        store.add_session(Session {
+            id: "guarded".into(),
+            game: "=cmd|' /C calc'!A0".into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra,
+        });
+        let csv = dir.join("export.csv");
+        store.export_csv(&csv).expect("csv export");
+        let text = fs::read_to_string(&csv).expect("csv text");
+        assert!(text.contains("\"'=cmd|' /C calc'!A0\""));
+        assert!(text.contains("\"'@SUM(1,2)\""));
         let _ = fs::remove_dir_all(dir);
     }
 

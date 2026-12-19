@@ -831,12 +831,15 @@ impl GameHoursApp {
                             .map(str::to_string)
                             .unwrap_or_else(|| path.display().to_string());
                         match self.shared.sessions.import_json(&path) {
-                            Ok(count) => {
+                            Ok(result) => {
+                                let summary = result.summary(&name);
                                 self.shared.bump();
                                 self.rebuild();
                                 self.shared.sync.request_push();
-                                self.status_message =
-                                    format!("Imported {count} session(s) from {name}");
+                                self.status_message = summary;
+                                self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(
+                                    result, name,
+                                )));
                             }
                             Err(err) => {
                                 self.status_message = format!("Import failed ({name}): {err}")
@@ -854,14 +857,18 @@ impl GameHoursApp {
                                 .into();
                     } else {
                         match self.shared.sessions.import_json(&source) {
-                            Ok(count) => {
+                            Ok(result) => {
                                 let done = root.join(format!("import.done-{stamp}.json"));
                                 let _ = std::fs::rename(&source, &done);
+                                let summary = result.summary("import.json");
                                 self.shared.bump();
                                 self.rebuild();
                                 self.shared.sync.request_push();
-                                self.status_message =
-                                    format!("Imported {count} session(s) from import.json");
+                                self.status_message = summary;
+                                self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(
+                                    result,
+                                    "import.json",
+                                )));
                             }
                             Err(err) => {
                                 self.status_message = format!("Import failed (import.json): {err}")
