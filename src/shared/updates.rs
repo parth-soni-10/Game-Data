@@ -1,5 +1,150 @@
 use super::*;
 
+use std::path::Path;
+
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::timeutil::parse_iso;
+
+const UPDATE_STATE_FILE: &str = "update_state.json";
+const AUTO_UPDATE_AFTER_DAYS: i64 = 3;
+const UPDATE_WATCH_INTERVAL: Duration = Duration::from_secs(1);
+const AUTO_UPDATE_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// Saved update notice state. The first-seen time belongs to one release
+/// version, so a later release starts a fresh three-day count.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UpdateState {
+    pub version: String,
+    pub first_seen: String,
+    pub updated_to: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoUpdateDecision {
+    None,
+    NotDue,
+    Busy,
+    Install,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InstallAttempt {
+    Installed,
+    Busy,
+}
+
+fn state_path(root: &Path) -> std::path::PathBuf {
+    root.join(UPDATE_STATE_FILE)
+}
+
+pub(super) fn load_state(root: &Path) -> UpdateState {
+    let path = state_path(root);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return UpdateState::default();
+    };
+    match serde_json::from_str::<UpdateState>(&text) {
+        Ok(state) => state,
+        Err(err) => {
+            warn!("ignoring bad {}: {err}", UPDATE_STATE_FILE);
+            UpdateState::default()
+        }
+    }
+}
+
+pub(super) fn save_state(root: &Path, state: &UpdateState) {
+    let path = state_path(root);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(err) = std::fs::write(
+        path,
+        serde_json::to_string_pretty(state).unwrap_or_default(),
+    ) {
+        warn!("could not save {UPDATE_STATE_FILE}: {err}");
+    }
+}
+
+/// Remember when the user was first told about this version. Returns true
+/// when the state changed and must be saved.
+pub fn record_notified(state: &mut UpdateState, version: &str, now: DateTime<Utc>) -> bool {
+    if version.trim().is_empty() {
+        return false;
+    }
+    if state.version == version && parse_iso(&state.first_seen).is_some() {
+        return false;
+    }
+    state.version = version.to_string();
+    state.first_seen = format_iso(now);
+    true
+}
+
+fn auto_update_due(state: &UpdateState, version: &str, now: DateTime<Utc>) -> bool {
+    if state.version != version {
+        return false;
+    }
+    let Some(first_seen) = parse_iso(&state.first_seen) else {
+        return false;
+    };
+    now >= first_seen + ChronoDuration::days(AUTO_UPDATE_AFTER_DAYS)
+}
+
+/// Decide what the update watcher should do. It only installs after three
+/// full days from the first notice and only while tracking is idle.
+pub fn auto_update_decision(
+    info: Option<&UpdateInfo>,
+    state: &UpdateState,
+    now: DateTime<Utc>,
+    idle: bool,
+) -> AutoUpdateDecision {
+    let Some(info) = info else {
+        return AutoUpdateDecision::None;
+    };
+    if !auto_update_due(state, &info.version, now) {
+        return AutoUpdateDecision::NotDue;
+    }
+    if !idle {
+        return AutoUpdateDecision::Busy;
+    }
+    AutoUpdateDecision::Install
+}
+
+fn remember_available(
+    state: &std::sync::Mutex<UpdateState>,
+    update: &std::sync::Mutex<Option<UpdateInfo>>,
+    root: &Path,
+    info: &UpdateInfo,
+    now: DateTime<Utc>,
+) {
+    if let Ok(mut guard) = state.lock() {
+        if record_notified(&mut guard, &info.version, now) {
+            save_state(root, &guard);
+        }
+    }
+    if let Ok(mut slot) = update.lock() {
+        *slot = Some(info.clone());
+    }
+}
+
+/// Plain line under the update notice about the automatic install.
+pub fn auto_update_note(info: &UpdateInfo, state: &UpdateState, now: DateTime<Utc>) -> String {
+    if state.version == info.version {
+        if let Some(first_seen) = parse_iso(&state.first_seen) {
+            let due_at = first_seen + ChronoDuration::days(AUTO_UPDATE_AFTER_DAYS);
+            if now >= due_at {
+                return "It installs automatically as soon as no game is running.".into();
+            }
+            return format!(
+                "If you do not update, it installs itself on {} when no game is running.",
+                crate::timeutil::local_naive(due_at).format("%b %d")
+            );
+        }
+    }
+    "If you do not update within 3 days, it installs itself when no game is running.".into()
+}
+
 impl Shared {
     pub fn check_updates(&self) {
         self.check_updates_with(|job| {
@@ -18,13 +163,13 @@ impl Shared {
         }
         let update = self.update.clone();
         let status = self.update_status.clone();
+        let state = self.update_state.clone();
+        let root = self.paths.root.clone();
         let job: Box<dyn FnOnce() + Send> = Box::new(move || {
             let message = match updater::check() {
                 Ok(Some(info)) => {
                     let version = info.version.clone();
-                    if let Ok(mut slot) = update.lock() {
-                        *slot = Some(info);
-                    }
+                    remember_available(&state, &update, &root, &info, utcnow());
                     format!("Update {version} available")
                 }
                 Ok(None) => "Game Hours is up to date".into(),
@@ -53,12 +198,158 @@ impl Shared {
             .unwrap_or_else(|_| "Update status unavailable".into())
     }
 
+    pub fn update_state(&self) -> UpdateState {
+        self.update_state
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn update_auto_note(&self, info: &UpdateInfo, now: DateTime<Utc>) -> String {
+        auto_update_note(info, &self.update_state(), now)
+    }
+
+    /// Record a release and save its first-seen time in tests.
+    #[cfg(test)]
+    pub(super) fn remember_update_available(&self, info: &UpdateInfo, now: DateTime<Utc>) {
+        remember_available(
+            &self.update_state,
+            &self.update,
+            &self.paths.root,
+            info,
+            now,
+        );
+    }
+
+    pub fn auto_update_decision_at(&self, now: DateTime<Utc>, idle: bool) -> AutoUpdateDecision {
+        let info = self.update_info();
+        let state = self.update_state();
+        auto_update_decision(info.as_ref(), &state, now, idle)
+    }
+
+    fn tracking_idle_with(&self, require_ready: bool) -> bool {
+        if self.manual_active().is_some() {
+            return false;
+        }
+        let snapshot = self.snapshot();
+        (!require_ready || snapshot.tracking_ready)
+            && snapshot.live.is_empty()
+            && !snapshot.game_running
+            && snapshot.detected.is_empty()
+    }
+
+    /// True only when no automatic session, manual session, running tracked
+    /// game or grace-window game is active. It also stays false until the
+    /// tracker has completed its first scan after launch.
+    pub fn tracking_idle(&self) -> bool {
+        self.tracking_idle_with(true)
+    }
+
+    /// Idle check used just before an already-installed update closes the app.
+    /// It still blocks while a game is playing, but does not wait for a tracker
+    /// scan that may have failed to start.
+    pub fn tracking_idle_for_close(&self) -> bool {
+        self.tracking_idle_with(false)
+    }
+
+    pub fn take_update_restart_note(&self) -> Option<String> {
+        let mut state = self.update_state.lock().ok()?;
+        let version = state.updated_to.take()?;
+        save_state(&self.paths.root, &state);
+        Some(format!("Game Hours updated to {version} and restarted."))
+    }
+
+    pub fn update_quit_pending(&self) -> bool {
+        self.update_quit.load(Ordering::SeqCst)
+    }
+
+    pub fn take_update_quit(&self) -> bool {
+        self.update_quit.swap(false, Ordering::SeqCst)
+    }
+
+    pub(super) fn install_update_attempt(
+        &self,
+        require_ready: bool,
+    ) -> Result<InstallAttempt, String> {
+        if self.update_installing.swap(true, Ordering::SeqCst) {
+            return Err("An update is already installing.".into());
+        }
+        let result = (|| {
+            let info = self
+                .update_info()
+                .ok_or_else(|| "No update available".to_string())?;
+            if !self.tracking_idle_with(require_ready) {
+                return Ok(InstallAttempt::Busy);
+            }
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = format!("Downloading update {}…", info.version);
+            }
+            let downloaded = updater::download(&info)?;
+            // A game may have started while the file downloaded. Do not
+            // interrupt it; the watcher will try again when tracking is idle.
+            if !self.tracking_idle_with(require_ready) {
+                return Ok(InstallAttempt::Busy);
+            }
+            updater::install_and_restart(&downloaded)?;
+            if let Ok(mut state) = self.update_state.lock() {
+                state.updated_to = Some(info.version.clone());
+                save_state(&self.paths.root, &state);
+            }
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = format!("Update {} installed — restarting…", info.version);
+            }
+            self.update_quit.store(true, Ordering::SeqCst);
+            Ok(InstallAttempt::Installed)
+        })();
+        if !matches!(result, Ok(InstallAttempt::Installed)) {
+            self.update_installing.store(false, Ordering::SeqCst);
+        }
+        if matches!(result, Ok(InstallAttempt::Busy)) {
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = "Update will install when no game is running.".into();
+            }
+        }
+        result
+    }
+
+    /// Manual Update now. It refuses to install while a game is tracked, and
+    /// uses the same download, checksum and restart path as the automatic one.
     pub fn install_update(&self) -> Result<(), String> {
+        match self.install_update_attempt(false)? {
+            InstallAttempt::Installed => Ok(()),
+            InstallAttempt::Busy => {
+                Err("A game is being tracked. Try Update now again when no game is running.".into())
+            }
+        }
+    }
+
+    pub fn open_release_notes(&self) -> Result<(), String> {
         let info = self
             .update_info()
             .ok_or_else(|| "No update available".to_string())?;
-        let downloaded = updater::download(&info)?;
-        updater::install_and_restart(&downloaded)
+        let url = if info.release_url.trim().is_empty() {
+            format!(
+                "{}/releases",
+                env!("CARGO_PKG_REPOSITORY").trim_end_matches(".git")
+            )
+        } else {
+            info.release_url
+        };
+        open::that(url).map_err(|err| format!("Could not open release notes: {err}"))
+    }
+
+    pub fn spawn_update_watcher(self: &Arc<Self>) -> Option<JoinHandle<()>> {
+        let shared = self.clone();
+        match thread::Builder::new()
+            .name("update-watch".into())
+            .spawn(move || update_watcher_loop(shared))
+        {
+            Ok(handle) => Some(handle),
+            Err(err) => {
+                warn!("update watcher did not start: {err}");
+                None
+            }
+        }
     }
 
     pub fn open_data_folder(&self) {
@@ -88,5 +379,111 @@ impl Shared {
         }
         let _ = self.sync.flush(Duration::from_secs(2));
         let _ = self.upload.flush(Duration::from_secs(2));
+    }
+}
+
+fn update_watcher_loop(shared: Arc<Shared>) {
+    let mut retry_after: Option<Instant> = None;
+    loop {
+        if shared.stop.load(Ordering::SeqCst) || shared.update_quit.load(Ordering::SeqCst) {
+            break;
+        }
+        let idle = shared.tracking_idle();
+        let decision = shared.auto_update_decision_at(utcnow(), idle);
+        if decision == AutoUpdateDecision::Install
+            && retry_after.is_none_or(|at| Instant::now() >= at)
+        {
+            match shared.install_update_attempt(true) {
+                Ok(InstallAttempt::Installed) => break,
+                Ok(InstallAttempt::Busy) => {}
+                Err(err) => {
+                    warn!("automatic update failed: {err}");
+                    retry_after = Some(Instant::now() + AUTO_UPDATE_RETRY_AFTER);
+                    if let Ok(mut status) = shared.update_status.lock() {
+                        *status = format!("Automatic update failed: {err}. It will retry later.");
+                    }
+                }
+            }
+        }
+        thread::sleep(UPDATE_WATCH_INTERVAL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release_info(version: &str) -> UpdateInfo {
+        UpdateInfo {
+            version: version.into(),
+            url: "https://example.test/gamehours-windows-x64.exe".into(),
+            sha_url: Some("https://example.test/gamehours-windows-x64.sha256".into()),
+            release_url: "https://example.test/releases".into(),
+        }
+    }
+
+    #[test]
+    fn fake_clock_waits_three_days_and_installs_only_when_idle() {
+        let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
+        let info = release_info("2.7.0-build.119");
+        let mut state = UpdateState::default();
+        assert!(record_notified(&mut state, &info.version, first));
+        // A second notice for the same version keeps the original time.
+        let later = first + ChronoDuration::days(1);
+        assert!(!record_notified(&mut state, &info.version, later));
+        assert_eq!(parse_iso(&state.first_seen), Some(first));
+
+        let before = first + ChronoDuration::days(3) - ChronoDuration::seconds(1);
+        assert_eq!(
+            auto_update_decision(Some(&info), &state, before, true),
+            AutoUpdateDecision::NotDue
+        );
+        let due = first + ChronoDuration::days(3);
+        assert_eq!(
+            auto_update_decision(Some(&info), &state, due, false),
+            AutoUpdateDecision::Busy
+        );
+        assert_eq!(
+            auto_update_decision(Some(&info), &state, due, true),
+            AutoUpdateDecision::Install
+        );
+        assert_eq!(
+            auto_update_decision(None, &state, due, true),
+            AutoUpdateDecision::None
+        );
+
+        // A newer release starts a new three-day count.
+        assert!(record_notified(&mut state, "2.7.0-build.120", due));
+        assert_eq!(
+            auto_update_decision(Some(&release_info("2.7.0-build.120")), &state, due, true),
+            AutoUpdateDecision::NotDue
+        );
+    }
+
+    #[test]
+    fn update_state_round_trips_through_disk() {
+        let root = std::env::temp_dir().join(format!("gh-update-state-{}", uuid::Uuid::new_v4()));
+        let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
+        let mut state = UpdateState::default();
+        record_notified(&mut state, "2.7.0-build.119", first);
+        state.updated_to = Some("2.7.0-build.119".into());
+        save_state(&root, &state);
+        let loaded = load_state(&root);
+        assert_eq!(loaded, state);
+        std::fs::write(state_path(&root), "not json").expect("write bad state");
+        assert_eq!(load_state(&root), UpdateState::default());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn update_note_switches_from_date_to_idle_install() {
+        let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
+        let info = release_info("2.7.0-build.119");
+        let mut state = UpdateState::default();
+        record_notified(&mut state, &info.version, first);
+        let before = auto_update_note(&info, &state, first);
+        assert!(before.contains("installs itself on"), "{before}");
+        let due = auto_update_note(&info, &state, first + ChronoDuration::days(3));
+        assert!(due.contains("as soon as no game is running"), "{due}");
     }
 }

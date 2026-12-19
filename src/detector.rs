@@ -147,6 +147,9 @@ impl ActiveRecord {
 pub struct TickResult {
     pub started: Vec<ActiveSession>,
     pub finished: Vec<Session>,
+    /// A tracked game process was running on this tick, including while a
+    /// session is paused in its grace window.
+    pub game_running: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -503,7 +506,11 @@ impl DetectionEngine {
             }
         }
         self.save_state();
-        TickResult { started, finished }
+        TickResult {
+            started,
+            finished,
+            game_running: !running.is_empty(),
+        }
     }
 
     pub fn live(&self) -> Vec<LiveSession> {

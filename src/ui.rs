@@ -77,10 +77,16 @@ enum Screen {
 }
 
 const UNDO_TOAST_SECONDS: u64 = 6;
+const UPDATE_TOAST_SECONDS: u64 = 12;
 
 struct UndoToast {
     id: String,
     game: String,
+    until: Instant,
+}
+
+struct UpdateToast {
+    message: String,
     until: Instant,
 }
 
@@ -139,6 +145,8 @@ pub struct GameHoursApp {
     session_game: Option<String>,
     session_period: SessionPeriod,
     undo_toast: Option<UndoToast>,
+    dismissed_update: Option<String>,
+    update_toast: Option<UpdateToast>,
     window_path: std::path::PathBuf,
     window_saved: crate::window_state::WindowState,
     last_window: Option<crate::window_state::WindowState>,
@@ -208,6 +216,8 @@ impl GameHoursApp {
             session_game: None,
             session_period: SessionPeriod::All,
             undo_toast: None,
+            dismissed_update: None,
+            update_toast: None,
             window_path,
             window_saved,
             last_window: None,
@@ -631,6 +641,129 @@ impl GameHoursApp {
                     Screen::Settings => self.settings(ui),
                 }
             });
+    }
+
+    /// Shows the available update on Home and Settings until the user updates
+    /// or dismisses it for this session.
+    fn update_banner(&mut self, ui: &mut Ui) {
+        let Some(info) = self.shared.update_info() else {
+            return;
+        };
+        if self.dismissed_update.as_deref() == Some(info.version.as_str()) {
+            return;
+        }
+        let note = self.shared.update_auto_note(&info, utcnow());
+        let mut update_now = false;
+        let mut notes = false;
+        let mut dismiss = false;
+        card_frame()
+            .stroke(Stroke::new(1.0_f32, accent()))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    section_icon(ui, "system-update-01", "Update available");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("v{}", info.version))
+                                .font(mono(8.0))
+                                .color(accent()),
+                        );
+                    });
+                });
+                ui.add_space(GAP_XS);
+                ui.label(
+                    RichText::new(format!(
+                        "Game Hours {} is ready. Update when you are not in a game.",
+                        info.version
+                    ))
+                    .font(FontId::proportional(11.5))
+                    .color(text_color()),
+                );
+                ui.label(
+                    RichText::new(note)
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                ui.add_space(GAP_SM);
+                ui.horizontal_wrapped(|ui| {
+                    if primary_button(ui, "Update now").clicked() {
+                        update_now = true;
+                    }
+                    if secondary_button(ui, "Release notes").clicked() {
+                        notes = true;
+                    }
+                    if quiet_button(ui, "Dismiss").clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+        if update_now {
+            match self.shared.install_update() {
+                Ok(()) => self.status_message = "Updating Game Hours…".into(),
+                Err(err) => self.status_message = err,
+            }
+        }
+        if notes {
+            if let Err(err) = self.shared.open_release_notes() {
+                self.status_message = err;
+            }
+        }
+        if dismiss {
+            self.dismissed_update = Some(info.version.clone());
+        }
+        ui.add_space(GAP_MD);
+    }
+
+    /// Brief plain note after an update restarted the app.
+    fn show_update_toast(&mut self, ctx: &egui::Context) {
+        let Some(toast) = &self.update_toast else {
+            return;
+        };
+        let remaining = toast.until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            self.update_toast = None;
+            return;
+        }
+        ctx.request_repaint_after(remaining.min(Duration::from_millis(200)));
+        let message = toast.message.clone();
+        let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 460.0);
+        let y_offset = if self.undo_toast.is_some() {
+            -(CONTROL_H + GAP_LG + 56.0)
+        } else {
+            -(CONTROL_H + GAP_LG)
+        };
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::unique("gh-update-toast"))
+            .anchor(Align2::CENTER_BOTTOM, [0.0, y_offset])
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                Frame::NONE
+                    .fill(panel())
+                    .stroke(Stroke::new(1.0_f32, accent()))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&message)
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                )
+                                .wrap(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if quiet_button(ui, "Dismiss").clicked() {
+                                    dismiss = true;
+                                }
+                            });
+                        });
+                    });
+            });
+        if dismiss {
+            self.update_toast = None;
+        }
     }
 
     /// The key is shown once, on the first run, with a copy button. After
@@ -1394,6 +1527,23 @@ impl eframe::App for GameHoursApp {
         if self.geometry_enabled {
             self.update_window_geometry(ctx, frame);
         }
+        if self.shared.update_quit_pending() && self.shared.tracking_idle_for_close() {
+            self.shared.take_update_quit();
+            self.persist_window_state_now();
+            self.quit = true;
+            self.shared.shutdown(Duration::from_millis(800));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if self.window_visible && self.update_toast.is_none() && !self.shared.update_quit_pending()
+        {
+            if let Some(message) = self.shared.take_update_restart_note() {
+                self.update_toast = Some(UpdateToast {
+                    message,
+                    until: Instant::now() + Duration::from_secs(UPDATE_TOAST_SECONDS),
+                });
+            }
+        }
         if self.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -1517,6 +1667,7 @@ impl eframe::App for GameHoursApp {
             });
         }
         self.show_undo_toast(&ctx);
+        self.show_update_toast(&ctx);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

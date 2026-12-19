@@ -10,6 +10,7 @@ pub struct UpdateInfo {
     pub version: String,
     pub url: String,
     pub sha_url: Option<String>,
+    pub release_url: String,
 }
 
 fn repo_slug() -> String {
@@ -139,10 +140,17 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
     } else {
         format!("{}.{}.{}", version.0, version.1, version.2)
     };
+    let release_url = payload
+        .get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("https://github.com/{}/releases/tag/{}", repo_slug(), tag));
     Ok(Some(UpdateInfo {
         version,
         url,
         sha_url,
+        release_url,
     }))
 }
 
@@ -282,6 +290,7 @@ mod tests {
             version: "9.9.9".into(),
             url: "http://127.0.0.1:1/gamehours-windows-x64.exe".into(),
             sha_url: None,
+            release_url: "https://example.test/releases/tag/v9.9.9".into(),
         };
         let err = download(&info).expect_err("a missing checksum must stop the update");
         assert!(err.to_lowercase().contains("checksum"), "{err}");
