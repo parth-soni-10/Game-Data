@@ -64,16 +64,18 @@ test('GET reads the total from download_total without paging day rows', async ()
   assert.equal(calls[0].body, '{}');
 });
 
-test('GET falls back to paging day rows before the SQL function is added', async () => {
+test('GET falls back to paging every day row before the SQL function is added', async () => {
   const calls = [];
-  globalThis.fetch = fakeSupabase(rows().slice(0, 5), calls, { missingTotalFn: true });
+  globalThis.fetch = fakeSupabase(rows(), calls, { missingTotalFn: true });
   const res = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { downloads: 5 });
+  assert.deepEqual(await res.json(), { downloads: 1500 });
   assert.equal(calls[0].path, '/rest/v1/rpc/download_total');
   assert.equal(calls[1].path, '/rest/v1/downloads');
   assert.equal(calls[1].range, '0-999');
-  assert.equal(calls.length, 2);
+  assert.equal(calls[2].path, '/rest/v1/downloads');
+  assert.equal(calls[2].range, '1000-1999');
+  assert.equal(calls.length, 3);
 });
 
 test('POST bumps once, then reads the new total instead of a stale RPC answer', async () => {

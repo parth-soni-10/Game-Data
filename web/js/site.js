@@ -84,6 +84,7 @@
       if (!button || !label) return;
       setState(false);
       label.textContent = 'Video unavailable';
+      button.setAttribute('aria-label', 'Video unavailable');
       button.disabled = true;
     };
     const toggle = () => {
@@ -186,7 +187,7 @@
     // Let ctrl, cmd, shift and middle clicks open the plain link.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     if (downloadBusy) {
-      event.preventDefault();
+      // Do not count a rapid second click, but never block the native link.
       return;
     }
     downloadBusy = true;

@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.7.0-8e3552f1c335';
+const VERSION = '2.7.0-38e21650d7df';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
@@ -42,6 +42,17 @@ const SHELL = [
   '/assets/icons/tabler.svg',
   '/assets/icons/solar.svg',
 ];
+
+// Clean page URLs used in links and the manifest map to cached HTML files
+// when the network is offline.
+const NAV_ALIASES = {
+  '/dashboard': '/dashboard.html',
+  '/login': '/login.html',
+  '/leaderboard': '/leaderboard.html',
+  '/privacy': '/privacy.html',
+  '/about': '/about.html',
+  '/contact': '/contact.html',
+};
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -89,11 +100,16 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() =>
-          caches
-            .match(request, { ignoreSearch: true })
-            .then((cached) => cached || caches.match('/index.html')),
-        ),
+        .catch(async () => {
+          const cached = await caches.match(request, { ignoreSearch: true });
+          if (cached) return cached;
+          const alias = NAV_ALIASES[url.pathname];
+          if (alias) {
+            const aliased = await caches.match(alias);
+            if (aliased) return aliased.clone();
+          }
+          return caches.match('/index.html');
+        }),
     );
     return;
   }

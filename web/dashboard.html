@@ -82,7 +82,7 @@
           </a>
         </nav>
 
-        <div class="recap-side__card" role="region" aria-labelledby="side-week-label">
+        <div class="recap-side__card" id="side-week-card" role="region" aria-labelledby="side-week-label" hidden>
           <div class="recap-side__card-head">
             <span class="recap-side__card-title">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#clock-01"></use></svg>
@@ -203,6 +203,28 @@
             </div>
           </div>
         </header>
+
+        <aside class="recap-mobile-week" id="mobile-week" aria-labelledby="mobile-week-label" hidden>
+          <div class="recap-side__card">
+            <div class="recap-side__card-head">
+              <span class="recap-side__card-title">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#clock-01"></use></svg>
+                <span id="mobile-week-label">This week</span>
+              </span>
+              <span class="recap-side__card-range" id="mobile-week-range"></span>
+            </div>
+            <p class="recap-side__big" id="mobile-week-total">0s</p>
+            <div class="recap-goal" id="mobile-goal" hidden>
+              <div class="recap-goal__head">
+                <span>Daily goal</span>
+                <strong id="mobile-goal-status">In progress</strong>
+              </div>
+              <div class="recap-goal__bar" id="mobile-goal-bar" role="progressbar" aria-label="Daily goal progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="mobile-goal-fill"></span></div>
+              <p class="recap-goal__note" id="mobile-goal-note"></p>
+            </div>
+            <div class="recap-side__bars" id="mobile-week-bars" role="img" aria-label="Daily play time this week"></div>
+          </div>
+        </aside>
 
         <main id="main" class="recap-main" tabindex="-1">
           <div class="install-hint" id="install-hint" role="region" aria-label="Install Game Hours" hidden>
