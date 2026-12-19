@@ -1,0 +1,301 @@
+// SEO and discovery files for the static Cloudflare Pages site.
+// Run with: node --test tests/seo.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const BASE = 'https://gamehours.pages.dev';
+const webUrl = (path) => new URL(`../web${path}`, import.meta.url);
+const readWeb = (path) => readFileSync(webUrl(path), 'utf8');
+const existsWeb = (path) => existsSync(webUrl(path));
+
+const pages = [
+  { file: '/index.html', route: '/', title: 'Game Hours: automatic play time tracker for Windows' },
+  { file: '/about.html', route: '/about', title: 'About Game Hours: how automatic play time tracking works' },
+  { file: '/privacy.html', route: '/privacy', title: 'Privacy: Game Hours' },
+  { file: '/leaderboard.html', route: '/leaderboard', title: 'Leaderboard: Game Hours' },
+  { file: '/login.html', route: '/login', title: 'Sign in: Game Hours' },
+  { file: '/dashboard.html', route: '/dashboard', title: 'Your recap: Game Hours' },
+  { file: '/404.html', route: '/404.html', title: 'Page not found: Game Hours' },
+];
+
+function metaMap(html) {
+  const map = new Map();
+  for (const match of html.matchAll(/<meta\s+([^>]+)>/g)) {
+    const attrs = {};
+    for (const attr of match[1].matchAll(/([a-z:-]+)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
+    const key = attrs.property || attrs.name;
+    if (key) map.set(key, attrs.content ?? '');
+  }
+  return map;
+}
+
+function jsonLdBlocks(html) {
+  return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((match) =>
+    JSON.parse(match[1]),
+  );
+}
+
+function collect(value, key, out = []) {
+  if (Array.isArray(value)) {
+    for (const item of value) collect(item, key, out);
+  } else if (value && typeof value === 'object') {
+    for (const [name, child] of Object.entries(value)) {
+      if (name === key) out.push(child);
+      collect(child, key, out);
+    }
+  }
+  return out;
+}
+
+const typesOf = (blocks) => blocks.flatMap((block) => collect(block, '@type'));
+const jsonLdOn = (file) => jsonLdBlocks(readWeb(file));
+
+function jpegSize(bytes) {
+  let index = 2;
+  while (index < bytes.length) {
+    if (bytes[index] !== 0xff) {
+      index += 1;
+      continue;
+    }
+    const marker = bytes[index + 1];
+    index += 2;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    const length = bytes.readUInt16BE(index);
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: bytes.readUInt16BE(index + 3), width: bytes.readUInt16BE(index + 5) };
+    }
+    index += length;
+  }
+  return null;
+}
+
+test('every page has a unique title, a 130-160 character description, canonical rules and a complete social head', () => {
+  const titles = new Set();
+  const descriptions = new Set();
+  for (const page of pages) {
+    const html = readWeb(page.file);
+    const metas = metaMap(html);
+    assert.equal(metas.get('description')?.length >= 130 && metas.get('description')?.length <= 160, true, `${page.file} description length`);
+    assert.equal(metas.get('og:description'), metas.get('description'), `${page.file} og:description`);
+    assert.equal(metas.get('twitter:description'), metas.get('description'), `${page.file} twitter:description`);
+    assert.equal(metas.get('og:site_name'), 'Game Hours', `${page.file} og:site_name`);
+    assert.equal(metas.get('og:locale'), 'en_US', `${page.file} og:locale`);
+    assert.equal(metas.get('og:type'), 'website', `${page.file} og:type`);
+    assert.equal(metas.get('og:image'), `${BASE}/assets/img/social-card.jpg`, `${page.file} og:image`);
+    assert.equal(metas.get('og:image:width'), '1200', `${page.file} og:image:width`);
+    assert.equal(metas.get('og:image:height'), '630', `${page.file} og:image:height`);
+    assert.equal(metas.get('twitter:card'), 'summary_large_image', `${page.file} twitter:card`);
+    assert.equal(metas.get('twitter:image'), `${BASE}/assets/img/social-card.jpg`, `${page.file} twitter:image`);
+    for (const key of ['og:title', 'og:description', 'og:url', 'og:image:alt', 'twitter:title', 'twitter:description', 'twitter:image:alt']) {
+      assert.ok(metas.get(key), `${page.file} missing ${key}`);
+    }
+    assert.doesNotMatch(metas.get('og:image:alt'), /downloads/i, `${page.file} og:image:alt must not hardcode a count`);
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+    assert.equal(title, page.title, `${page.file} title`);
+    assert.equal(metas.get('og:title'), title, `${page.file} og:title should match title`);
+    assert.equal(metas.get('twitter:title'), title, `${page.file} twitter:title should match title`);
+    titles.add(title);
+    descriptions.add(metas.get('description'));
+
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)">/)?.[1];
+    const robots = metas.get('robots') || '';
+    if (page.file === '/404.html') {
+      assert.equal(canonical, undefined, '404 must not declare a canonical URL');
+      assert.match(robots, /noindex/, '404 must be noindex');
+    } else {
+      assert.equal(canonical, `${BASE}${page.route}`, `${page.file} canonical`);
+      assert.equal(metas.get('og:url'), canonical, `${page.file} og:url`);
+      if (page.file === '/login.html' || page.file === '/dashboard.html') {
+        assert.match(robots, /noindex/, `${page.file} must be noindex`);
+      } else {
+        assert.match(robots, /index/, `${page.file} must be indexable`);
+      }
+    }
+    assert.equal(html.includes('<link rel="icon" href="/favicon.ico"'), true, `${page.file} favicon.ico link`);
+    assert.equal(html.includes('<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">'), true, `${page.file} svg icon link`);
+    assert.equal(html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'), true, `${page.file} apple touch icon link`);
+  }
+  assert.equal(titles.size, pages.length, 'page titles must be unique');
+  assert.equal(descriptions.size, pages.length, 'page descriptions must be unique');
+});
+
+test('the homepage has Organization, WebSite and SoftwareApplication JSON-LD with no invented ratings or reviews', () => {
+  const html = readWeb('/index.html');
+  const blocks = jsonLdOn('/index.html');
+  const types = typesOf(blocks);
+  for (const type of ['Organization', 'WebSite', 'SoftwareApplication']) {
+    assert.ok(types.includes(type), `homepage JSON-LD missing ${type}`);
+  }
+  const app = collect(blocks, 'operatingSystem')[0];
+  assert.match(app, /Windows 10/);
+  assert.match(app, /Windows 11/);
+  const offers = collect(blocks, 'offers')[0];
+  assert.equal(offers.price, '0');
+  for (const forbidden of ['aggregateRating', 'review', 'ratingValue', 'reviewCount']) {
+    assert.equal(collect(blocks, forbidden).length, 0, `homepage JSON-LD must not invent ${forbidden}`);
+  }
+  assert.equal(typesOf(jsonLdBlocks(html)).length > 0, true);
+  assert.equal(html.includes('id="download-count"'), true, 'the live downloads counter must stay');
+  assert.equal(html.includes('id="download"'), true, 'the download button must stay');
+});
+
+test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcrumbs and FAQ content', () => {
+  const about = readWeb('/about.html');
+  const aboutBlocks = jsonLdOn('/about.html');
+  const aboutTypes = typesOf(aboutBlocks);
+  for (const type of ['AboutPage', 'BreadcrumbList', 'FAQPage']) {
+    assert.ok(aboutTypes.includes(type), `about JSON-LD missing ${type}`);
+  }
+  const faq = collect(aboutBlocks, 'mainEntity')[0];
+  assert.ok(Array.isArray(faq) && faq.length >= 4, 'FAQPage needs real questions');
+  const visible = about.replace(/<script[\s\S]*?<\/script>/g, '');
+  const h3s = [...visible.matchAll(/<h3>([\s\S]*?)<\/h3>/g)].map((match) => match[1].replace(/<[^>]+>/g, '').trim());
+  assert.equal(h3s.length, faq.length, 'visible FAQ headings must match FAQPage questions');
+  for (const entry of faq) {
+    assert.ok(h3s.includes(entry.name), `FAQPage question not visible on page: ${entry.name}`);
+    assert.ok(entry.acceptedAnswer?.text?.length > 20, `FAQ answer too short: ${entry.name}`);
+  }
+
+  for (const [file, pageType] of [['/privacy.html', 'WebPage'], ['/leaderboard.html', 'CollectionPage']]) {
+    const blocks = jsonLdOn(file);
+    const types = typesOf(blocks);
+    assert.ok(types.includes(pageType), `${file} missing ${pageType}`);
+    assert.ok(types.includes('BreadcrumbList'), `${file} missing BreadcrumbList`);
+    const items = collect(blocks, 'itemListElement').flat();
+    assert.ok(items.length >= 2, `${file} breadcrumb list too short`);
+    for (const item of items) assert.match(item.item, /^https:\/\/gamehours\.pages\.dev\//, `${file} breadcrumb URL`);
+    assert.match(readWeb(file), /<nav class="crumbs" aria-label="Breadcrumb">/, `${file} visible breadcrumbs`);
+  }
+  for (const file of ['/index.html', '/about.html', '/privacy.html', '/leaderboard.html']) {
+    for (const forbidden of ['aggregateRating', 'review', 'ratingValue', 'reviewCount']) {
+      assert.equal(collect(jsonLdOn(file), forbidden).length, 0, `${file} must not invent ${forbidden}`);
+    }
+  }
+});
+
+test('heading order never skips a level and each page has exactly one h1', () => {
+  for (const page of pages) {
+    const html = readWeb(page.file).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
+    const levels = [...html.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
+    assert.equal(levels.filter((level) => level === 1).length, 1, `${page.file} must have one h1`);
+    assert.equal(levels[0], 1, `${page.file} must start with h1`);
+    let previous = 0;
+    for (const level of levels) {
+      assert.ok(level <= previous + 1, `${page.file} skipped from h${previous} to h${level}`);
+      previous = level;
+    }
+  }
+});
+
+test('robots.txt, sitemap.xml and llms.txt are real text files with only the right public URLs', () => {
+  const robots = readWeb('/robots.txt');
+  assert.doesNotMatch(robots, /<!doctype|<html/i, 'robots.txt must not be HTML');
+  assert.match(robots, /^User-agent: \*$/m);
+  assert.match(robots, /^Allow: \/$/m);
+  assert.match(robots, /^Disallow: \/api\/$/m);
+  assert.match(robots, /^Sitemap: https:\/\/gamehours\.pages\.dev\/sitemap\.xml$/m);
+
+  const sitemap = readWeb('/sitemap.xml');
+  assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
+  const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
+  assert.equal(lastmods.length, locs.length);
+  for (const date of lastmods) {
+    assert.match(date, /^2026-12-19$/);
+    assert.equal(Number.isNaN(Date.parse(date)), false);
+  }
+  for (const privatePath of ['/login', '/dashboard', '/404', '/api/']) {
+    assert.equal(sitemap.includes(privatePath), false, `sitemap must not include ${privatePath}`);
+  }
+
+  const llms = readWeb('/llms.txt');
+  assert.doesNotMatch(llms, /<!doctype|<html/i, 'llms.txt must not be HTML');
+  assert.match(llms, /^# Game Hours$/m);
+  assert.match(llms, /^> /m);
+  for (const url of [`${BASE}/`, `${BASE}/about`, `${BASE}/privacy`, `${BASE}/leaderboard`]) {
+    assert.ok(llms.includes(url), `llms.txt missing ${url}`);
+  }
+  assert.equal(llms.includes(`${BASE}/login`), false, 'llms.txt should not send agents to sign in');
+  assert.equal(llms.includes(`${BASE}/dashboard`), false, 'llms.txt should not send agents to the private dashboard');
+});
+
+test('the real 404 page is not the homepage, links home, and is excluded from discovery files', () => {
+  const notFound = readWeb('/404.html');
+  const index = readWeb('/index.html');
+  assert.notEqual(notFound, index);
+  assert.match(notFound, /<h1>Page not found\.<\/h1>/);
+  assert.match(notFound, /href="\/"/);
+  assert.match(notFound, /href="\/about"/);
+  assert.doesNotMatch(notFound, /rel="canonical"/);
+  assert.match(notFound, /<meta name="robots" content="noindex, follow">/);
+  assert.equal(readWeb('/sitemap.xml').includes('/404'), false);
+  assert.equal(readWeb('/robots.txt').includes('404'), false);
+});
+
+test('favicon set, hero preload, image alt text and the social card are real and complete', () => {
+  assert.ok(existsWeb('/favicon.ico'));
+  assert.deepEqual([...readFileSync(webUrl('/favicon.ico')).subarray(0, 4)], [0, 0, 1, 0], 'favicon.ico header');
+  assert.ok(existsWeb('/assets/icon.svg'));
+  assert.match(readWeb('/assets/icon.svg'), /<svg[\s\S]*viewBox="0 0 64 64"/);
+  const touch = readFileSync(webUrl('/apple-touch-icon.png'));
+  assert.equal(touch.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'apple-touch-icon must be PNG');
+  assert.equal(touch.readUInt32BE(16), 180);
+  assert.equal(touch.readUInt32BE(20), 180);
+  assert.equal(touch[25], 2, 'apple-touch-icon must be opaque RGB');
+  const card = jpegSize(readFileSync(webUrl('/assets/img/social-card.jpg')));
+  assert.deepEqual(card, { width: 1200, height: 630 });
+
+  const index = readWeb('/index.html');
+  const hero = index.match(/<img src="(\/assets\/img\/headers\/02-weekly-hours\.webp)"[^>]*fetchpriority="high"/)?.[1];
+  assert.equal(hero, '/assets/img/headers/02-weekly-hours.webp');
+  assert.match(index, /<link rel="preload" as="image" href="\/assets\/img\/headers\/02-weekly-hours\.webp" imagesrcset="[^"]+" imagesizes="[^"]+" fetchpriority="high">/);
+
+  for (const page of pages) {
+    const html = readWeb(page.file);
+    for (const img of html.matchAll(/<img\b[^>]*>/g)) {
+      const alt = img[0].match(/\balt="([^"]*)"/);
+      assert.ok(alt, `${page.file} image needs an alt attribute: ${img[0].slice(0, 80)}`);
+      if (page.file !== '/dashboard.html') {
+        assert.ok(alt[1].trim().length > 0, `${page.file} image needs alt text: ${img[0].slice(0, 80)}`);
+      }
+    }
+    assert.doesNotMatch(html, /2 downloads/i, `${page.file} must not hardcode a download count in metadata or markup`);
+  }
+});
+
+test('every page links to About, About links to the public pages, and every public page is discoverable', () => {
+  for (const page of pages) {
+    assert.match(readWeb(page.file), /href="\/about"/, `${page.file} must link to /about`);
+  }
+  const about = readWeb('/about.html');
+  for (const route of ['/privacy', '/login', '/leaderboard']) {
+    assert.ok(about.includes(`href="${route}"`), `/about must link to ${route}`);
+  }
+  const index = readWeb('/index.html');
+  for (const route of ['/about', '/privacy', '/leaderboard', '/login']) {
+    assert.ok(index.includes(`href="${route}"`), `/ must link to ${route}`);
+  }
+});
+
+test('security headers stay in place and discovery files are served with sensible headers', () => {
+  const headers = readWeb('/_headers');
+  assert.match(headers, /Content-Security-Policy: default-src 'self';/);
+  assert.match(headers, /frame-ancestors 'none'/);
+  assert.match(headers, /Strict-Transport-Security: max-age=31536000/);
+  assert.match(headers, /X-Content-Type-Options: nosniff/);
+  assert.match(headers, /X-Frame-Options: DENY/);
+  assert.match(headers, /Referrer-Policy: same-origin/);
+  assert.match(headers, /Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\)/);
+  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/favicon.ico', '/apple-touch-icon.png', '/assets/icon.svg']) {
+    const start = headers.indexOf(`${path}\n`);
+    assert.notEqual(start, -1, `missing header block ${path}`);
+    const next = headers.indexOf('\n\n', start);
+    const block = headers.slice(start, next === -1 ? undefined : next);
+    const age = Number(block.match(/max-age=(\d+)/)?.[1]);
+    assert.ok(age >= 2592000, `${path} cache lifetime must be at least 30 days`);
+  }
+});

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About Game Hours: how automatic play time tracking works</title>
+  <meta name="description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/about">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="About Game Hours: how automatic play time tracking works">
+  <meta property="og:description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta property="og:url" content="https://gamehours.pages.dev/about">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="About Game Hours: how automatic play time tracking works">
+  <meta name="twitter:description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/pwa.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "AboutPage",
+        "@id": "https://gamehours.pages.dev/about#webpage",
+        "url": "https://gamehours.pages.dev/about",
+        "name": "About Game Hours: how automatic play time tracking works",
+        "description": "How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-19",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "@id": "https://gamehours.pages.dev/#organization",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://gamehours.pages.dev/assets/icon-512.png"
+          }
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/about#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "About",
+            "item": "https://gamehours.pages.dev/about"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://gamehours.pages.dev/about#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is Game Hours free?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Game Hours is a free Windows app with no account and no sign-up. The source code is on GitHub."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Game Hours need an internet connection?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No for local tracking. The app records sessions on your PC and works offline. The web dashboard needs a connection, and failed uploads wait in a queue and are sent again later."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Game Hours detect games?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "It checks running processes every five seconds by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records plus any folder you add with Add a game. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What data syncs to the website?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and game names, app rules and your daily goal setting. Your raw key stays on your PC until you enter it to sign in, and the web dashboard keeps it in this browser. The leaderboard is off by default."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I remove my data?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Delete from library in the app removes an app and its sessions, and the same action on the web removes them from your web profile. Your profile, device row and key hash stay in the database until you ask for removal through the GitHub issue link on the privacy page."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+          <circle class="m-disc" cx="32" cy="32" r="30"/>
+          <circle class="m-ring" cx="32" cy="32" r="22"/>
+          <path class="m-hand" d="M32 32V19M32 32h11"/>
+          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
+        </svg>
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about" aria-current="page">About</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">About</li>
+      </ol>
+    </nav>
+
+    <article class="prose">
+      <span class="prose__badge" aria-hidden="true">
+        <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#device-desktop"></use></svg>
+      </span>
+      <h1>About Game Hours</h1>
+      <p class="prose__updated">Last updated 19 December 2026</p>
+
+      <p>Game Hours is a free Windows tray app that records how long you play each game without start or stop buttons. It was built by Parth Soni and Aaradhya (Aarson13). The desktop app keeps your play data on your PC, and a private web dashboard lets you see your hours from a browser.</p>
+
+      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#layout-dashboard"></use></svg><span>How detection works</span></h2>
+      <p>Game Hours checks running processes every five seconds by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
+      <p>Browsers, media players, chat apps, launchers and other non-game tools are not tracked. If a title is missed, <strong>Add a game</strong> lets you pick the running <code>.exe</code> or its install folder. <strong>Hide any title</strong> in Settings and <strong>This is not a game</strong> on the dashboard stop an app from counting.</p>
+
+      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#database"></use></svg><span>What stays on your PC</span></h2>
+      <p>Sessions and settings live in <code>sessions.db</code> and <code>config.json</code> next to the app, or in <code>%APPDATA%\GameHours</code> when that folder is not writable. Local tracking works offline. On first run the app makes a private key and saves it in <code>identity.json</code>; you do not need an account or a sign-up.</p>
+      <p>At launch and when a session ends, the app uploads your data to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. The <a href="/privacy">privacy page</a> lists every field.</p>
+
+      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#shield-lock"></use></svg><span>What syncs to the dashboard</span></h2>
+      <p>The app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and game names, app rules and your daily goal setting. On <a href="/login">the sign-in page</a> you enter the key from the app to open your private dashboard. The browser keeps the key in local storage and removes it when you sign out.</p>
+      <p>The <a href="/leaderboard">public leaderboard</a> is off by default. When you turn it on, it shows your username (or a neutral Player name with a short id) and your all-time play time. It never shows your sessions, game list or key hash. The site sets no cookies and has no analytics, ads or third-party scripts.</p>
+
+      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#chart-bar"></use></svg><span>Free, open source, for Windows</span></h2>
+      <p>Game Hours is free and open source under the <a href="https://github.com/parth-soni-10/Game-Data">Game-Data repository on GitHub</a>. It runs on Windows 10 and 11. The download is a portable <code>gamehours.exe</code>: no installer, no service and no admin rights are needed. Release notes and the SHA-256 checksum are on the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest">latest release page</a>.</p>
+
+      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#message-circle"></use></svg><span>Questions</span></h2>
+
+      <h3>Is Game Hours free?</h3>
+      <p>Yes. Game Hours is a free Windows app with no account and no sign-up. The source code is on GitHub.</p>
+
+      <h3>Does Game Hours need an internet connection?</h3>
+      <p>No for local tracking. The app records sessions on your PC and works offline. The web dashboard needs a connection, and failed uploads wait in a queue and are sent again later.</p>
+
+      <h3>How does Game Hours detect games?</h3>
+      <p>It checks running processes every five seconds by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records plus any folder you add with <strong>Add a game</strong>. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked.</p>
+
+      <h3>What data syncs to the website?</h3>
+      <p>At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and game names, app rules and your daily goal setting. Your raw key stays on your PC until you enter it to sign in, and the web dashboard keeps it in this browser. The leaderboard is off by default.</p>
+
+      <h3>How do I remove my data?</h3>
+      <p>Delete from library in the app removes an app and its sessions, and the same action on the web removes them from your web profile. Your profile, device row and key hash stay in the database until you ask for removal through the <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub issue link</a> on the privacy page.</p>
+
+      <p>Still have a question? <a href="https://github.com/parth-soni-10/Game-Data/issues">Open an issue on GitHub</a> and we will answer it there.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Game Hours
+
+> Game Hours is a free Windows tray app that records how long you play each game without start or stop buttons, with a private web dashboard.
+
+Game Hours runs on Windows 10 and 11. It watches running games, stores sessions on your PC, and can show your hours on a private dashboard that you open with a key from the app. There is no account sign-up, no ads and no analytics.
+
+## Pages
+
+- [Home](https://gamehours.pages.dev/): Product overview, screenshots, video, download link and requirements.
+- [About and FAQ](https://gamehours.pages.dev/about): How detection works, what stays on your PC, what syncs and answers to common questions.
+- [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.
+- [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by total play time.
+
+## Optional
+
+- [Source code on GitHub](https://github.com/parth-soni-10/Game-Data)
+- [Download for Windows](https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe)

@@ -165,7 +165,7 @@ test('manifest lists real screenshots and shortcuts for the dashboard', () => {
 });
 
 test('all web pages link the manifest and the service worker script', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/404.html']) {
     const html = readWeb(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
     assert.match(html, /<script src="\/js\/pwa\.js" defer><\/script>/, page);
@@ -537,7 +537,7 @@ function walk(dir, base = dir, out = []) {
 test('every required local script, stylesheet, font and icon is in the service worker shell', () => {
   const shell = new Set(shellPaths());
   const required = new Set();
-  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html'];
+  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/404.html'];
   for (const page of pages) {
     const html = readWeb(page);
     for (const match of html.matchAll(/<script[^>]+src="(\/[^"#?]+)"/g)) required.add(match[1]);
@@ -565,7 +565,7 @@ test('every image under web/assets/img is referenced by a page, stylesheet, scri
   const files = walk(imgDir);
   assert.ok(files.length > 0, 'no images found');
   const sources = [
-    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html'].map(readWeb),
+    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/404.html'].map(readWeb),
     readWeb('/css/site.css'),
     readWeb('/manifest.webmanifest'),
     readWeb('/sw.js'),
@@ -576,14 +576,14 @@ test('every image under web/assets/img is referenced by a page, stylesheet, scri
   }
 });
 
-test('media and icons have a one-week cache lifetime while CSS, JS and sw.js revalidate', () => {
+test('media and icons have a 30-day cache lifetime while CSS, JS and sw.js revalidate', () => {
   const headers = readWeb('/_headers');
-  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/assets/icon-192.png', '/assets/icon-256.png', '/assets/icon-512.png']) {
+  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/assets/icon-192.png', '/assets/icon-256.png', '/assets/icon-512.png', '/assets/icon.svg', '/favicon.ico', '/apple-touch-icon.png']) {
     const start = headers.indexOf(`${path}\n`);
     assert.notEqual(start, -1, `missing header block ${path}`);
     const next = headers.indexOf('\n\n', start);
     const block = headers.slice(start, next === -1 ? undefined : next);
-    assert.match(block, /Cache-Control:\s*public,\s*max-age=604800/);
+    assert.match(block, /Cache-Control:\s*public,\s*max-age=2592000/);
   }
   assert.match(headers, /\/sw\.js\n\s+Cache-Control:\s*no-cache/);
   assert.doesNotMatch(headers, /\/css\/\*|\/js\/\*/);
@@ -644,7 +644,7 @@ test('the film music credit names the track and its license', () => {
 });
 
 test('every page shows the footer credit', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/404.html']) {
     assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
   }
 });

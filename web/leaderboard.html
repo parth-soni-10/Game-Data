@@ -5,16 +5,75 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Leaderboard: Game Hours</title>
   <meta name="description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/leaderboard">
   <meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a09" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="/assets/icon-256.png" type="image/png">
-  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Leaderboard: Game Hours">
+  <meta property="og:description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta property="og:url" content="https://gamehours.pages.dev/leaderboard">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Leaderboard: Game Hours">
+  <meta name="twitter:description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <link rel="stylesheet" href="/css/recap.css">
   <script src="/js/pwa.js" defer></script>
   <script type="module" src="/js/leaderboard.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": "https://gamehours.pages.dev/leaderboard#webpage",
+        "url": "https://gamehours.pages.dev/leaderboard",
+        "name": "Leaderboard: Game Hours",
+        "description": "The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.",
+        "inLanguage": "en",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/leaderboard#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/leaderboard#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Leaderboard",
+            "item": "https://gamehours.pages.dev/leaderboard"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body class="recap-page leaderboard-public">
   <a class="skip" href="#main">Skip to content</a>
@@ -28,6 +87,7 @@
     </a>
     <nav class="leaderboard-public__nav" aria-label="Main">
       <a href="/">Home</a>
+      <a href="/about">About</a>
       <a href="/privacy">Privacy</a>
       <a href="/login">Sign in</a>
       <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
@@ -43,6 +103,12 @@
   </header>
 
   <main id="main" class="leaderboard-public__wrap leaderboard-public__main" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">Leaderboard</li>
+      </ol>
+    </nav>
     <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
     <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
@@ -80,6 +146,7 @@
     <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
     <nav aria-label="Footer">
       <a href="/">Home</a>
+      <a href="/about">About</a>
       <a href="/privacy">Privacy</a>
       <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
     </nav>

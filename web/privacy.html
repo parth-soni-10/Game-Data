@@ -4,15 +4,75 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy: Game Hours</title>
-  <meta name="description" content="How Game Hours handles your data: the desktop app keeps sessions on your PC, uploads your key hash and play data to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta name="description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/privacy">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="/assets/icon-256.png" type="image/png">
-  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Privacy: Game Hours">
+  <meta property="og:description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta property="og:url" content="https://gamehours.pages.dev/privacy">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Privacy: Game Hours">
+  <meta name="twitter:description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/pwa.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/privacy#webpage",
+        "url": "https://gamehours.pages.dev/privacy",
+        "name": "Privacy: Game Hours",
+        "description": "How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-19",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/privacy#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/privacy#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Privacy",
+            "item": "https://gamehours.pages.dev/privacy"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -30,23 +90,30 @@
       </a>
       <nav class="nav" aria-label="Main">
         <a href="/">Home</a>
+        <a href="/about">About</a>
         <a href="/privacy" aria-current="page">Privacy</a>
       </nav>
     </div>
   </header>
 
   <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">Privacy</li>
+      </ol>
+    </nav>
     <article class="prose">
       <span class="prose__badge" aria-hidden="true">
         <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#shield-lock"></use></svg>
       </span>
       <h1>Privacy</h1>
-      <p class="prose__updated">Last updated 18 December 2026</p>
+      <p class="prose__updated">Last updated 19 December 2026</p>
 
       <p>Game Hours is a small play-time tracker for Windows, with a web dashboard. This page says what each part stores.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#device-desktop"></use></svg><span>The Windows app</span></h2>
-      <p><code>sessions.db</code> and <code>config.json</code> stay on your PC. On first run the app makes a key and saves it in <code>identity.json</code>. At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and deleted game names, and app rules to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. Local tracking works offline.</p>
+      <p><code>sessions.db</code> and <code>config.json</code> stay on your PC. On first run the app makes a key and saves it in <code>identity.json</code>. At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, session times, deleted session ids and deleted game names, app rules and your daily goal setting to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. Local tracking works offline.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#layout-dashboard"></use></svg><span>The web dashboard</span></h2>
       <p>When you sign in, your browser sends your key to this site. The site uses the key to find your profile and shows your hours, games and sessions on the page. The key is kept in this browser’s local storage. It is sent to this site only. Sign out removes it from this browser.</p>
@@ -75,6 +142,7 @@
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
+        <a href="/about">About</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/login">Sign in</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
