@@ -2673,7 +2673,19 @@ body.recap-dialog-open {
   }
 
   .poster-tile__name {
+    display: block;
+    overflow: visible;
     font-size: 0.74rem;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+  }
+
+  .ranked__name {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .poster-tile__source {

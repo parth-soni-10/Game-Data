@@ -737,6 +737,9 @@ test('the dashboard says the totals cover every device signed in with the key', 
   const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
   assert.match(html, /id="devices-note"[^>]*>[^<]*every device signed in with your key/);
   assert.match(html, /id="devices-note"[^>]*>[^<]*desktop app shows only this PC/);
+  assert.match(html, /id="devices-note"[^>]*>[^<]*web week total can be higher/);
+  assert.match(html, /id="devices-note"[^>]*>[^<]*sessions were uploaded from another device/);
+  assert.match(html, /id="devices-note"[^>]*>[^<]*not in the PC's local copy/);
 });
 
 test('the dashboard hides freshness when the summary has no valid timestamp', async () => {
