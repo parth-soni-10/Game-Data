@@ -244,7 +244,7 @@ test('the real 404 page is not the homepage, links home, and is excluded from di
   assert.equal(readWeb('/robots.txt').includes('404'), false);
 });
 
-test('favicon set, hero preload, image alt text and the social card are real and complete', () => {
+test('favicon set, hero image, image alt text and the social card are real and complete', () => {
   assert.ok(existsWeb('/favicon.ico'));
   assert.deepEqual([...readFileSync(webUrl('/favicon.ico')).subarray(0, 4)], [0, 0, 1, 0], 'favicon.ico header');
   assert.ok(existsWeb('/assets/icon.svg'));
@@ -265,9 +265,16 @@ test('favicon set, hero preload, image alt text and the social card are real and
   assert.equal(seenCards.size, 5, 'each public page must have its own social card');
 
   const index = readWeb('/index.html');
-  const hero = index.match(/<img src="(\/assets\/img\/headers\/02-weekly-hours\.webp)"[^>]*fetchpriority="high"/)?.[1];
-  assert.equal(hero, '/assets/img/headers/02-weekly-hours.webp');
-  assert.match(index, /<link rel="preload" as="image" href="\/assets\/img\/headers\/02-weekly-hours\.webp" imagesrcset="[^"]+" imagesizes="[^"]+" fetchpriority="high">/);
+  const hero = index.match(/<img src="(\/assets\/img\/shots\/dashboard-desktop-light-2026-12\.webp)"[^>]*fetchpriority="high"/)?.[1];
+  assert.equal(hero, '/assets/img/shots/dashboard-desktop-light-2026-12.webp');
+  assert.doesNotMatch(index, /\/assets\/img\/headers\//);
+  for (const img of index.matchAll(/<img\b[^>]*>/g)) {
+    const tag = img[0];
+    assert.match(tag, /\bwidth="\d+"/, `hero and landing images need a width: ${tag.slice(0, 80)}`);
+    assert.match(tag, /\bheight="\d+"/, `hero and landing images need a height: ${tag.slice(0, 80)}`);
+    assert.match(tag, /\bloading="lazy"/, `hero and landing images need lazy loading: ${tag.slice(0, 80)}`);
+    assert.match(tag, /\bdecoding="async"/, `hero and landing images need async decoding: ${tag.slice(0, 80)}`);
+  }
 
   for (const page of pages) {
     const html = readWeb(page.file);

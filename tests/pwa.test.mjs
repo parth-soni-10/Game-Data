@@ -613,26 +613,23 @@ test('the launch film has an English captions track, a music credit and a VTT fi
   assert.match(vtt, /00:00:46\.000/);
 });
 
-test('the site names and links each credited 3D model page', () => {
+test('the landing screenshots are labelled as real captures with no mockups', () => {
   const html = readWeb('/index.html');
-  for (const url of [
-    'https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4',
-    'https://sketchfab.com/3d-models/samsung-galaxy-s21-ultra-cd962832be7744efb6b37fe0ee2027e7',
-  ]) {
-    assert.ok(html.includes(`href="${url}"`), url);
-  }
-  assert.match(html, /CC BY 4\.0/);
+  assert.match(html, /Real captures of the live Game Hours site at gamehours\.pages\.dev, taken on 19 December 2026/);
+  assert.match(html, /No mockups and no edited data\./);
+  assert.doesNotMatch(html, /3D phone mockups/);
+  assert.doesNotMatch(html, /sketchfab\.com/);
 });
 
 test('the landing page shows the six real app screenshots at their real size', () => {
   const html = readWeb('/index.html');
   const shots = [
-    ['/assets/img/app/settings.webp', 1111, 814],
-    ['/assets/img/app/phone-signin-qr.webp', 426, 470],
-    ['/assets/img/app/dashboard-this-week.webp', 229, 215],
-    ['/assets/img/app/dashboard-stats-week.webp', 798, 120],
-    ['/assets/img/app/dashboard-rhythm.webp', 1075, 270],
-    ['/assets/img/app/manual-session.webp', 1075, 263],
+    ['/assets/img/app/settings-2026-12.webp', 1440, 900],
+    ['/assets/img/app/phone-signin-qr-2026-12.webp', 448, 552],
+    ['/assets/img/app/dashboard-this-week-2026-12.webp', 222, 232],
+    ['/assets/img/app/dashboard-kpis-2026-12.webp', 1168, 122],
+    ['/assets/img/app/dashboard-rhythm-2026-12.webp', 1033, 352],
+    ['/assets/img/app/manual-session-2026-12.webp', 1166, 392],
   ];
   for (const [src, width, height] of shots) {
     assert.ok(html.includes(`src="${src}"`), src);
