@@ -213,7 +213,7 @@ impl GameHoursApp {
                     .color(text_color()),
             );
             ui.label(muted(
-                "The session is saved when the game closes or the grace period ends. You can then rate it and add moods.",
+                "The session is saved when the game closes or the grace period ends. You can then rate it or mark it finished.",
             ));
         });
     }
@@ -445,7 +445,7 @@ impl GameHoursApp {
             section_icon(ui, "smile", "Recent sessions · add a review");
             ui.add_space(GAP_XS);
             ui.label(muted(
-                "Rate 1–5, mark a game finished, or tag moods. These entries feed the recap; skipping keeps the session as it is.",
+                "Rate 1–5 or mark a game finished. These entries feed the recap; skipping keeps the session as it is.",
             ));
             ui.add_space(GAP_MD);
             if sessions.is_empty() {
@@ -472,10 +472,6 @@ impl GameHoursApp {
                         }
                         if session.is_finished() {
                             details.push_str(" · finished");
-                        }
-                        let moods = session.moods();
-                        if !moods.is_empty() {
-                            details.push_str(&format!(" · {}", moods.join(", ")));
                         }
                         ui.label(RichText::new(details).font(mono(8.0)).color(muted_color()));
                     });

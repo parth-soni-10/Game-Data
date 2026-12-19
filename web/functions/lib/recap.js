@@ -1,8 +1,6 @@
 // Pure recap calculations shared by the browser API and the Node tests.
 // Every number comes from recorded sessions and optional session entries.
-// Missing ratings, moods and finished marks are never replaced with defaults.
-
-export const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
+// Missing ratings and finished marks are never replaced with defaults.
 
 const DAY_MS = 86400000;
 const MONTH_NAMES = [
@@ -42,24 +40,6 @@ export function cleanRating(raw) {
   if (!Number.isFinite(value)) return null;
   const rounded = Math.round(value);
   return rounded >= 1 && rounded <= 5 ? rounded : null;
-}
-
-export function cleanMoods(raw) {
-  let list = raw;
-  if (typeof list === 'string') {
-    try {
-      list = JSON.parse(list);
-    } catch (_) {
-      list = [];
-    }
-  }
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const item of list) {
-    const mood = String(item || '').trim().toLowerCase();
-    if (MOODS.includes(mood) && !out.includes(mood)) out.push(mood);
-  }
-  return out;
 }
 
 function sessionSeconds(row) {
@@ -185,7 +165,6 @@ function normalizedSessions(sessions) {
       end: start + seconds * 1000,
       seconds,
       rating: cleanRating(row.rating),
-      moods: cleanMoods(row.moods),
       finished: row.finished === true || row.finished === 'true',
     });
   }
@@ -203,18 +182,6 @@ function totalInRange(list, start, end, tzOffset) {
     }
   }
   return total;
-}
-
-function moodHeadline(kind, start, end, top) {
-  const d = dateFromNumber(start);
-  const word = kind === 'week' ? 'week' : kind === 'year' ? String(d.getUTCFullYear()) : MONTH_NAMES[d.getUTCMonth()];
-  if (top.length === 0) {
-    const period = kind === 'week' ? 'week' : kind === 'year' ? 'year' : MONTH_NAMES[d.getUTCMonth()];
-    return `No mood tags for this ${period} yet.`;
-  }
-  const names = top.slice(0, 2).map((item) => item.mood);
-  const article = /^[aeiou]/i.test(names[0]) ? 'An' : 'A';
-  return `${article} ${names.join(', ')} ${word}.`;
 }
 
 function buildBuckets(kind, start, end) {
@@ -260,9 +227,6 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
   let ratingSum = 0;
   let ratedCount = 0;
   const finished = new Set();
-  const fiveStar = new Set();
-  const moodCounts = Object.fromEntries(MOODS.map((mood) => [mood, 0]));
-  let taggedSessions = 0;
 
   for (const session of cache) {
     if (session.start >= endMs || session.end <= startMs) continue;
@@ -303,27 +267,13 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
     if (session.rating !== null) {
       ratingSum += session.rating;
       ratedCount += 1;
-      if (session.rating === 5) fiveStar.add(gameKey);
     }
     if (session.finished) finished.add(gameKey);
-    if (session.moods.length > 0) {
-      taggedSessions += 1;
-      for (const mood of session.moods) moodCounts[mood] += 1;
-    }
   }
 
   const gameList = [...byGame.values()]
     .filter((game) => game.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
-
-  const moodBreakdown = MOODS.map((mood) => ({
-    mood,
-    count: moodCounts[mood],
-    percent: taggedSessions > 0 ? Math.round((moodCounts[mood] / taggedSessions) * 100) : 0,
-  }));
-  const topMoods = moodBreakdown
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.count - a.count || MOODS.indexOf(a.mood) - MOODS.indexOf(b.mood));
 
   let busiest = null;
   for (const bucket of buckets) {
@@ -352,10 +302,6 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
     finished: finished.size,
     averageRating: avg,
     ratedCount,
-    moodHeadline: moodHeadline(kind, start, end, topMoods),
-    moodBreakdown,
-    moodTop: topMoods.slice(0, 2).map((item) => item.mood),
-    taggedSessions,
     changePercent,
     previousSeconds,
     buckets: buckets.map((bucket) => ({ date: bucket.date, label: bucket.label, seconds: bucket.seconds })),
@@ -368,12 +314,6 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs)
       artworkUrl: game.artworkUrl,
       igdbId: game.igdbId,
     })),
-    fiveStarGames: gameList
-      .filter((game) => {
-        const key = game.id || game.name;
-        return fiveStar.has(key) || (game.id === '' && fiveStar.has(game.name));
-      })
-      .map((game) => ({ name: game.name, posterUrl: game.posterUrl, seconds: game.seconds })),
     heroArtUrl: top ? top.artworkUrl || top.posterUrl : '',
     heroPosterUrl: top ? top.posterUrl || top.artworkUrl : '',
     hasSessions: totalSeconds > 0,

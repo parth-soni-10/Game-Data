@@ -347,7 +347,7 @@ pub(super) fn nice_axis_max(max_seconds: i64) -> i64 {
 /// One of five equal stat cards: fixed height, label at the top, value in the
 /// middle and its note on the same baseline in every card.
 /// Ranked horizontal bars (label left, value right, thin track below), for
-/// top games and mood shares. Fractions are 0..1 of the widest row.
+/// top games and ranked shares. Fractions are 0..1 of the widest row.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ranked_row(
     ui: &mut Ui,

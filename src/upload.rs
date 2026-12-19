@@ -740,11 +740,10 @@ impl Worker {
             row.insert("startedAt".into(), json!(record.start));
             row.insert("endedAt".into(), json!(record.end));
             row.insert("seconds".into(), json!(record.duration.max(0)));
-            // Always send all three entry keys. Null, [] and false clear an
-            // entry, while an older client that omits the keys keeps the
-            // saved values on the server.
+            // Always send both entry keys. Null and false clear an entry,
+            // while an older client that omits the keys keeps the saved
+            // values on the server.
             row.insert("rating".into(), json!(record.rating()));
-            row.insert("moods".into(), json!(record.moods()));
             row.insert("finished".into(), json!(record.is_finished()));
             rows.push(Value::Object(row));
         }

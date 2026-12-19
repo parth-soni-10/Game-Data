@@ -25,13 +25,13 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
 /// Every KPI strip cell shares one height, whatever its note says.
 pub(super) const STAT_CARD_H: f32 = 104.0;
 
-/// Four KPI columns in one strip when there is room; a 2×2 grid on narrow
-/// windows so labels and notes never get clipped.
+/// Three KPI columns in one strip when there is room; a single stacked
+/// column on narrow windows so every row stays symmetrical and readable.
 pub(super) fn recap_stat_columns(width: f32) -> usize {
     if width >= 600.0 {
-        4
+        3
     } else {
-        2
+        1
     }
 }
 
@@ -59,15 +59,11 @@ impl GameHoursApp {
                 self.update_banner(ui);
                 if !self.cache.recap.has_sessions {
                     self.recap_hero(ui, content_w);
-                    ui.add_space(GAP_MD);
-                    self.recap_mood_line(ui, content_w);
                     ui.add_space(GAP_LG);
                     self.recap_empty(ui);
                     return;
                 }
                 self.recap_top(ui, content_w);
-                ui.add_space(GAP_MD);
-                self.recap_mood_line(ui, content_w);
                 ui.add_space(GAP_LG);
                 self.recap_stats(ui, content_w);
                 ui.add_space(GAP_LG);
@@ -75,11 +71,9 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 self.recap_games(ui, content_w);
                 ui.add_space(GAP_LG);
-                self.recap_insights(ui, content_w);
-                ui.add_space(GAP_LG);
                 ui.label(
                     RichText::new(
-                        "Finished, average rating, mood tags and five-star games use only the entries you added. Nothing is filled in for you.",
+                        "Finished and average rating use only the entries you added. Nothing is filled in for you.",
                     )
                     .font(FontId::proportional(10.0))
                     .color(faint_color()),
@@ -351,56 +345,6 @@ impl GameHoursApp {
         });
     }
 
-    fn recap_mood_line(&mut self, ui: &mut Ui, width: f32) {
-        let recap = &self.cache.recap;
-        let change = match (recap.change_percent, recap.previous_seconds) {
-            (Some(percent), _) if percent >= 0 => {
-                format!("+{percent}% vs {}", recap.previous_label)
-            }
-            (Some(percent), _) => format!("{percent}% vs {}", recap.previous_label),
-            (None, _) => format!("No play time in {}", recap.previous_label),
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.set_max_width(width);
-            ui.label(
-                RichText::new(&recap.mood_headline)
-                    .font(display_font(if width < 520.0 { 15.0 } else { 18.0 }))
-                    .color(text_color()),
-            );
-            ui.add_space(GAP_SM);
-            let dot = match (recap.change_percent, recap.previous_seconds) {
-                (Some(percent), _) if percent >= 0 => crate::ui_theme::colors().good,
-                (Some(_), _) => crate::ui_theme::colors().bad,
-                _ => muted_color(),
-            };
-            status_chip(ui, &change, dot);
-        });
-        let tagged = match recap.tagged_sessions {
-            0 => String::new(),
-            1 => "1 tagged session".into(),
-            n => format!("{n} tagged sessions"),
-        };
-        let rated = match recap.rated_count {
-            0 => String::new(),
-            1 => "1 rated session".into(),
-            n => format!("{n} rated sessions"),
-        };
-        let basis = match (tagged.is_empty(), rated.is_empty()) {
-            (false, false) => format!("Based on {tagged} and {rated}."),
-            (false, true) => format!("Based on {tagged}."),
-            (true, false) => format!("Based on {rated}."),
-            (true, true) => String::new(),
-        };
-        if !basis.is_empty() {
-            ui.add_space(GAP_XS);
-            ui.label(
-                RichText::new(basis)
-                    .font(FontId::proportional(10.0))
-                    .color(faint_color()),
-            );
-        }
-    }
-
     fn recap_empty(&mut self, ui: &mut Ui) {
         let label = self.cache.period.label.clone();
         let kind = self.kind;
@@ -469,7 +413,7 @@ impl GameHoursApp {
                 faint_color(),
             ),
         };
-        let stats: [(&str, &str, String, String, Color32, bool); 4] = [
+        let stats: [(&str, &str, String, String, Color32, bool); 3] = [
             (
                 "clock-01",
                 "Play time",
@@ -495,14 +439,6 @@ impl GameHoursApp {
                 "Finished",
                 recap.finished.to_string(),
                 "marked by you".into(),
-                faint_color(),
-                false,
-            ),
-            (
-                "smile",
-                "Mood tags",
-                recap.tagged_sessions.to_string(),
-                "tagged sessions".into(),
                 faint_color(),
                 false,
             ),
@@ -873,199 +809,5 @@ impl GameHoursApp {
                 }
             },
         );
-    }
-
-    fn recap_insights(&mut self, ui: &mut Ui, width: f32) {
-        let recap = self.cache.recap.clone();
-        let side_by_side = width >= 720.0;
-        let panel_w = if side_by_side {
-            (width - GAP_LG) / 2.0
-        } else {
-            width
-        };
-        if side_by_side {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP_LG;
-                ui.allocate_ui_with_layout(
-                    Vec2::new(panel_w, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(panel_w);
-                        self.recap_mood_panel(ui, panel_w, &recap);
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    Vec2::new(panel_w, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(panel_w);
-                        self.recap_star_panel(ui, panel_w, &recap);
-                    },
-                );
-            });
-        } else {
-            self.recap_mood_panel(ui, panel_w, &recap);
-            ui.add_space(GAP_LG);
-            self.recap_star_panel(ui, panel_w, &recap);
-        }
-    }
-
-    /// Ranked mood bars, like the reference "Why customers ask" card.
-    fn recap_mood_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
-        card_frame().show(ui, |ui| {
-            ui.set_width((width - 32.0).max(200.0));
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("How it felt")
-                        .font(display_font(14.0))
-                        .color(text_color()),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(
-                        ui,
-                        &format!(
-                            "{} tagged",
-                            count_label(recap.tagged_sessions, "session", "sessions")
-                        ),
-                    );
-                });
-            });
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new("Share of tagged sessions per mood. Multi-tag sessions count in each mood.")
-                    .font(FontId::proportional(10.0))
-                    .color(faint_color()),
-            );
-            ui.add_space(GAP_MD);
-            if recap.tagged_sessions == 0 {
-                ui.label(muted(
-                    "No mood tags in this period yet. After a session, pick moods in its review to fill this chart.",
-                ));
-                ui.add_space(GAP_MD);
-                return;
-            }
-            let max = recap
-                .mood_percent
-                .iter()
-                .copied()
-                .max()
-                .unwrap_or(0)
-                .max(1) as f32;
-            for (index, (mood, percent)) in crate::recap::MOODS
-                .iter()
-                .zip(recap.mood_percent.iter())
-                .enumerate()
-            {
-                if index > 0 {
-                    ui.add_space(GAP_SM);
-                }
-                let label = format!(
-                    "{}{}",
-                    mood.chars().next().unwrap_or(' ').to_uppercase(),
-                    &mood[mood.chars().next().map(|c| c.len_utf8()).unwrap_or(0)..]
-                );
-                ranked_row(
-                    ui,
-                    &label,
-                    &format!("{percent}%"),
-                    *percent as f32 / max,
-                    index == 0 || *percent == recap.mood_percent.iter().copied().max().unwrap_or(0),
-                    "",
-                );
-            }
-            ui.add_space(GAP_MD);
-        });
-    }
-
-    fn recap_star_panel(&mut self, ui: &mut Ui, width: f32, recap: &RecapSummary) {
-        card_frame().show(ui, |ui| {
-            ui.set_width((width - 32.0).max(200.0));
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Five-star games")
-                        .font(display_font(14.0))
-                        .color(text_color()),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(
-                        ui,
-                        &count_label(recap.five_star.len(), "title", "titles"),
-                    );
-                });
-            });
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new("Games with at least one 5-star session in this period.")
-                    .font(FontId::proportional(10.0))
-                    .color(faint_color()),
-            );
-            ui.add_space(GAP_MD);
-            if recap.five_star.is_empty() {
-                ui.label(muted(
-                    "No five-star games in this period yet. Rate a session 5 out of 5 in its review to put the game here.",
-                ));
-                return;
-            }
-            let star_games: Vec<(String, i64)> = recap
-                .five_star
-                .iter()
-                .map(|name| {
-                    let seconds = recap
-                        .games
-                        .iter()
-                        .find(|(game, _)| game == name)
-                        .map(|(_, seconds)| *seconds)
-                        .unwrap_or(0);
-                    (name.clone(), seconds)
-                })
-                .collect();
-            let tile_w = 104.0;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(GAP_MD, GAP_MD);
-                for (name, seconds) in &star_games {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(tile_w, 0.0),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            ui.set_width(tile_w);
-                            let poster_h = poster_height(tile_w);
-                            let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(tile_w, poster_h), Sense::click());
-                            if ui.is_rect_visible(rect) {
-                                match self.poster(ui.ctx(), name) {
-                                    Some(texture) => {
-                                        let uv = crop_uv(&texture, rect.width() / rect.height());
-                                        ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
-                                    }
-                                    None => placeholder(ui, rect, name, poster_h),
-                                }
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    12.0,
-                                    Stroke::new(1.0_f32, line()),
-                                    StrokeKind::Inside,
-                                );
-                            }
-                            ui.add_space(6.0);
-                            let font = poster_title_font(ui, name, tile_w);
-                            ui.add(
-                                egui::Label::new(RichText::new(name).font(font).color(text_color()))
-                                    .truncate(),
-                            );
-                            ui.label(
-                                RichText::new(format!("★ 5 · {}", fmt_duration(*seconds, false)))
-                                    .font(mono(7.5))
-                                    .color(accent()),
-                            );
-                            if response.clicked() || crate::ui_theme::activated(ui, &response) {
-                                self.search = name.clone();
-                                self.screen = Screen::Sessions;
-                            }
-                        },
-                    );
-                }
-            });
-            ui.add_space(GAP_MD);
-        });
     }
 }

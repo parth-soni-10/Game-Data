@@ -70,7 +70,6 @@ fn undo_after_delete_restores_review_fields_and_keeps_one_row() {
     );
     extra.insert("updated".into(), serde_json::json!(10));
     extra.insert("rating".into(), serde_json::json!(5));
-    extra.insert("moods".into(), serde_json::json!(["focused"]));
     extra.insert("finished".into(), serde_json::json!(true));
     shared.sessions.add_session(Session {
         id: "undo-shared".into(),
@@ -107,10 +106,6 @@ fn undo_after_delete_restores_review_fields_and_keeps_one_row() {
     assert!(!restored.deleted);
     assert_eq!(restored.id, "undo-shared");
     assert_eq!(restored.extra.get("rating"), Some(&serde_json::json!(5)));
-    assert_eq!(
-        restored.extra.get("moods"),
-        Some(&serde_json::json!(["focused"]))
-    );
     assert_eq!(
         restored.extra.get("finished"),
         Some(&serde_json::json!(true))

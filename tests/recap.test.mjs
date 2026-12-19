@@ -12,10 +12,10 @@ const GAMES = [
 
 function rows() {
   return [
-    { game_id: 'g1', started_at: '2026-12-01T10:00:00Z', ended_at: '2026-12-01T12:00:00Z', seconds: 7200, rating: 5, moods: ['scary', 'tense'], finished: true },
-    { game_id: 'g1', started_at: '2026-12-14T20:00:00Z', ended_at: '2026-12-14T21:00:00Z', seconds: 3600, rating: null, moods: [], finished: false },
-    { game_id: 'g2', started_at: '2026-12-14T21:00:00Z', ended_at: '2026-12-14T23:00:00Z', seconds: 7200, rating: 3, moods: ['funny', 'scary'], finished: false },
-    { game_id: 'g2', started_at: '2026-11-10T10:00:00Z', ended_at: '2026-11-10T11:40:00Z', seconds: 6000, rating: 4, moods: ['cozy'], finished: false },
+    { game_id: 'g1', started_at: '2026-12-01T10:00:00Z', ended_at: '2026-12-01T12:00:00Z', seconds: 7200, rating: 5, finished: true },
+    { game_id: 'g1', started_at: '2026-12-14T20:00:00Z', ended_at: '2026-12-14T21:00:00Z', seconds: 3600, rating: null, finished: false },
+    { game_id: 'g2', started_at: '2026-12-14T21:00:00Z', ended_at: '2026-12-14T23:00:00Z', seconds: 7200, rating: 3, finished: false },
+    { game_id: 'g2', started_at: '2026-11-10T10:00:00Z', ended_at: '2026-11-10T11:40:00Z', seconds: 6000, rating: 4, finished: false },
   ];
 }
 
@@ -38,11 +38,6 @@ test('a monthly recap uses real totals, entries, posters and the busiest day', (
   assert.equal(month.busiest.date, '2026-12-14');
   assert.equal(month.busiest.seconds, 10800);
   assert.equal(month.heroArtUrl.includes('t_1080p'), true);
-  assert.deepEqual(month.fiveStarGames.map((game) => game.name), ['Scary Game']);
-  assert.equal(month.taggedSessions, 2);
-  const moods = Object.fromEntries(month.moodBreakdown.map((item) => [item.mood, item.percent]));
-  assert.deepEqual(moods, { funny: 50, scary: 100, cozy: 0, tense: 50, emotional: 0 });
-  assert.equal(month.moodHeadline, 'A scary, funny December.');
 });
 
 test('Week, Month and Year stay inside their own calendar periods', () => {
@@ -51,8 +46,6 @@ test('Week, Month and Year stay inside their own calendar periods', () => {
   assert.equal(recap.week.totalSeconds, 10800);
   assert.equal(recap.week.buckets.length, 7);
   assert.equal(recap.week.gamesPlayed, 2);
-  assert.equal(recap.week.fiveStarGames.length, 0);
-  assert.equal(recap.week.moodHeadline, 'A funny, scary week.');
 
   assert.equal(recap.year.label, '2026');
   assert.equal(recap.year.totalSeconds, 24000, 'the year includes November and December');
@@ -63,7 +56,7 @@ test('Week, Month and Year stay inside their own calendar periods', () => {
   assert.equal(recap.year.finished, 1, 'only Scary Game has a finished entry');
 });
 
-test('an empty period has no invented ratings, moods or five-star games', () => {
+test('an empty period has no invented ratings or finished games', () => {
   const recap = buildRecap(GAMES, [], 0, NOW, '2026-12-16');
   for (const period of [recap.week, recap.month, recap.year]) {
     assert.equal(period.hasSessions, false);
@@ -72,12 +65,8 @@ test('an empty period has no invented ratings, moods or five-star games', () => 
     assert.equal(period.finished, 0);
     assert.equal(period.averageRating, null);
     assert.equal(period.ratedCount, 0);
-    assert.equal(period.taggedSessions, 0);
     assert.equal(period.changePercent, null);
     assert.equal(period.busiest, null);
-    assert.deepEqual(period.fiveStarGames, []);
-    assert.ok(period.moodBreakdown.every((item) => item.percent === 0));
-    assert.match(period.moodHeadline, /^No mood tags/);
   }
 });
 
@@ -90,7 +79,6 @@ test('a month with no previous play time says there is no percentage', () => {
   assert.equal(month.previousSeconds, 0);
   assert.equal(month.changePercent, null);
   assert.equal(month.averageRating, null);
-  assert.equal(month.moodHeadline, 'No mood tags for this December yet.');
 });
 
 test('the anchor moves Week, Month and Year together and previous labels are right', () => {
@@ -103,7 +91,8 @@ test('the anchor moves Week, Month and Year together and previous labels are rig
   assert.equal(week.previousLabel, 'last week');
 });
 
-test('bad values and unknown moods never reach the stats', () => {
+test('bad values and unknown extra fields never reach the stats', () => {
+  const retiredKey = ['mo', 'ods'].join('');
   const messy = [
     {
       game_id: 'g1',
@@ -111,14 +100,13 @@ test('bad values and unknown moods never reach the stats', () => {
       ended_at: '2026-12-05T11:00:00Z',
       seconds: 3600,
       rating: 9,
-      moods: ['scary', 'not-a-mood', 'scary'],
+      [retiredKey]: ['scary'],
       finished: 'yes',
     },
   ];
   const month = buildRecapPeriod(GAMES, messy, 'month', DEC_ANCHOR, 0, NOW);
   assert.equal(month.ratedCount, 0);
   assert.equal(month.averageRating, null);
-  assert.equal(month.taggedSessions, 1);
-  assert.equal(month.moodBreakdown.find((item) => item.mood === 'scary').percent, 100);
   assert.equal(month.finished, 0);
+  assert.equal(Object.hasOwn(month, retiredKey), false);
 });

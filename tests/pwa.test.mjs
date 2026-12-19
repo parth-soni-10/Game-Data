@@ -522,7 +522,7 @@ test('the landing page shows the six real app screenshots at their real size', (
     ['/assets/img/app/settings.webp', 1111, 814],
     ['/assets/img/app/phone-signin-qr.webp', 426, 470],
     ['/assets/img/app/dashboard-this-week.webp', 229, 215],
-    ['/assets/img/app/dashboard-stats-week.webp', 1086, 203],
+    ['/assets/img/app/dashboard-stats-week.webp', 798, 120],
     ['/assets/img/app/dashboard-rhythm.webp', 1075, 270],
     ['/assets/img/app/manual-session.webp', 1075, 263],
   ];

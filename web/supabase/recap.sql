@@ -1,6 +1,6 @@
 -- Run once in the Supabase SQL editor for the Game Hours project.
 -- These are optional additions. Existing rows keep their values and become
--- unrated, not finished, untagged games without posters.
+-- unrated, not finished games without posters.
 --
 -- Poster URLs come from IGDB's image CDN, or from a small data URL when the
 -- player uploads their own poster. Entry fields belong to one session.
@@ -10,7 +10,6 @@ alter table gamehours.games add column if not exists artwork_url text;
 alter table gamehours.games add column if not exists igdb_id bigint;
 
 alter table gamehours.sessions add column if not exists rating smallint;
-alter table gamehours.sessions add column if not exists moods jsonb not null default '[]'::jsonb;
 alter table gamehours.sessions add column if not exists finished boolean not null default false;
 
 do $$

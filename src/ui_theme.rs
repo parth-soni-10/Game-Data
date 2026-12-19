@@ -887,55 +887,6 @@ fn fit_label(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> String {
     format!("{}…", out.trim_end())
 }
 
-/// A compact toggle chip for moods and other multi-select tags.
-pub fn toggle_chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
-    let font = FontId::new(11.5, FontFamily::Proportional);
-    let text_w = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font.clone(), text_color())
-        .size()
-        .x;
-    let (rect, mut response) =
-        ui.allocate_exact_size(Vec2::new(text_w + 26.0, 30.0), Sense::click());
-    let keyboard = activated(ui, &response);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), selected, label)
-    });
-    if response.clicked() || keyboard {
-        response.mark_changed();
-    }
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let hovered = response.hovered();
-        painter.rect(
-            rect,
-            15.0,
-            if selected { accent_soft() } else { panel() },
-            Stroke::new(
-                1.0_f32,
-                if selected || hovered {
-                    accent()
-                } else {
-                    line()
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            label,
-            font,
-            if selected {
-                text_color()
-            } else {
-                muted_color()
-            },
-        );
-    }
-    response
-}
-
 /// True when a custom widget is clicked, or has keyboard focus and gets Enter
 /// or Space. Plain egui buttons already do this; hand-painted controls need it.
 pub fn activated(ui: &Ui, response: &egui::Response) -> bool {

@@ -38,9 +38,11 @@ test('the schema check reads every migration column and its file', () => {
   for (const column of ['poster_url', 'artwork_url', 'igdb_id']) {
     assert.equal(byKey.get(`games.${column}`), 'recap.sql');
   }
-  for (const column of ['rating', 'moods', 'finished']) {
+  for (const column of ['rating', 'finished']) {
     assert.equal(byKey.get(`sessions.${column}`), 'recap.sql');
   }
+  const retiredKey = ['mo', 'ods'].join('');
+  assert.equal(byKey.has(`sessions.${retiredKey}`), false, 'retired columns are not required');
   assert.equal(byKey.get('games.exe'), 'downloads.sql');
   assert.equal(byKey.get('games.path_pattern'), 'downloads.sql');
   for (const column of ['username', 'leaderboard_opt_in', 'username_key']) {

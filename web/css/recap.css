@@ -1358,19 +1358,6 @@
   white-space: nowrap;
 }
 
-.recap-glance__mood {
-  margin: auto 0 0;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--recap-line);
-  border-radius: 14px;
-  background: var(--recap-panel-2);
-  color: var(--recap-text);
-  font-size: 0.82rem;
-  font-weight: 500;
-  line-height: 1.4;
-  text-wrap: balance;
-}
-
 .stats__note {
   margin: 0.85rem 0 0;
   padding: 0.6rem 0.8rem;
@@ -1386,7 +1373,7 @@
 
 .recap-kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 1rem;
   border: 1px solid var(--recap-line);
   border-radius: 22px;
@@ -1988,109 +1975,12 @@
   white-space: nowrap;
 }
 
-/* Insights */
-
-.recap-insights {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: 1rem;
-  margin-top: 1rem;
-}
-
-.recap-feel__body {
-  display: grid;
-  grid-template-columns: minmax(0, 10.5rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: center;
-  margin-top: 0.6rem;
-}
-
-.radar-wrap {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-}
-
-.radar-svg {
-  width: min(100%, 10.5rem);
-  height: auto;
-  overflow: visible;
-}
-
-.radar-ring {
-  fill: none;
-  stroke: var(--recap-line-strong);
-  stroke-width: 1;
-}
-
-.radar-axis {
-  stroke: var(--recap-line);
-  stroke-width: 1;
-}
-
-.radar-shape {
-  fill: color-mix(in srgb, var(--recap-accent) 18%, transparent);
-  stroke: var(--recap-accent);
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.radar-dot {
-  fill: var(--recap-accent);
-}
-
-.ranked--mood {
-  margin-top: 0;
-  gap: 0.75rem;
-}
-
-.five-star {
-  display: flex;
-  gap: 0.8rem;
-  margin: 0.95rem 0 0;
-  padding: 0 0 0.35rem;
-  overflow-x: auto;
-  list-style: none;
-  scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-}
-
-.five-star__card {
-  flex: 0 0 7.4rem;
-  min-width: 0;
-  scroll-snap-align: start;
-}
-
-.five-star__card .poster-tile__art {
-  border-radius: 12px;
-}
-
-.five-star__card .poster-tile__time {
-  background: var(--recap-accent);
-  color: var(--recap-on-accent);
-}
-
-.five-star__card p {
-  margin: 0.45rem 0 0;
-  overflow: hidden;
-  color: var(--recap-text);
-  font-size: 0.8rem;
-  font-weight: 500;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .empty-note {
   margin: 0;
   padding: 0.4rem 0;
   color: var(--recap-muted);
   font-size: 0.84rem;
   line-height: 1.5;
-}
-
-.recap-stars .five-star .empty-note {
-  padding: 0.4rem 0;
 }
 
 /* Manage games table */
@@ -2482,14 +2372,6 @@ body.recap-dialog-open {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .recap-insights {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .recap-feel__body {
-    grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
-  }
-
   .recap-table__head {
     display: none;
   }
@@ -2661,19 +2543,16 @@ body.recap-dialog-open {
   }
 
   .recap-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     border-radius: 20px;
   }
 
   .recap-kpi {
     padding: 0.9rem 0.85rem;
-  }
-
-  .recap-kpi:nth-child(odd) {
     border-left: 0;
   }
 
-  .recap-kpi:nth-child(n + 3) {
+  .recap-kpi:nth-child(n + 2) {
     border-top: 1px solid var(--recap-line);
   }
 
@@ -2728,20 +2607,6 @@ body.recap-dialog-open {
     max-width: calc(100% - 0.56rem);
     padding: 0.14rem 0.34rem;
     font-size: 0.62rem;
-  }
-
-  .recap-feel__body {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
-  }
-
-  .radar-wrap {
-    max-width: 11rem;
-    margin-inline: auto;
-  }
-
-  .five-star__card {
-    flex-basis: 6.4rem;
   }
 
   .recap-page .game {

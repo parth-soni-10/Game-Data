@@ -13,7 +13,6 @@ import { weekExportName, weekExportText } from './week-export.js';
   const THEME_KEY = 'gamehours.theme';
   const TIMEOUT_MS = 15000;
   const NS = 'http://www.w3.org/2000/svg';
-  const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
   const MONTHS = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
@@ -47,8 +46,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     finished: document.getElementById('stat-finished'),
     rating: document.getElementById('stat-rating'),
     ratingNote: document.getElementById('stat-rating-note'),
-    moods: document.getElementById('stat-moods'),
-    mood: document.getElementById('mood-headline'),
     change: document.getElementById('period-change'),
     who: document.getElementById('profile-name'),
     content: document.getElementById('recap-content'),
@@ -64,11 +61,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     gameList: document.getElementById('games'),
     gamesTitle: document.getElementById('games-title'),
     truncatedNote: document.getElementById('truncated-note'),
-    moodChart: document.getElementById('mood-chart'),
-    moodLegend: document.getElementById('mood-legend'),
-    moodNote: document.getElementById('mood-note'),
-    fiveStar: document.getElementById('five-star'),
-    starsNote: document.getElementById('stars-note'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
     actionNote: document.getElementById('action-note'),
@@ -105,8 +97,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     sideName: document.getElementById('side-name'),
     navRhythmCount: document.getElementById('nav-rhythm-count'),
     navGamesCount: document.getElementById('nav-games-count'),
-    navMoodCount: document.getElementById('nav-mood-count'),
-    navStarCount: document.getElementById('nav-star-count'),
     navManageCount: document.getElementById('nav-manage-count'),
     leaderboard: document.getElementById('leaderboard'),
     usernameForm: document.getElementById('username-form'),
@@ -1054,120 +1044,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     });
   }
 
-  function polar(cx, cy, radius, index, count) {
-    const angle = ((-90 + (360 / count) * index) * Math.PI) / 180;
-    return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)];
-  }
-
-  function renderMood(period) {
-    const breakdown = Array.isArray(period.moodBreakdown) ? period.moodBreakdown : [];
-    const values = MOODS.map((mood) => {
-      const found = breakdown.find((item) => item.mood === mood);
-      return { mood, percent: found ? Number(found.percent) || 0 : 0, count: found ? Number(found.count) || 0 : 0 };
-    });
-    const maxValue = Math.max(0, ...values.map((v) => v.percent));
-    const scaleMax = maxValue <= 20 && maxValue > 0 ? 20 : 100;
-
-    if (els.moodChart) {
-      els.moodChart.textContent = '';
-      const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 300 260');
-      svg.setAttribute('class', 'radar-svg');
-      svg.setAttribute('aria-hidden', 'true');
-      svg.setAttribute('focusable', 'false');
-      const cx = 150;
-      const cy = 130;
-      const radius = 84;
-      const levels = 4;
-      for (let level = levels; level >= 1; level -= 1) {
-        const ring = document.createElementNS(NS, 'polygon');
-        ring.setAttribute('points', values.map((_, i) => polar(cx, cy, (radius * level) / levels, i, values.length).map((n) => n.toFixed(1)).join(',')).join(' '));
-        ring.setAttribute('class', 'radar-ring');
-        svg.appendChild(ring);
-      }
-      values.forEach((_, i) => {
-        const [x, y] = polar(cx, cy, radius, i, values.length);
-        const line = document.createElementNS(NS, 'line');
-        line.setAttribute('x1', String(cx));
-        line.setAttribute('y1', String(cy));
-        line.setAttribute('x2', x.toFixed(1));
-        line.setAttribute('y2', y.toFixed(1));
-        line.setAttribute('class', 'radar-axis');
-        svg.appendChild(line);
-      });
-      const points = values.map((value, i) => {
-        const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
-        return polar(cx, cy, r, i, values.length).map((n) => n.toFixed(1)).join(',');
-      });
-      const shape = document.createElementNS(NS, 'polygon');
-      shape.setAttribute('points', points.join(' '));
-      shape.setAttribute('class', 'radar-shape');
-      svg.appendChild(shape);
-      values.forEach((value, i) => {
-        const r = (radius * Math.min(scaleMax, value.percent)) / scaleMax;
-        const [x, y] = polar(cx, cy, r, i, values.length);
-        const dot = document.createElementNS(NS, 'circle');
-        dot.setAttribute('cx', x.toFixed(1));
-        dot.setAttribute('cy', y.toFixed(1));
-        dot.setAttribute('r', '3.4');
-        dot.setAttribute('class', 'radar-dot');
-        svg.appendChild(dot);
-      });
-      els.moodChart.appendChild(svg);
-    }
-
-    if (els.moodLegend) {
-      els.moodLegend.textContent = '';
-      values.forEach((value) => {
-        const li = document.createElement('li');
-        li.className = 'ranked__item';
-        const label = value.mood.charAt(0).toUpperCase() + value.mood.slice(1);
-        const row = div('ranked__row');
-        row.append(span('ranked__name', label), span('ranked__value', `${value.percent}%`));
-        const track = div('ranked__track');
-        const fill = span('ranked__fill');
-        fill.style.setProperty('--w', `${Math.max(2, Math.min(100, value.percent)).toFixed(1)}%`);
-        track.appendChild(fill);
-        li.append(row, track);
-        li.setAttribute('aria-label', `${label}: ${value.percent}% of tagged sessions`);
-        els.moodLegend.appendChild(li);
-      });
-    }
-
-    setText(els.navMoodCount, String(Number(period.taggedSessions) || 0));
-    if (els.moodNote) {
-      els.moodNote.textContent = period.taggedSessions > 0
-        ? `${period.taggedSessions} tagged ${period.taggedSessions === 1 ? 'session' : 'sessions'}. Multi-tag sessions count in each mood.`
-        : 'Tag a session after you play to see how it felt.';
-    }
-  }
-
-  function renderFiveStar(period) {
-    if (!els.fiveStar) return;
-    const games = Array.isArray(period.fiveStarGames) ? period.fiveStarGames : [];
-    els.fiveStar.textContent = '';
-    setText(els.navStarCount, String(games.length));
-    if (games.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'empty-note';
-      li.textContent = `No five-star sessions in this ${period.kind === 'week' ? 'week' : period.kind === 'year' ? 'year' : 'month'} yet.`;
-      els.fiveStar.appendChild(li);
-      setText(els.starsNote, 'Rate a session 5 stars in the desktop app and the game appears here.');
-      return;
-    }
-    games.forEach((game) => {
-      const name = String(game.name || 'Unnamed game');
-      const li = document.createElement('li');
-      li.className = 'five-star__card';
-      li.appendChild(makePoster(name, game.posterUrl, '5 stars'));
-      const caption = document.createElement('p');
-      caption.textContent = name;
-      li.appendChild(caption);
-      els.fiveStar.appendChild(li);
-    });
-    setText(els.starsNote, 'Games with at least one 5-star session in this period.');
-  }
-
   function renderWeekSide(summaryData) {
     const days = Array.isArray(summaryData.days) ? summaryData.days : [];
     const weekSeconds = clampSeconds(summaryData.weekSeconds);
@@ -1271,11 +1147,9 @@ import { weekExportName, weekExportText } from './week-export.js';
         ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
         : 'No rated sessions in this period';
     }
-    if (els.moods) els.moods.textContent = String(period.taggedSessions || 0);
     if (els.ratingNote) {
       els.ratingNote.textContent = period.ratedCount > 0 ? 'out of 5' : 'no ratings yet';
     }
-    setText(els.mood, period.moodHeadline || '');
     renderChange(period);
     const rawName = String((data.profile && data.profile.name) || '').trim();
     const name = rawName === 'Player' ? '' : rawName;
@@ -1311,8 +1185,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     if (period.hasSessions) {
       renderBars(period);
       renderGames(period);
-      renderMood(period);
-      renderFiveStar(period);
     } else {
       if (els.bars) {
         els.bars.textContent = '';
@@ -1321,8 +1193,6 @@ import { weekExportName, weekExportText } from './week-export.js';
       setText(els.busiest, 'No play time in this period');
       setText(els.gameCount, '0');
       setText(els.navGamesCount, '0');
-      setText(els.navMoodCount, String(Number(period.taggedSessions) || 0));
-      setText(els.navStarCount, String((period.fiveStarGames || []).length));
       if (els.posterGrid) els.posterGrid.textContent = '';
       if (els.topGames) els.topGames.textContent = '';
     }

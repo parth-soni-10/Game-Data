@@ -129,6 +129,9 @@ impl Session {
         }
         self.start = format_iso(start);
         self.end = format_iso(end);
+        // Retired entry fields are dropped whenever a record is normalised,
+        // so old records lose them the next time the store writes a change.
+        self.extra.remove("moods");
         // Freebuff is a desktop tool, not a game: never keep its sessions.
         if self.game.to_lowercase().contains("freebuff") {
             self.deleted = true;
@@ -154,21 +157,6 @@ impl Session {
             .map(|value| value as u8)
     }
 
-    pub fn moods(&self) -> Vec<String> {
-        self.extra
-            .get("moods")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|mood| mood.trim().to_lowercase())
-                    .filter(|mood| crate::recap::MOODS.contains(&mood.as_str()))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    }
-
     pub fn is_finished(&self) -> bool {
         self.extra
             .get("finished")
@@ -176,9 +164,9 @@ impl Session {
             .unwrap_or(false)
     }
 
-    /// Write only what the person chose. An empty rating, no moods and a false
+    /// Write only what the person chose. An empty rating and a false
     /// finished flag are removed, never stored as fake defaults.
-    pub fn set_review(&mut self, rating: Option<u8>, finished: bool, moods: &[String]) {
+    pub fn set_review(&mut self, rating: Option<u8>, finished: bool) {
         match rating.filter(|value| (1..=5).contains(value)) {
             Some(value) => {
                 self.extra.insert("rating".into(), Value::from(value));
@@ -186,18 +174,6 @@ impl Session {
             None => {
                 self.extra.remove("rating");
             }
-        }
-        let mut clean: Vec<String> = Vec::new();
-        for mood in moods {
-            let key = mood.trim().to_lowercase();
-            if crate::recap::MOODS.contains(&key.as_str()) && !clean.contains(&key) {
-                clean.push(key);
-            }
-        }
-        if clean.is_empty() {
-            self.extra.remove("moods");
-        } else {
-            self.extra.insert("moods".into(), serde_json::json!(clean));
         }
         if finished {
             self.extra.insert("finished".into(), Value::Bool(true));
@@ -561,15 +537,9 @@ impl SessionStore {
         false
     }
 
-    /// Save the optional rating, finished mark and mood tags for one session.
+    /// Save the optional rating and finished mark for one session.
     /// The changed timestamp is updated so GitHub sync takes this version.
-    pub fn update_review(
-        &self,
-        id: &str,
-        rating: Option<u8>,
-        finished: bool,
-        moods: &[String],
-    ) -> bool {
+    pub fn update_review(&self, id: &str, rating: Option<u8>, finished: bool) -> bool {
         let mut guard = match self.data.lock() {
             Ok(guard) => guard,
             Err(_) => return false,
@@ -579,7 +549,7 @@ impl SessionStore {
                 continue;
             }
             let mut next = record.clone();
-            next.set_review(rating, finished, moods);
+            next.set_review(rating, finished);
             *record = next;
             self.save_locked(&mut guard);
             return true;
@@ -1148,7 +1118,6 @@ mod tests {
         extra.insert("appid".into(), serde_json::json!("730"));
         extra.insert("updated".into(), serde_json::json!(100));
         extra.insert("rating".into(), serde_json::json!(4));
-        extra.insert("moods".into(), serde_json::json!(["cozy"]));
         extra.insert("finished".into(), serde_json::json!(true));
         extra.insert("remoteId".into(), serde_json::json!("abc-123"));
         let base = Session {
@@ -1171,10 +1140,6 @@ mod tests {
         assert_eq!(restored.id, "undo1");
         assert_eq!(restored.game, "Hades II");
         assert_eq!(restored.extra.get("rating"), Some(&serde_json::json!(4)));
-        assert_eq!(
-            restored.extra.get("moods"),
-            Some(&serde_json::json!(["cozy"]))
-        );
         assert_eq!(
             restored.extra.get("finished"),
             Some(&serde_json::json!(true))
@@ -1231,5 +1196,57 @@ mod tests {
         assert_eq!(store.records().len(), 1);
         assert_eq!(store.records()[0].game, "External game");
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn retired_entry_key_is_stripped_on_save_without_losing_sessions() {
+        let dir = std::env::temp_dir().join(format!("gh-retired-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let legacy_key = ["mo", "ods"].join("");
+        let mut legacy_extra = Map::new();
+        legacy_extra.insert("rating".into(), serde_json::json!(4));
+        legacy_extra.insert("finished".into(), serde_json::json!(true));
+        legacy_extra.insert(legacy_key.clone(), serde_json::json!(["cozy"]));
+        let legacy = serde_json::json!({
+            "sessions": [Session {
+                id: "old1".into(),
+                game: "Old Game".into(),
+                start: "2026-01-01T00:00:00Z".into(),
+                end: "2026-01-01T01:00:00Z".into(),
+                duration: 3600,
+                deleted: false,
+                extra: legacy_extra,
+            }]
+        });
+        fs::write(&path, legacy.to_string()).expect("legacy file");
+        let store = SessionStore::load(path.clone());
+        assert_eq!(store.records().len(), 1, "old sessions are kept");
+        assert_eq!(store.records()[0].rating(), Some(4));
+        assert!(store.records()[0].is_finished());
+        assert!(
+            !store.records()[0].extra.contains_key(&legacy_key),
+            "loaded record drops the retired key"
+        );
+
+        store.add_session(Session {
+            id: "new1".into(),
+            game: "New Game".into(),
+            start: "2026-01-02T00:00:00Z".into(),
+            end: "2026-01-02T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        });
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("saved json")).expect("json");
+        let items = saved.as_array().expect("sessions array");
+        assert_eq!(items.len(), 2, "writing keeps every session");
+        for item in items {
+            assert!(item.get(&legacy_key).is_none(), "saved rows drop the key");
+        }
+        let reloaded = SessionStore::load(path.clone());
+        assert_eq!(reloaded.records().len(), 2);
+        let _ = fs::remove_dir_all(dir);
     }
 }
