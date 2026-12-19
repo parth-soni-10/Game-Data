@@ -196,7 +196,7 @@ fn modal(title: &str, width: f32) -> ModalShell {
                 Frame::NONE
                     .fill(panel())
                     .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(24.0_f32)
+                    .corner_radius(crate::ui_theme::CARD_RADIUS)
                     .inner_margin(Margin::same(22))
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 12],

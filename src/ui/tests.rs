@@ -184,6 +184,23 @@ fn table_columns_fit_the_content_width() {
 }
 
 #[test]
+fn home_top_bar_fits_one_row_at_1024_and_stacks_at_640() {
+    assert!(!home_header_stacked(page_content_width(1024.0)));
+    assert!(home_header_stacked(page_content_width(640.0)));
+    assert!(!home_controls_split(page_content_width(1024.0)));
+    assert!(home_controls_split(page_content_width(640.0)));
+    let page = page_content_width(1024.0);
+    assert!(
+        refresh_width_for_test() + GAP_SM + 180.0 + GAP_SM + period_selector_width() <= page,
+        "period navigator, tabs and Refresh fit the 1024 top bar"
+    );
+}
+
+fn refresh_width_for_test() -> f32 {
+    with_test_ui(|ui| pill_button_width(ui, Some("refresh-01"), "Refresh"))
+}
+
+#[test]
 fn recap_stat_cards_fit_inside_the_home_page() {
     for width in [
         640.0 - SIDEBAR_W - PAGE_PAD * 2.0,

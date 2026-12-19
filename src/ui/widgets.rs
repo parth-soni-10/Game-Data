@@ -119,7 +119,7 @@ pub(super) fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &st
 /// The shown period with previous and next chevrons, all in one bordered
 /// control. Returns `(previous clicked, next clicked)`.
 pub(super) fn period_navigator(ui: &mut Ui, label: &str) -> (bool, bool) {
-    let width = 208.0;
+    let width = 180.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
     let button = CONTROL_H - 6.0;
     let prev_rect = Rect::from_min_size(rect.left_top() + Vec2::splat(3.0), Vec2::splat(button));
@@ -575,7 +575,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
             Stroke::new(
                 1.0_f32,
-                with_alpha(line(), if tick == 0.0 { 220 } else { 120 }),
+                with_alpha(line(), if tick == 0.0 { 200 } else { 70 }),
             ),
         );
         let tick_value = (axis_max as f32 * tick).round() as i64;

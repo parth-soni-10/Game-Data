@@ -6,7 +6,7 @@ use super::*;
 /// The recap header stacks earlier than the old home page, so the period
 /// controls and Refresh stay whole on smaller desktop windows.
 pub(super) fn home_header_stacked(width: f32) -> bool {
-    width < 900.0
+    width < 620.0
 }
 
 /// At the smallest supported window the six controls need two rows.
@@ -25,6 +25,10 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
 
 /// Every KPI strip cell shares one height, whatever its note says.
 pub(super) const STAT_CARD_H: f32 = 104.0;
+
+/// Optional per-bucket series under a KPI value. None means the tile has no
+/// time series behind it and stays a plain tile.
+type KpiSpark<'a> = Option<&'a [i64]>;
 
 /// Three KPI columns in one strip when there is room; a single stacked
 /// column on narrow windows so every row stays symmetrical and readable.
@@ -468,14 +472,16 @@ impl GameHoursApp {
                 faint_color(),
             ),
         };
-        let stats: [(&str, &str, String, String, Color32, bool); 3] = [
+        let play_spark: Vec<i64> = period.buckets.iter().map(|bucket| bucket.seconds).collect();
+        let games_spark: Vec<i64> = recap.games_buckets.clone();
+        let stats: [(&str, &str, String, String, Color32, KpiSpark<'_>); 3] = [
             (
                 "clock-01",
                 "Play time",
                 fmt_duration(recap.total_seconds, true),
                 change_note,
                 change_color,
-                true,
+                Some(play_spark.as_slice()),
             ),
             (
                 "game-controller-02",
@@ -487,7 +493,7 @@ impl GameHoursApp {
                     "titles in this period",
                 ),
                 faint_color(),
-                false,
+                Some(games_spark.as_slice()),
             ),
             (
                 "checkmark-badge-01",
@@ -495,7 +501,7 @@ impl GameHoursApp {
                 recap.finished.to_string(),
                 "marked by you".into(),
                 faint_color(),
-                false,
+                None,
             ),
         ];
         let cols = recap_stat_columns(width);
@@ -545,7 +551,7 @@ impl GameHoursApp {
                 );
             }
             let pad = 16.0;
-            let spark_w = if *spark { 58.0 } else { 0.0 };
+            let spark_w = if spark.is_some() { 62.0 } else { 0.0 };
             let label_font = FontId::new(10.5, egui::FontFamily::Proportional);
             let label_text = fit_text(
                 ui,
@@ -588,7 +594,7 @@ impl GameHoursApp {
                 text_color(),
             );
             let note_font = FontId::new(10.0, egui::FontFamily::Proportional);
-            let note_gap = if *spark { 10.0 } else { 0.0 };
+            let note_gap = if spark.is_some() { 10.0 } else { 0.0 };
             let note_text = fit_text(
                 ui,
                 note,
@@ -602,38 +608,41 @@ impl GameHoursApp {
                 note_font,
                 *note_color,
             );
-            if *spark {
-                let buckets = &period.buckets;
-                let shown = &buckets[buckets.len().saturating_sub(14)..];
-                let peak = shown.iter().map(|bucket| bucket.seconds).max().unwrap_or(0);
-                if peak > 0 {
+            if let Some(values) = spark {
+                let shown = &values[values.len().saturating_sub(14)..];
+                let peak = shown.iter().copied().max().unwrap_or(0);
+                if peak > 0 && shown.len() >= 2 {
+                    // Soft line sparkline from the real period buckets only.
                     let spark_rect = Rect::from_min_max(
-                        egui::pos2(cell.right() - pad - spark_w, cell.bottom() - 42.0),
-                        egui::pos2(cell.right() - pad, cell.bottom() - 16.0),
+                        egui::pos2(cell.right() - pad - spark_w, cell.bottom() - 44.0),
+                        egui::pos2(cell.right() - pad, cell.bottom() - 14.0),
                     );
-                    let count = shown.len().max(1);
-                    let step = spark_rect.width() / count as f32;
-                    let bar_w = (step - 2.0).max(1.5);
-                    for (bar_index, bucket) in shown.iter().enumerate() {
-                        let fraction = (bucket.seconds.max(0) as f32 / peak as f32).clamp(0.0, 1.0);
-                        let bar_h = if bucket.seconds > 0 {
-                            (spark_rect.height() * fraction).max(3.0)
-                        } else {
-                            2.0
-                        };
-                        let x = spark_rect.left() + step * bar_index as f32;
-                        let bar = Rect::from_min_max(
-                            egui::pos2(x, spark_rect.bottom() - bar_h),
-                            egui::pos2(x + bar_w, spark_rect.bottom()),
-                        );
-                        let color = if bucket.seconds == 0 {
-                            with_alpha(muted_color(), 70)
-                        } else if bar_index + 1 == shown.len() {
-                            accent()
-                        } else {
-                            with_alpha(accent(), 150)
-                        };
-                        painter.rect_filled(bar, 1.5, color);
+                    let count = shown.len();
+                    let step = (spark_rect.width() - 4.0) / (count - 1) as f32;
+                    let points: Vec<egui::Pos2> = shown
+                        .iter()
+                        .enumerate()
+                        .map(|(index, value)| {
+                            let x = spark_rect.left() + 2.0 + step * index as f32;
+                            let ratio = ((*value).max(0) as f32 / peak as f32).clamp(0.0, 1.0);
+                            let y = spark_rect.bottom() - 2.0 - ratio * (spark_rect.height() - 4.0);
+                            egui::pos2(x, y)
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(
+                        points.clone(),
+                        Stroke::new(
+                            4.0_f32,
+                            with_alpha(accent(), if crate::ui_theme::is_light() { 30 } else { 42 }),
+                        ),
+                    ));
+                    painter.add(egui::Shape::line(
+                        points.clone(),
+                        Stroke::new(1.8_f32, accent()),
+                    ));
+                    if let Some(last) = points.last() {
+                        painter.circle_filled(*last, 3.4, panel());
+                        painter.circle_filled(*last, 2.2, accent());
                     }
                 }
             }

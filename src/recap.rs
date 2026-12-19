@@ -18,12 +18,16 @@ pub struct RecapSummary {
     pub previous_label: String,
     pub busiest: Option<(usize, i64)>,
     pub games: Vec<(String, i64)>,
+    /// Distinct games with play time in each period bucket, in bucket order.
+    /// Used for the Games played sparkline; never invented.
+    pub games_buckets: Vec<i64>,
     pub has_sessions: bool,
 }
 
 pub fn summarize(records: &[Session], period: &PeriodData, previous_total: i64) -> RecapSummary {
     let mut game_map: BTreeMap<String, i64> = BTreeMap::new();
     let mut finished_set: BTreeSet<String> = BTreeSet::new();
+    let mut bucket_games: Vec<BTreeSet<String>> = vec![BTreeSet::new(); period.buckets.len()];
     let mut rating_sum = 0i64;
     let mut rated_count = 0usize;
 
@@ -33,6 +37,14 @@ pub fn summarize(records: &[Session], period: &PeriodData, previous_total: i64) 
             continue;
         }
         *game_map.entry(record.game.clone()).or_insert(0) += seconds;
+        for (index, bucket) in period.buckets.iter().enumerate() {
+            if bucket_games[index].contains(&record.game) {
+                continue;
+            }
+            if clipped_seconds(record, bucket.day, bucket.day) > 0 {
+                bucket_games[index].insert(record.game.clone());
+            }
+        }
         if record.is_finished() {
             finished_set.insert(record.game.clone());
         }
@@ -85,6 +97,10 @@ pub fn summarize(records: &[Session], period: &PeriodData, previous_total: i64) 
         previous_label,
         busiest,
         has_sessions: total_seconds > 0,
+        games_buckets: bucket_games
+            .iter()
+            .map(|games| games.len() as i64)
+            .collect(),
         games,
     }
 }
@@ -158,6 +174,47 @@ mod tests {
             "game total matches the December period total"
         );
         assert_eq!(recap.games_played, 1);
+    }
+
+    #[test]
+    fn games_sparkline_counts_real_games_in_each_bucket() {
+        let today = local_date(utcnow());
+        let day_start = crate::timeutil::local_midnight(today).expect("midnight");
+        let make = |game: &str, start: chrono::DateTime<chrono::Utc>| Session {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            game: game.into(),
+            start: crate::timeutil::format_iso(start),
+            end: crate::timeutil::format_iso(start + chrono::Duration::hours(1)),
+            duration: 3600,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        };
+        let records = vec![
+            make("A", day_start + chrono::Duration::hours(10)),
+            make("B", day_start + chrono::Duration::hours(11)),
+            make(
+                "A",
+                day_start + chrono::Duration::days(1) + chrono::Duration::hours(10),
+            ),
+        ];
+        let period = build_period(&records, PeriodKind::Weekly, today, None);
+        let recap = summarize(&records, &period, 0);
+        assert_eq!(
+            recap.games_played, 2,
+            "distinct games overall stay unchanged"
+        );
+        assert_eq!(recap.games_buckets.len(), period.buckets.len());
+        let today_index = period
+            .buckets
+            .iter()
+            .position(|bucket| bucket.day == today)
+            .expect("today bucket");
+        assert_eq!(recap.games_buckets[today_index], 2);
+        assert_eq!(recap.games_buckets.iter().sum::<i64>(), 3);
+        let empty_period = build_period(&[], PeriodKind::Monthly, today, None);
+        let empty = summarize(&[], &empty_period, 0);
+        assert_eq!(empty.games_buckets.len(), empty_period.buckets.len());
+        assert!(empty.games_buckets.iter().all(|count| *count == 0));
     }
 
     #[test]
