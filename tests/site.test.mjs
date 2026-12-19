@@ -171,6 +171,7 @@ test('a click starts the native download at once and counts it in the background
   assert.equal(postCall.url, '/api/downloads');
   assert.equal(postCall.keepalive, true);
   assert.equal(postCall.headers.accept, 'application/json');
+  assert.equal(postCall.headers['content-type'], 'application/json');
 
   const second = page.click();
   assert.equal(second.defaultPrevented, false, 'a rapid second click still starts the native download');

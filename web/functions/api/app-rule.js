@@ -19,10 +19,18 @@
 // Functions. Needs the gamehours.ignored_apps table and the games.exe /
 // games.path_pattern columns from web/supabase/ignored-apps.sql.
 
+import { clientAddress, createRateLimiter } from '../lib/rate-limit.js';
+
 const SCHEMA = 'gamehours';
+const appRuleLimiter = createRateLimiter(120);
+
+export function resetAppRuleLimits() {
+  appRuleLimiter.reset();
+}
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 2;
 const MAX_RULES = 500;
+const UPSTREAM_TIMEOUT_MS = 8000;
 
 class HttpError extends Error {
   constructor(status) {
@@ -47,6 +55,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -354,6 +363,12 @@ export async function onRequest(context) {
   }
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
     return json({ error: 'unavailable' }, 503);
+  }
+  const limit = appRuleLimiter.take(clientAddress(request));
+  if (!limit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(limit.retryAfter),
+    });
   }
   let body;
   try {

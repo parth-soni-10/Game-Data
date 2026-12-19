@@ -20,6 +20,7 @@ const MAX_POSTER_REQUESTS_PER_IP = 30;
 const MAX_POSTER_REQUESTS_PER_KEY = 60;
 const POSTER_CACHE_MS = 5 * 60 * 1000;
 const MAX_POSTER_CACHE = 200;
+const UPSTREAM_TIMEOUT_MS = 8000;
 const posterLimits = new Map();
 const posterCache = new Map();
 
@@ -102,6 +103,7 @@ function rest(env, path, init = {}, fetchImpl = fetch) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetchImpl(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -159,7 +161,10 @@ export async function getToken(env, fetchImpl = fetch, nowMs = Date.now()) {
   url.searchParams.set('client_id', clientId);
   url.searchParams.set('client_secret', clientSecret);
   url.searchParams.set('grant_type', 'client_credentials');
-  const res = await fetchImpl(url.toString(), { method: 'POST' });
+  const res = await fetchImpl(url.toString(), {
+    method: 'POST',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error('token_unavailable');
   const data = await res.json();
   const token = typeof data.access_token === 'string' ? data.access_token : '';
@@ -214,6 +219,7 @@ export async function searchIgdb(env, rawName, fetchImpl = fetch, nowMs = Date.n
   ].join('\n');
   const res = await fetchImpl(IGDB_GAMES_URL, {
     method: 'POST',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       'Client-ID': String(env.TWITCH_CLIENT_ID || '').trim(),
       Authorization: `Bearer ${token}`,
@@ -254,7 +260,10 @@ export function parseSteamResults(items) {
 async function steamArtworkUrl(steamId, fetchImpl = fetch) {
   const hero = `${STEAM_CDN}/${steamId}/library_hero.jpg`;
   try {
-    const res = await fetchImpl(hero, { method: 'HEAD' });
+    const res = await fetchImpl(hero, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     if (res && res.ok) return hero;
   } catch (_) {
     // Fall back to the smaller header art below.
@@ -271,7 +280,10 @@ export async function searchSteam(rawName, fetchImpl = fetch) {
   url.searchParams.set('l', 'en');
   let rows;
   try {
-    const res = await fetchImpl(url.toString(), { headers: { accept: 'application/json' } });
+    const res = await fetchImpl(url.toString(), {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     rows = parseSteamResults(data && data.items);

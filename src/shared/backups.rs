@@ -126,6 +126,12 @@ fn write_safety_copy(root: &Path, sessions: &SessionStore) -> Result<PathBuf, St
         .map_err(|err| format!("Could not save a safety copy of current data: {err}"))?;
     let db_path = root.join("sessions.db");
     if db_path.exists() {
+        // The live database uses WAL. Fold the WAL into the main file before
+        // copying, so the safety copy is complete and consistent.
+        if let Ok(conn) = rusqlite::Connection::open(&db_path) {
+            let _ =
+                conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA wal_checkpoint(TRUNCATE);");
+        }
         let db_copy = json_path.with_extension("db");
         fs::copy(&db_path, &db_copy).map_err(|err| {
             format!("Could not save a safety copy of the current database: {err}")
@@ -151,10 +157,23 @@ impl Shared {
             .map_err(|err| format!("Could not read {file_name}: {err}"))?;
         let sessions = parse_backup_sessions(&text).map_err(|err| format!("{file_name}: {err}"))?;
         let restored = sessions.iter().filter(|session| !session.deleted).count();
+        let removed: Vec<String> = self
+            .sessions
+            .records()
+            .into_iter()
+            .filter(|record| !record.deleted)
+            .filter(|record| {
+                !sessions
+                    .iter()
+                    .any(|restored| !restored.deleted && restored.id == record.id)
+            })
+            .map(|record| record.id)
+            .collect();
         let safety = write_safety_copy(&self.paths.root, &self.sessions)?;
         self.sessions
             .replace_all(sessions)
             .map_err(|err| format!("Could not restore {file_name}: {err}"))?;
+        self.upload.request_delete_ids(&removed);
         self.bump();
         self.sync.request_push();
         self.upload.request_sync();
@@ -288,6 +307,14 @@ mod tests {
             })
             .collect();
         assert_eq!(db_copies.len(), 1, "database safety copy is kept");
+        let conn = rusqlite::Connection::open(db_copies[0].path()).expect("open db copy");
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
+            .expect("count rows in db copy");
+        assert_eq!(
+            rows, 1,
+            "WAL contents are included in the database safety copy"
+        );
 
         // A restarted store reads the restored sessions from disk.
         let restarted = SessionStore::load(root.join("sessions.json"));

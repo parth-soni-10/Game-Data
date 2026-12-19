@@ -2,7 +2,11 @@
 
 `install.ps1` is a per-user installer for the portable exe. It:
 
-- copies `gamehours.exe` to `%LOCALAPPDATA%\GameHours`,
+- finds the source exe: `-Source`, `gamehours-windows-x64.exe` or
+  `gamehours.exe` next to the script (the release zip layout), then
+  `..\target\release\gamehours.exe` in a source checkout,
+- stops a running `gamehours` process and waits up to 5 seconds for it to exit,
+- copies the exe to `%LOCALAPPDATA%\GameHours\gamehours.exe`,
 - creates Start Menu and Desktop shortcuts,
 - optionally registers `HKCU\...\CurrentVersion\Run` with `-StartWithWindows`,
 - launches the app unless `-NoLaunch` is passed.
@@ -11,10 +15,17 @@
 startup entry. Your data in `%LOCALAPPDATA%\GameHours` (or
 `%APPDATA%\GameHours`) is left in place.
 
+Extract `gamehours-windows-x64.zip` and run:
+
 ```powershell
 .\install.ps1 -StartWithWindows
 .\uninstall.ps1
 ```
+
+From the repository root after `cargo build --release`, run
+`.\installer\install.ps1 -StartWithWindows` or pass `-Source <path>`.
+
+`uninstall.ps1` stops the app before removing the installed exe.
 
 A compiled MSI/MSIX installer is not produced yet.
 

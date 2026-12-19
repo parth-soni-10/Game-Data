@@ -524,6 +524,24 @@ test('bad requests are refused', async () => {
   assert.equal(db.profiles.length, 0);
 });
 
+test('oversized upload bodies are refused before parsing or database work', async () => {
+  const huge = JSON.stringify({
+    keyHash: keyHash('lime-otter-42'),
+    padding: 'x'.repeat(16 * 1024 * 1024 + 10),
+  });
+  const res = await onRequest({
+    request: new Request('https://gamehours.pages.dev/api/upload', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: huge,
+    }),
+    env: ENV,
+  });
+  assert.equal(res.status, 413);
+  assert.deepEqual(await res.json(), { error: 'payload_too_large' });
+  assert.equal(calls.length, 0);
+});
+
 test('ignored app rules sync both ways and keep the newer change', async () => {
   const key = 'lime-otter-42';
   const rule = {

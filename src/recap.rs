@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Datelike;
 
-use crate::aggregate::{PeriodData, PeriodKind};
+use crate::aggregate::{clipped_seconds, PeriodData, PeriodKind};
 use crate::store::Session;
 
 /// Everything the recap screen shows for one period. All values come from
@@ -28,7 +28,7 @@ pub fn summarize(records: &[Session], period: &PeriodData, previous_total: i64) 
     let mut rated_count = 0usize;
 
     for record in records.iter().filter(|record| !record.deleted) {
-        let seconds = record.duration.max(0);
+        let seconds = clipped_seconds(record, period.start, period.end).max(0);
         if seconds <= 0 {
             continue;
         }
@@ -125,6 +125,39 @@ mod tests {
         assert_eq!(recap.games_played, 0);
         assert_eq!(recap.average_rating, None);
         assert_eq!(recap.finished, 0);
+    }
+
+    #[test]
+    fn game_totals_are_clipped_to_the_selected_period() {
+        let anchor = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("date");
+        let start = crate::timeutil::local_midnight(
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("date"),
+        )
+        .expect("midnight")
+            + chrono::Duration::hours(23);
+        let end = start + chrono::Duration::hours(2);
+        let record = Session {
+            id: "cross-period".into(),
+            game: "Cross Month".into(),
+            start: crate::timeutil::format_iso(start),
+            end: crate::timeutil::format_iso(end),
+            duration: 7200,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        };
+        let period = build_period(
+            std::slice::from_ref(&record),
+            PeriodKind::Monthly,
+            anchor,
+            None,
+        );
+        let recap = summarize(&[record], &period, 0);
+        assert_eq!(period.total_seconds, 3600);
+        assert_eq!(
+            recap.games[0].1, 3600,
+            "game total matches the December period total"
+        );
+        assert_eq!(recap.games_played, 1);
     }
 
     #[test]

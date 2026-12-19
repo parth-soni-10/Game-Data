@@ -1,8 +1,8 @@
 // Sign in: checks the key against /api/summary, keeps it in this browser only
 // (localStorage) and goes to the dashboard. Never waits longer than 12 seconds.
-// A login link (from the desktop app QR code) carries the key after `#key=` or
-// `?key=`; the page reads it, removes it from the URL with history.replaceState
-// and signs in with the same flow as the form.
+// A login link (from the desktop app QR code) carries the key after `#key=`.
+// The fragment never reaches the server. A legacy `?key=` query is ignored and
+// stripped from the address bar without signing in.
 
 (() => {
   'use strict';
@@ -50,9 +50,10 @@
     }
     const search = url.searchParams;
     const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
-    const hadKey = search.has('key') || hash.has('key');
-    let key = search.get('key') || hash.get('key') || '';
-    if (!hadKey) return '';
+    const hadQueryKey = search.has('key');
+    const hadHashKey = hash.has('key');
+    if (!hadQueryKey && !hadHashKey) return '';
+    const key = hash.get('key') || '';
     search.delete('key');
     hash.delete('key');
     const restHash = hash.toString();

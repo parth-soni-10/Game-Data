@@ -1,8 +1,10 @@
 // Tests for the dashboard summary builder in web/functions/api/summary.js.
 // Run with: node --test tests/summary-api.test.mjs
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSummary, fetchAll, onRequest } from '../web/functions/api/summary.js';
+import { buildSummary, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
+
+beforeEach(() => resetSummaryLimits());
 
 const GAME = { id: 'g1', name: 'Test Game', source: 'steam' };
 const NOW = Date.parse('2026-12-16T12:00:00Z'); // Wednesday, UTC
@@ -62,6 +64,9 @@ test('a DST change uses the offset of each local day for days, week and export',
   assert.equal(summary.weekSessions[0].startedAt, '2026-03-02T05:00:00.000Z');
   assert.equal(summary.weekSessions[0].endedAt, '2026-03-02T05:30:00.000Z');
   assert.equal(summary.weekSessions[0].seconds, 1800);
+  assert.equal(summary.recap.week.totalSeconds, 1800, 'recap week matches the DST-aware week total');
+  const monday = summary.recap.week.buckets.find((bucket) => bucket.date === '2026-03-02');
+  assert.equal(monday.seconds, 1800, 'recap puts only the Monday half on Monday');
 });
 
 test('the split uses the visitor timezone, not UTC', () => {
@@ -275,6 +280,23 @@ test('a cut session list sets the truncated flag in the summary response', async
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('summary requests are rate limited per client', async () => {
+  const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+  const send = () => onRequest({
+    request: new Request('https://example.test/api/summary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.80' },
+      body: JSON.stringify({ key: '' }),
+    }),
+    env,
+  });
+  for (let i = 0; i < 120; i += 1) assert.equal((await send()).status, 401, `request ${i + 1}`);
+  const blocked = await send();
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
 });
 
 test('the daily goal is returned from the profile and clamps to a valid range', () => {

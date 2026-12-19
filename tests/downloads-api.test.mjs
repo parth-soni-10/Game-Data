@@ -86,7 +86,7 @@ test('POST bumps once, then reads the new total instead of a stale RPC answer', 
     onBump: (rows) => rows.push({ count: 1 }),
   });
   const res = await onRequest({
-    request: new Request('https://site.test/api/downloads', { method: 'POST' }),
+    request: new Request('https://site.test/api/downloads', { method: 'POST', headers: { 'content-type': 'application/json' } }),
     env: ENV,
   });
   assert.equal(res.status, 200);
@@ -103,7 +103,7 @@ test('POST returns 502 when the total cannot be read after the bump', async () =
   const calls = [];
   globalThis.fetch = fakeSupabase([{ count: 1 }], calls, { failReads: true });
   const res = await onRequest({
-    request: new Request('https://site.test/api/downloads', { method: 'POST' }),
+    request: new Request('https://site.test/api/downloads', { method: 'POST', headers: { 'content-type': 'application/json' } }),
     env: ENV,
   });
   assert.equal(res.status, 502);
@@ -117,7 +117,7 @@ test('a failing Supabase answer returns 502 for reads and bumps', async () => {
   const read = await onRequest({ request: new Request('https://site.test/api/downloads'), env: ENV });
   assert.equal(read.status, 502);
   const bump = await onRequest({
-    request: new Request('https://site.test/api/downloads', { method: 'POST' }),
+    request: new Request('https://site.test/api/downloads', { method: 'POST', headers: { 'content-type': 'application/json' } }),
     env: ENV,
   });
   assert.equal(bump.status, 502);
@@ -129,7 +129,7 @@ test('POST is rate limited per client and GET still reads the total', async () =
   const send = (address) => onRequest({
     request: new Request('https://site.test/api/downloads', {
       method: 'POST',
-      headers: { 'cf-connecting-ip': address },
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': address },
     }),
     env: ENV,
   });
@@ -148,6 +148,20 @@ test('POST is rate limited per client and GET still reads the total', async () =
     env: ENV,
   });
   assert.equal(read.status, 200);
+});
+
+test('POST rejects non-JSON requests so cross-site forms cannot bump the counter', async () => {
+  const calls = [];
+  globalThis.fetch = fakeSupabase([{ count: 1 }], calls);
+  for (const headers of [{}, { 'content-type': 'text/plain' }, { 'content-type': 'application/x-www-form-urlencoded' }]) {
+    const res = await onRequest({
+      request: new Request('https://site.test/api/downloads', { method: 'POST', headers }),
+      env: ENV,
+    });
+    assert.equal(res.status, 415);
+    assert.deepEqual(await res.json(), { error: 'bad_request' });
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('other methods are rejected and missing env is unavailable', async () => {

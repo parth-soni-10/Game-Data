@@ -44,6 +44,8 @@ const MAX_RULES = 500;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_POSTER_URL = 2000000;
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 8000;
 const UPLOAD_WINDOW_MS = 60 * 1000;
 const MAX_UPLOADS_PER_WINDOW = 60;
 const PROFILE_WINDOW_MS = 60 * 60 * 1000;
@@ -106,6 +108,7 @@ function rest(env, path, init = {}) {
   const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   return fetch(`${base}/rest/v1/${path}`, {
     ...init,
+    signal: init.signal || AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     headers: {
       apikey: env.SUPABASE_SERVICE_KEY,
       authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
@@ -683,9 +686,18 @@ export async function onRequest(context) {
     return json({ error: 'unavailable' }, 503);
   }
 
+  let text;
+  try {
+    text = await request.text();
+  } catch {
+    return json({ error: 'bad_request' }, 400);
+  }
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+    return json({ error: 'payload_too_large' }, 413);
+  }
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(text);
   } catch {
     return json({ error: 'bad_request' }, 400);
   }
@@ -698,12 +710,26 @@ export async function onRequest(context) {
     return json({ error: 'invalid_key' }, 401);
   }
 
+  // Rate limit before parsing large arrays or building the game map.
+  const address = clientAddress(request);
+  const requestLimit = takeRateLimit(
+    uploadLimits,
+    address,
+    MAX_UPLOADS_PER_WINDOW,
+    UPLOAD_WINDOW_MS,
+  );
+  if (!requestLimit.allowed) {
+    return json({ error: 'rate_limited' }, 429, {
+      'retry-after': String(requestLimit.retryAfter),
+    });
+  }
+
   const rawDevice = body.device && typeof body.device === 'object' ? body.device : {};
   const rawSessions = Array.isArray(body.sessions) ? body.sessions.slice(0, MAX_SESSIONS) : [];
-  const rawDeleted = Array.isArray(body.deletedSessions) ? body.deletedSessions : [];
-  const rawGames = Array.isArray(body.games) ? body.games : [];
-  const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames : [];
-  const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps : [];
+  const rawDeleted = Array.isArray(body.deletedSessions) ? body.deletedSessions.slice(0, MAX_DELETES) : [];
+  const rawGames = Array.isArray(body.games) ? body.games.slice(0, MAX_GAMES) : [];
+  const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames.slice(0, MAX_DELETES) : [];
+  const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps.slice(0, MAX_RULES) : [];
   const rawGoal = Object.prototype.hasOwnProperty.call(body, 'dailyGoalMinutes')
     ? cleanGoalMinutes(body.dailyGoalMinutes)
     : null;
@@ -742,18 +768,6 @@ export async function onRequest(context) {
     }
   }
   const games = [...gameMap.values()].slice(0, MAX_GAMES);
-  const address = clientAddress(request);
-  const requestLimit = takeRateLimit(
-    uploadLimits,
-    address,
-    MAX_UPLOADS_PER_WINDOW,
-    UPLOAD_WINDOW_MS,
-  );
-  if (!requestLimit.allowed) {
-    return json({ error: 'rate_limited' }, 429, {
-      'retry-after': String(requestLimit.retryAfter),
-    });
-  }
 
   try {
     let profile = await findProfile(env, keyHash);

@@ -3,7 +3,7 @@
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { onRequest, validateUsername, fallbackDisplayName } from '../web/functions/api/account.js';
+import { onRequest, validateUsername, fallbackDisplayName, resetAccountLimits } from '../web/functions/api/account.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
 const realFetch = globalThis.fetch;
@@ -133,11 +133,28 @@ async function bodyOf(res) {
 
 beforeEach(() => {
   resetDb();
+  resetAccountLimits();
   globalThis.fetch = fakeFetch;
 });
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+test('account requests are rate limited per client', async () => {
+  const send = () => onRequest({
+    request: new Request('https://gamehours.pages.dev/api/account', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.81' },
+      body: JSON.stringify({ key: '' }),
+    }),
+    env: ENV,
+  });
+  for (let i = 0; i < 60; i += 1) assert.equal((await send()).status, 401, `request ${i + 1}`);
+  const blocked = await send();
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
 });
 
 test('username validation trims, checks the rules and blocks reserved names', () => {
