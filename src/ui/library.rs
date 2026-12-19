@@ -59,6 +59,7 @@ pub(super) enum LibraryAction {
 pub(super) fn library_row(
     ui: &mut Ui,
     game: &crate::scan::ScannedGame,
+    running: bool,
     tracked: &mut bool,
     poster: Option<&egui::TextureHandle>,
 ) -> LibraryAction {
@@ -103,7 +104,7 @@ pub(super) fn library_row(
             .layout(Layout::left_to_right(Align::Center)),
     );
     badge(&mut badge_ui, &game.store);
-    let note = if game.running {
+    let note = if running {
         format!("RUNNING NOW · {} · {}", game.source, game.install_dir)
     } else {
         format!("{} · {}", game.source, game.install_dir)
@@ -204,7 +205,9 @@ impl GameHoursApp {
             .lock()
             .map(|games| games.normalized())
             .unwrap_or_default();
-        let detected = self.shared.snapshot().detected;
+        let snapshot = self.shared.snapshot();
+        let live = snapshot.live;
+        let detected = snapshot.detected;
         let needle = self.scan_search.trim().to_lowercase();
         let visible = state
             .results
@@ -297,8 +300,10 @@ impl GameHoursApp {
                         for game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(game, &config, &manual, &detected);
+                            let running =
+                                crate::scan::is_running_now(game, &live, &detected);
                             let poster = self.library_poster(ui.ctx(), game);
-                            match library_row(ui, game, &mut tracked, poster.as_ref()) {
+                            match library_row(ui, game, running, &mut tracked, poster.as_ref()) {
                                 LibraryAction::Toggle(on) => toggle = Some((game.clone(), on)),
                                 LibraryAction::Ignore => ignore = Some(game.clone()),
                                 LibraryAction::Delete => delete = Some(game.clone()),

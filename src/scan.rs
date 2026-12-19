@@ -69,6 +69,27 @@ pub fn dir_appid(install_dir: &str) -> String {
     format!("dir:{}", file_name_of(install_dir))
 }
 
+/// True when the tracker currently sees this game running. A scan result
+/// keeps the state from scan time, so the Library asks the live snapshot
+/// instead of showing a game as running after it closed.
+pub fn is_running_now(
+    game: &ScannedGame,
+    live: &[crate::detector::LiveSession],
+    detected: &[crate::gamedetect::AutoGame],
+) -> bool {
+    let name = game.name.trim().to_lowercase();
+    let exe = game.exe_path.trim().to_lowercase();
+    if name.is_empty() && exe.is_empty() {
+        return false;
+    }
+    live.iter()
+        .any(|session| !name.is_empty() && session.game.trim().to_lowercase() == name)
+        || detected.iter().any(|auto| {
+            (!name.is_empty() && auto.name.trim().to_lowercase() == name)
+                || (!exe.is_empty() && auto.exe_path.trim().to_lowercase() == exe)
+        })
+}
+
 pub fn is_tracked(
     game: &ScannedGame,
     config: &Config,
@@ -1287,6 +1308,36 @@ mod tests {
             &manual,
             &[]
         ));
+    }
+
+    #[test]
+    fn running_label_follows_the_live_snapshot_not_the_old_scan() {
+        let mut cs2 = game(ScanKind::Steam, Some("730"));
+        cs2.name = "Counter-Strike 2".into();
+        cs2.exe_path = r"C:\Games\CS2\cs2.exe".into();
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro Truck Simulator 2".into();
+        truck.exe_path = r"C:\Games\ETS2\eurotrucks2.exe".into();
+        let live = vec![crate::detector::LiveSession {
+            game: "Counter-Strike 2".into(),
+            start: "2026-12-19T21:56:39Z".into(),
+        }];
+        let detected = vec![crate::gamedetect::AutoGame {
+            key: "auto:x".into(),
+            name: "Other Game".into(),
+            exe_path: r"C:\Games\ETS2\eurotrucks2.exe".into(),
+            score: 10,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        }];
+        assert!(is_running_now(&cs2, &live, &detected));
+        // The scan result still says it was running, but the game has closed.
+        let mut stale = cs2.clone();
+        stale.running = true;
+        assert!(!is_running_now(&stale, &[], &[]));
+        // A detected process matches by exe path even when the name differs.
+        assert!(is_running_now(&truck, &[], &detected));
+        assert!(!is_running_now(&truck, &live, &[]));
     }
 
     #[test]
