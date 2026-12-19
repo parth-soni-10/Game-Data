@@ -68,6 +68,9 @@ fn tracker_loop(shared: Arc<Shared>) {
         );
         // A manual Stop/Start session pauses automatic detection while it
         // runs. The tracker keeps its active map, but does not tick it.
+        if shared.manual_active().is_some() {
+            shared.touch_manual();
+        }
         if let Some(manual) = shared.manual_active() {
             if let Ok(mut snapshot) = shared.snapshot.lock() {
                 snapshot.live = vec![LiveSession {

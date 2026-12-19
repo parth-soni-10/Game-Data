@@ -1,14 +1,64 @@
 use super::*;
 
-use crate::posters::PosterChoice;
+use std::path::Path;
 
-/// A manual session started from the Track screen. It lives in memory while
-/// the app runs; Stop writes it to the same session ledger as automatic ones.
-#[derive(Clone, Debug)]
+use serde::{Deserialize, Serialize};
+
+use crate::posters::PosterChoice;
+use crate::timeutil::parse_iso;
+
+const ACTIVE_MANUAL_FILE: &str = "active_manual.json";
+
+/// A manual session started from the Track screen. It is saved to
+/// `active_manual.json` while it runs, so a crash or update restart can offer
+/// to save or discard it at the next launch. Stop writes it to the same
+/// session ledger as automatic ones.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManualSession {
     pub id: String,
     pub game: String,
     pub start: String,
+    #[serde(default)]
+    pub last_seen: String,
+}
+
+fn manual_path(root: &Path) -> std::path::PathBuf {
+    root.join(ACTIVE_MANUAL_FILE)
+}
+
+fn save_manual_file(root: &Path, manual: &ManualSession) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(manual)
+        .map_err(|err| format!("Could not encode the manual session: {err}"))?;
+    crate::store::write_atomic(&manual_path(root), &(text + "\n"))
+        .map_err(|err| format!("Could not save the manual session: {err}"))
+}
+
+fn remove_manual_file(root: &Path) {
+    let _ = std::fs::remove_file(manual_path(root));
+}
+
+/// Load an unfinished manual session left by a previous run. The file stays
+/// on disk until the person saves or discards the session.
+pub(super) fn load_recovered_manual(root: &Path) -> Option<ManualSession> {
+    let text = std::fs::read_to_string(manual_path(root)).ok()?;
+    let Ok(mut manual) = serde_json::from_str::<ManualSession>(&text) else {
+        warn!("ignoring unreadable {ACTIVE_MANUAL_FILE}");
+        return None;
+    };
+    manual.id = manual.id.trim().to_string();
+    manual.game = manual.game.trim().to_string();
+    if manual.id.is_empty() || manual.game.is_empty() {
+        return None;
+    }
+    let start = parse_iso(&manual.start)?;
+    // A damaged or missing last-seen time falls back to the start time, so a
+    // recovered session never runs backwards or longer than known.
+    let last_seen = parse_iso(&manual.last_seen)
+        .map(|seen| seen.max(start))
+        .unwrap_or(start);
+    manual.start = format_iso(start);
+    manual.last_seen = format_iso(last_seen);
+    Some(manual)
 }
 
 impl Shared {
@@ -103,10 +153,50 @@ impl Shared {
         self.manual.lock().ok().and_then(|guard| guard.clone())
     }
 
+    /// A manual session left open by a previous run, waiting for a choice.
+    pub fn manual_recovered(&self) -> Option<ManualSession> {
+        self.manual_recovered
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    /// Update the saved last-seen time while the manual session runs. A crash
+    /// leaves this time on disk for recovery.
+    pub fn touch_manual(&self) {
+        self.touch_manual_at(utcnow());
+    }
+
+    pub fn touch_manual_at(&self, now: chrono::DateTime<chrono::Utc>) {
+        let Ok(mut guard) = self.manual.lock() else {
+            return;
+        };
+        let Some(manual) = guard.as_mut() else {
+            return;
+        };
+        let start = parse_iso(&manual.start).unwrap_or(now);
+        let stamp = format_iso(now.max(start));
+        if manual.last_seen == stamp {
+            return;
+        }
+        manual.last_seen = stamp;
+        if let Err(err) = save_manual_file(&self.paths.root, manual) {
+            warn!("{err}");
+        }
+    }
+
     pub fn start_manual(&self, game: &str) -> Result<(), String> {
         let game = game.trim();
         if game.is_empty() {
             return Err("Type or pick the game you are playing.".into());
+        }
+        if self
+            .manual_recovered
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+        {
+            return Err("Save or discard the recovered manual session first.".into());
         }
         let mut guard = self
             .manual
@@ -115,20 +205,27 @@ impl Shared {
         if guard.is_some() {
             return Err("A manual session is already running. Stop it first.".into());
         }
-        *guard = Some(ManualSession {
+        let start = format_iso(utcnow());
+        let manual = ManualSession {
             id: uuid::Uuid::new_v4().simple().to_string(),
             game: game.to_string(),
-            start: format_iso(utcnow()),
-        });
+            start: start.clone(),
+            last_seen: start,
+        };
+        save_manual_file(&self.paths.root, &manual)?;
+        *guard = Some(manual);
         drop(guard);
         self.bump();
         Ok(())
     }
 
-    pub fn stop_manual(&self) -> Option<Session> {
-        let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
-        let start = crate::timeutil::parse_iso(&manual.start).unwrap_or_else(utcnow);
-        let end = utcnow().max(start);
+    fn commit_manual(
+        &self,
+        manual: &ManualSession,
+        end: chrono::DateTime<chrono::Utc>,
+    ) -> Option<Session> {
+        let start = parse_iso(&manual.start).unwrap_or(end);
+        let end = end.max(start);
         let mut extra = serde_json::Map::new();
         extra.insert("store".into(), serde_json::Value::String("Manual".into()));
         extra.insert("manual".into(), serde_json::Value::Bool(true));
@@ -149,6 +246,44 @@ impl Shared {
             self.queue_review(&saved.id);
         }
         saved
+    }
+
+    pub fn stop_manual(&self) -> Option<Session> {
+        let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
+        remove_manual_file(&self.paths.root);
+        let start = parse_iso(&manual.start).unwrap_or_else(utcnow);
+        let end = utcnow().max(start);
+        self.commit_manual(&manual, end)
+    }
+
+    /// Save the recovered session with its last known end time.
+    pub fn save_recovered_manual(&self) -> Option<Session> {
+        let manual = self
+            .manual_recovered
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())?;
+        remove_manual_file(&self.paths.root);
+        let start = parse_iso(&manual.start).unwrap_or_else(utcnow);
+        let end = parse_iso(&manual.last_seen)
+            .map(|seen| seen.max(start))
+            .unwrap_or(start);
+        self.commit_manual(&manual, end)
+    }
+
+    /// Drop the recovered session without adding it to the ledger.
+    pub fn discard_recovered_manual(&self) -> bool {
+        let had = self
+            .manual_recovered
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+            .is_some();
+        if had {
+            remove_manual_file(&self.paths.root);
+            self.bump();
+        }
+        had
     }
 
     pub fn queue_review(&self, session_id: &str) {
