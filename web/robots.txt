@@ -1,0 +1,6 @@
+# Game Hours
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://gamehours.pages.dev/sitemap.xml

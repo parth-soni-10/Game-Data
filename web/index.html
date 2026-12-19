@@ -3,29 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Game Hours: play time, counted for you</title>
-  <meta name="description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
+  <title>Game Hours: automatic play time tracker for Windows</title>
+  <meta name="description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Game Hours: play time, counted for you">
-  <meta property="og:description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Game Hours: automatic play time tracker for Windows">
+  <meta property="og:description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
   <meta property="og:url" content="https://gamehours.pages.dev/">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Game Hours social card: Download for Windows with 2 downloads beside a phone showing the live dashboard.">
+  <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Game Hours: play time, counted for you">
-  <meta name="twitter:description" content="Game Hours is a free Windows tray app that records how long you play each game, with no start or stop buttons. See this week’s hours on the web dashboard.">
+  <meta name="twitter:title" content="Game Hours: automatic play time tracker for Windows">
+  <meta name="twitter:description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card.jpg">
-  <link rel="icon" href="/assets/icon-256.png" type="image/png">
-  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="/assets/img/headers/02-weekly-hours.webp" imagesrcset="/assets/img/headers/02-weekly-hours-480.webp 480w, /assets/img/headers/02-weekly-hours-800.webp 800w, /assets/img/headers/02-weekly-hours-1200.webp 1200w, /assets/img/headers/02-weekly-hours.webp 1920w" imagesizes="(min-width: 56rem) 40vw, 100vw" fetchpriority="high">
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/pwa.js" defer></script>
   <script src="/js/site.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://gamehours.pages.dev/#organization",
+        "name": "Game Hours",
+        "url": "https://gamehours.pages.dev/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://gamehours.pages.dev/assets/icon-512.png",
+          "width": 512,
+          "height": 512
+        },
+        "sameAs": ["https://github.com/parth-soni-10/Game-Data"]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://gamehours.pages.dev/#website",
+        "name": "Game Hours",
+        "url": "https://gamehours.pages.dev/",
+        "description": "Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.",
+        "inLanguage": "en",
+        "publisher": {"@id": "https://gamehours.pages.dev/#organization"}
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://gamehours.pages.dev/#software",
+        "name": "Game Hours",
+        "url": "https://gamehours.pages.dev/",
+        "downloadUrl": "https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Windows 10, Windows 11",
+        "description": "Free Windows tray app that records how long you play each game automatically.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {"@id": "https://gamehours.pages.dev/#organization"}
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -42,6 +95,7 @@
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
+        <a href="/about">About</a>
         <a href="/login">Sign in</a>
       </nav>
     </div>
@@ -199,6 +253,7 @@
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
         <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
+        <a href="/about">About</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/privacy">Privacy</a>
         <a href="/login">Sign in</a>
