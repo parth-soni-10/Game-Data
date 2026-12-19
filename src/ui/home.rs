@@ -811,7 +811,7 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             let mut index = 0;
             while index < games.len() {
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP_MD;
                     for _ in 0..cols {
                         let Some((name, seconds)) = games.get(index) else {
