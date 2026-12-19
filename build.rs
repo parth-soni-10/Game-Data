@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/gamehours.ico");
+    println!("cargo:rerun-if-changed=assets/icon-256.png");
     println!("cargo:rerun-if-env-changed=GAMEHOURS_BUILD_NUMBER");
     if let Ok(build) = std::env::var("GAMEHOURS_BUILD_NUMBER") {
         let build = build.trim();
