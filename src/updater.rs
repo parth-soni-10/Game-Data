@@ -213,9 +213,11 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
 
 fn restart_script(downloaded: &Path, current: &Path) -> String {
     // Retry the file replace for up to 30 seconds. If it still fails, stop the
-    // loop instead of spinning forever with the app closed.
+    // loop instead of spinning forever with the app closed. The wait uses the
+    // full path to Windows ping because a bare `timeout` can pick up Git's
+    // GNU timeout on PATH, which rejects `/t` and does not wait.
     format!(
-        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
         downloaded.display(),
         current.display(),
         current.display()
@@ -302,6 +304,8 @@ mod tests {
         assert!(body.contains("if not errorlevel 1 goto moved"));
         assert!(body.contains(":moved"));
         assert!(body.contains("start \"\" \"C:\\App\\gamehours.exe\""));
+        assert!(body.contains("%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul"));
+        assert!(!body.contains("timeout /t"));
     }
 
     #[test]
