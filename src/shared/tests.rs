@@ -248,6 +248,125 @@ fn rename_game_everywhere_validates_and_marks_changed_sessions_for_sync() {
 }
 
 #[test]
+fn manual_session_saves_reloads_and_recovers_with_last_known_end() {
+    use crate::timeutil::parse_iso;
+
+    let root = std::env::temp_dir().join(format!("gh-manual-recover-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared
+        .start_manual("Hades II")
+        .expect("start manual session");
+    let path = root.join("active_manual.json");
+    let first: ManualSession =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("saved manual file"))
+            .expect("manual json");
+    assert_eq!(first.game, "Hades II");
+    assert!(!first.id.is_empty());
+    assert_eq!(first.start, first.last_seen);
+
+    let started = parse_iso(&first.start).expect("start time");
+    let last_seen = started + chrono::Duration::minutes(30);
+    shared.touch_manual_at(last_seen);
+    let touched: ManualSession =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("touched manual file"))
+            .expect("manual json");
+    assert_eq!(parse_iso(&touched.last_seen), Some(last_seen));
+
+    // A crash leaves the file on disk. The next launch loads it as a
+    // recovered session, not as a running session.
+    shared.stop.store(true, Ordering::SeqCst);
+    drop(shared);
+    let restarted = test_shared(root.clone());
+    assert!(restarted.manual_active().is_none());
+    assert_eq!(restarted.manual_recovered(), Some(touched.clone()));
+
+    let saved = restarted
+        .save_recovered_manual()
+        .expect("save recovered session");
+    assert_eq!(saved.id, touched.id);
+    assert_eq!(saved.game, "Hades II");
+    assert_eq!(parse_iso(&saved.end), Some(last_seen));
+    assert_eq!(saved.duration, 30 * 60);
+    assert_eq!(saved.extra.get("manual"), Some(&serde_json::json!(true)));
+    assert_eq!(saved.extra.get("store"), Some(&serde_json::json!("Manual")));
+    assert!(!path.exists(), "the recovery file is removed after save");
+    assert!(restarted.manual_recovered().is_none());
+    assert!(restarted
+        .sessions
+        .records()
+        .iter()
+        .any(|record| record.id == touched.id));
+    restarted.shutdown(Duration::from_millis(20));
+    drop(restarted);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn manual_recovery_loads_from_disk_and_can_be_discarded() {
+    use crate::timeutil::parse_iso;
+
+    let root = std::env::temp_dir().join(format!("gh-manual-discard-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).expect("temp dir");
+    let start = parse_iso("2026-12-19T09:00:00Z").expect("start");
+    let last_seen = parse_iso("2026-12-19T09:42:00Z").expect("last seen");
+    let manual = ManualSession {
+        id: "recover-discard".into(),
+        game: "Celeste".into(),
+        start: format_iso(start),
+        last_seen: format_iso(last_seen),
+    };
+    let path = root.join("active_manual.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&manual).unwrap()).expect("manual file");
+
+    let shared = test_shared(root.clone());
+    assert_eq!(shared.manual_recovered(), Some(manual));
+    assert!(shared.discard_recovered_manual());
+    assert!(shared.manual_recovered().is_none());
+    assert!(!path.exists(), "the recovery file is removed after discard");
+    assert!(shared.sessions.records().is_empty(), "nothing is saved");
+    assert!(
+        !shared.discard_recovered_manual(),
+        "a second discard is a no-op"
+    );
+    assert!(
+        shared.start_manual("Hades II").is_ok(),
+        "start works after discard"
+    );
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn stopping_manual_session_uses_real_end_time_and_removes_active_file() {
+    use crate::timeutil::parse_iso;
+
+    let root = std::env::temp_dir().join(format!("gh-manual-stop-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared
+        .start_manual("Hades II")
+        .expect("start manual session");
+    let path = root.join("active_manual.json");
+    assert!(path.exists());
+    let saved = shared.stop_manual().expect("stop saves session");
+    assert!(!path.exists(), "the active file is removed on Stop");
+    let start = parse_iso(&saved.start).expect("start");
+    let end = parse_iso(&saved.end).expect("end");
+    assert!(end >= start);
+    assert_eq!(saved.duration, (end - start).num_seconds());
+    assert!(shared.manual_active().is_none());
+    assert_eq!(shared.manual_recovered(), None);
+    assert!(shared
+        .sessions
+        .records()
+        .iter()
+        .any(|record| record.id == saved.id));
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_update_check_thread_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-update-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
@@ -349,6 +468,7 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
             id: "manual-1".into(),
             game: "Hades II".into(),
             start: format_iso(first),
+            last_seen: format_iso(first),
         });
     }
     assert!(!restarted.tracking_idle());

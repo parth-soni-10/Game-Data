@@ -48,6 +48,21 @@ fn count_labels_use_the_singular_at_one() {
 }
 
 #[test]
+fn settings_shortcuts_match_the_real_key_handlers() {
+    assert_eq!(
+        SHORTCUTS,
+        [
+            ("Ctrl+D", "Dashboard"),
+            ("Ctrl+S", "Settings"),
+            ("Ctrl+F", "Sessions and search"),
+            ("Ctrl+L", "Library"),
+            ("Ctrl+R", "Reload local data"),
+            ("Ctrl+Q", "Quit"),
+        ]
+    );
+}
+
+#[test]
 fn settings_columns_fit_the_page_at_1280() {
     let page = page_content_width(1280.0);
     assert!(page >= 720.0, "1280 window uses the two-column layout");

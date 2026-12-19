@@ -179,6 +179,9 @@ fn main() {
             )))
         }),
     );
+    // Record the real end time of a manual session on a normal quit. After a
+    // crash, the last tracker heartbeat stays on disk instead.
+    shared.touch_manual();
     shared.stop.store(true, Ordering::SeqCst);
     let _ = shared.sync.flush(Duration::from_secs(4));
     let _ = shared.upload.flush(Duration::from_secs(2));

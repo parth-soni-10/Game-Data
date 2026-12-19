@@ -4,6 +4,17 @@ use super::*;
 
 pub(super) const LEFT_OUT_LIMIT: usize = 200;
 
+/// The real key handlers in `ui.rs`: dashboard, settings, sessions search,
+/// library, reload local data and quit.
+pub(super) const SHORTCUTS: [(&str, &str); 6] = [
+    ("Ctrl+D", "Dashboard"),
+    ("Ctrl+S", "Settings"),
+    ("Ctrl+F", "Sessions and search"),
+    ("Ctrl+L", "Library"),
+    ("Ctrl+R", "Reload local data"),
+    ("Ctrl+Q", "Quit"),
+];
+
 pub(super) fn card_heading(ui: &mut Ui, icon_name: &str, label: &str, meta: Option<&str>) {
     ui.horizontal(|ui| {
         section_icon(ui, icon_name, label);
@@ -97,6 +108,7 @@ impl GameHoursApp {
                 let left = [
                     Self::appearance_card as fn(&mut Self, &mut Ui),
                     Self::system_card,
+                    Self::shortcuts_card,
                     Self::detection_card,
                     Self::advanced_detection_card,
                     Self::tracking_card,
@@ -293,6 +305,32 @@ impl GameHoursApp {
             }
             if goal_dirty {
                 self.shared.upload.request_sync();
+            }
+        });
+    }
+
+    fn shortcuts_card(&mut self, ui: &mut Ui) {
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "settings-02", "Keyboard shortcuts", Some("Keys"));
+            ui.label(
+                RichText::new("Use these keys while the Game Hours window is open.")
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            ui.add_space(GAP_SM);
+            for (keys, action) in SHORTCUTS {
+                kv_row(
+                    ui,
+                    26.0,
+                    keys,
+                    mono_semibold(9.0),
+                    accent(),
+                    action,
+                    FontId::proportional(11.0),
+                    text_color(),
+                );
             }
         });
     }

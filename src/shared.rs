@@ -161,6 +161,8 @@ pub struct Shared {
     /// A manual Stop/Start session while it runs, and sessions waiting for
     /// the optional review prompt after they end.
     pub manual: Arc<Mutex<Option<ManualSession>>>,
+    /// A manual session left open by a previous run, waiting on Track.
+    pub manual_recovered: Arc<Mutex<Option<ManualSession>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
     /// The last session deleted from the ledger, waiting for the Undo toast.
     pub last_deleted_session: Arc<Mutex<Option<Session>>>,
@@ -405,6 +407,7 @@ impl Shared {
             paths.root.join("posters.json"),
         )));
         let update_state = Arc::new(Mutex::new(updates::load_state(&paths.root)));
+        let manual_recovered = Arc::new(Mutex::new(tracking::load_recovered_manual(&paths.root)));
         Arc::new(Self {
             paths,
             config,
@@ -427,6 +430,7 @@ impl Shared {
             poster_index,
             poster_inflight: Arc::new(Mutex::new(HashSet::new())),
             manual: Arc::new(Mutex::new(None)),
+            manual_recovered,
             pending_review: Arc::new(Mutex::new(Vec::new())),
             last_deleted_session: Arc::new(Mutex::new(None)),
             account_busy: AtomicBool::new(false),

@@ -95,6 +95,11 @@ impl GameHoursApp {
                 if let Some(manual) = self.shared.manual_active() {
                     self.track_manual_card(ui, content_w, &manual);
                 } else {
+                    let recovered = self.shared.manual_recovered();
+                    if let Some(recovered) = &recovered {
+                        self.track_recovered_card(ui, content_w, recovered);
+                        ui.add_space(GAP_MD);
+                    }
                     let live = self.shared.snapshot().live;
                     if !live.is_empty() {
                         for session in &live {
@@ -102,7 +107,9 @@ impl GameHoursApp {
                             ui.add_space(GAP_MD);
                         }
                     }
-                    self.track_start_card(ui, content_w);
+                    if recovered.is_none() {
+                        self.track_start_card(ui, content_w);
+                    }
                 }
                 ui.add_space(GAP_LG);
                 self.track_review_list(ui, content_w);
@@ -186,6 +193,91 @@ impl GameHoursApp {
                     "Manual session saved. Add a review from the list below if you like.".into();
             }
         });
+    }
+
+    /// The last manual session was still open when the app closed. Save it at
+    /// the last known time, or discard it before a new manual session starts.
+    fn track_recovered_card(
+        &mut self,
+        ui: &mut Ui,
+        width: f32,
+        manual: &crate::shared::ManualSession,
+    ) {
+        let start = parse_iso(&manual.start).unwrap_or_else(utcnow);
+        let last_seen = parse_iso(&manual.last_seen)
+            .map(|seen| seen.max(start))
+            .unwrap_or(start);
+        let saved_seconds = (last_seen - start).num_seconds().max(0);
+        let started = local_naive(start).format("%b %d %H:%M").to_string();
+        let seen = local_naive(last_seen).format("%b %d %H:%M").to_string();
+        let mut save = false;
+        let mut discard = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
+            ui.horizontal(|ui| {
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                paint_icon(ui, icon_rect, "alert-circle", accent());
+                ui.label(mono_label("MANUAL SESSION · RECOVERED", 8.5));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(fmt_duration(saved_seconds, true))
+                            .font(mono_semibold(16.0))
+                            .color(accent()),
+                    );
+                });
+            });
+            ui.add_space(GAP_SM);
+            ui.label(
+                RichText::new(&manual.game)
+                    .font(display_font(18.0))
+                    .color(text_color()),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Game Hours closed while this manual session was running. Save it up to the last known time, or discard it.",
+                    )
+                    .font(FontId::proportional(11.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new(format!("Started {started} · Last seen {seen}"))
+                    .font(mono(8.0))
+                    .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_SM;
+                if primary_icon_button(ui, "checkmark-circle-02", "Stop and save").clicked() {
+                    save = true;
+                }
+                if secondary_button(ui, "Discard").clicked() {
+                    discard = true;
+                }
+            });
+        });
+        if save {
+            match self.shared.save_recovered_manual() {
+                Some(saved) => {
+                    self.track_error = format!(
+                        "Recovered manual session saved ({}).",
+                        fmt_duration(saved.duration, false)
+                    );
+                }
+                None => self.track_error = "Could not save the recovered session.".into(),
+            }
+        }
+        if discard {
+            if self.shared.discard_recovered_manual() {
+                self.track_error = "Recovered manual session discarded.".into();
+            } else {
+                self.track_error = "Could not discard the recovered session.".into();
+            }
+        }
     }
 
     fn track_live_card(&mut self, ui: &mut Ui, width: f32, session: &LiveSession) {
@@ -310,7 +402,9 @@ impl GameHoursApp {
                 ui.label(
                     RichText::new(&self.track_error)
                         .font(FontId::proportional(10.5))
-                        .color(if self.track_error.contains("saved") {
+                        .color(if self.track_error.contains("saved")
+                            || self.track_error.contains("discarded")
+                        {
                             accent()
                         } else {
                             crate::ui_theme::bad()

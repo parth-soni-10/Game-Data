@@ -373,6 +373,7 @@ impl Shared {
 
     /// Stop the tracker and sync worker, giving them a moment to flush.
     pub fn shutdown(&self, wait: Duration) {
+        self.touch_manual();
         self.stop.store(true, Ordering::SeqCst);
         let deadline = Instant::now() + wait;
         while Instant::now() < deadline {

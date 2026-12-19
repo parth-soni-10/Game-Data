@@ -130,6 +130,35 @@ test('the content security policy allows IGDB and Steam poster images', () => {
   assert.match(privacy, /Poster search[^<]*Steam[^<]*store search[^<]*IGDB/);
 });
 
+test('privacy lists all local data files and login explains how to find or reset the key', () => {
+  const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
+  for (const file of [
+    'sessions.db',
+    'sessions.json',
+    'config.json',
+    'games.json',
+    'posters.json',
+    'window.json',
+    'active_sessions.json',
+    'active_manual.json',
+    'upload_queue.json',
+    'upload_deleted_games.json',
+    'identity.json',
+    'covers/',
+    'backups/',
+    'logs/',
+  ]) {
+    assert.ok(privacy.includes(`<code>${file}</code>`), `privacy page must list ${file}`);
+  }
+  assert.match(privacy, /Settings → Web sign-in/);
+
+  const login = readFileSync(new URL('../web/login.html', import.meta.url), 'utf8');
+  assert.match(login, /Settings → Web sign-in/);
+  assert.match(login, /Copy key/);
+  assert.match(login, /reset the key/i);
+  assert.match(login, /old key stops working/);
+});
+
 test('a click starts the native download at once and counts it in the background', async () => {
   const page = runSite();
   await page.settle();
