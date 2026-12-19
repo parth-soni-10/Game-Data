@@ -133,7 +133,8 @@ mod tests {
         let start = crate::timeutil::local_midnight(
             chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("date"),
         )
-        .expect("midnight") + chrono::Duration::hours(23);
+        .expect("midnight")
+            + chrono::Duration::hours(23);
         let end = start + chrono::Duration::hours(2);
         let record = Session {
             id: "cross-period".into(),
@@ -147,7 +148,10 @@ mod tests {
         let period = build_period(&[record.clone()], PeriodKind::Monthly, anchor, None);
         let recap = summarize(&[record], &period, 0);
         assert_eq!(period.total_seconds, 3600);
-        assert_eq!(recap.games[0].1, 3600, "game total matches the December period total");
+        assert_eq!(
+            recap.games[0].1, 3600,
+            "game total matches the December period total"
+        );
         assert_eq!(recap.games_played, 1);
     }
 

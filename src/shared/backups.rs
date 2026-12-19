@@ -129,7 +129,8 @@ fn write_safety_copy(root: &Path, sessions: &SessionStore) -> Result<PathBuf, St
         // The live database uses WAL. Fold the WAL into the main file before
         // copying, so the safety copy is complete and consistent.
         if let Ok(conn) = rusqlite::Connection::open(&db_path) {
-            let _ = conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA wal_checkpoint(TRUNCATE);");
+            let _ =
+                conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA wal_checkpoint(TRUNCATE);");
         }
         let db_copy = json_path.with_extension("db");
         fs::copy(&db_path, &db_copy).map_err(|err| {
@@ -310,7 +311,10 @@ mod tests {
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
             .expect("count rows in db copy");
-        assert_eq!(rows, 1, "WAL contents are included in the database safety copy");
+        assert_eq!(
+            rows, 1,
+            "WAL contents are included in the database safety copy"
+        );
 
         // A restarted store reads the restored sessions from disk.
         let restarted = SessionStore::load(root.join("sessions.json"));

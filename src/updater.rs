@@ -292,7 +292,10 @@ mod tests {
 
     #[test]
     fn restart_script_bounds_retries_and_restarts_after_the_move() {
-        let body = restart_script(Path::new("C:\\Temp\\new.exe"), Path::new("C:\\App\\gamehours.exe"));
+        let body = restart_script(
+            Path::new("C:\\Temp\\new.exe"),
+            Path::new("C:\\App\\gamehours.exe"),
+        );
         assert!(body.contains("set tries=0"));
         assert!(body.contains("set /a tries+=1"));
         assert!(body.contains("if %tries% GEQ 30 exit /b 1"));

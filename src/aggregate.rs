@@ -202,9 +202,9 @@ pub fn records_in_period(records: &[Session], start: NaiveDate, end: NaiveDate) 
         .filter(|record| !record.deleted)
         .filter(|record| {
             if let Some(spans) = record.segment_spans() {
-                return spans
-                    .iter()
-                    .any(|(span_start, span_end)| *span_start < period_end && *span_end > period_start);
+                return spans.iter().any(|(span_start, span_end)| {
+                    *span_start < period_end && *span_end > period_start
+                });
             }
             let Some(rec_start) = record.start_dt() else {
                 return false;
@@ -395,13 +395,34 @@ mod tests {
                 {"start": format_iso(third + chrono::Duration::hours(10)), "end": format_iso(third + chrono::Duration::hours(11))}
             ]),
         );
-        let mut record = session(first + chrono::Duration::hours(10), third + chrono::Duration::hours(11));
+        let mut record = session(
+            first + chrono::Duration::hours(10),
+            third + chrono::Duration::hours(11),
+        );
         record.extra = extra;
         let dec2 = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("date");
-        assert!(records_in_period(&[record.clone()], dec2, dec2).is_empty(), "no play on 2 Dec");
-        assert_eq!(records_in_period(&[record.clone()], dec2 - chrono::Duration::days(1), dec2 - chrono::Duration::days(1)).len(), 1);
+        assert!(
+            records_in_period(&[record.clone()], dec2, dec2).is_empty(),
+            "no play on 2 Dec"
+        );
+        assert_eq!(
+            records_in_period(
+                &[record.clone()],
+                dec2 - chrono::Duration::days(1),
+                dec2 - chrono::Duration::days(1)
+            )
+            .len(),
+            1
+        );
         assert_eq!(clipped_seconds(&record, dec2, dec2), 0);
-        assert_eq!(clipped_seconds(&record, dec2 - chrono::Duration::days(1), dec2 - chrono::Duration::days(1)), 3600);
+        assert_eq!(
+            clipped_seconds(
+                &record,
+                dec2 - chrono::Duration::days(1),
+                dec2 - chrono::Duration::days(1)
+            ),
+            3600
+        );
     }
 
     #[test]

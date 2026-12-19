@@ -454,7 +454,8 @@ impl DetectionEngine {
                         started.push(session);
                     }
                     Some(session) => {
-                        let stalled = now - session.last_seen > Duration::seconds(MAX_CREDIT_GAP_SECONDS);
+                        let stalled =
+                            now - session.last_seen > Duration::seconds(MAX_CREDIT_GAP_SECONDS);
                         if session.paused || session.segments.is_empty() || stalled {
                             // Play resumed after a pause, or after sleep/resume:
                             // start a new segment so the gap is not counted.
@@ -1213,7 +1214,8 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
-        let manual = std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
         let snapshot = Snapshot {
             by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
             paths: vec![r"C:\Games\game.exe".into()],
@@ -1222,17 +1224,44 @@ mod tests {
         let now = Utc::now();
         let stores = HashMap::new();
         assert_eq!(
-            engine.tick(&snapshot, &manual, &[], &[], &stores, now).started.len(),
+            engine
+                .tick(&snapshot, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
             1
         );
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(10));
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
         engine.pause_all();
         // The manual session runs for an hour while the automatic tick is skipped.
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(3600));
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(3610));
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(3600),
+        );
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(3610),
+        );
         let finished = engine.stop(true);
         assert_eq!(finished.len(), 1);
-        assert_eq!(finished[0].duration, 20, "10s before plus 10s after the manual session");
+        assert_eq!(
+            finished[0].duration, 20,
+            "10s before plus 10s after the manual session"
+        );
         let _ = std::fs::remove_file(path);
     }
 
@@ -1243,7 +1272,8 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
-        let manual = std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
         let snapshot = Snapshot {
             by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
             paths: vec![r"C:\Games\game.exe".into()],
@@ -1252,13 +1282,37 @@ mod tests {
         let now = Utc::now();
         let stores = HashMap::new();
         engine.tick(&snapshot, &manual, &[], &[], &stores, now);
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(10));
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
         // The PC sleeps for two hours, then the next tick sees the same game.
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(7210));
-        engine.tick(&snapshot, &manual, &[], &[], &stores, now + Duration::seconds(7220));
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7210),
+        );
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7220),
+        );
         let finished = engine.stop(true);
         assert_eq!(finished.len(), 1);
-        assert_eq!(finished[0].duration, 20, "the two-hour sleep gap is excluded");
+        assert_eq!(
+            finished[0].duration, 20,
+            "the two-hour sleep gap is excluded"
+        );
         let _ = std::fs::remove_file(path);
     }
 
@@ -1273,7 +1327,9 @@ mod tests {
         assert!(engine.recover().is_empty());
         let prefix = format!(
             "{}.corrupt-",
-            path.file_name().and_then(|name| name.to_str()).unwrap_or_default()
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
         );
         let dir = path.parent().expect("temp dir");
         let backup = fs::read_dir(dir)

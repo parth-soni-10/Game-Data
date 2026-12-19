@@ -1291,12 +1291,21 @@ mod tests {
         fs::write(&path, "{not valid json").expect("write corrupt newer json");
         let reloaded = SessionStore::load(path.clone());
         let records = reloaded.records();
-        assert_eq!(records.len(), 1, "SQLite history must survive a corrupt newer JSON file");
+        assert_eq!(
+            records.len(),
+            1,
+            "SQLite history must survive a corrupt newer JSON file"
+        );
         assert_eq!(records[0].game, "Kept Game");
         let corrupt_backup = fs::read_dir(&dir)
             .expect("read temp dir")
             .flatten()
-            .any(|entry| entry.file_name().to_string_lossy().starts_with("sessions.corrupt-"));
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("sessions.corrupt-")
+            });
         assert!(corrupt_backup, "the corrupt JSON file is kept as a backup");
         let _ = fs::remove_dir_all(dir);
     }
