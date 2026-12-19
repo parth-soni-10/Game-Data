@@ -95,16 +95,16 @@
   // ---------- rendering ----------
 
   function clampSeconds(value) {
-    return Math.max(0, Math.round(Number(value) || 0));
+    return Math.max(0, Math.floor(Number(value) || 0));
   }
 
-  function formatDuration(seconds) {
+  function formatFull(seconds) {
     const total = clampSeconds(seconds);
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
-    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
-    if (m > 0) return `${m}m`;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+    if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`;
     return `${s}s`;
   }
 
@@ -136,7 +136,7 @@
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         span('ranked__name', name),
-        span('ranked__value', formatDuration(seconds)),
+        span('ranked__value', formatFull(seconds)),
       );
       const track = div('ranked__track');
       const fill = span('ranked__fill');
@@ -144,7 +144,7 @@
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
       li.append(line, track);
-      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatDuration(seconds)}`);
+      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
     });
   }

@@ -5,6 +5,7 @@
 // textContent, never as HTML.
 
 import { weekExportName, weekExportText } from './week-export.js';
+import { clampSeconds, formatDuration, formatFull } from './duration.js';
 
 (() => {
   'use strict';
@@ -41,7 +42,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     subtitle: document.getElementById('recap-subtitle'),
     heading: document.getElementById('recap-heading'),
     total: document.getElementById('recap-total'),
-    exact: document.getElementById('recap-exact'),
     games: document.getElementById('stat-games'),
     finished: document.getElementById('stat-finished'),
     rating: document.getElementById('stat-rating'),
@@ -463,43 +463,6 @@ import { weekExportName, weekExportText } from './week-export.js';
     });
   }
 
-  // ---------- formatting ----------
-
-  function clampSeconds(seconds) {
-    return Math.max(0, Math.round(Number(seconds) || 0));
-  }
-
-  function formatBig(seconds) {
-    const total = clampSeconds(seconds);
-    const hours = Math.floor(total / 3600);
-    if (hours > 0) return `${hours}h`;
-    const minutes = Math.floor(total / 60);
-    if (minutes > 0) return `${minutes}m`;
-    return `${total}s`;
-  }
-
-  function formatDuration(seconds) {
-    const total = clampSeconds(seconds);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
-    if (m > 0) return `${m}m`;
-    return `${s}s`;
-  }
-
-  function formatFull(seconds) {
-    const total = clampSeconds(seconds);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    const parts = [];
-    if (h > 0) parts.push(`${h}h`);
-    if (h > 0 || m > 0) parts.push(`${String(m).padStart(2, '0')}m`);
-    parts.push(`${String(s).padStart(2, '0')}s`);
-    return parts.join(' ');
-  }
-
   function initials(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
     const letters = words.slice(0, 2).map((word) => Array.from(word)[0] || '').join('');
@@ -796,7 +759,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 
   function renderKpis(period) {
     const total = clampSeconds(period.totalSeconds);
-    setText(els.statTotal, formatBig(total));
+    setText(els.statTotal, formatFull(total));
     if (els.statGamesNote) {
       const name = period.kind === 'week' ? 'this week' : period.kind === 'year' ? 'this year' : 'this month';
       els.statGamesNote.textContent = `in ${name}`;
@@ -859,7 +822,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       els.heroKindChip.textContent = period.kind === 'week' ? 'Weekly' : period.kind === 'year' ? 'Yearly' : 'Monthly';
     }
     if (els.subtitle) {
-      els.subtitle.textContent = `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'} · ${formatDuration(period.totalSeconds)} played`;
+      els.subtitle.textContent = `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'} · ${formatFull(period.totalSeconds)} played`;
     }
   }
 
@@ -1047,7 +1010,7 @@ import { weekExportName, weekExportText } from './week-export.js';
   function renderWeekSide(summaryData) {
     const days = Array.isArray(summaryData.days) ? summaryData.days : [];
     const weekSeconds = clampSeconds(summaryData.weekSeconds);
-    setText(els.sideWeekTotal, formatDuration(weekSeconds));
+    setText(els.sideWeekTotal, formatFull(weekSeconds));
     if (els.sideWeekRange && days.length) {
       const first = parseDay(days[0].date);
       const last = parseDay(days[days.length - 1].date);
@@ -1085,7 +1048,7 @@ import { weekExportName, weekExportText } from './week-export.js';
     els.sideWeekBars.appendChild(bars);
     els.sideWeekBars.setAttribute(
       'aria-label',
-      `Daily play time this week: ${days.map((day) => formatDuration(day.seconds)).join(', ')}. Total ${formatDuration(weekSeconds)}.`,
+      `Daily play time this week: ${days.map((day) => formatDuration(day.seconds)).join(', ')}. Total ${formatFull(weekSeconds)}.`,
     );
   }
 
@@ -1132,8 +1095,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       }
     }
     setText(els.periodLabel, period.label || '');
-    setText(els.total, formatBig(period.totalSeconds));
-    setText(els.exact, formatFull(period.totalSeconds));
+    setText(els.total, formatFull(period.totalSeconds));
     if (els.heading) {
       els.heading.setAttribute('aria-label', `Total play time: ${formatFull(period.totalSeconds)}`);
     }
@@ -1324,7 +1286,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         span('ranked__name', name),
-        span('ranked__value', formatDuration(seconds)),
+        span('ranked__value', formatFull(seconds)),
       );
       const track = div('ranked__track');
       const fill = span('ranked__fill');
@@ -1332,7 +1294,7 @@ import { weekExportName, weekExportText } from './week-export.js';
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
       li.append(line, track);
-      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatDuration(seconds)}`);
+      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
     });
     if (emptyEl) emptyEl.hidden = entries.length > 0;

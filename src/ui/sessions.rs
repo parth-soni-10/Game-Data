@@ -646,7 +646,7 @@ impl GameHoursApp {
                         section_icon(ui, "list-view", "Session ledger");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
-                                RichText::new(fmt_duration(total_seconds, false))
+                                RichText::new(fmt_duration(total_seconds, true))
                                     .font(mono_semibold(11.0))
                                     .color(text_color()),
                             );
