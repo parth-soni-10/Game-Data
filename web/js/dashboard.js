@@ -271,9 +271,13 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     ? [...document.querySelectorAll('[data-nav]')]
     : [];
   function setActiveNav(active) {
+    const href = active && typeof active.getAttribute === 'function' ? active.getAttribute('href') : '';
     for (const other of navLinks) {
       if (!other) continue;
-      const on = other === active;
+      // The sidebar and the compact phone nav both carry the same links, so
+      // the active state follows the section, not one copy of the link.
+      const otherHref = typeof other.getAttribute === 'function' ? other.getAttribute('href') : '';
+      const on = other === active || (Boolean(href) && otherHref === href);
       if (other.classList) other.classList.toggle('is-active', on);
       if (on && typeof other.setAttribute === 'function') other.setAttribute('aria-current', 'true');
       else if (typeof other.removeAttribute === 'function') other.removeAttribute('aria-current');
@@ -838,19 +842,65 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!els.kpiSpark) return;
     els.kpiSpark.textContent = '';
     const buckets = Array.isArray(period.buckets) ? period.buckets : [];
-    const max = Math.max(0, ...buckets.map((b) => Number(b.seconds) || 0));
     const shown = buckets.length > 14 ? buckets.slice(buckets.length - 14) : buckets;
+    const values = shown.map((bucket) => Number(bucket.seconds) || 0);
+    const max = Math.max(0, ...values);
     const spark = div('spark');
     spark.setAttribute('aria-hidden', 'true');
-    shown.forEach((bucket, index) => {
-      const seconds = Number(bucket.seconds) || 0;
-      const pct = max > 0 ? Math.max(8, Math.min(100, (seconds / max) * 100)) : 8;
-      const bar = span('spark__bar');
-      if (seconds === 0) bar.classList.add('is-zero');
-      if (index === shown.length - 1) bar.classList.add('is-last');
-      bar.style.setProperty('--h', `${pct.toFixed(1)}%`);
-      spark.appendChild(bar);
+    if (values.length < 2) {
+      // A single bucket has no line to draw; show a flat baseline instead of
+      // inventing a trend.
+      const flat = span('spark__empty');
+      spark.appendChild(flat);
+      els.kpiSpark.appendChild(spark);
+      return;
+    }
+    const W = 96;
+    const H = 40;
+    const padX = 4;
+    const padY = 5;
+    const step = (W - padX * 2) / (values.length - 1);
+    const points = values.map((value, index) => ({
+      x: padX + index * step,
+      y: max > 0 ? padY + (1 - value / max) * (H - padY * 2) : H - padY,
+    }));
+    const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const svg = svgEl('svg', {
+      class: 'spark__svg',
+      viewBox: `0 0 ${W} ${H}`,
+      preserveAspectRatio: 'none',
+      'aria-hidden': 'true',
+      focusable: 'false',
     });
+    if (max > 0) {
+      const defs = svgEl('defs');
+      const grad = svgEl('linearGradient', { id: 'kpi-spark-fill', x1: '0', y1: '0', x2: '0', y2: '1' });
+      grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': 'var(--recap-accent)', 'stop-opacity': '0.3' }));
+      grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': 'var(--recap-accent)', 'stop-opacity': '0.02' }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
+      const last = points[points.length - 1];
+      const first = points[0];
+      svg.appendChild(svgEl('path', {
+        d: `${line} L${last.x.toFixed(1)} ${H} L${first.x.toFixed(1)} ${H} Z`,
+        class: 'spark__area',
+        fill: 'url(#kpi-spark-fill)',
+      }));
+      svg.appendChild(svgEl('path', { d: line, class: 'spark__line', 'vector-effect': 'non-scaling-stroke' }));
+      svg.appendChild(svgEl('circle', {
+        cx: last.x.toFixed(1),
+        cy: last.y.toFixed(1),
+        r: '2.4',
+        class: 'spark__dot',
+      }));
+    } else {
+      svg.appendChild(svgEl('path', {
+        d: `M${padX} ${H - padY} L${W - padX} ${H - padY}`,
+        class: 'spark__line spark__line--flat',
+        'vector-effect': 'non-scaling-stroke',
+      }));
+    }
+    spark.appendChild(svg);
     els.kpiSpark.appendChild(spark);
   }
 
@@ -963,11 +1013,19 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     }
   }
 
+  function setNavCount(name, value) {
+    if (typeof document.querySelectorAll !== 'function') return;
+    for (const node of document.querySelectorAll(`[data-nav-count="${name}"]`)) {
+      setText(node, String(value));
+    }
+  }
+
   function renderGames(period) {
     const games = Array.isArray(period.games) ? period.games : [];
     setText(els.gameCount, String(games.length));
     setText(els.gamesChip, `${games.length} ${games.length === 1 ? 'title' : 'titles'}`);
     setText(els.navGamesCount, String(games.length));
+    setNavCount('games', games.length);
     if (els.posterGrid) {
       els.posterGrid.textContent = '';
       games.forEach((game, index) => {
@@ -997,6 +1055,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!els.gameList) return;
     els.gameList.textContent = '';
     setText(els.navManageCount, String(games.length));
+    setNavCount('manage', games.length);
     setText(els.manageChip, `${games.length} ${games.length === 1 ? 'game' : 'games'}`);
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
@@ -1319,6 +1378,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       setText(els.busiest, 'No play time in this period');
       setText(els.gameCount, '0');
       setText(els.navGamesCount, '0');
+      setNavCount('games', 0);
       if (els.posterGrid) els.posterGrid.textContent = '';
       if (els.topGames) els.topGames.textContent = '';
     }
@@ -1326,6 +1386,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       const active = (Array.isArray(period.buckets) ? period.buckets : [])
         .filter((bucket) => (Number(bucket.seconds) || 0) > 0).length;
       els.navRhythmCount.textContent = String(active);
+      setNavCount('rhythm', active);
     }
   }
 
