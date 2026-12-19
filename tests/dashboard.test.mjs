@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { clampSeconds, formatDuration, formatFull } from '../web/js/duration.js';
 
 const rawSource = readFileSync(new URL('../web/js/dashboard.js', import.meta.url), 'utf8');
-const source = rawSource.replace(/^import .*$/m, '');
+const source = rawSource.replace(/^import .*$/gm, '');
 
 function makeEl(tag = 'div') {
   let text = '';
@@ -84,9 +85,9 @@ function runDashboard({
   const ids = [
     'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
-    'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label',
-    'recap-heading', 'recap-total', 'recap-exact', 'stat-games', 'stat-finished', 'stat-rating',
-    'period-change', 'profile-name', 'recap-content', 'period-empty',
+    'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label', 'recap-subtitle',
+    'recap-heading', 'recap-total', 'stat-total', 'stat-games', 'stat-finished', 'stat-rating',
+    'side-week-total', 'side-week-bars', 'period-change', 'profile-name', 'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
     'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
@@ -236,6 +237,9 @@ function runDashboard({
     Intl,
     Blob,
     URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
+    clampSeconds,
+    formatDuration,
+    formatFull,
     weekExportName: () => 'week.json',
     weekExportText: () => '{}',
     console,
@@ -314,7 +318,11 @@ test('the dashboard sends the key and timezone, shows the recap and uses the def
   assert.equal(typeof page.calls.fetch[0].body.timeZone, 'string');
   assert.equal(page.els['profile-name'].textContent, 'Played on Game Hours');
   assert.equal(page.els['recap-view'].hidden, false);
-  assert.equal(page.els['recap-total'].textContent, '1h');
+  assert.equal(page.els['recap-total'].textContent, '1h 00m 00s');
+  assert.equal(page.els['stat-total'].textContent, '1h 00m 00s');
+  assert.equal(page.els['side-week-total'].textContent, '30m 00s');
+  assert.equal(page.els['recap-subtitle'].textContent, '1 game · 1h 00m 00s played');
+  assert.equal(page.els['recap-heading'].getAttribute('aria-label'), 'Total play time: 1h 00m 00s');
   assert.equal(page.els['stat-games'].textContent, '1');
   assert.equal(page.els['truncated-note'].hidden, false);
   assert.equal(page.els['period-change'].textContent, 'No play time November');
@@ -545,6 +553,27 @@ test('the leaderboard section loads the account and public lists after the recap
   assert.equal(page.els['leaderboard-users-empty'].hidden, true);
   const firstGame = page.els['leaderboard-games'].children[0];
   assert.match(firstGame.children[0].children.map((child) => child.textContent).join(' '), /Hades II/);
+  assert.equal(firstGame.children[0].children[2].textContent, '1h 00m 00s');
+  assert.equal(firstGame.getAttribute('aria-label'), '1. Hades II: 1h 00m 00s');
+  const firstPlayer = page.els['leaderboard-users'].children[0];
+  assert.equal(firstPlayer.children[0].children[2].textContent, '2h 00m 00s');
+});
+
+test('the dashboard totals show the full exact time for every summary card', async () => {
+  const period = { ...PERIOD, totalSeconds: 6190 };
+  const summary = {
+    ...SUMMARY,
+    weekSeconds: 3730,
+    recap: { ...SUMMARY.recap, month: period },
+  };
+  const page = runDashboard({ summary });
+  await page.settle();
+  assert.equal(page.els['recap-total'].textContent, '1h 43m 10s');
+  assert.equal(page.els['stat-total'].textContent, '1h 43m 10s');
+  assert.equal(page.els['side-week-total'].textContent, '1h 02m 10s');
+  assert.equal(page.els['recap-subtitle'].textContent, '1 game · 1h 43m 10s played');
+  assert.equal(page.els['recap-heading'].getAttribute('aria-label'), 'Total play time: 1h 43m 10s');
+  assert.match(page.els['side-week-bars'].getAttribute('aria-label'), /Total 1h 02m 10s\.$/);
 });
 
 test('the leaderboard section also shows with an empty recap', async () => {

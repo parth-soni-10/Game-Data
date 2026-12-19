@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const css = readFileSync(new URL('../web/css/site.css', import.meta.url), 'utf8');
+const recapCss = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
 
 function blockAfter(text, start) {
   const open = text.indexOf('{', start);
@@ -126,4 +127,24 @@ test('dashboard error and action notes use the error colour', () => {
   assert.match(rule(css, '#action-note'), /color:\s*var\(--error\)/);
   assert.match(rule(css, '#state-error .state__title'), /color:\s*var\(--error\)/);
   assert.match(rule(css, '.hero__count'), /min-height:\s*1\.2em/);
+});
+
+test('dashboard full play time totals wrap and stay readable at 390, 768 and 1280 widths', () => {
+  const hero = rule(recapCss, '.recap-hero__total');
+  assert.match(hero, /font-size:\s*clamp\(3\.1rem,\s*7\.5vw,\s*4\.9rem\)/);
+  assert.match(hero, /overflow-wrap:\s*anywhere/);
+  assert.match(rule(recapCss, '#recap-total'), /display:\s*block/);
+  assert.doesNotMatch(recapCss, /\.recap-hero__exact/);
+  const kpi = rule(recapCss, '.recap-kpi__value');
+  assert.match(kpi, /font-size:\s*clamp\(1\.35rem,\s*1\.8vw,\s*2rem\)/);
+  assert.match(kpi, /overflow-wrap:\s*break-word/);
+  assert.match(rule(recapCss, '.recap-kpi__row'), /flex-wrap:\s*wrap/);
+  assert.match(rule(recapCss, '.recap-side__big'), /overflow-wrap:\s*anywhere/);
+  assert.match(rule(recapCss, '.recap-kpis'), /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(recapCss, /@media \(max-width: 63\.9rem\)/);
+  const phoneStart = recapCss.indexOf('@media (max-width: 40rem)');
+  assert.notEqual(phoneStart, -1, 'missing phone breakpoint');
+  const phone = blockAfter(recapCss, phoneStart);
+  assert.match(phone, /\.recap-hero__total\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*12vw,\s*3\.4rem\)/);
+  assert.match(phone, /\.recap-kpis\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });

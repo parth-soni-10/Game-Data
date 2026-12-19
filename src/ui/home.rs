@@ -120,6 +120,11 @@ impl GameHoursApp {
         let painter = ui.painter_at(panel_rect);
         let pad = if width < 520.0 { GAP_LG } else { GAP_XL };
         let top_game = self.cache.recap.games.first().map(|(name, _)| name.clone());
+        let poster_reserve = if width >= 520.0 && top_game.is_some() {
+            100.0
+        } else {
+            0.0
+        };
         if let Some(game) = top_game {
             if let Some(texture) = self.artwork(ui.ctx(), &game) {
                 let poster_w = if width < 520.0 { 0.0 } else { 86.0 };
@@ -168,8 +173,22 @@ impl GameHoursApp {
             FontId::new(11.5, egui::FontFamily::Proportional),
             muted_color(),
         );
-        let big_size = if width < 520.0 { 42.0 } else { 56.0 };
-        let total_text = crate::recap::format_hours_big(self.cache.recap.total_seconds);
+        let base_big_size = if width < 520.0 { 42.0 } else { 56.0 };
+        let total_text = fmt_duration(self.cache.recap.total_seconds, true);
+        let max_big_w = (panel_rect.width() - pad * 2.0 - poster_reserve).max(120.0);
+        let measured = painter
+            .layout_no_wrap(
+                total_text.clone(),
+                display_font(base_big_size),
+                text_color(),
+            )
+            .size()
+            .x;
+        let big_size = if measured > max_big_w {
+            (base_big_size * max_big_w / measured).max(22.0)
+        } else {
+            base_big_size
+        };
         painter.text(
             panel_rect.left_bottom() + Vec2::new(pad, -pad - 40.0),
             Align2::LEFT_BOTTOM,
@@ -180,11 +199,7 @@ impl GameHoursApp {
         painter.text(
             panel_rect.left_bottom() + Vec2::new(pad, -pad - 12.0),
             Align2::LEFT_BOTTOM,
-            format!(
-                "{} · {}",
-                self.cache.period.label,
-                fmt_duration(self.cache.recap.total_seconds, true)
-            ),
+            self.cache.period.label.clone(),
             mono_medium(8.5),
             muted_color(),
         );
@@ -417,7 +432,7 @@ impl GameHoursApp {
             (
                 "clock-01",
                 "Play time",
-                crate::recap::format_hours_big(recap.total_seconds),
+                fmt_duration(recap.total_seconds, true),
                 change_note,
                 change_color,
                 true,
@@ -514,18 +529,22 @@ impl GameHoursApp {
                 icon_name,
                 faint_color(),
             );
-            let value_font = display_font(28.0);
-            let value_text = fit_text(
-                ui,
-                value,
-                &value_font,
-                (cell_w - pad * 2.0 - spark_w).max(30.0),
-            );
+            let base_value_size = 28.0;
+            let value_available = (cell_w - pad * 2.0 - spark_w).max(30.0);
+            let measured = painter
+                .layout_no_wrap(value.clone(), display_font(base_value_size), text_color())
+                .size()
+                .x;
+            let value_size = if measured > value_available {
+                (base_value_size * value_available / measured).max(15.0)
+            } else {
+                base_value_size
+            };
             painter.text(
                 egui::pos2(cell.left() + pad, cell.top() + 58.0),
                 Align2::LEFT_CENTER,
-                value_text,
-                value_font,
+                value,
+                display_font(value_size),
                 text_color(),
             );
             let note_font = FontId::new(10.0, egui::FontFamily::Proportional);

@@ -89,20 +89,6 @@ pub fn summarize(records: &[Session], period: &PeriodData, previous_total: i64) 
     }
 }
 
-pub fn format_hours_big(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    let hours = seconds / 3600;
-    if hours > 0 {
-        return format!("{hours}h");
-    }
-    let minutes = seconds / 60;
-    if minutes > 0 {
-        format!("{minutes}m")
-    } else {
-        format!("{seconds}s")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

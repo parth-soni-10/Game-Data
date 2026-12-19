@@ -986,7 +986,7 @@ impl GameHoursApp {
                         });
                         ui.add_space(GAP_SM);
                         ui.label(
-                            RichText::new(fmt_duration(self.cache.week.total_seconds, false))
+                            RichText::new(fmt_duration(self.cache.week.total_seconds, true))
                                 .font(display_font(25.0))
                                 .color(text_color()),
                         );

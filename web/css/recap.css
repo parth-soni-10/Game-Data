@@ -368,8 +368,9 @@
   font-size: 1.65rem;
   font-weight: 600;
   letter-spacing: -0.03em;
-  line-height: 1.05;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .recap-side__bars {
@@ -540,9 +541,11 @@
 
 .recap-top__sub {
   margin: 0;
+  max-width: 100%;
   color: var(--recap-muted);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .recap-top__actions {
@@ -1119,25 +1122,20 @@
 }
 
 .recap-hero__total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.85rem;
+  max-width: 100%;
   margin: 0.15rem 0 0;
   color: var(--recap-text);
   font-size: clamp(3.1rem, 7.5vw, 4.9rem);
   font-weight: 600;
   letter-spacing: -0.055em;
-  line-height: 0.98;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.recap-hero__exact {
-  color: var(--recap-muted);
-  font-size: clamp(0.82rem, 1.6vw, 0.95rem);
-  font-weight: 500;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
+#recap-total {
+  display: block;
+  min-width: 0;
 }
 
 .recap-change {
@@ -1424,6 +1422,7 @@
 
 .recap-kpi__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 0.6rem;
@@ -1437,12 +1436,12 @@
 .recap-kpi__value {
   margin: 0;
   color: var(--recap-text);
-  font-size: clamp(1.7rem, 2.7vw, 2.1rem);
+  font-size: clamp(1.35rem, 1.8vw, 2rem);
   font-weight: 600;
   letter-spacing: -0.035em;
-  line-height: 1.05;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .recap-kpi__note {
@@ -2531,7 +2530,7 @@ body.recap-dialog-open {
   }
 
   .recap-hero__total {
-    font-size: clamp(2.7rem, 14vw, 3.4rem);
+    font-size: clamp(2.5rem, 12vw, 3.4rem);
   }
 
   .recap-panel,
