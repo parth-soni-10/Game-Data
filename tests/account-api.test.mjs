@@ -95,6 +95,11 @@ async function fakeFetch(url, init = {}) {
         return reply(409, { code: '23505', message: 'duplicate key value violates unique constraint' });
       }
     }
+    if (body && body.key_hash !== undefined) {
+      if (db.profiles.some((row) => row.id !== rows[0]?.id && row.key_hash === body.key_hash)) {
+        return reply(409, { code: '23505', message: 'duplicate key value violates unique constraint' });
+      }
+    }
     const updated = [];
     for (const row of rows) {
       if (body && body.username !== undefined) {
@@ -102,6 +107,7 @@ async function fakeFetch(url, init = {}) {
         row.username_key = body.username === null ? null : String(body.username).trim().toLowerCase();
       }
       if (body && body.leaderboard_opt_in !== undefined) row.leaderboard_opt_in = body.leaderboard_opt_in;
+      if (body && body.key_hash !== undefined) row.key_hash = body.key_hash;
       updated.push(project(row, select));
     }
     if (headers.get('prefer')?.includes('return=representation')) return reply(200, updated);
@@ -295,11 +301,63 @@ test('the opt-in toggle follows the account and turning it off saves false at on
   assert.equal(bad.status, 400);
 });
 
+test('rotating a key keeps the profile and history, and the old key stops working', async () => {
+  const nextKey = 'fresh-key-after-reset';
+  const nextHash = keyHash(nextKey);
+  const res = await account({ key: KEY_A, action: 'rotate', newKeyHash: nextHash });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, rotated: true });
+  const patch = calls.filter((call) => call.method === 'PATCH').at(-1);
+  assert.deepEqual(patch.body, { key_hash: nextHash });
+  assert.ok(patch.path.includes(`id=eq.${ID_A}`));
+  assert.ok(patch.path.includes(`key_hash=eq.${keyHash(KEY_A)}`));
+
+  const profile = db.profiles.find((row) => row.id === ID_A);
+  assert.equal(profile.key_hash, nextHash);
+  assert.equal(profile.username, 'Parth_7');
+  assert.equal(db.profiles.length, 3, 'no new profile is made');
+
+  assert.equal((await account({ key: KEY_A })).status, 401, 'old key rejected');
+  const after = await account({ key: nextKey, action: 'get' });
+  assert.equal(after.status, 200);
+  assert.equal((await after.json()).account.username, 'Parth_7');
+});
+
+test('desktop key rotation sends only hashes, is idempotent and rejects bad new keys', async () => {
+  const nextHash = 'c'.repeat(64);
+  const res = await account({ keyHash: keyHash(KEY_A), action: 'rotate', newKeyHash: nextHash });
+  assert.equal(res.status, 200);
+  const body = calls.find((call) => call.method === 'POST')?.body || {};
+  assert.equal(JSON.stringify(calls).includes('key-one'), false, 'raw key never leaves');
+
+  // A retry after a lost reply sees the new hash already in place.
+  const before = calls.filter((call) => call.method === 'PATCH').length;
+  const again = await account({ keyHash: nextHash, action: 'rotate', newKeyHash: nextHash });
+  assert.equal(again.status, 400, 'same hash is refused');
+  const retryOld = 'd'.repeat(64);
+  const retry = await account({ keyHash: retryOld, action: 'rotate', newKeyHash: nextHash });
+  assert.equal(retry.status, 200, 'old unknown plus new existing returns ok');
+  assert.equal((await retry.json()).rotated, true);
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, before, 'retry writes nothing');
+
+  assert.equal((await account({ keyHash: keyHash(KEY_B), action: 'rotate', newKeyHash: 'not-hex' })).status, 400);
+  const same = await account({ keyHash: keyHash(KEY_B), action: 'rotate', newKeyHash: keyHash(KEY_B) });
+  assert.equal(same.status, 400);
+  assert.equal((await same.json()).error, 'key_unchanged');
+  const inUse = await account({ keyHash: keyHash(KEY_B), action: 'rotate', newKeyHash: keyHash(KEY_C) });
+  assert.equal(inUse.status, 409);
+  assert.equal((await inUse.json()).error, 'key_in_use');
+  const missing = await account({ keyHash: 'e'.repeat(64), action: 'rotate', newKeyHash: 'f'.repeat(64) });
+  assert.equal(missing.status, 401);
+  assert.equal('c'.repeat(64), db.profiles.find((row) => row.id === ID_A).key_hash);
+});
+
 test('no Supabase request or reply carries the raw access key', async () => {
   await account({ key: KEY_A });
   await account({ key: KEY_A, action: 'check', username: 'Brand_New' });
   await account({ key: KEY_A, action: 'username', username: 'Brand_New' });
   await account({ key: KEY_A, action: 'leaderboard', leaderboardOptIn: true });
+  await account({ key: KEY_A, action: 'rotate', newKeyHash: keyHash('new-key-after-test') });
   for (const call of calls) {
     const text = `${call.path} ${JSON.stringify(call.body)}`.toLowerCase();
     assert.equal(text.includes('key-one'), false, 'raw key must not reach Supabase');

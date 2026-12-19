@@ -89,7 +89,9 @@ function runDashboard({
     'recap-heading', 'recap-total', 'stat-total', 'stat-games', 'stat-finished', 'stat-rating',
     'side-week-total', 'side-week-bars', 'side-goal', 'side-goal-status', 'side-goal-bar',
     'side-goal-fill', 'side-goal-note', 'goal-card', 'goal-status', 'goal-bar', 'goal-fill',
-    'goal-note', 'period-change', 'profile-name', 'recap-content', 'period-empty',
+    'goal-note', 'period-change', 'profile-name', 'recap-freshness', 'last-updated',
+    'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
+    'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
     'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
@@ -690,4 +692,45 @@ test('a failed leaderboard request shows a status note', async () => {
   await page.settle();
   assert.equal(page.els['leaderboard-status'].hidden, false);
   assert.equal(page.els['leaderboard-status'].textContent, 'Could not load the leaderboard right now.');
+});
+
+test('the dashboard shows a fresh last updated time without a stale note', async () => {
+  const fresh = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const page = runDashboard({ summary: { ...SUMMARY, lastUpdated: fresh } });
+  await page.settle();
+  assert.equal(page.els['recap-freshness'].hidden, false);
+  assert.match(page.els['last-updated'].textContent, /^Last updated /);
+  assert.equal(page.els['stale-note'].hidden, true);
+});
+
+test('the dashboard shows a gentle stale note when the last upload is over a day old', async () => {
+  const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const page = runDashboard({ summary: { ...SUMMARY, lastUpdated: old } });
+  await page.settle();
+  assert.equal(page.els['recap-freshness'].hidden, false);
+  assert.match(page.els['last-updated'].textContent, /^Last updated /);
+  assert.equal(page.els['stale-note'].hidden, false);
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  assert.match(html, /id="stale-note"[^>]*>[^<]*over a day/);
+});
+
+test('the dashboard hides freshness when the summary has no valid timestamp', async () => {
+  for (const lastUpdated of [undefined, null, '', 'bad-date']) {
+    const page = runDashboard({ summary: { ...SUMMARY, lastUpdated } });
+    await page.settle();
+    assert.equal(page.els['recap-freshness'].hidden, true, String(lastUpdated));
+    assert.equal(page.els['empty-freshness'].hidden, true, String(lastUpdated));
+  }
+});
+
+test('the empty dashboard still shows when the desktop last uploaded', async () => {
+  const recent = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const page = runDashboard({
+    summary: { ...SUMMARY, totalSeconds: 0, lastUpdated: recent },
+  });
+  await page.settle();
+  assert.equal(page.els['state-empty'].hidden, false);
+  assert.equal(page.els['empty-freshness'].hidden, false);
+  assert.match(page.els['empty-last-updated'].textContent, /^Last updated /);
+  assert.equal(page.els['empty-stale-note'].hidden, true);
 });

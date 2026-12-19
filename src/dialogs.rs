@@ -8,9 +8,9 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, Vec2,
 };
 
-use crate::shared::Shared;
+use crate::shared::{BackupEntry, Shared};
 use crate::store::Session;
-use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso};
+use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::*;
 
@@ -23,6 +23,8 @@ pub enum Dialog {
     Review(ReviewDialog),
     Confirm(ConfirmDialog),
     KeyQr(KeyQrDialog),
+    Restore(RestoreBackupDialog),
+    KeyReset(KeyResetDialog),
 }
 
 #[derive(Clone, Default)]
@@ -79,6 +81,8 @@ impl Dialog {
                 Self::Review(dialog) => dialog.open = false,
                 Self::Confirm(dialog) => dialog.open = false,
                 Self::KeyQr(dialog) => dialog.open = false,
+                Self::Restore(dialog) => dialog.open = false,
+                Self::KeyReset(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -90,6 +94,8 @@ impl Dialog {
             Self::Review(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
             Self::KeyQr(dialog) => dialog.show(ctx),
+            Self::Restore(dialog) => dialog.show(ctx, shared),
+            Self::KeyReset(dialog) => dialog.show(ctx, shared),
         };
         if !keep {
             finish_dialog(ctx);
@@ -315,6 +321,47 @@ fn section_divider(ui: &mut Ui) {
 }
 
 // ------------------------------------------------------------------- session
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SessionEditIssue {
+    Game,
+    Format,
+    Order,
+    Future,
+}
+
+impl SessionEditIssue {
+    pub fn message(&self) -> &'static str {
+        match self {
+            SessionEditIssue::Game => "Enter a game name.",
+            SessionEditIssue::Format => "Use YYYY-MM-DD HH:MM for both times.",
+            SessionEditIssue::Order => "End must be after start.",
+            SessionEditIssue::Future => "Start and end cannot be in the future.",
+        }
+    }
+}
+
+/// Check the edit dialog before saving. Times are local wall-clock text and
+/// are compared with `now` in UTC, so a session in the future is rejected.
+pub(crate) fn validate_session_edit(
+    game: &str,
+    start: &str,
+    end: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>), SessionEditIssue> {
+    if game.trim().is_empty() {
+        return Err(SessionEditIssue::Game);
+    }
+    let start = parse_local(start).ok_or(SessionEditIssue::Format)?;
+    let end = parse_local(end).ok_or(SessionEditIssue::Format)?;
+    if end <= start {
+        return Err(SessionEditIssue::Order);
+    }
+    if start > now || end > now {
+        return Err(SessionEditIssue::Future);
+    }
+    Ok((start, end))
+}
+
 pub struct SessionEditor {
     pub id: String,
     pub game: String,
@@ -386,12 +433,17 @@ impl SessionEditor {
             keep = false;
         }
         if save {
-            match (parse_local(&self.start), parse_local(&self.end)) {
-                (Some(start), Some(end)) if end > start && !self.game.trim().is_empty() => {
-                    shared.edit_session(&self.id, &self.game, &format_iso(start), &format_iso(end));
+            match validate_session_edit(&self.game, &self.start, &self.end, utcnow()) {
+                Ok((start, end)) => {
+                    shared.edit_session(
+                        &self.id,
+                        self.game.trim(),
+                        &format_iso(start),
+                        &format_iso(end),
+                    );
                     keep = false;
                 }
-                _ => self.error = "Check the game name and the times.".into(),
+                Err(issue) => self.error = issue.message().into(),
             }
         }
         self.open = keep;
@@ -1319,6 +1371,253 @@ fn draw_qr(ui: &mut Ui, matrix: &crate::qr::QrMatrix) -> f32 {
     card_w
 }
 
+// ------------------------------------------------------------------ restore
+pub struct RestoreBackupDialog {
+    entries: Vec<BackupEntry>,
+    selected: Option<usize>,
+    confirming: bool,
+    error: String,
+    result: Option<String>,
+    pub open: bool,
+}
+
+impl RestoreBackupDialog {
+    pub fn new(entries: Vec<BackupEntry>) -> Self {
+        let selected = entries.iter().position(|entry| entry.sessions.is_some());
+        Self {
+            entries,
+            selected,
+            confirming: false,
+            error: String::new(),
+            result: None,
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut select: Option<usize> = None;
+        let mut start_confirm = false;
+        let mut confirm_restore = false;
+        let mut cancel_confirm = false;
+        modal("Restore a backup", 540.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "database",
+                "Data & maintenance",
+                "Restore a backup",
+                "Restore replaces all local sessions with a daily backup from the backups folder. A safety copy of the current data is saved first.",
+                &mut keep,
+            );
+            if let Some(done) = &self.result {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(done)
+                            .font(FontId::proportional(11.5))
+                            .color(text_color()),
+                    );
+                });
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+                self.open = keep;
+                return;
+            }
+            if self.entries.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("No daily backups found yet. Game Hours saves one copy a day in backups/ when it starts.")
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    );
+                });
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Close").clicked() {
+                        keep = false;
+                    }
+                });
+                self.open = keep;
+                return;
+            }
+            ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                for (index, entry) in self.entries.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(GAP_XS);
+                    }
+                    let count = match entry.sessions {
+                        Some(count) => format!("{} session(s)", count),
+                        None => "unreadable".to_string(),
+                    };
+                    let title = format!("{} · {}", entry.date, count);
+                    let size = if entry.bytes >= 1024 {
+                        format!("{:.1} KB", entry.bytes as f64 / 1024.0)
+                    } else {
+                        format!("{} bytes", entry.bytes)
+                    };
+                    let subtitle = format!("{} · {}", entry.file_name, size);
+                    if choice_row(
+                        ui,
+                        self.selected == Some(index),
+                        &title,
+                        &subtitle,
+                        46.0,
+                    )
+                    .clicked()
+                    {
+                        select = Some(index);
+                    }
+                }
+            });
+            ui.add_space(GAP_MD);
+            if !self.error.is_empty() {
+                error_note(ui, &self.error);
+                ui.add_space(GAP_MD);
+            }
+            if self.confirming {
+                let name = self
+                    .selected
+                    .and_then(|index| self.entries.get(index))
+                    .map(|entry| entry.file_name.clone())
+                    .unwrap_or_default();
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(format!(
+                            "Restore {name}? This replaces all {} local session(s). Your current data is saved in backups/ first.",
+                            shared.sessions.records().len()
+                        ))
+                        .font(FontId::proportional(11.5))
+                        .color(text_color()),
+                    );
+                });
+                ui.add_space(GAP_MD);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if danger_icon_button(ui, "alert-circle", "Restore backup").clicked() {
+                        confirm_restore = true;
+                    }
+                    if secondary_button(ui, "Cancel").clicked() {
+                        cancel_confirm = true;
+                    }
+                });
+            } else {
+                let readable = self
+                    .selected
+                    .and_then(|index| self.entries.get(index))
+                    .map(|entry| entry.sessions.is_some())
+                    .unwrap_or(false);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let clicked = ui
+                        .add_enabled_ui(readable, |ui| {
+                            primary_icon_button(ui, "database", "Restore selected backup")
+                        })
+                        .inner
+                        .clicked();
+                    if clicked {
+                        start_confirm = true;
+                    }
+                    if secondary_button(ui, "Close").clicked() {
+                        keep = false;
+                    }
+                });
+            }
+        });
+        if let Some(index) = select {
+            self.selected = Some(index);
+            self.confirming = false;
+            self.error.clear();
+        }
+        if start_confirm {
+            let readable = self
+                .selected
+                .and_then(|index| self.entries.get(index))
+                .map(|entry| entry.sessions.is_some())
+                .unwrap_or(false);
+            if readable {
+                self.confirming = true;
+                self.error.clear();
+            }
+        }
+        if cancel_confirm {
+            self.confirming = false;
+        }
+        if confirm_restore {
+            if let Some(entry) = self.selected.and_then(|index| self.entries.get(index)) {
+                match shared.restore_backup(&entry.file_name) {
+                    Ok(outcome) => {
+                        self.result = Some(format!(
+                            "Restored {} session(s) from {}. Safety copy saved as {}.",
+                            outcome.restored, outcome.backup, outcome.safety_copy
+                        ));
+                        self.confirming = false;
+                        self.error.clear();
+                    }
+                    Err(err) => {
+                        self.confirming = false;
+                        self.error = err;
+                    }
+                }
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ----------------------------------------------------------------- key reset
+pub struct KeyResetDialog {
+    pub open: bool,
+}
+
+impl KeyResetDialog {
+    pub fn new() -> Self {
+        Self { open: true }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut reset = false;
+        modal("Reset web key", 480.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "alert-circle",
+                "Web sign-in",
+                "Reset your web key?",
+                "This makes a new key and stops the old key at once. Your sessions, devices, username, leaderboard and daily goal stay on the same account. You must sign in again with the new key on every phone or browser that used the old one.",
+                &mut keep,
+            );
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("Only use this if the old key was shared or leaked. The desktop app sends your history again under the new key.")
+                        .font(FontId::proportional(11.5))
+                        .color(muted_color()),
+                );
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if danger_icon_button(ui, "alert-circle", "Reset key").clicked() {
+                    reset = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if reset {
+            shared.request_key_reset();
+            keep = false;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
@@ -1396,7 +1695,53 @@ impl ConfirmDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::modal_body_width;
+    use super::{modal_body_width, parse_local, validate_session_edit, SessionEditIssue};
+
+    #[test]
+    fn session_edit_rejects_future_start_and_end_times() {
+        let now = parse_local("2026-12-19 12:00").expect("now");
+        assert!(
+            validate_session_edit("Hades II", "2026-12-19 09:00", "2026-12-19 10:00", now).is_ok()
+        );
+        assert_eq!(
+            validate_session_edit("Hades II", "2026-12-19 11:00", "2026-12-19 13:00", now),
+            Err(SessionEditIssue::Future)
+        );
+        assert_eq!(
+            validate_session_edit("Hades II", "2026-12-19 13:00", "2026-12-19 14:00", now),
+            Err(SessionEditIssue::Future)
+        );
+        assert_eq!(
+            SessionEditIssue::Future.message(),
+            "Start and end cannot be in the future."
+        );
+    }
+
+    #[test]
+    fn session_edit_checks_game_order_and_format_with_clear_messages() {
+        let now = parse_local("2026-12-19 12:00").expect("now");
+        assert_eq!(
+            validate_session_edit("   ", "2026-12-19 09:00", "2026-12-19 10:00", now),
+            Err(SessionEditIssue::Game)
+        );
+        assert_eq!(
+            validate_session_edit("Hades II", "2026-12-19 10:00", "2026-12-19 10:00", now),
+            Err(SessionEditIssue::Order)
+        );
+        assert_eq!(
+            validate_session_edit("Hades II", "not a time", "2026-12-19 10:00", now),
+            Err(SessionEditIssue::Format)
+        );
+        assert_eq!(SessionEditIssue::Game.message(), "Enter a game name.");
+        assert_eq!(
+            SessionEditIssue::Order.message(),
+            "End must be after start."
+        );
+        assert_eq!(
+            SessionEditIssue::Format.message(),
+            "Use YYYY-MM-DD HH:MM for both times."
+        );
+    }
 
     #[test]
     fn dialogs_fit_the_window_at_640() {

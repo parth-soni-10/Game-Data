@@ -19,6 +19,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const els = {
@@ -48,6 +49,12 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     ratingNote: document.getElementById('stat-rating-note'),
     change: document.getElementById('period-change'),
     who: document.getElementById('profile-name'),
+    freshness: document.getElementById('recap-freshness'),
+    lastUpdated: document.getElementById('last-updated'),
+    staleNote: document.getElementById('stale-note'),
+    emptyFreshness: document.getElementById('empty-freshness'),
+    emptyLastUpdated: document.getElementById('empty-last-updated'),
+    emptyStaleNote: document.getElementById('empty-stale-note'),
     content: document.getElementById('recap-content'),
     periodEmpty: document.getElementById('period-empty'),
     againPeriod: document.getElementById('again-period'),
@@ -1062,6 +1069,34 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     );
   }
 
+  function renderFreshness(summaryData) {
+    const raw = summaryData && summaryData.lastUpdated;
+    const ms = typeof raw === 'string' ? Date.parse(raw) : NaN;
+    const groups = [
+      [els.freshness, els.lastUpdated, els.staleNote],
+      [els.emptyFreshness, els.emptyLastUpdated, els.emptyStaleNote],
+    ];
+    if (!Number.isFinite(ms)) {
+      for (const [group, label, stale] of groups) {
+        if (group) group.hidden = true;
+        if (stale) stale.hidden = true;
+      }
+      return;
+    }
+    let label;
+    try {
+      label = new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    } catch (_) {
+      label = new Date(ms).toISOString();
+    }
+    const stale = Date.now() - ms > STALE_AFTER_MS;
+    for (const [group, text, note] of groups) {
+      setText(text, `Last updated ${label}`);
+      if (note) note.hidden = !stale;
+      if (group) group.hidden = false;
+    }
+  }
+
   function renderGoal(summaryData) {
     const rawGoal = summaryData && summaryData.dailyGoalMinutes !== undefined
       ? summaryData.dailyGoalMinutes
@@ -1198,6 +1233,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!period) return;
     setActiveTabs();
     renderWeekSide(data);
+    renderFreshness(data);
     renderGoal(data);
     renderHero(period);
     renderKpis(period);
@@ -1603,6 +1639,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       if (!(total > 0)) {
         data = null;
         renderWeekSide(next || {});
+        renderFreshness(next || {});
         showState('empty');
         showLeaderboard();
         focusEl(els.emptyTitle);

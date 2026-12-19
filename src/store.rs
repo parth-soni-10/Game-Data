@@ -739,6 +739,31 @@ impl SessionStore {
         resolved
     }
 
+    /// Replace every local session with a restored snapshot. Used only by
+    /// backup restore, after the caller has saved a safety copy. Returns the
+    /// number of restored records.
+    pub fn replace_all(&self, incoming: Vec<Session>) -> Result<usize, String> {
+        let mut clean = Vec::with_capacity(incoming.len());
+        for raw in incoming {
+            let session = raw
+                .normalize()
+                .ok_or_else(|| "A session in the backup has an invalid date.".to_string())?;
+            clean.push(session);
+        }
+        let count = clean.len();
+        let mut guard = self
+            .data
+            .lock()
+            .map_err(|_| "The session store is busy. Try again.".to_string())?;
+        *guard = clean;
+        self.save_locked(&mut guard);
+        drop(guard);
+        if let Ok(mut pending) = self.conflicts.lock() {
+            pending.clear();
+        }
+        Ok(count)
+    }
+
     pub fn export_json(&self, path: &Path) -> std::io::Result<()> {
         let text =
             serde_json::to_string_pretty(&self.records()).unwrap_or_else(|_| "[]".into()) + "\n";

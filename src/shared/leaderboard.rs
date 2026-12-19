@@ -63,6 +63,72 @@ impl Shared {
         }
     }
 
+    /// Replace the web key for this account. A new key is made on this PC and
+    /// only its hash goes to the server. The profile keeps its id, so sessions,
+    /// devices, username, leaderboard and daily goal stay on the account. The
+    /// new key file is written first and put back if the server refuses, so a
+    /// failed reset keeps the old working key.
+    pub fn request_key_reset(self: &Arc<Self>) {
+        if self.account_busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(mut slot) = self.account_message.lock() {
+            *slot = Some("Resetting the web key…".into());
+        }
+        let shared = Arc::clone(self);
+        let spawned = thread::Builder::new()
+            .name("key-reset".into())
+            .spawn(move || {
+                let result = shared.perform_key_reset();
+                if let Ok(mut slot) = shared.account_message.lock() {
+                    *slot = Some(match result {
+                        Ok(message) => message,
+                        Err(err) => err,
+                    });
+                }
+                shared.account_busy.store(false, Ordering::SeqCst);
+            });
+        if let Err(err) = spawned {
+            warn!("key reset request did not start: {err}");
+            self.account_busy.store(false, Ordering::SeqCst);
+            if let Ok(mut slot) = self.account_message.lock() {
+                *slot = Some("Could not start the key reset. Try again.".into());
+            }
+        }
+    }
+
+    fn perform_key_reset(&self) -> Result<String, String> {
+        self.perform_key_reset_at(&crate::leaderboard::account_endpoint())
+    }
+
+    pub(crate) fn perform_key_reset_at(&self, url: &str) -> Result<String, String> {
+        let old = self
+            .upload
+            .identity_snapshot()
+            .ok_or_else(|| "No account key yet. Try again.".to_string())?;
+        let next = old.regenerated_key();
+        let old_hash = crate::upload::hash_key(&old.key);
+        let new_hash = crate::upload::hash_key(&next.key);
+        self.upload.stage_identity(&next).map_err(|err| {
+            format!("Could not save the new key. The old key is still in use. ({err})")
+        })?;
+        match crate::leaderboard::send_key_rotation(url, &old_hash, &new_hash) {
+            Ok(()) => {
+                self.upload.adopt_identity(next);
+                self.bump();
+                self.upload.request_sync();
+                info!("web key reset; history stays on the same account");
+                Ok("New key active. The old key no longer works. History stays on this account.".into())
+            }
+            Err(err) => match self.upload.stage_identity(&old) {
+                Ok(()) => Err(format!("{err} The old key is still in use.")),
+                Err(restore_err) => Err(format!(
+                    "{err} Could not put the old key file back ({restore_err}). Restart Game Hours to reload the key."
+                )),
+            },
+        }
+    }
+
     /// The last account result, returned once.
     pub fn take_account_message(&self) -> Option<String> {
         self.account_message

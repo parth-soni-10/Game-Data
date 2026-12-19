@@ -776,6 +776,11 @@ impl GameHoursApp {
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
+                if secondary_icon_button(ui, "database", "Restore backup…").clicked() {
+                    self.dialog = Some(Dialog::Restore(RestoreBackupDialog::new(
+                        self.shared.list_backups(),
+                    )));
+                }
                 if secondary_icon_button(ui, "upload-01", "Import JSON…").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
                         .set_title("Import sessions from JSON")
@@ -839,8 +844,10 @@ impl GameHoursApp {
     /// The account key for the web dashboard, with copy and QR actions.
     fn account_card(&mut self, ui: &mut Ui) {
         let key = self.shared.upload.key().to_string();
+        let busy = self.shared.account_busy();
         let mut copy = false;
         let mut show_qr = false;
+        let mut reset_key = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "key-01", "Web sign-in", Some("Phone"));
@@ -861,20 +868,40 @@ impl GameHoursApp {
                 .selectable(true),
             );
             ui.add_space(GAP_MD);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if primary_icon_button(ui, "key-01", "Copy key").clicked() {
                     copy = true;
                 }
                 if secondary_icon_button(ui, "qr-code-01", "Show QR").clicked() {
                     show_qr = true;
                 }
+                let clicked = ui
+                    .add_enabled_ui(!busy, |ui| {
+                        secondary_icon_button(ui, "alert-circle", "Reset key…")
+                    })
+                    .inner
+                    .clicked();
+                if clicked {
+                    reset_key = true;
+                }
             });
+            if busy {
+                ui.add_space(GAP_XS);
+                ui.label(
+                    RichText::new("Resetting the web key…")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            }
         });
         if copy {
             self.status_message = copy_key_with(&key, copy_key_to_clipboard);
         }
         if show_qr {
             self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
+        }
+        if reset_key {
+            self.dialog = Some(Dialog::KeyReset(KeyResetDialog::new()));
         }
     }
 

@@ -95,6 +95,29 @@ async function fetchIgnoredApps(env, pid) {
   }
 }
 
+function isoOrNull(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+// `devices.last_seen` is refreshed by every upload. Older databases may not
+// have the table or column, so a missing value never breaks the dashboard.
+async function fetchLastUpdated(env, pid) {
+  try {
+    const res = await rest(
+      env,
+      `devices?select=last_seen&profile_id=eq.${encodeURIComponent(pid)}&last_seen=not.is.null&order=last_seen.desc&limit=1`,
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return isoOrNull(rows[0] && rows[0].last_seen);
+  } catch {
+    return null;
+  }
+}
+
 function normalizeKey(value) {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -316,6 +339,7 @@ export function buildSummary(
   ignoredApps = [],
   timeZone = '',
   anchorDate = undefined,
+  lastUpdated = null,
 ) {
   const tz = { tzOffset, timeZone: normalizeTimeZone(timeZone) };
   const todayNum = localDayNumber(nowMs, tz);
@@ -445,6 +469,7 @@ export function buildSummary(
     games: gameList,
     weekSessions,
     recap,
+    lastUpdated: isoOrNull(lastUpdated),
     truncated: false,
   };
 }
@@ -483,10 +508,11 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions, ignoredApps] = await Promise.all([
+    const [games, sessions, ignoredApps, lastUpdated] = await Promise.all([
       fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
       fetchIgnoredApps(env, pid),
+      fetchLastUpdated(env, pid),
     ]);
     const summary = buildSummary(
       profile,
@@ -497,6 +523,7 @@ export async function onRequest(context) {
       ignoredApps.rows,
       timeZone,
       anchor,
+      lastUpdated,
     );
     summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated;
     return json(summary);
