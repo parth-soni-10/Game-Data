@@ -286,7 +286,7 @@ fn game_summary_card(
                     ];
                     for (label, value) in stats {
                         ui.vertical(|ui| {
-                            ui.label(mono_label(&label.to_uppercase(), 7.5));
+                            ui.label(mono_label(label.to_uppercase(), 7.5));
                             ui.label(
                                 RichText::new(value)
                                     .font(mono_semibold(10.5))
