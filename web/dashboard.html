@@ -126,6 +126,32 @@
           <span class="recap-mobilebar__chip">Recap</span>
         </div>
 
+        <nav class="recap-mobilenav" aria-label="Recap sections">
+          <a class="recap-mobilenav__row is-active" href="#overview" data-nav="overview" aria-current="true">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#dashboard-square-02"></use></svg>
+            <span class="recap-nav__text">Overview</span>
+          </a>
+          <a class="recap-mobilenav__row" href="#rhythm" data-nav="rhythm">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
+            <span class="recap-nav__text">Rhythm</span>
+            <span class="recap-nav__count" data-nav-count="rhythm" aria-hidden="true"></span>
+          </a>
+          <a class="recap-mobilenav__row" href="#library" data-nav="library">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#library"></use></svg>
+            <span class="recap-nav__text">Games</span>
+            <span class="recap-nav__count" data-nav-count="games" aria-hidden="true">0</span>
+          </a>
+          <a class="recap-mobilenav__row" href="#leaderboard" data-nav="leaderboard">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
+            <span class="recap-nav__text">Leaderboard</span>
+          </a>
+          <a class="recap-mobilenav__row" href="#manage" data-nav="manage">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
+            <span class="recap-nav__text">Manage games</span>
+            <span class="recap-nav__count" data-nav-count="manage" aria-hidden="true">0</span>
+          </a>
+        </nav>
+
         <header class="recap-top">
           <div class="recap-top__row">
             <div class="recap-top__heading">
@@ -133,6 +159,28 @@
               <p class="recap-top__sub" id="recap-subtitle"></p>
             </div>
             <div class="recap-top__actions">
+              <div class="recap-controls" id="recap-controls" hidden>
+                <div class="recap-nav-pill">
+                  <button class="recap-nav__btn" type="button" id="period-prev" aria-label="Previous period">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-left"></use></svg>
+                  </button>
+                  <p class="recap-nav__label" id="recap-period-label"></p>
+                  <button class="recap-nav__btn" type="button" id="period-next" aria-label="Next period">
+                    <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-right"></use></svg>
+                  </button>
+                </div>
+                <div class="recap-tabs" role="group" aria-label="Recap period">
+                  <button type="button" data-period="week" aria-pressed="false">
+                    <span>Weekly</span>
+                  </button>
+                  <button type="button" data-period="month" aria-pressed="true" class="is-active">
+                    <span>Monthly</span>
+                  </button>
+                  <button type="button" data-period="year" aria-pressed="false">
+                    <span>Yearly</span>
+                  </button>
+                </div>
+              </div>
               <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
                 <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="4"></circle>
@@ -170,35 +218,9 @@
                   </button>
                 </div>
               </div>
-              <button class="recap-button recap-button--primary recap-export-btn" type="button" id="export-week">
+              <button class="recap-button recap-button--primary recap-export-btn" type="button" id="export-week" aria-label="Download this week" title="Download this week">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
-                <span class="btn__text">Download this week</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="recap-controls" id="recap-controls" hidden>
-            <div class="recap-nav-pill">
-              <button class="recap-nav__btn" type="button" id="period-prev" aria-label="Previous period">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-left"></use></svg>
-              </button>
-              <p class="recap-nav__label" id="recap-period-label"></p>
-              <button class="recap-nav__btn" type="button" id="period-next" aria-label="Next period">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-right"></use></svg>
-              </button>
-            </div>
-            <div class="recap-tabs" role="group" aria-label="Recap period">
-              <button type="button" data-period="week" aria-pressed="false">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-03"></use></svg>
-                <span>Weekly</span>
-              </button>
-              <button type="button" data-period="month" aria-pressed="true" class="is-active">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-04"></use></svg>
-                <span>Monthly</span>
-              </button>
-              <button type="button" data-period="year" aria-pressed="false">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#calendar-05"></use></svg>
-                <span>Yearly</span>
+                <span class="btn__text">Export</span>
               </button>
             </div>
           </div>
@@ -373,7 +395,7 @@
                     <div class="recap-kpi__spark" id="kpi-spark" aria-hidden="true"></div>
                   </div>
                 </article>
-                <article class="recap-kpi">
+                <article class="recap-kpi recap-kpi--plain">
                   <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#game-controller-02"></use></svg></span>Games played</p>
                   <div class="recap-kpi__row">
                     <div>
@@ -382,7 +404,7 @@
                     </div>
                   </div>
                 </article>
-                <article class="recap-kpi">
+                <article class="recap-kpi recap-kpi--plain">
                   <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#checkmark-badge-01"></use></svg></span>Finished</p>
                   <div class="recap-kpi__row">
                     <div>

@@ -179,6 +179,44 @@ test('the dashboard uses the soft reference palette in light and dark themes', (
   assert.match(canvas, /var\(--recap-glow-a\)/);
 });
 
+test('the dashboard uses a compact section nav, slim top bar and sparkline KPI', () => {
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  assert.match(html, /class="recap-mobilenav" aria-label="Recap sections"/);
+  for (const section of ['overview', 'rhythm', 'library', 'leaderboard', 'manage']) {
+    assert.match(
+      html,
+      new RegExp(`class="recap-mobilenav__row[^"]*" href="#${section}"[^>]*data-nav="${section}"`),
+      `phone nav is missing ${section}`,
+    );
+  }
+  const actions = html.slice(
+    html.indexOf('<div class="recap-top__actions">'),
+    html.indexOf('</header>'),
+  );
+  assert.ok(actions.includes('id="recap-controls"'), 'period controls sit in the top actions');
+  assert.ok(
+    actions.indexOf('id="recap-controls"') < actions.indexOf('id="theme-toggle"'),
+    'period controls sit before the account and theme tools',
+  );
+  assert.match(actions, /id="period-prev"/);
+  assert.match(actions, /data-period="week"/);
+  assert.match(html, /class="recap-kpi recap-kpi--plain"/);
+  assert.match(html, /id="kpi-spark"/);
+  assert.ok(!/id="recap-controls"[\s\S]*id="recap-controls"/.test(html), 'one period control set');
+  const nav = rule(recapCss, '.recap-mobilenav');
+  assert.match(nav, /display:\s*none/);
+  const mobileStart = recapCss.indexOf('@media (max-width: 63.9rem)');
+  const mobile = blockAfter(recapCss, mobileStart);
+  assert.match(mobile, /\.recap-mobilenav\s*\{[^}]*display:\s*flex/);
+  assert.match(rule(recapCss, '.recap-mobilenav__row'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-mobilenav__row.is-active'), /background:\s*var\(--recap-panel\)/);
+  assert.match(rule(recapCss, '.spark__svg'), /display:\s*block/);
+  assert.match(rule(recapCss, '.spark__line'), /stroke:\s*var\(--recap-accent\)/);
+  assert.match(rule(recapCss, '.recap-frame'), /border-radius:\s*var\(--recap-radius-frame\)/);
+  assert.match(rule(recapCss, '.recap-panel'), /border-radius:\s*var\(--recap-radius-card\)/);
+  assert.match(recapCss, /--recap-pad-card:\s*1\.35rem/);
+});
+
 test('the site resets form controls, keeps touch targets and respects reduced motion', () => {
   assert.match(css, /button,\s*\ninput,\s*\ntextarea\s*\{/);
   assert.match(rule(css, '.field__toggle'), /min-height:\s*2\.75rem/);
