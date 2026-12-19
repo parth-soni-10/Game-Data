@@ -732,7 +732,7 @@ fn game_summary_totals_week_month_last_played_and_count() {
 #[test]
 fn session_sort_orders_newest_oldest_longest_and_game_a_to_z() {
     let at = |text: &str| parse_iso(text).expect("time");
-    let sessions = vec![
+    let sessions = [
         filter_session("old", "Hades II", "Steam", at("2026-12-01T10:00:00Z"), 60),
         filter_session("new", "Celeste", "Steam", at("2026-12-03T10:00:00Z"), 30),
         filter_session(
@@ -786,7 +786,7 @@ fn rename_game_options_count_exact_names_and_skip_deleted_rows() {
     let noon = parse_iso("2026-12-01T12:00:00Z").expect("time");
     let mut deleted = filter_session("del", "Hades II", "Steam", noon, 10);
     deleted.deleted = true;
-    let sessions = vec![
+    let sessions = [
         filter_session("a", "Hades II", "Steam", noon, 30),
         filter_session("b", "hades ii", "Steam", noon, 30),
         filter_session("c", "Hades II", "Steam", noon, 30),
