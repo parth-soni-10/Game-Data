@@ -145,7 +145,12 @@ mod tests {
             deleted: false,
             extra: serde_json::Map::new(),
         };
-        let period = build_period(&[record.clone()], PeriodKind::Monthly, anchor, None);
+        let period = build_period(
+            std::slice::from_ref(&record),
+            PeriodKind::Monthly,
+            anchor,
+            None,
+        );
         let recap = summarize(&[record], &period, 0);
         assert_eq!(period.total_seconds, 3600);
         assert_eq!(
