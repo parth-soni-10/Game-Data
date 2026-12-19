@@ -135,6 +135,35 @@ test('manifest lists icons that exist at the size it says', () => {
   }
 });
 
+test('manifest lists real screenshots and shortcuts for the dashboard', () => {
+  const manifest = JSON.parse(readWeb('/manifest.webmanifest'));
+  assert.ok(Array.isArray(manifest.screenshots) && manifest.screenshots.length >= 2);
+  const forms = new Set();
+  for (const shot of manifest.screenshots) {
+    const file = webUrl(shot.src);
+    assert.ok(existsSync(file), `missing screenshot ${shot.src}`);
+    const actual = pngSize(file);
+    assert.equal(shot.sizes, `${actual.width}x${actual.height}`);
+    assert.equal(shot.type, 'image/png');
+    assert.ok(shot.label);
+    forms.add(shot.form_factor);
+  }
+  assert.ok(forms.has('narrow') && forms.has('wide'), 'both phone and desktop screenshots');
+
+  assert.ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length >= 2);
+  const urls = new Set();
+  for (const shortcut of manifest.shortcuts) {
+    assert.ok(shortcut.name && shortcut.short_name && shortcut.url);
+    assert.ok(shortcut.url.startsWith('/'), `local shortcut ${shortcut.url}`);
+    urls.add(shortcut.url);
+    for (const icon of shortcut.icons || []) {
+      assert.ok(existsSync(webUrl(icon.src)), `missing shortcut icon ${icon.src}`);
+    }
+  }
+  assert.ok(urls.has('/dashboard#overview'), 'this week shortcut');
+  assert.ok(urls.size >= 2);
+});
+
 test('all web pages link the manifest and the service worker script', () => {
   for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html']) {
     const html = readWeb(page);
@@ -279,11 +308,22 @@ test('static shell files come from cache and pages fall back to cache when offli
   assert.ok(!worker.cacheStore.get(cacheName).has('/api/downloads'));
 });
 
-function runPwa({ controller, input, formStore }) {
+function runPwa({ controller, input, formStore, install = false, installStore = new Map(), standalone = false }) {
   const swListeners = new Map();
   const winListeners = new Map();
   const docListeners = new Map();
   const reloads = [];
+  const elements = {};
+  if (install) {
+    for (const id of ['install-hint', 'install-hint-install', 'install-hint-dismiss']) {
+      const listeners = new Map();
+      elements[id] = {
+        hidden: id === 'install-hint',
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        click() { const fn = listeners.get('click'); return fn ? fn({}) : undefined; },
+      };
+    }
+  }
   const storage = {
     getItem(key) {
       return formStore.has(key) ? formStore.get(key) : null;
@@ -295,11 +335,22 @@ function runPwa({ controller, input, formStore }) {
       formStore.delete(key);
     },
   };
+  const localStore = {
+    getItem(key) {
+      return installStore.has(key) ? installStore.get(key) : null;
+    },
+    setItem(key, value) {
+      installStore.set(key, String(value));
+    },
+  };
   const document = {
     visibilityState: 'visible',
     activeElement: null,
     querySelectorAll() {
       return input ? [input] : [];
+    },
+    getElementById(id) {
+      return elements[id] || null;
     },
     addEventListener(type, fn) {
       if (!docListeners.has(type)) docListeners.set(type, []);
@@ -324,6 +375,10 @@ function runPwa({ controller, input, formStore }) {
   const sandbox = {
     window: {
       sessionStorage: storage,
+      localStorage: localStore,
+      matchMedia(query) {
+        return { matches: standalone && String(query).includes('standalone') };
+      },
       addEventListener(type, fn) {
         if (!winListeners.has(type)) winListeners.set(type, []);
         winListeners.get(type).push(fn);
@@ -342,11 +397,15 @@ function runPwa({ controller, input, formStore }) {
   vm.runInNewContext(readWeb('/js/pwa.js'), sandbox, { filename: 'pwa.js' });
   return {
     document,
+    elements,
     reloads,
     fireControllerChange() {
       const fn = swListeners.get('controllerchange');
       assert.ok(fn, 'controllerchange listener missing');
       fn();
+    },
+    fireWindow(type, event) {
+      for (const fn of winListeners.get(type) || []) fn(event);
     },
   };
 }
@@ -414,6 +473,49 @@ test('the first visit does not reload when the new worker claims the page', () =
   page.fireControllerChange();
   assert.equal(page.reloads.length, 0);
   assert.ok(!formStore.has('gamehours.open-form'));
+});
+
+test('the install hint shows on installable browsers and stays dismissed after reload', () => {
+  const installStore = new Map();
+  const promptEvent = () => ({
+    prevented: false,
+    preventDefault() { this.prevented = true; },
+    prompt() { this.prompted = true; return Promise.resolve(); },
+    userChoice: Promise.resolve({ outcome: 'accepted' }),
+  });
+  const first = runPwa({ controller: true, input: null, formStore: new Map(), install: true, installStore });
+  const firstEvent = promptEvent();
+  first.fireWindow('beforeinstallprompt', firstEvent);
+  assert.equal(firstEvent.prevented, true);
+  assert.equal(first.elements['install-hint'].hidden, false);
+  first.elements['install-hint-dismiss'].click();
+  assert.equal(first.elements['install-hint'].hidden, true);
+  assert.equal(installStore.get('gamehours.install-dismissed'), '1');
+
+  const second = runPwa({ controller: true, input: null, formStore: new Map(), install: true, installStore });
+  second.fireWindow('beforeinstallprompt', promptEvent());
+  assert.equal(second.elements['install-hint'].hidden, true, 'dismiss stays saved');
+});
+
+test('the install button asks the browser to install and the hint is hidden in standalone mode', async () => {
+  const installStore = new Map();
+  const page = runPwa({ controller: true, input: null, formStore: new Map(), install: true, installStore });
+  const event = {
+    preventDefault() {},
+    prompted: false,
+    prompt() { this.prompted = true; return Promise.resolve(); },
+    userChoice: Promise.resolve({ outcome: 'accepted' }),
+  };
+  page.fireWindow('beforeinstallprompt', event);
+  await page.elements['install-hint-install'].click();
+  assert.equal(event.prompted, true);
+  assert.equal(page.elements['install-hint'].hidden, true);
+
+  const standalone = runPwa({
+    controller: true, input: null, formStore: new Map(), install: true, installStore: new Map(), standalone: true,
+  });
+  standalone.fireWindow('beforeinstallprompt', { preventDefault() {}, prompt: async () => {}, userChoice: Promise.resolve({}) });
+  assert.equal(standalone.elements['install-hint'].hidden, true, 'no hint inside the installed app');
 });
 
 function shellPaths() {

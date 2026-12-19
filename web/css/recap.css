@@ -3051,3 +3051,143 @@ body.recap-dialog-open {
     flex: 1 1 100%;
   }
 }
+
+/* Daily goal progress */
+
+.recap-goal {
+  margin: 0 0 0.7rem;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--recap-panel) 62%, transparent);
+}
+
+.recap-goal[hidden] {
+  display: none;
+}
+
+.recap-goal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--recap-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.recap-goal__head strong {
+  color: var(--recap-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.recap-goal__bar {
+  height: 0.42rem;
+  margin-top: 0.42rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--recap-line-strong) 55%, transparent);
+}
+
+.recap-goal__bar > span {
+  display: block;
+  width: var(--pct, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--recap-accent);
+  transition: width 0.25s var(--ease);
+}
+
+.recap-goal__bar--lg {
+  height: 0.55rem;
+  margin-top: 0.85rem;
+}
+
+.recap-goal__note {
+  margin: 0.4rem 0 0;
+  color: var(--recap-muted);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.recap-goal-card {
+  margin-top: 1rem;
+}
+
+.recap-goal-card[hidden] {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .recap-goal-card {
+    display: none;
+  }
+}
+
+/* Install hint */
+
+.install-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.85rem;
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 16px;
+  background: var(--recap-panel);
+  box-shadow: var(--recap-shadow-raised);
+}
+
+.install-hint[hidden] {
+  display: none;
+}
+
+.install-hint__icon {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: none;
+  border-radius: 10px;
+  background: var(--recap-accent-soft);
+  color: var(--recap-accent);
+}
+
+.install-hint__icon .icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.install-hint__text {
+  display: flex;
+  flex: 1 1 11rem;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--recap-muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.install-hint__text strong {
+  color: var(--recap-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.install-hint__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.install-hint__actions .recap-button {
+  min-height: 2.15rem;
+  padding: 0 0.75rem;
+  font-size: 0.78rem;
+}

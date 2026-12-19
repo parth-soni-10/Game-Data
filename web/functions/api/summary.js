@@ -428,10 +428,15 @@ export function buildSummary(
     return !ignoredIds.has(id);
   });
   const recap = buildRecap(recapGames, recapSessions, tzOffset, nowMs, anchorDate);
+  const goalNumber = Number(profile && profile.daily_goal_minutes);
+  const dailyGoalMinutes = Number.isFinite(goalNumber)
+    ? Math.max(0, Math.min(1440, Math.round(goalNumber)))
+    : 0;
 
   return {
     app: 'Game Hours',
-    profile: { name: String(profile.name || '') },
+    profile: { name: String(profile.name || ''), dailyGoalMinutes },
+    dailyGoalMinutes,
     today: dateFromNumber(todayNum),
     weekStart: dateFromNumber(weekStartNum),
     totalSeconds,
@@ -471,7 +476,7 @@ export async function onRequest(context) {
 
   try {
     const hash = await hashKey(key);
-    const profileRes = await rest(env, `profiles?select=id,name&key_hash=eq.${encodeURIComponent(hash)}&limit=1`);
+    const profileRes = await rest(env, `profiles?select=id,name,daily_goal_minutes&key_hash=eq.${encodeURIComponent(hash)}&limit=1`);
     if (!profileRes.ok) return json({ error: 'unavailable' }, 502);
     const profiles = await profileRes.json();
     if (!Array.isArray(profiles) || profiles.length === 0) return json({ error: 'invalid_key' }, 401);

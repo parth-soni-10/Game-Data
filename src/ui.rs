@@ -963,6 +963,20 @@ impl GameHoursApp {
                 }
 
                 ui.add_space(GAP_LG);
+                let goal_minutes = self.shared.config().daily_goal_minutes;
+                let today_seconds = if goal_minutes > 0 {
+                    let now = utcnow();
+                    let today = local_date(now);
+                    let saved = self.shared.today_playtime_seconds(today);
+                    let live = self.shared.snapshot().live;
+                    let live_today = live
+                        .iter()
+                        .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
+                        .sum::<i64>();
+                    saved + live_today
+                } else {
+                    0
+                };
                 Frame::NONE
                     .fill(panel())
                     .stroke(Stroke::new(1.0_f32, line()))
@@ -996,6 +1010,33 @@ impl GameHoursApp {
                                 .font(FontId::proportional(10.5))
                                 .color(muted_color()),
                         );
+                        if goal_minutes > 0 {
+                            let (pct, note, met) =
+                                widgets::daily_goal_status(today_seconds, goal_minutes);
+                            ui.add_space(GAP_SM);
+                            ui.horizontal(|ui| {
+                                ui.label(mono_label("DAILY GOAL", 7.5));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(RichText::new(note).font(mono(8.5)).color(if met {
+                                        accent()
+                                    } else {
+                                        muted_color()
+                                    }));
+                                });
+                            });
+                            ui.add_space(4.0);
+                            widgets::goal_progress_bar(ui, pct, met);
+                            ui.add_space(GAP_SM);
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} of {} today",
+                                    fmt_duration(today_seconds.max(0), false),
+                                    fmt_duration(goal_minutes as i64 * 60, false)
+                                ))
+                                .font(FontId::proportional(9.5))
+                                .color(muted_color()),
+                            );
+                        }
                         ui.add_space(GAP_MD);
                         mini_bars(ui, &self.cache.week.buckets);
                     });

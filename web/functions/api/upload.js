@@ -188,6 +188,13 @@ async function sessionUuid(profileId, localId) {
 
 // Account fields the desktop app caches so its Settings show the same
 // username and leaderboard opt-in as the web profile. Never includes the key hash.
+function cleanGoalMinutes(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.min(1440, Math.round(n)));
+}
+
 function accountFromProfile(profile) {
   const id = String((profile && profile.id) || '');
   const username = typeof (profile && profile.username) === 'string'
@@ -204,7 +211,7 @@ function accountFromProfile(profile) {
 async function findProfile(env, keyHash) {
   const res = await rest(
     env,
-    `profiles?select=id,name,username,leaderboard_opt_in&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`,
+    `profiles?select=id,name,username,leaderboard_opt_in,daily_goal_minutes&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`,
   );
   if (!res.ok) throw new HttpError(502);
   const rows = await res.json();
@@ -216,7 +223,7 @@ async function ensureProfile(env, keyHash) {
   const found = await findProfile(env, keyHash);
   if (found) return found;
 
-  const created = await rest(env, 'profiles?on_conflict=key_hash&select=id,name,username,leaderboard_opt_in', {
+  const created = await rest(env, 'profiles?on_conflict=key_hash&select=id,name,username,leaderboard_opt_in,daily_goal_minutes', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -697,6 +704,9 @@ export async function onRequest(context) {
   const rawGames = Array.isArray(body.games) ? body.games : [];
   const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames : [];
   const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps : [];
+  const rawGoal = Object.prototype.hasOwnProperty.call(body, 'dailyGoalMinutes')
+    ? cleanGoalMinutes(body.dailyGoalMinutes)
+    : null;
 
   // One row per game name. Games named only by a session are still added.
   // A poster sent with a game is kept with that game.
@@ -770,6 +780,19 @@ export async function onRequest(context) {
         });
       }
       profile = await ensureProfile(env, keyHash);
+    }
+    if (rawGoal !== null && Number(profile.daily_goal_minutes || 0) !== rawGoal) {
+      const saved = await rest(
+        env,
+        `profiles?id=eq.${encodeURIComponent(String(profile.id))}`,
+        {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+          body: JSON.stringify({ daily_goal_minutes: rawGoal }),
+        },
+      );
+      if (!saved.ok) throw new HttpError(502);
+      profile.daily_goal_minutes = rawGoal;
     }
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);

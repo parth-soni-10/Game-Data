@@ -1130,4 +1130,21 @@ mod tests {
         assert_eq!(loaded.theme_mode, "light");
         assert_eq!(loaded.disabled_stores, vec!["Epic".to_string()]);
     }
+
+    #[test]
+    fn daily_goal_minutes_round_trip_through_the_config_file() {
+        let dir = std::env::temp_dir().join(format!("gh-goal-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("config.json");
+        let mut config = Config {
+            daily_goal_minutes: 95,
+            ..Config::default()
+        };
+        config.save(&path).expect("save custom goal");
+        assert_eq!(Config::load(&path).daily_goal_minutes, 95);
+        config.daily_goal_minutes = 0;
+        config.save(&path).expect("save goal off");
+        assert_eq!(Config::load(&path).daily_goal_minutes, 0);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

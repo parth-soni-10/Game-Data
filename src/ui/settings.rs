@@ -244,20 +244,55 @@ impl GameHoursApp {
                     "Session notifications are off".into()
                 };
             }
-            let mut goal = config.daily_goal_minutes > 0;
+            let saved_goal = config.daily_goal_minutes;
+            let mut goal = saved_goal > 0;
+            let mut goal_dirty = false;
             if setting_toggle(
                 ui,
                 "Daily playtime goal",
-                "Track a 2-hour daily goal in the week card.",
+                "Show today's progress toward your goal in the week card and web dashboard.",
                 &mut goal,
             ) {
                 self.shared
                     .update_config(|config| config.daily_goal_minutes = if goal { 120 } else { 0 });
+                goal_dirty = true;
                 self.status_message = if goal {
                     "Daily goal is 2 hours".into()
                 } else {
                     "Daily goal is off".into()
                 };
+            }
+            if goal {
+                let mut minutes = if saved_goal > 0 {
+                    saved_goal.clamp(15, 1440)
+                } else {
+                    120
+                };
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Minutes per day")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    let changed = ui
+                        .add(
+                            egui::DragValue::new(&mut minutes)
+                                .range(15..=1440)
+                                .speed(5)
+                                .suffix(" min"),
+                        )
+                        .changed();
+                    if changed {
+                        self.shared
+                            .update_config(|config| config.daily_goal_minutes = minutes);
+                        goal_dirty = true;
+                        self.status_message =
+                            format!("Daily goal is {}", fmt_duration(minutes as i64 * 60, false));
+                    }
+                });
+            }
+            if goal_dirty {
+                self.shared.upload.request_sync();
             }
         });
     }
@@ -741,10 +776,39 @@ impl GameHoursApp {
                         Err(err) => format!("Export failed: {err}"),
                     };
                 }
-                if secondary_icon_button(ui, "upload-01", "Import JSON").clicked() {
+                if secondary_icon_button(ui, "upload-01", "Import JSON…").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("Import sessions from JSON")
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        let name = path
+                            .file_name()
+                            .and_then(|part| part.to_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| path.display().to_string());
+                        match self.shared.sessions.import_json(&path) {
+                            Ok(count) => {
+                                self.shared.bump();
+                                self.rebuild();
+                                self.shared.sync.request_push();
+                                self.status_message =
+                                    format!("Imported {count} session(s) from {name}");
+                            }
+                            Err(err) => {
+                                self.status_message = format!("Import failed ({name}): {err}")
+                            }
+                        }
+                    } else {
+                        self.status_message = "Import cancelled — no file chosen".into();
+                    }
+                }
+                if secondary_icon_button(ui, "upload-01", "Use import.json").clicked() {
                     let source = root.join("import.json");
                     if !source.exists() {
-                        self.status_message = "Put an import.json in the data folder first".into();
+                        self.status_message =
+                            "No import.json in the data folder — use Import JSON… to choose a file"
+                                .into();
                     } else {
                         match self.shared.sessions.import_json(&source) {
                             Ok(count) => {
@@ -756,7 +820,9 @@ impl GameHoursApp {
                                 self.status_message =
                                     format!("Imported {count} session(s) from import.json");
                             }
-                            Err(err) => self.status_message = format!("Import failed: {err}"),
+                            Err(err) => {
+                                self.status_message = format!("Import failed (import.json): {err}")
+                            }
                         }
                     }
                 }

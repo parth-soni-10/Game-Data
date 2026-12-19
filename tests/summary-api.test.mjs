@@ -277,6 +277,17 @@ test('a cut session list sets the truncated flag in the summary response', async
   }
 });
 
+test('the daily goal is returned from the profile and clamps to a valid range', () => {
+  const withGoal = buildSummary({ name: 'Parth', daily_goal_minutes: 95 }, [GAME], [], 0, NOW);
+  assert.equal(withGoal.dailyGoalMinutes, 95);
+  assert.equal(withGoal.profile.dailyGoalMinutes, 95);
+  const off = buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW);
+  assert.equal(off.dailyGoalMinutes, 0);
+  assert.equal(off.profile.dailyGoalMinutes, 0);
+  const high = buildSummary({ name: 'Parth', daily_goal_minutes: 9000 }, [GAME], [], 0, NOW);
+  assert.equal(high.dailyGoalMinutes, 1440);
+});
+
 test('a rule matches by exe and path pattern, and an undo tombstone brings the app back', () => {
   const games = [
     { id: 'g1', name: 'Some App', source: 'Other', exe: 'someapp.exe', path_pattern: '*\\users\\*\\appdata\\local\\someapp\\app-*\\someapp.exe' },

@@ -228,6 +228,29 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+test('dailyGoalMinutes is saved on the profile, clamped, and kept when an older client omits it', async () => {
+  const rawKey = 'goal-otter-42';
+  const first = await upload(payloadFor(rawKey, { dailyGoalMinutes: 95 }));
+  assert.equal(first.status, 200);
+  assert.equal(db.profiles[0].daily_goal_minutes, 95);
+
+  const acrossAppRestart = await upload(payloadFor(rawKey));
+  assert.equal(acrossAppRestart.status, 200);
+  assert.equal(db.profiles[0].daily_goal_minutes, 95, 'omitted key keeps the saved goal');
+
+  const changed = await upload(payloadFor(rawKey, { dailyGoalMinutes: 30 }));
+  assert.equal(changed.status, 200);
+  assert.equal(db.profiles[0].daily_goal_minutes, 30);
+
+  const clamped = await upload(payloadFor(rawKey, { dailyGoalMinutes: 4000 }));
+  assert.equal(clamped.status, 200);
+  assert.equal(db.profiles[0].daily_goal_minutes, 1440);
+
+  const off = await upload(payloadFor(rawKey, { dailyGoalMinutes: 0 }));
+  assert.equal(off.status, 200);
+  assert.equal(db.profiles[0].daily_goal_minutes, 0);
+});
+
 test('first upload makes one profile and stores only the key hash', async () => {
   const rawKey = '  Lime   Otter-42 ';
   const res = await upload(payloadFor(rawKey));

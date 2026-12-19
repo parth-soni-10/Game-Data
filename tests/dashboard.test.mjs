@@ -87,7 +87,9 @@ function runDashboard({
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
     'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label', 'recap-subtitle',
     'recap-heading', 'recap-total', 'stat-total', 'stat-games', 'stat-finished', 'stat-rating',
-    'side-week-total', 'side-week-bars', 'period-change', 'profile-name', 'recap-content', 'period-empty',
+    'side-week-total', 'side-week-bars', 'side-goal', 'side-goal-status', 'side-goal-bar',
+    'side-goal-fill', 'side-goal-note', 'goal-card', 'goal-status', 'goal-bar', 'goal-fill',
+    'goal-note', 'period-change', 'profile-name', 'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
     'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
@@ -307,6 +309,33 @@ const SUMMARY = {
   },
   truncated: true,
 };
+
+test('the daily goal shows today progress and minutes left in the sidebar and mobile card', async () => {
+  const page = runDashboard({ summary: { ...SUMMARY, dailyGoalMinutes: 30 } });
+  await page.settle();
+  assert.equal(page.els['side-goal'].hidden, false);
+  assert.equal(page.els['goal-card'].hidden, false);
+  assert.equal(page.els['side-goal-bar'].getAttribute('aria-valuenow'), '33');
+  assert.equal(page.els['goal-bar'].getAttribute('aria-valuenow'), '33');
+  assert.match(page.els['side-goal-note'].textContent, /10m of 30m/);
+  assert.match(page.els['goal-note'].textContent, /20m left/);
+  assert.equal(page.els['side-goal-status'].textContent, 'In progress');
+  assert.equal(page.els['goal-status'].textContent, 'In progress');
+});
+
+test('the daily goal shows a goal met state and stays hidden when off', async () => {
+  const met = runDashboard({ summary: { ...SUMMARY, dailyGoalMinutes: 10, profile: { name: 'Player', dailyGoalMinutes: 10 } } });
+  await met.settle();
+  assert.equal(met.els['goal-bar'].getAttribute('aria-valuenow'), '100');
+  assert.equal(met.els['goal-status'].textContent, 'Goal met');
+  assert.match(met.els['goal-note'].textContent, /goal met/);
+  assert.equal(met.els['goal-status'].classList.contains('recap-chip--good'), true);
+
+  const off = runDashboard({ summary: SUMMARY });
+  await off.settle();
+  assert.equal(off.els['side-goal'].hidden, true);
+  assert.equal(off.els['goal-card'].hidden, true);
+});
 
 test('the dashboard sends the key and timezone, shows the recap and uses the default name fallback', async () => {
   const page = runDashboard({ summary: SUMMARY });

@@ -140,6 +140,167 @@ pub(super) fn session_games(sessions: &[Session]) -> Vec<String> {
     games
 }
 
+/// The game a filtered sessions view is focused on: the exact game filter,
+/// or a search text that names one game exactly (as a poster tile click does).
+pub(super) fn focused_game<'a>(
+    game_filter: Option<&str>,
+    needle: &str,
+    games: &'a [String],
+) -> Option<&'a str> {
+    if let Some(chosen) = game_filter {
+        return games
+            .iter()
+            .find(|game| game.eq_ignore_ascii_case(chosen))
+            .map(String::as_str);
+    }
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    games
+        .iter()
+        .find(|game| game.eq_ignore_ascii_case(needle))
+        .map(String::as_str)
+}
+
+fn overlap_seconds(
+    session: &Session,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+) -> i64 {
+    let (Some(session_start), Some(session_end)) = (session.start_dt(), session.end_dt()) else {
+        return 0;
+    };
+    let from = session_start.max(start);
+    let to = session_end.min(end);
+    (to - from).num_seconds().max(0)
+}
+
+/// Compact at-a-glance numbers for one game at the top of the Sessions view.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct GameSummary {
+    pub game: String,
+    pub total_seconds: i64,
+    pub week_seconds: i64,
+    pub month_seconds: i64,
+    pub last_played: Option<String>,
+    pub sessions: usize,
+}
+
+pub(super) fn game_summary(game: &str, sessions: &[Session], today: NaiveDate) -> GameSummary {
+    let matching = sessions
+        .iter()
+        .filter(|session| !session.deleted && session.game.eq_ignore_ascii_case(game))
+        .collect::<Vec<_>>();
+    let total_seconds = matching
+        .iter()
+        .map(|session| session.duration.max(0))
+        .sum::<i64>();
+    let bounds = |kind: PeriodKind| {
+        let (start_day, end_day) = period_bounds(kind, today);
+        match (local_midnight(start_day), next_local_midnight(end_day)) {
+            (Some(start), Some(end)) => Some((start, end)),
+            _ => None,
+        }
+    };
+    let week = bounds(PeriodKind::Weekly);
+    let month = bounds(PeriodKind::Monthly);
+    let week_seconds = week
+        .map(|(start, end)| {
+            matching
+                .iter()
+                .map(|session| overlap_seconds(session, start, end))
+                .sum::<i64>()
+        })
+        .unwrap_or(0);
+    let month_seconds = month
+        .map(|(start, end)| {
+            matching
+                .iter()
+                .map(|session| overlap_seconds(session, start, end))
+                .sum::<i64>()
+        })
+        .unwrap_or(0);
+    let last_played = matching
+        .iter()
+        .filter_map(|session| session.end_dt())
+        .max()
+        .map(|moment| local_naive(moment).format("%b %d, %Y · %H:%M").to_string());
+    GameSummary {
+        game: game.to_string(),
+        total_seconds,
+        week_seconds,
+        month_seconds,
+        last_played,
+        sessions: matching.len(),
+    }
+}
+
+fn game_summary_card(
+    ui: &mut Ui,
+    summary: &GameSummary,
+    poster: Option<&egui::TextureHandle>,
+) -> bool {
+    let mut back = false;
+    card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(56.0, 76.0), Sense::hover());
+            match poster {
+                Some(texture) => {
+                    let uv = crop_uv(texture, rect.width() / rect.height());
+                    ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+                }
+                None => placeholder(ui, rect, &summary.game, 76.0),
+            }
+            ui.add_space(GAP_SM);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    section_icon(ui, "game-controller-02", "Game summary");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if secondary_button(ui, "Back to Home").clicked() {
+                            back = true;
+                        }
+                    });
+                });
+                ui.label(
+                    RichText::new(&summary.game)
+                        .font(display_font(16.0))
+                        .color(text_color()),
+                );
+                ui.add_space(GAP_XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP_MD, GAP_XS);
+                    let stats = [
+                        ("Total", fmt_duration(summary.total_seconds, false)),
+                        ("This week", fmt_duration(summary.week_seconds, false)),
+                        ("This month", fmt_duration(summary.month_seconds, false)),
+                        (
+                            "Last played",
+                            summary.last_played.clone().unwrap_or_else(|| "—".into()),
+                        ),
+                        (
+                            "Sessions",
+                            count_label(summary.sessions, "SESSION", "SESSIONS"),
+                        ),
+                    ];
+                    for (label, value) in stats {
+                        ui.vertical(|ui| {
+                            ui.label(mono_label(label.to_uppercase(), 7.5));
+                            ui.label(
+                                RichText::new(value)
+                                    .font(mono_semibold(10.5))
+                                    .color(text_color()),
+                            );
+                        });
+                    }
+                });
+            });
+        });
+    });
+    back
+}
+
 /// Widths for the two filter boxes inside the sessions card. They always fit
 /// the card at 640 with the gap between them.
 pub(super) fn session_filter_widths(available: f32) -> (f32, f32) {
@@ -621,6 +782,13 @@ impl GameHoursApp {
         let needle = self.search.trim().to_lowercase();
         let period = self.session_period;
         let today = local_date(utcnow());
+        let focus = focused_game(game_filter.as_deref(), &needle, &games).map(str::to_string);
+        let summary = focus
+            .as_deref()
+            .map(|game| game_summary(game, &self.cache.all, today));
+        let poster = focus
+            .as_deref()
+            .and_then(|game| self.poster(ui.ctx(), game));
         let filtered = self
             .cache
             .all
@@ -635,11 +803,21 @@ impl GameHoursApp {
         let mut action = None;
         let mut chosen_game: Option<Option<String>> = None;
         let mut chosen_period: Option<SessionPeriod> = None;
+        let mut back_home = false;
+        let mut clear_filters = false;
+        let mut go_track = false;
+        let mut open_library = false;
         egui::ScrollArea::vertical()
             .id_salt("sessions-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
+                if let Some(summary) = &summary {
+                    if game_summary_card(ui, summary, poster.as_ref()) {
+                        back_home = true;
+                    }
+                    ui.add_space(GAP_MD);
+                }
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -710,12 +888,36 @@ impl GameHoursApp {
                     });
                     ui.add_space(GAP_MD);
                     if filtered.is_empty() {
-                        let note = if filters_active {
-                            "No session matches these filters."
+                        if filters_active {
+                            empty_state(
+                                ui,
+                                "search-01",
+                                "No sessions match these filters",
+                                "Change the search, game or dates — or clear the filters to see every session.",
+                            );
+                            ui.vertical_centered(|ui| {
+                                if secondary_button(ui, "Clear filters").clicked() {
+                                    clear_filters = true;
+                                }
+                            });
                         } else {
-                            "Start a game — it is recorded automatically."
-                        };
-                        empty_state(ui, "search-01", "No sessions found", note);
+                            empty_state(
+                                ui,
+                                "game-controller-02",
+                                "No sessions yet",
+                                "Play a tracked game, start a manual session on Track, or add a game in Library and scan. Sessions appear here when they end.",
+                            );
+                            ui.vertical_centered(|ui| {
+                                ui.horizontal(|ui| {
+                                    if primary_button(ui, "Go to Track").clicked() {
+                                        go_track = true;
+                                    }
+                                    if secondary_button(ui, "Open Library").clicked() {
+                                        open_library = true;
+                                    }
+                                });
+                            });
+                        }
                     } else {
                         table_header(ui);
                         for session in filtered.iter().take(400) {
@@ -741,6 +943,23 @@ impl GameHoursApp {
         }
         if let Some(pick) = chosen_period {
             self.session_period = pick;
+        }
+        if clear_filters {
+            self.search.clear();
+            self.session_game = None;
+            self.session_period = SessionPeriod::All;
+        }
+        if back_home {
+            self.search.clear();
+            self.session_game = None;
+            self.session_period = SessionPeriod::All;
+            self.screen = Screen::Home;
+        }
+        if go_track {
+            self.screen = Screen::Track;
+        }
+        if open_library {
+            self.screen = Screen::Library;
         }
         if let Some(action) = action {
             self.handle_row_action(action);
