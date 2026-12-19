@@ -216,8 +216,12 @@ fn restart_script(downloaded: &Path, current: &Path) -> String {
     // loop instead of spinning forever with the app closed. The wait uses the
     // full path to Windows ping because a bare `timeout` can pick up Git's
     // GNU timeout on PATH, which rejects `/t` and does not wait.
+    //
+    // Remove this script from a separate cmd process. A plain
+    // `del "%~f0"` deletes the file cmd is reading, and cmd then reports
+    // "The batch file cannot be found." before it exits.
     format!(
-        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\nstart \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\"\r\n",
         downloaded.display(),
         current.display(),
         current.display()
@@ -306,6 +310,51 @@ mod tests {
         assert!(body.contains("start \"\" \"C:\\App\\gamehours.exe\""));
         assert!(body.contains("%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul"));
         assert!(!body.contains("timeout /t"));
+        // The script must not delete itself in the cmd process that reads it.
+        assert!(!body.contains("\r\ndel \"%~f0\""));
+        assert!(body
+            .contains("start \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\""));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn restart_script_replaces_restarts_and_deletes_itself_without_a_console_error() {
+        let root = std::env::temp_dir().join(format!("gh updater test {}", uuid::Uuid::new_v4()));
+        let target_dir = root.join("Game Hours");
+        std::fs::create_dir_all(&target_dir).expect("create target dir");
+        // where.exe exits at once when started with no arguments.
+        let helper = Path::new(r"C:\Windows\System32\where.exe");
+        let downloaded = root.join("downloaded exe");
+        let current = target_dir.join("gamehours.exe");
+        let script = root.join("update script.cmd");
+        std::fs::copy(helper, &downloaded).expect("copy downloaded");
+        std::fs::write(&current, b"old exe").expect("write old exe");
+        std::fs::write(&script, restart_script(&downloaded, &current)).expect("write script");
+
+        let output = std::process::Command::new("cmd.exe")
+            .arg("/C")
+            .arg(&script)
+            .output()
+            .expect("run update script");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !stderr.to_lowercase().contains("batch file cannot be found"),
+            "stderr: {stderr}"
+        );
+        assert!(output.status.success(), "stdout: {stdout} stderr: {stderr}");
+        assert_eq!(
+            std::fs::read(&current).expect("read current"),
+            std::fs::read(helper).expect("read helper")
+        );
+        assert!(!downloaded.exists(), "downloaded file should be moved");
+        // The separate cleanup cmd may remove the script just after this cmd exits.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while script.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!script.exists(), "update script should delete itself");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
