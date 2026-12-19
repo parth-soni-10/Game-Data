@@ -642,6 +642,10 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
   assert.equal(rules.get('/assets/img/app/dashboard-stats-week.webp'), '/assets/img/app/dashboard-kpis-2026-12.webp');
   assert.equal(rules.get('/assets/img/pwa/dashboard-narrow.png'), '/assets/img/pwa/dashboard-narrow-2026-12.png');
   assert.equal(rules.get('/assets/img/pwa/dashboard-wide.png'), '/assets/img/pwa/dashboard-wide-2026-12.png');
+  for (const name of ['social', 'about', 'contact', 'privacy', 'leaderboard']) {
+    assert.equal(rules.get(`/assets/img/${name}-card.jpg`), `/assets/img/${name}-card-2026-12.jpg`, `${name} card redirect`);
+    assert.equal(existsSync(webUrl(`/assets/img/${name}-card-2026-12.jpg`)), true, `${name} card replacement exists`);
+  }
 });
 
 test('the landing screenshots are labelled as real captures with no mockups', () => {

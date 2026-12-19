@@ -85,14 +85,14 @@ test('every page has a unique title, a 130-160 character description, canonical 
     assert.equal(metas.get('og:locale'), 'en_US', `${page.file} og:locale`);
     assert.equal(metas.get('og:type'), 'website', `${page.file} og:type`);
     const ogImage = {
-      '/index.html': 'social-card.jpg',
-      '/about.html': 'about-card.jpg',
-      '/contact.html': 'contact-card.jpg',
-      '/privacy.html': 'privacy-card.jpg',
-      '/leaderboard.html': 'leaderboard-card.jpg',
-      '/login.html': 'social-card.jpg',
-      '/dashboard.html': 'social-card.jpg',
-      '/404.html': 'social-card.jpg',
+      '/index.html': 'social-card-2026-12.jpg',
+      '/about.html': 'about-card-2026-12.jpg',
+      '/contact.html': 'contact-card-2026-12.jpg',
+      '/privacy.html': 'privacy-card-2026-12.jpg',
+      '/leaderboard.html': 'leaderboard-card-2026-12.jpg',
+      '/login.html': 'social-card-2026-12.jpg',
+      '/dashboard.html': 'social-card-2026-12.jpg',
+      '/404.html': 'social-card-2026-12.jpg',
     }[page.file];
     assert.equal(metas.get('og:image'), `${BASE}/assets/img/${ogImage}`, `${page.file} og:image`);
     assert.equal(metas.get('og:image:width'), '1200', `${page.file} og:image:width`);
@@ -254,7 +254,7 @@ test('favicon set, hero image, image alt text and the social card are real and c
   assert.equal(touch.readUInt32BE(16), 180);
   assert.equal(touch.readUInt32BE(20), 180);
   assert.equal(touch[25], 2, 'apple-touch-icon must be opaque RGB');
-  const pageCards = ['/assets/img/social-card.jpg', '/assets/img/about-card.jpg', '/assets/img/contact-card.jpg', '/assets/img/privacy-card.jpg', '/assets/img/leaderboard-card.jpg'];
+  const pageCards = ['/assets/img/social-card-2026-12.jpg', '/assets/img/about-card-2026-12.jpg', '/assets/img/contact-card-2026-12.jpg', '/assets/img/privacy-card-2026-12.jpg', '/assets/img/leaderboard-card-2026-12.jpg'];
   const seenCards = new Set();
   for (const cardPath of pageCards) {
     const bytes = readFileSync(webUrl(cardPath));
