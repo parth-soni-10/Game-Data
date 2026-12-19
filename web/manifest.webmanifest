@@ -23,14 +23,14 @@
   ],
   "screenshots": [
     {
-      "src": "/assets/img/pwa/dashboard-narrow.png",
+      "src": "/assets/img/pwa/dashboard-narrow-2026-12.png",
       "sizes": "540x720",
       "type": "image/png",
       "form_factor": "narrow",
       "label": "Game Hours dashboard on a phone"
     },
     {
-      "src": "/assets/img/pwa/dashboard-wide.png",
+      "src": "/assets/img/pwa/dashboard-wide-2026-12.png",
       "sizes": "1280x720",
       "type": "image/png",
       "form_factor": "wide",
