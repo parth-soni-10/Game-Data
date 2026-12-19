@@ -14,6 +14,32 @@ use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::*;
 
+pub(crate) fn session_word(count: usize) -> &'static str {
+    if count == 1 {
+        "session"
+    } else {
+        "sessions"
+    }
+}
+
+pub(crate) fn session_count(count: usize) -> String {
+    format!("{count} {}", session_word(count))
+}
+
+pub(crate) fn hidden_apps_note(count: usize) -> String {
+    if count == 1 {
+        "1 installed or running app is left out — it is not a game.".into()
+    } else {
+        format!("{count} installed or running apps are left out — they are not games.")
+    }
+}
+
+pub(crate) fn remove_confirm_prompt(name: &str) -> String {
+    format!(
+        "Remove “{name}” from tracked games? Past sessions stay, and this game will not be tracked again."
+    )
+}
+
 // One dialog is open at a time, so keeping TrackProcess inline is fine.
 #[allow(clippy::large_enum_variant)]
 pub enum Dialog {
@@ -75,8 +101,12 @@ impl Dialog {
             });
         }
         // Escape closes every dialog, like the web alert dialog and the
-        // Radix/Base UI behaviour the popups follow.
-        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        // Radix/Base UI behaviour the popups follow. Poster saving is the one
+        // exception: closing mid-save would hide a result the user cannot see
+        // until the write finishes.
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape))
+            && !matches!(self, Self::Track(dialog) if dialog.poster_saving())
+        {
             match self {
                 Self::Session(dialog) => dialog.open = false,
                 Self::Remove(dialog) => dialog.open = false,
@@ -444,13 +474,16 @@ impl SessionEditor {
         if save {
             match validate_session_edit(&self.game, &self.start, &self.end, utcnow()) {
                 Ok((start, end)) => {
-                    shared.edit_session(
+                    if shared.edit_session(
                         &self.id,
                         self.game.trim(),
                         &format_iso(start),
                         &format_iso(end),
-                    );
-                    keep = false;
+                    ) {
+                        keep = false;
+                    } else {
+                        self.error = "Could not save this session. Try again.".into();
+                    }
                 }
                 Err(issue) => self.error = issue.message().into(),
             }
@@ -462,17 +495,25 @@ impl SessionEditor {
 
 // ------------------------------------------------------------------- remove
 pub struct RemoveGames {
+    pub confirm_key: Option<String>,
+    pub notice: String,
     pub open: bool,
 }
 
 impl RemoveGames {
     pub fn new() -> Self {
-        Self { open: true }
+        Self {
+            confirm_key: None,
+            notice: String::new(),
+            open: true,
+        }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
         let mut keep = self.open;
-        let mut remove = None;
+        let mut remove: Option<(String, String)> = None;
+        let mut set_confirm: Option<String> = None;
+        let mut cancel_confirm = false;
         modal("Remove a game", 560.0).show(ctx, |ui| {
             modal_header(
                 ui,
@@ -482,6 +523,17 @@ impl RemoveGames {
                 "Removing stops tracking. Past sessions are kept. A false positive goes into ignored_paths and is never tracked again.",
                 &mut keep,
             );
+            if !self.notice.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(&self.notice)
+                            .font(FontId::proportional(11.0))
+                            .color(accent()),
+                    );
+                });
+                ui.add_space(GAP_MD);
+            }
             ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                 let games = shared.tracked_games();
                 if games.is_empty() {
@@ -520,11 +572,31 @@ impl RemoveGames {
                                 );
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if secondary_button(ui, "Remove").clicked() {
-                                    remove = Some(key.clone());
+                                if self.confirm_key.as_deref() != Some(key.as_str())
+                                    && secondary_button(ui, "Remove").clicked()
+                                {
+                                    set_confirm = Some(key.clone());
                                 }
                             });
                         });
+                        if self.confirm_key.as_deref() == Some(key.as_str()) {
+                            ui.add_space(GAP_XS);
+                            ui.label(
+                                RichText::new(remove_confirm_prompt(name))
+                                    .font(FontId::proportional(10.5))
+                                    .color(bad()),
+                            );
+                            ui.add_space(GAP_XS);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = GAP_SM;
+                                if danger_icon_button(ui, "trash", "Remove game").clicked() {
+                                    remove = Some((key.clone(), name.clone()));
+                                }
+                                if secondary_button(ui, "Cancel").clicked() {
+                                    cancel_confirm = true;
+                                }
+                            });
+                        }
                     });
                 }
             });
@@ -535,8 +607,17 @@ impl RemoveGames {
                 }
             });
         });
-        if let Some(key) = remove {
+        if cancel_confirm {
+            self.confirm_key = None;
+        }
+        if let Some(key) = set_confirm {
+            self.confirm_key = Some(key);
+            self.notice.clear();
+        }
+        if let Some((key, name)) = remove {
             shared.remove_tracking(&key);
+            self.confirm_key = None;
+            self.notice = format!("Removed {name}. Past sessions were kept.");
         }
         self.open = keep;
         keep
@@ -553,6 +634,8 @@ pub struct TrackProcess {
     pub display: String,
     pub folder_path: String,
     pub folder_note: String,
+    pub folder_error: String,
+    pub list_error: String,
     pub error: String,
     pub hidden: usize,
     pub loading: bool,
@@ -575,6 +658,8 @@ impl TrackProcess {
             display: String::new(),
             folder_path: String::new(),
             folder_note: String::new(),
+            folder_error: String::new(),
+            list_error: String::new(),
             error: String::new(),
             hidden: 0,
             loading: true,
@@ -582,6 +667,11 @@ impl TrackProcess {
             poster: None,
             open: true,
         }
+    }
+
+    /// True while a chosen poster is being downloaded and written.
+    pub fn poster_saving(&self) -> bool {
+        matches!(&self.poster, Some(stage) if stage.saving)
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
@@ -598,7 +688,11 @@ impl TrackProcess {
                 self.loader = Some(receiver);
                 ctx.request_repaint_after(Duration::from_millis(120));
             }
-            Err(TryRecvError::Disconnected) => self.loading = false,
+            Err(TryRecvError::Disconnected) => {
+                self.loading = false;
+                self.list_error =
+                    "The program list could not be loaded. Close this dialog and try again.".into();
+            }
         }
     }
 
@@ -641,7 +735,7 @@ impl TrackProcess {
                     - add_folder_w
                     - GAP_SM * 2.0)
                     .max(100.0);
-                text_field(
+                let folder_field = text_field(
                     ui,
                     "track-folder",
                     &mut self.folder_path,
@@ -649,6 +743,9 @@ impl TrackProcess {
                     field_w,
                     CONTROL_H,
                 );
+                if folder_field.changed() {
+                    self.folder_error.clear();
+                }
                 if secondary_icon_button(ui, "folder-01", "Browse…").clicked() {
                     choose_folder = true;
                 }
@@ -656,6 +753,10 @@ impl TrackProcess {
                     add_folder = true;
                 }
             });
+            if !self.folder_error.is_empty() {
+                ui.add_space(GAP_XS);
+                error_note(ui, &self.folder_error);
+            }
             if !self.folder_path.trim().is_empty() {
                 ui.add_space(GAP_XS);
                 ui.add(
@@ -699,14 +800,14 @@ impl TrackProcess {
                     );
                 });
             } else {
-                if self.hidden > 0 {
+                if !self.list_error.is_empty() {
+                    error_note(ui, &self.list_error);
+                    ui.add_space(gap_sm);
+                } else if self.hidden > 0 {
                     ui.label(
-                        RichText::new(format!(
-                            "{} installed or running app(s) are left out — they are not games.",
-                            self.hidden
-                        ))
-                        .font(FontId::proportional(10.5))
-                        .color(muted_color()),
+                        RichText::new(hidden_apps_note(self.hidden))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
                     );
                     ui.add_space(gap_sm);
                 }
@@ -714,7 +815,7 @@ impl TrackProcess {
                     let needle = self.search.trim().to_lowercase();
                     let config = shared.config();
                     let mut visible = 0usize;
-                    if self.entries.is_empty() {
+                    if self.entries.is_empty() && self.list_error.is_empty() {
                         soft_frame().show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
@@ -743,7 +844,7 @@ impl TrackProcess {
                         }
                         visible += 1;
                         let selected = self.selected.as_deref() == Some(entry.path.as_str());
-                        if choice_row(ui, selected, &entry.name, &entry.path, 42.0).clicked() {
+                        if choice_row(ui, selected, &entry.name, &entry.path, 42.0).changed() {
                             self.selected = Some(entry.path.clone());
                             if self.display.trim().is_empty() {
                                 let name = entry.name.trim();
@@ -808,6 +909,7 @@ impl TrackProcess {
             {
                 self.folder_path = path.to_string_lossy().to_string();
                 self.folder_note.clear();
+                self.folder_error.clear();
                 self.error.clear();
                 ctx.request_repaint();
             }
@@ -817,11 +919,12 @@ impl TrackProcess {
                 Ok(added) => {
                     self.folder_path = added.path.clone();
                     self.folder_note = added.message();
+                    self.folder_error.clear();
                     self.error.clear();
                 }
                 Err(err) => {
                     self.folder_note.clear();
-                    self.error = err;
+                    self.folder_error = err;
                 }
             }
         }
@@ -1071,22 +1174,34 @@ impl TrackProcess {
                         ui.add_space(GAP_XS);
                     }
                     let response = choice_row(ui, false, &title, &subtitle, 44.0);
-                    if !stage.saving && response.clicked() {
+                    if !stage.saving && (response.clicked() || response.changed()) {
                         choose = Some(index);
                     }
                 }
             });
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
-                    close = true;
-                }
-                if secondary_button(ui, "Skip for now").clicked() {
-                    close = true;
+                let secondary_label = if stage.notice.is_empty() {
+                    "Skip for now"
+                } else {
+                    "Close"
+                };
+                if stage.saving {
+                    ui.add_enabled_ui(false, |ui| {
+                        primary_icon_button(ui, "checkmark-circle-02", "Done");
+                        secondary_button(ui, secondary_label);
+                    });
+                } else {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        close = true;
+                    }
+                    if secondary_button(ui, secondary_label).clicked() {
+                        close = true;
+                    }
                 }
             });
         });
-        if !keep {
+        if !keep && !stage.saving {
             close = true;
         }
         if search {
@@ -1203,7 +1318,7 @@ impl ReviewDialog {
                                 .color(text_color()),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            switch(ui, &mut self.finished);
+                            switch(ui, "I finished this game", &mut self.finished);
                         });
                     });
                 });
@@ -1460,7 +1575,7 @@ impl RestoreBackupDialog {
                         ui.add_space(GAP_XS);
                     }
                     let count = match entry.sessions {
-                        Some(count) => format!("{} session(s)", count),
+                        Some(count) => session_count(count),
                         None => "unreadable".to_string(),
                     };
                     let title = format!("{} · {}", entry.date, count);
@@ -1477,7 +1592,7 @@ impl RestoreBackupDialog {
                         &subtitle,
                         46.0,
                     )
-                    .clicked()
+                    .changed()
                     {
                         select = Some(index);
                     }
@@ -1498,8 +1613,9 @@ impl RestoreBackupDialog {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(format!(
-                            "Restore {name}? This replaces all {} local session(s). Your current data is saved in backups/ first.",
-                            shared.sessions.records().len()
+                            "Restore {name}? This replaces all {} local {}. Your current data is saved in backups/ first.",
+                            shared.sessions.records().len(),
+                            session_word(shared.sessions.records().len())
                         ))
                         .font(FontId::proportional(11.5))
                         .color(text_color()),
@@ -1560,8 +1676,10 @@ impl RestoreBackupDialog {
                 match shared.restore_backup(&entry.file_name) {
                     Ok(outcome) => {
                         self.result = Some(format!(
-                            "Restored {} session(s) from {}. Safety copy saved as {}.",
-                            outcome.restored, outcome.backup, outcome.safety_copy
+                            "Restored {} from {}. Safety copy saved as {}.",
+                            session_count(outcome.restored),
+                            outcome.backup,
+                            outcome.safety_copy
                         ));
                         self.confirming = false;
                         self.error.clear();
@@ -1757,9 +1875,13 @@ impl RenameGameDialog {
                         )
                         .wrap(),
                     );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        switch(ui, &mut self.case_insensitive);
-                    });
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            switch(
+                                ui,
+                                "Match names ignoring upper/lower case",
+                                &mut self.case_insensitive,
+                            );
+                        });
                 });
             });
             if !self.error.is_empty() {
@@ -1786,7 +1908,8 @@ impl RenameGameDialog {
                 Ok(count) if count > 0 => {
                     self.error.clear();
                     self.result = Some(format!(
-                        "Renamed {count} session(s) to {}.",
+                        "Renamed {} to {}.",
+                        session_count(count),
                         self.new_name.trim()
                     ));
                 }
@@ -2021,9 +2144,24 @@ impl ConfirmDialog {
 #[cfg(test)]
 mod tests {
     use super::{
-        modal_body_width, parse_local, update_confirm_message, validate_session_edit,
-        SessionEditIssue,
+        hidden_apps_note, modal_body_width, parse_local, remove_confirm_prompt, session_count,
+        update_confirm_message, validate_session_edit, SessionEditIssue,
     };
+
+    #[test]
+    fn session_counts_and_remove_prompt_use_clear_plural_copy() {
+        assert_eq!(session_count(0), "0 sessions");
+        assert_eq!(session_count(1), "1 session");
+        assert_eq!(session_count(3), "3 sessions");
+        let prompt = remove_confirm_prompt("Hades II");
+        assert!(prompt.contains("“Hades II”"), "{prompt}");
+        assert!(prompt.contains("not be tracked again"), "{prompt}");
+        assert_eq!(
+            hidden_apps_note(1),
+            "1 installed or running app is left out — it is not a game."
+        );
+        assert!(hidden_apps_note(2).contains("2 installed or running apps"));
+    }
 
     #[test]
     fn update_confirm_names_the_version_and_warns_about_restart() {

@@ -113,12 +113,14 @@ fn main() {
     // One-time cleanup of utilities that older versions recorded as games.
     if let Some(report) = shared.run_non_game_purge() {
         if report.removed > 0 && shared.config().enabled(Setting::Notifications) {
+            let removed = if report.removed == 1 {
+                "1 non-game session removed".to_string()
+            } else {
+                format!("{} non-game sessions removed", report.removed)
+            };
             crate::notify::notify(
                 "Game Hours",
-                &format!(
-                    "{} non-game session(s) removed — see non-games-removed.txt",
-                    report.removed
-                ),
+                &format!("{removed} — see non-games-removed.txt"),
             );
         }
     }
@@ -168,7 +170,7 @@ fn main() {
             if app_shared.config().enabled(Setting::StartMinimized) && !show_key && tray.is_some() {
                 crate::notify::notify(
                     "Game Hours",
-                    "Running in the tray — double-click the icon to open the dashboard.",
+                    "Running in the tray — click the icon to open the dashboard.",
                 );
             }
             log::info!("window app created");

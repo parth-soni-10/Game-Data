@@ -67,7 +67,7 @@ pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut b
             },
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if switch(ui, value).changed() {
+            if switch(ui, label, value).changed() {
                 changed = true;
             }
         });
@@ -475,7 +475,7 @@ impl GameHoursApp {
                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
                 for store in crate::stores::ALL {
                     let included = !disabled.iter().any(|item| item.eq_ignore_ascii_case(store));
-                    if store_chip(ui, store, included).clicked() {
+                    if store_chip(ui, store, included).changed() {
                         changed = true;
                         if included {
                             disabled.push(store.to_string());
@@ -636,7 +636,7 @@ impl GameHoursApp {
                 let marker = if open { "-" } else { "+" };
                 let header = format!("{marker}  {}", group.label());
                 let meta = count_label(rows.len(), "program", "programs");
-                if crate::ui_theme::choice_row(ui, open, &header, &meta, 36.0).clicked() {
+                if crate::ui_theme::choice_row(ui, open, &header, &meta, 36.0).changed() {
                     self.left_out_open[index] = !open;
                 }
                 if open {
@@ -726,7 +726,13 @@ impl GameHoursApp {
                         },
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if quiet_button(ui, "Undo").clicked() {
+                        let undo_label = format!("Undo {}", rule.name);
+                        let enabled = ui.is_enabled();
+                        let response = quiet_button(ui, "Undo");
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, enabled, &undo_label)
+                        });
+                        if response.clicked() {
                             undo = Some(rule.clone());
                         }
                     });
@@ -745,12 +751,23 @@ impl GameHoursApp {
             card_heading(ui, "database", "Data & maintenance", Some("Local ledger"));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
+                    let path_w = (ui.available_width()
+                        - pill_button_width(ui, Some("folder-01"), "Open folder")
+                        - GAP_MD)
+                        .max(80.0);
+                    ui.set_max_width(path_w);
                     ui.label(mono_label("STORAGE", 7.0));
                     ui.add_space(GAP_XS);
-                    ui.label(
-                        RichText::new(truncate(&self.shared.paths.root.display().to_string(), 72))
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(truncate(
+                                &self.shared.paths.root.display().to_string(),
+                                72,
+                            ))
                             .font(mono(9.0))
                             .color(text_color()),
+                        )
+                        .truncate(),
                     );
                     ui.add_space(GAP_XS);
                     ui.label(
@@ -958,6 +975,7 @@ impl GameHoursApp {
         let (board, board_status) = self.shared.leaderboard_snapshot();
         let mut save_username = false;
         let mut toggle_opt_in: Option<bool> = None;
+        let mut username_edited = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
@@ -979,6 +997,7 @@ impl GameHoursApp {
             let button_w = pill_button_width(ui, None, "Save");
             let field_w = leaderboard_field_width(ui.available_width(), button_w);
             let mut submit_with_enter = false;
+            let username_error = self.username_error.clone();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP_SM;
                 let response = text_field(
@@ -989,6 +1008,9 @@ impl GameHoursApp {
                     field_w,
                     CONTROL_H,
                 );
+                if response.changed() {
+                    username_edited = true;
+                }
                 if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     submit_with_enter = true;
                 }
@@ -1002,6 +1024,14 @@ impl GameHoursApp {
             });
             if submit_with_enter && !busy {
                 save_username = true;
+            }
+            if !username_error.is_empty() {
+                ui.add_space(GAP_XS);
+                ui.label(
+                    RichText::new(&username_error)
+                        .font(FontId::proportional(10.5))
+                        .color(crate::ui_theme::bad()),
+                );
             }
             let shown_as = if !config.leaderboard_display_name.is_empty() {
                 config.leaderboard_display_name.clone()
@@ -1028,7 +1058,9 @@ impl GameHoursApp {
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_enabled_ui(!busy, |ui| {
-                        if switch(ui, &mut opt_in).changed() && !busy {
+                        if switch(ui, "Show me on the public leaderboard", &mut opt_in).changed()
+                            && !busy
+                        {
                             toggle_opt_in = Some(opt_in);
                         }
                     });
@@ -1129,10 +1161,17 @@ impl GameHoursApp {
                 None => {}
             }
         });
+        if username_edited {
+            self.username_error.clear();
+        }
         if save_username {
             match crate::leaderboard::validate_username(&self.username_input) {
-                Err(err) => self.status_message = err.message().into(),
+                Err(err) => {
+                    self.username_error = err.message().into();
+                    self.status_message.clear();
+                }
                 Ok(name) => {
+                    self.username_error.clear();
                     self.status_message = "Checking the username…".into();
                     self.shared.request_account_change(
                         crate::leaderboard::AccountChange::SetUsername(name),
@@ -1166,12 +1205,15 @@ impl GameHoursApp {
                 "Sync conflicts",
                 Some(&format!("{} pending", conflicts.len())),
             );
+            let intro = if conflicts.len() == 1 {
+                "This session was edited differently on two devices. Nothing was pushed yet — pick a version to resume sync."
+            } else {
+                "These sessions were edited differently on two devices. Nothing was pushed yet — pick a version for each to resume sync."
+            };
             ui.label(
-                RichText::new(
-                    "This session was edited differently on two devices. Nothing was pushed yet — pick a version to resume sync.",
-                )
-                .font(FontId::proportional(10.5))
-                .color(muted_color()),
+                RichText::new(intro)
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
             );
             ui.add_space(GAP_MD);
             for conflict in &conflicts {
@@ -1235,13 +1277,15 @@ impl GameHoursApp {
         if let Some(use_remote) = resolve_all {
             let count = self.shared.resolve_all_conflicts(use_remote);
             if count > 0 {
-                self.status_message = format!("Resolved {count} conflict(s)");
+                self.status_message =
+                    format!("Resolved {}", count_label(count, "conflict", "conflicts"));
             }
         }
     }
 
     fn updates_card(&mut self, ui: &mut Ui) {
         let status = self.shared.update_status();
+        let checking = status.starts_with("Checking for updates");
         let info = self.shared.update_info();
         let auto_note = info
             .as_ref()
@@ -1253,7 +1297,7 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             card_heading(ui, "system-update-01", "Updates", Some("GitHub"));
             ui.label(
-                RichText::new(status)
+                RichText::new(&status)
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
@@ -1266,7 +1310,17 @@ impl GameHoursApp {
             }
             ui.add_space(GAP_MD);
             ui.horizontal_wrapped(|ui| {
-                if secondary_icon_button(ui, "refresh-01", "Check now").clicked() {
+                let clicked = ui
+                    .add_enabled_ui(!checking, |ui| {
+                        secondary_icon_button(
+                            ui,
+                            "refresh-01",
+                            if checking { "Checking…" } else { "Check now" },
+                        )
+                    })
+                    .inner
+                    .clicked();
+                if clicked {
                     check_now = true;
                 }
                 if info.is_some() {

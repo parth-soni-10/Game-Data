@@ -1,6 +1,7 @@
 use super::posters::*;
 use super::widgets::*;
 use super::*;
+use crate::ui_theme::{activated, danger_icon_button};
 
 fn recent_game_card(
     ui: &mut Ui,
@@ -9,10 +10,18 @@ fn recent_game_card(
     meta: &str,
     selected: bool,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::click());
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), selected, name)
+    });
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let hovered = response.hovered();
+        let focused = response.has_focus();
         painter.rect(
             rect,
             RADIUS,
@@ -24,8 +33,8 @@ fn recent_game_card(
                 panel()
             },
             Stroke::new(
-                1.0_f32,
-                if selected || hovered {
+                if focused { 1.6_f32 } else { 1.0_f32 },
+                if selected || hovered || focused {
                     accent()
                 } else {
                     line()
@@ -74,6 +83,22 @@ fn recent_game_card(
     response
 }
 
+/// Local start time and length for a row in the Track review list.
+pub(super) fn track_review_details(session: &Session) -> String {
+    let mut details = format!(
+        "{} · {}",
+        super::sessions::session_range(session),
+        fmt_duration(session.duration, false)
+    );
+    if let Some(rating) = session.rating() {
+        details.push_str(&format!(" · {rating}/5"));
+    }
+    if session.is_finished() {
+        details.push_str(" · finished");
+    }
+    details
+}
+
 impl GameHoursApp {
     /// Tracking screen: automatic detection plus a manual Start/Stop session.
     /// The live timer and controls live here, apart from the Recap screen.
@@ -108,6 +133,7 @@ impl GameHoursApp {
                         }
                     }
                     if recovered.is_none() {
+                        self.discard_recovered_confirm = false;
                         self.track_start_card(ui, content_w);
                     }
                 }
@@ -250,17 +276,36 @@ impl GameHoursApp {
                     .color(muted_color()),
             );
             ui.add_space(GAP_MD);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP_SM;
-                if primary_icon_button(ui, "checkmark-circle-02", "Stop and save").clicked() {
-                    save = true;
-                }
-                if secondary_button(ui, "Discard").clicked() {
-                    discard = true;
-                }
-            });
+            if self.discard_recovered_confirm {
+                ui.label(
+                    RichText::new("Discard this recovered session? It will not be saved.")
+                        .font(FontId::proportional(11.0))
+                        .color(crate::ui_theme::bad()),
+                );
+                ui.add_space(GAP_XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    if danger_icon_button(ui, "trash", "Discard session").clicked() {
+                        discard = true;
+                    }
+                    if secondary_button(ui, "Cancel").clicked() {
+                        self.discard_recovered_confirm = false;
+                    }
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    if primary_icon_button(ui, "checkmark-circle-02", "Stop and save").clicked() {
+                        save = true;
+                    }
+                    if secondary_button(ui, "Discard").clicked() {
+                        self.discard_recovered_confirm = true;
+                    }
+                });
+            }
         });
         if save {
+            self.discard_recovered_confirm = false;
             match self.shared.save_recovered_manual() {
                 Some(saved) => {
                     self.track_error = format!(
@@ -272,6 +317,7 @@ impl GameHoursApp {
             }
         }
         if discard {
+            self.discard_recovered_confirm = false;
             if self.shared.discard_recovered_manual() {
                 self.track_error = "Recovered manual session discarded.".into();
             } else {
@@ -485,7 +531,7 @@ impl GameHoursApp {
                                 &meta,
                                 self.track_game == *name,
                             )
-                            .clicked()
+                            .changed()
                             {
                                 self.track_game = name.clone();
                             }
@@ -550,25 +596,32 @@ impl GameHoursApp {
             }
             for session in &sessions {
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(&session.game)
-                                .font(display_font(13.0))
-                                .color(text_color()),
-                        );
-                        let mut details = format!(
-                            "{} · {}",
-                            session.start.get(..16).unwrap_or(&session.start).replace('T', " "),
-                            fmt_duration(session.duration, false)
-                        );
-                        if let Some(rating) = session.rating() {
-                            details.push_str(&format!(" · {rating}/5"));
-                        }
-                        if session.is_finished() {
-                            details.push_str(" · finished");
-                        }
-                        ui.label(RichText::new(details).font(mono(8.0)).color(muted_color()));
-                    });
+                    let review_w = pill_button_width(ui, Some("edit-02"), "Review") + GAP_MD;
+                    let text_w = (ui.available_width() - review_w).max(120.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(text_w);
+                            let title_font = display_font(13.0);
+                            let title = fit_text(ui, &session.game, &title_font, text_w);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(title).font(title_font).color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            let details = track_review_details(session);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(details)
+                                        .font(mono(8.0))
+                                        .color(muted_color()),
+                                )
+                                .truncate(),
+                            );
+                        },
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if secondary_icon_button(ui, "edit-02", "Review").clicked() {
                             self.dialog = Some(Dialog::Review(ReviewDialog::new(session)));

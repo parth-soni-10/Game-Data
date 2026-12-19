@@ -252,12 +252,35 @@ pub(super) fn goal_progress_bar(ui: &mut Ui, pct: f32, met: bool) {
 /// Seven-day mini chart for the sidebar card. Every day has a slot and a
 /// weekday letter, so the week reads as a chart even when only one day has
 /// play time. The busiest day gets a value label.
+pub(super) fn mini_bars_summary(buckets: &[Bucket]) -> String {
+    let total = buckets
+        .iter()
+        .map(|bucket| bucket.seconds.max(0))
+        .sum::<i64>();
+    let peak = buckets
+        .iter()
+        .filter(|bucket| bucket.seconds > 0)
+        .max_by_key(|bucket| bucket.seconds);
+    match peak {
+        Some(bucket) => format!(
+            "This week's play time. Busiest {} with {}. Total {}.",
+            bucket.label,
+            crate::format::fmt_duration(bucket.seconds, true),
+            crate::format::fmt_duration(total, true)
+        ),
+        None => "This week's play time. No sessions yet.".into(),
+    }
+}
+
 pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
     const LABEL_H: f32 = 14.0;
     const TOP_H: f32 = 12.0;
     let height = 62.0;
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let summary = mini_bars_summary(buckets);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, ui.is_enabled(), &summary));
     let count = buckets.len().max(1);
     let max = buckets
         .iter()
@@ -453,10 +476,29 @@ pub(super) fn ranked_row(
 /// Play-time rhythm chart: a smooth area/line chart over the period buckets,
 /// with a gradient fill, a dashed marker on the peak, a dot on today and a
 /// hover tooltip card that follows the pointer.
+pub(super) fn rhythm_summary(buckets: &[Bucket], busiest: Option<(usize, i64)>) -> String {
+    let total = buckets
+        .iter()
+        .map(|bucket| bucket.seconds.max(0))
+        .sum::<i64>();
+    match busiest.and_then(|(index, seconds)| buckets.get(index).map(|bucket| (bucket, seconds))) {
+        Some((bucket, seconds)) => format!(
+            "Play time rhythm. Peak {} with {}. Total {}.",
+            bucket.label,
+            crate::format::fmt_duration(seconds, true),
+            crate::format::fmt_duration(total, true)
+        ),
+        None => "Play time rhythm. No play time in this period.".into(),
+    }
+}
+
 pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usize, i64)>) {
     let height = 232.0;
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let summary = rhythm_summary(buckets, busiest);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, ui.is_enabled(), &summary));
     let count = buckets.len().max(1);
     let raw_max = buckets
         .iter()

@@ -2,11 +2,79 @@ use self::home::*;
 use self::posters::*;
 use self::sessions::*;
 use self::settings::*;
+use self::track::*;
 use self::widgets::*;
 use super::copy_key_with;
 use super::*;
-use crate::aggregate::{period_bounds, PeriodKind};
+use crate::aggregate::{period_bounds, Bucket, PeriodKind};
 use crate::timeutil::{format_iso, local_midnight};
+
+#[test]
+fn shortcuts_wait_while_dialog_or_text_input_is_active() {
+    assert!(shortcuts_allowed(false, false));
+    assert!(!shortcuts_allowed(true, false));
+    assert!(!shortcuts_allowed(false, true));
+}
+
+#[test]
+fn escape_clears_search_only_without_a_dialog() {
+    assert!(escape_clears_search(false, "hades"));
+    assert!(!escape_clears_search(false, ""));
+    assert!(!escape_clears_search(true, "hades"));
+}
+
+#[test]
+fn glance_value_width_reserves_label_space() {
+    assert_eq!(
+        glance_value_width(260.0, 80.0),
+        (260.0 - 22.0 - 80.0 - GAP_MD - 16.0).max(40.0)
+    );
+    assert_eq!(glance_value_width(50.0, 80.0), 40.0);
+}
+
+#[test]
+fn chart_summaries_name_the_peak_and_total() {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 19).expect("date");
+    let buckets = vec![
+        Bucket {
+            day,
+            label: "Mon".into(),
+            seconds: 1_800,
+        },
+        Bucket {
+            day,
+            label: "Tue".into(),
+            seconds: 3_600,
+        },
+    ];
+    let week = mini_bars_summary(&buckets);
+    assert!(week.contains("Busiest Tue"), "{week}");
+    assert!(week.contains("Total"), "{week}");
+    let rhythm = rhythm_summary(&buckets, Some((1, 3_600)));
+    assert!(rhythm.contains("Peak Tue"), "{rhythm}");
+    assert!(rhythm.contains("Total"), "{rhythm}");
+    let empty = vec![Bucket {
+        day,
+        label: "Mon".into(),
+        seconds: 0,
+    }];
+    assert!(mini_bars_summary(&empty).contains("No sessions yet"));
+    assert!(rhythm_summary(&empty, None).contains("No play time in this period"));
+}
+
+#[test]
+fn track_review_details_use_local_session_range() {
+    let session = filter_session(
+        "review",
+        "Hades II",
+        "Steam",
+        parse_iso("2026-12-19T10:00:00Z").expect("time"),
+        45,
+    );
+    let details = track_review_details(&session);
+    assert!(details.starts_with(&session_range(&session)), "{details}");
+    assert!(details.contains("45m"), "{details}");
+}
 
 #[test]
 fn copy_key_reports_failure_and_asks_to_try_again() {
