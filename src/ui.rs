@@ -876,12 +876,28 @@ impl GameHoursApp {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     let icon = posters::app_icon_texture(ui.ctx(), &mut self.app_icon);
                     if let Some(texture) = icon {
-                        ui.painter().image(
+                        let painter = ui.painter();
+                        painter.image(
                             texture.id(),
                             rect,
                             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
+                        // The website logo has a second hand that ticks once a
+                        // second; draw the same hand over the app icon.
+                        let now = chrono::Local::now();
+                        let angle =
+                            std::f32::consts::TAU * now.timestamp().rem_euclid(60) as f32 / 60.0;
+                        let center = rect.center();
+                        let tip =
+                            center + Vec2::new(angle.sin(), -angle.cos()) * (rect.width() * 0.27);
+                        painter.line_segment(
+                            [center, tip],
+                            Stroke::new(1.6, Color32::from_rgb(200, 240, 75)),
+                        );
+                        let wait = 1000 - now.timestamp_subsec_millis();
+                        ui.ctx()
+                            .request_repaint_after(Duration::from_millis(u64::from(wait)));
                     } else {
                         let painter = ui.painter();
                         painter.rect_filled(rect, 11.0, accent_fill());
