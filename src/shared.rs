@@ -20,6 +20,8 @@ use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
 use crate::upload::UploadHandle;
 
+mod backups;
+pub(crate) use backups::BackupEntry;
 mod covers;
 mod games;
 mod leaderboard;

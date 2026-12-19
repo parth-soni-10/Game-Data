@@ -241,6 +241,10 @@
             </span>
             <p class="state__title" id="empty-title" tabindex="-1">No hours yet.</p>
             <p class="state__text">Game Hours has not recorded a session for this profile yet. On your PC, open the desktop app, add a game in Library or scan for games, then play it. Sessions upload at launch and when a game ends — come back and check again.</p>
+            <p class="recap-freshness recap-freshness--empty" id="empty-freshness" hidden>
+              <span id="empty-last-updated"></span>
+              <span class="recap-freshness__stale" id="empty-stale-note" hidden>The desktop app has not uploaded for over a day. Open Game Hours on your PC to refresh.</span>
+            </p>
             <div class="state__actions">
               <button class="recap-button recap-button--primary" type="button" id="again">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#refresh-01"></use></svg>
@@ -269,6 +273,10 @@
                     <span class="recap-chip recap-chip--muted" id="hero-kind-chip">Recap</span>
                   </div>
                   <p class="recap-who" id="profile-name"></p>
+                  <p class="recap-freshness" id="recap-freshness" hidden>
+                    <span id="last-updated"></span>
+                    <span class="recap-freshness__stale" id="stale-note" hidden>The desktop app has not uploaded for over a day. Open Game Hours on your PC to refresh.</span>
+                  </p>
                   <h2 class="recap-hero__total" id="recap-heading">
                     <span id="recap-total">0s</span>
                   </h2>

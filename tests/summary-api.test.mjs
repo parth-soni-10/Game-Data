@@ -314,3 +314,52 @@ test('a rule matches by exe and path pattern, and an undo tombstone brings the a
   assert.equal(undone.totalSeconds, 900);
   assert.equal(undone.games.length, 2);
 });
+
+test('the summary exposes the latest device upload time and ignores bad values', () => {
+  const fresh = buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW, [], '', undefined, '2026-12-16T11:30:00Z');
+  assert.equal(fresh.lastUpdated, '2026-12-16T11:30:00.000Z');
+  assert.equal(buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW).lastUpdated, null);
+  assert.equal(
+    buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW, [], '', undefined, 'not-a-date').lastUpdated,
+    null,
+  );
+});
+
+test('the summary response reads devices.last_seen and still loads when devices fail', async () => {
+  const originalFetch = globalThis.fetch;
+  const request = () => new Request('https://example.test/api/summary', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+  });
+  const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+  try {
+    let deviceCalls = 0;
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status });
+      if (target.includes('/profiles?')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.includes('/devices?')) {
+        deviceCalls += 1;
+        return reply([{ last_seen: '2026-12-16T10:15:00.123456+00:00' }]);
+      }
+      return reply([]);
+    };
+    const first = await onRequest({ request: request(), env });
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).lastUpdated, '2026-12-16T10:15:00.123Z');
+    assert.ok(deviceCalls >= 1);
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes('/profiles?')) return new Response(JSON.stringify([{ id: 'p1', name: 'Parth' }]), { status: 200 });
+      if (target.includes('/devices?')) return new Response('{}', { status: 500 });
+      return new Response('[]', { status: 200 });
+    };
+    const second = await onRequest({ request: request(), env });
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).lastUpdated, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

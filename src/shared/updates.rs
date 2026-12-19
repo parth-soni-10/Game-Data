@@ -359,7 +359,7 @@ impl Shared {
     /// The web dashboard link with this device's key, or `None` when there is
     /// no key yet.
     pub fn web_dashboard_url(&self) -> Option<String> {
-        crate::qr::dashboard_url(self.upload.key())
+        crate::qr::dashboard_url(&self.upload.key())
     }
 
     /// Open the web dashboard in the default browser, already signed in.

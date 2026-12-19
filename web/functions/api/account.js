@@ -1,7 +1,8 @@
 // POST /api/account   body: {
 //   "key": "<key>" | "keyHash": "<64 lower-case hex>",
-//   "action": "get" | "check" | "username" | "leaderboard",
+//   "action": "get" | "check" | "username" | "leaderboard" | "rotate",
 //   "username": "<new username>",
+//   "newKeyHash": "<64 lower-case hex>",
 //   "leaderboardOptIn": true | false
 // }
 //
@@ -18,6 +19,11 @@
 //             against two accounts taking the same name at the same time.
 // leaderboard saves the opt-in flag. Turning it off hides the account from
 //             the public leaderboard at once, on every device.
+// rotate      replaces the account's key hash for a new key made on the
+//             desktop. Only the old and new hashes are sent. The profile id
+//             stays the same, so sessions, games, devices and leaderboard
+//             history stay on the account. Repeating the same rotation is
+//             safe and returns ok when the new hash already owns the profile.
 //
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs web/supabase/leaderboard.sql.
 
@@ -180,6 +186,51 @@ async function saveUsername(env, profile, raw) {
   return { ok: true, status: 200, body: { ok: true, account } };
 }
 
+async function rotateKey(env, oldHash, newHash) {
+  if (oldHash === newHash) {
+    return { status: 400, body: { error: 'key_unchanged' } };
+  }
+  const profile = await findProfile(env, oldHash);
+  if (!profile) {
+    // A retry after a lost reply finds the new hash already in place.
+    const already = await findProfile(env, newHash);
+    if (already) return { status: 200, body: { ok: true, rotated: true } };
+    return { status: 401, body: { error: 'invalid_key' } };
+  }
+  const taken = await findProfile(env, newHash);
+  if (taken) {
+    return {
+      status: 409,
+      body: { error: 'key_in_use', message: 'That key is already used by another account. Try again.' },
+    };
+  }
+  const pid = encodeURIComponent(String(profile.id));
+  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${encodeURIComponent(oldHash)}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      prefer: 'return=representation',
+    },
+    body: JSON.stringify({ key_hash: newHash }),
+  });
+  if (res.status === 409) {
+    return {
+      status: 409,
+      body: { error: 'key_in_use', message: 'That key is already used by another account. Try again.' },
+    };
+  }
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  let rows = [];
+  try {
+    const parsed = await res.json();
+    if (Array.isArray(parsed)) rows = parsed;
+  } catch (_) {
+    // A no-content reply is fine; the old hash guard was in the request.
+  }
+  if (rows.length === 0) return { status: 401, body: { error: 'invalid_key' } };
+  return { status: 200, body: { ok: true, rotated: true } };
+}
+
 async function saveOptIn(env, profile, value) {
   if (typeof value !== 'boolean') {
     return { ok: false, status: 400, body: { error: 'bad_request' } };
@@ -241,11 +292,17 @@ export async function onRequest(context) {
   if (!KEY_HASH_RE.test(keyHash)) return json({ error: 'invalid_key' }, 401);
 
   const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : 'get';
-  if (!['get', 'check', 'username', 'leaderboard'].includes(action)) {
+  if (!['get', 'check', 'username', 'leaderboard', 'rotate'].includes(action)) {
     return json({ error: 'bad_request' }, 400);
   }
 
   try {
+    if (action === 'rotate') {
+      const nextHash = typeof body.newKeyHash === 'string' ? body.newKeyHash.trim().toLowerCase() : '';
+      if (!KEY_HASH_RE.test(nextHash)) return json({ error: 'invalid_new_key' }, 400);
+      const result = await rotateKey(env, keyHash, nextHash);
+      return json(result.body, result.status);
+    }
     const profile = await findProfile(env, keyHash);
     if (!profile) return json({ error: 'invalid_key' }, 401);
     profile.key_hash = keyHash;

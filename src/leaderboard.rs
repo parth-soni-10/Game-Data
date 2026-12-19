@@ -334,6 +334,71 @@ pub fn send_account_change(
     }
 }
 
+fn rotation_failure(status: u16, body: &Value) -> String {
+    match error_code(body) {
+        "key_in_use" => {
+            "That new key is already used by another account. Try resetting again.".into()
+        }
+        "invalid_key" if status == 401 => {
+            "The old key was not accepted. It may already be replaced; check the key in Settings."
+                .into()
+        }
+        "key_unchanged" | "invalid_new_key" => {
+            "The service did not accept the new key. The old key is still in use.".into()
+        }
+        _ => "Could not reset the key. The old key is still in use.".into(),
+    }
+}
+
+/// Ask the account endpoint to move this profile from the old key hash to the
+/// new key hash. Both values are hashes; the raw keys never leave the PC. A
+/// lost reply is retried once, and the server treats a retry as success when
+/// the new hash already owns the profile.
+pub fn send_key_rotation(account_url: &str, old_hash: &str, new_hash: &str) -> Result<(), String> {
+    let agent = agent();
+    let body = json!({
+        "keyHash": old_hash,
+        "action": "rotate",
+        "newKeyHash": new_hash,
+    });
+    for attempt in 0..2 {
+        let reply = agent
+            .post(account_url)
+            .set("Accept", "application/json")
+            .send_json(body.clone());
+        let (status, value) = match reply {
+            Ok(response) => (
+                response.status(),
+                response.into_json::<Value>().unwrap_or(Value::Null),
+            ),
+            Err(ureq::Error::Status(code, response)) => {
+                (code, response.into_json::<Value>().unwrap_or(Value::Null))
+            }
+            Err(err) => {
+                warn!("key reset request failed: {err}");
+                if attempt == 0 {
+                    continue;
+                }
+                return Err(
+                    "Could not reach the account service. Check your connection and try again."
+                        .into(),
+                );
+            }
+        };
+        if status < 500 {
+            if status == 200 && value.get("ok").and_then(Value::as_bool) == Some(true) {
+                return Ok(());
+            }
+            return Err(rotation_failure(status, &value));
+        }
+        if attempt == 0 {
+            continue;
+        }
+        return Err("Could not reset the key. The old key is still in use.".into());
+    }
+    Err("Could not reset the key. The old key is still in use.".into())
+}
+
 fn parse_entries(rows: Option<&Value>, name_field: &str, limit: usize) -> Vec<LeaderboardEntry> {
     let Some(items) = rows.and_then(Value::as_array) else {
         return Vec::new();
@@ -520,6 +585,52 @@ mod tests {
                 "leaderboardOptIn": opt_in,
             }
         })
+    }
+
+    #[test]
+    fn key_rotation_sends_only_both_hashes_and_accepts_a_clean_reply() {
+        let (url, server) = scripted(vec![(200, json!({ "ok": true, "rotated": true }))]);
+        let old_hash = "a".repeat(64);
+        let new_hash = "b".repeat(64);
+        send_key_rotation(&url, &old_hash, &new_hash).expect("rotation ok");
+        let seen = server.join().expect("server");
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].path, "/api/account");
+        assert_eq!(seen[0].body["action"], "rotate");
+        assert_eq!(seen[0].body["keyHash"], old_hash);
+        assert_eq!(seen[0].body["newKeyHash"], new_hash);
+        assert!(
+            seen[0].body.get("key").is_none(),
+            "raw key must not be sent"
+        );
+        assert!(
+            seen[0].body.get("newKey").is_none(),
+            "raw new key must not be sent"
+        );
+    }
+
+    #[test]
+    fn key_rotation_reports_a_used_key_and_does_not_retry_a_refusal() {
+        let (url, server) = scripted(vec![(
+            409,
+            json!({ "error": "key_in_use", "message": "taken" }),
+        )]);
+        let err = send_key_rotation(&url, &"a".repeat(64), &"b".repeat(64)).unwrap_err();
+        assert!(err.contains("already used"), "{err}");
+        assert_eq!(server.join().expect("server").len(), 1);
+    }
+
+    #[test]
+    fn key_rotation_retries_one_server_failure_then_succeeds() {
+        let (url, server) = scripted(vec![
+            (502, json!({ "error": "unavailable" })),
+            (200, json!({ "ok": true, "rotated": true })),
+        ]);
+        send_key_rotation(&url, &"a".repeat(64), &"b".repeat(64)).expect("retry ok");
+        let seen = server.join().expect("server");
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].body["action"], "rotate");
+        assert_eq!(seen[1].body["action"], "rotate");
     }
 
     #[test]

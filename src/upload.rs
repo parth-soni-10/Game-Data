@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::Duration;
 
@@ -75,6 +75,15 @@ impl Identity {
             device_id: Uuid::new_v4().to_string(),
             device_name: device_name(),
         }
+    }
+
+    /// A new key for this same install. The device id and name stay the same,
+    /// so the account keeps its one device row after a web key reset.
+    pub fn regenerated_key(&self) -> Self {
+        let mut next = Self::generate();
+        next.device_id = self.device_id.clone();
+        next.device_name = self.device_name.clone();
+        next
     }
 
     /// Load the key made on first run, or make it now. The bool is true only
@@ -307,9 +316,8 @@ pub struct UploadHandle {
     queue: Arc<Mutex<Queue>>,
     deleted_games: Arc<Mutex<DeletedGames>>,
     new_key: Arc<Mutex<Option<String>>>,
-    key_hash: String,
-    device_name: String,
-    key: String,
+    identity: Arc<RwLock<Identity>>,
+    identity_path: PathBuf,
 }
 
 impl UploadHandle {
@@ -319,13 +327,12 @@ impl UploadHandle {
         config: Arc<Mutex<Config>>,
         revision: Arc<AtomicU64>,
     ) -> Self {
-        let (identity, created) = Identity::load_or_create(&root.join(IDENTITY_FILE));
-        let key = identity.key.clone();
-        let identity = Arc::new(identity);
-        let new_key = Arc::new(Mutex::new(created.then(|| identity.key.clone())));
+        let identity_path = root.join(IDENTITY_FILE);
+        let (identity, created) = Identity::load_or_create(&identity_path);
+        let created_key = created.then(|| identity.key.clone());
+        let identity = Arc::new(RwLock::new(identity));
+        let new_key = Arc::new(Mutex::new(created_key));
         let queue = Arc::new(Mutex::new(Queue::load(root.join(QUEUE_FILE))));
-        let key_hash = hash_key(&identity.key);
-        let device_name = identity.device_name.clone();
         let deleted_games = Arc::new(Mutex::new(DeletedGames::load(
             root.join(DELETED_GAMES_FILE),
         )));
@@ -337,9 +344,8 @@ impl UploadHandle {
                 queue,
                 deleted_games,
                 new_key,
-                key_hash,
-                device_name,
-                key,
+                identity,
+                identity_path,
             };
         }
         let worker = Worker {
@@ -366,19 +372,45 @@ impl UploadHandle {
             queue,
             deleted_games,
             new_key,
-            key_hash,
-            device_name,
-            key,
+            identity,
+            identity_path,
         }
     }
 
     /// The public key hash used by the poster endpoint. The raw key never leaves.
     pub fn key_hash(&self) -> String {
-        self.key_hash.clone()
+        self.identity
+            .read()
+            .map(|identity| hash_key(&identity.key))
+            .unwrap_or_default()
     }
 
     pub fn device_name(&self) -> String {
-        self.device_name.clone()
+        self.identity
+            .read()
+            .map(|identity| identity.device_name.clone())
+            .unwrap_or_default()
+    }
+
+    /// Copy of the current identity for a key reset request.
+    pub fn identity_snapshot(&self) -> Option<Identity> {
+        self.identity.read().ok().map(|identity| identity.clone())
+    }
+
+    /// Write an identity to disk before a reset request. It is not used by the
+    /// worker until `adopt_identity` is called, and the caller restores the old
+    /// file when the server rejects the reset.
+    pub fn stage_identity(&self, next: &Identity) -> Result<(), String> {
+        write_json(&self.identity_path, next).map_err(|err| err.to_string())?;
+        restrict_permissions(&self.identity_path);
+        Ok(())
+    }
+
+    /// Make a staged identity the live one used by uploads and the UI.
+    pub fn adopt_identity(&self, next: Identity) {
+        if let Ok(mut guard) = self.identity.write() {
+            *guard = next;
+        }
     }
 
     /// Send the whole history and current game metadata in the background.
@@ -403,8 +435,11 @@ impl UploadHandle {
     }
 
     /// The account key for the web dashboard, kept local to this machine.
-    pub fn key(&self) -> &str {
-        &self.key
+    pub fn key(&self) -> String {
+        self.identity
+            .read()
+            .map(|identity| identity.key.clone())
+            .unwrap_or_default()
     }
 
     /// Queue one session id on disk, then ask the worker to send it now.
@@ -469,7 +504,7 @@ struct Worker {
     sessions: Arc<SessionStore>,
     config: Arc<Mutex<Config>>,
     revision: Arc<AtomicU64>,
-    identity: Arc<Identity>,
+    identity: Arc<RwLock<Identity>>,
     queue: Arc<Mutex<Queue>>,
     deleted_games: Arc<Mutex<DeletedGames>>,
     endpoint: String,
@@ -791,11 +826,20 @@ impl Worker {
             .lock()
             .map(|config| config.daily_goal_minutes.min(1440))
             .unwrap_or(0);
+        let identity = self
+            .identity
+            .read()
+            .map(|identity| identity.clone())
+            .unwrap_or_else(|_| Identity {
+                key: String::new(),
+                device_id: String::new(),
+                device_name: String::new(),
+            });
         json!({
-            "keyHash": hash_key(&self.identity.key),
+            "keyHash": hash_key(&identity.key),
             "device": {
-                "id": self.identity.device_id,
-                "name": self.identity.device_name,
+                "id": identity.device_id,
+                "name": identity.device_name,
             },
             "dailyGoalMinutes": daily_goal_minutes,
             "games": game_rows,
@@ -963,7 +1007,7 @@ mod tests {
             sessions,
             config: Arc::new(Mutex::new(Config::default())),
             revision: Arc::new(AtomicU64::new(1)),
-            identity: Arc::new(identity),
+            identity: Arc::new(RwLock::new(identity)),
             queue,
             deleted_games,
             endpoint,
@@ -1146,6 +1190,33 @@ mod tests {
         let (again, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
         assert!(!created);
         assert_eq!(again, saved);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_regenerated_key_keeps_the_device_and_is_not_live_until_adopted() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let config = Arc::new(Mutex::new(Config::default()));
+        let handle = UploadHandle::start(&dir, sessions, config, Arc::new(AtomicU64::new(1)));
+        let old = handle.identity_snapshot().expect("identity");
+        let next = old.regenerated_key();
+        assert_ne!(next.key, old.key);
+        assert_eq!(next.device_id, old.device_id);
+        assert_eq!(next.device_name, old.device_name);
+        assert!(valid_identity(&next));
+
+        handle.stage_identity(&next).expect("stage new key");
+        assert_eq!(handle.key(), old.key, "staged key is not live yet");
+        let saved: Identity =
+            serde_json::from_str(&fs::read_to_string(dir.join(IDENTITY_FILE)).unwrap())
+                .expect("saved identity");
+        assert_eq!(saved, next);
+
+        handle.adopt_identity(next.clone());
+        assert_eq!(handle.key(), next.key);
+        assert_eq!(handle.key_hash(), hash_key(&next.key));
+        assert_eq!(handle.device_name(), old.device_name);
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -624,3 +624,78 @@ fn first_run_makes_one_key_shows_it_once_and_keeps_it_local() {
     assert_eq!(first, second, "the key must not change on later runs");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn successful_key_reset_keeps_the_device_and_saves_the_new_key() {
+    use serde::Deserialize;
+    use std::io::{Read, Write};
+
+    #[derive(Deserialize)]
+    struct SavedIdentity {
+        key: String,
+        device_id: String,
+        device_name: String,
+    }
+
+    let root = std::env::temp_dir().join(format!("gh-key-reset-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let old_key = shared.upload.key();
+    let old_device = shared.upload.device_name();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .expect("timeout");
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf);
+        let body = r#"{"ok":true,"rotated":true}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.flush();
+    });
+    let message = shared
+        .perform_key_reset_at(&format!("http://{addr}/api/account"))
+        .expect("key reset");
+    server.join().expect("server");
+    assert!(message.contains("New key active"), "{message}");
+    let new_key = shared.upload.key();
+    assert_ne!(new_key, old_key);
+    assert_eq!(shared.upload.device_name(), old_device);
+    let saved: SavedIdentity = serde_json::from_str(
+        &std::fs::read_to_string(root.join("identity.json")).expect("identity file"),
+    )
+    .expect("saved identity");
+    assert_eq!(saved.key, new_key);
+    assert_eq!(saved.device_name, old_device);
+    assert_eq!(
+        saved.device_id,
+        shared.upload.identity_snapshot().unwrap().device_id
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn failed_key_reset_keeps_the_old_key_and_puts_the_identity_file_back() {
+    use std::net::TcpListener;
+
+    let root = std::env::temp_dir().join(format!("gh-key-reset-fail-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let old_key = shared.upload.key();
+    let old_file = std::fs::read_to_string(root.join("identity.json")).expect("identity file");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    drop(listener);
+    let err = shared
+        .perform_key_reset_at(&format!("http://{addr}/api/account"))
+        .expect_err("unreachable reset must fail");
+    assert!(err.contains("old key is still in use"), "{err}");
+    assert_eq!(shared.upload.key(), old_key);
+    let now_file = std::fs::read_to_string(root.join("identity.json")).expect("identity file");
+    assert_eq!(now_file, old_file, "the old identity file is restored");
+    let _ = std::fs::remove_dir_all(root);
+}
