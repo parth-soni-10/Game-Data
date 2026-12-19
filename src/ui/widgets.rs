@@ -9,9 +9,51 @@ pub(super) const TILE_NAME_H: f32 = 20.0;
 
 // ------------------------------------------------------------------- drawing
 
-/// The reference dashboard sits on a calm, neutral background. Keep the hook
-/// so every screen has one shell, but leave the background clean (no grid).
-pub(super) fn paint_grid(_ui: &Ui) {}
+/// The reference dashboard sits on a quiet background with a soft dot grid
+/// and two gentle corner glows. Painted once per frame behind the page content
+/// in the current theme's palette.
+pub(super) fn paint_grid(ui: &Ui) {
+    let rect = ui.max_rect();
+    if rect.width() < 80.0 || rect.height() < 80.0 {
+        return;
+    }
+    let painter = ui.painter();
+    let light = crate::ui_theme::is_light();
+    let (glow_a, glow_b, dot) = if light {
+        (
+            Color32::from_rgba_unmultiplied(139, 148, 244, 16),
+            Color32::from_rgba_unmultiplied(244, 178, 138, 18),
+            Color32::from_rgba_unmultiplied(34, 38, 64, 18),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(233, 178, 93, 9),
+            Color32::from_rgba_unmultiplied(233, 178, 93, 8),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+        )
+    };
+    painter.circle_filled(
+        egui::pos2(rect.left() + rect.width() * 0.05, rect.bottom() - 40.0),
+        rect.width().max(320.0) * 0.34,
+        glow_a,
+    );
+    painter.circle_filled(
+        egui::pos2(rect.right() - 24.0, rect.top() + 24.0),
+        rect.width().max(320.0) * 0.3,
+        glow_b,
+    );
+    let step = 24.0;
+    let radius = if light { 0.9 } else { 0.8 };
+    let mut y = rect.top() + 12.0;
+    while y < rect.bottom() {
+        let mut x = rect.left() + 12.0;
+        while x < rect.right() {
+            painter.circle_filled(egui::pos2(x, y), radius, dot);
+            x += step;
+        }
+        y += step;
+    }
+}
 
 /// The page width inside the sidebar. The scroll clip is wider than this, so
 /// every screen uses the window width, not `available_width`.
