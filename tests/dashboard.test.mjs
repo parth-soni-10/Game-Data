@@ -86,10 +86,9 @@ function runDashboard({
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
     'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label',
     'recap-heading', 'recap-total', 'recap-exact', 'stat-games', 'stat-finished', 'stat-rating',
-    'mood-headline', 'period-change', 'profile-name', 'recap-content', 'period-empty',
+    'period-change', 'profile-name', 'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
-    'games', 'games-title', 'truncated-note', 'mood-chart', 'mood-legend', 'mood-note',
-    'five-star', 'stars-note', 'sign-out', 'export-week', 'action-note',
+    'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
     'confirm-backdrop',
@@ -258,7 +257,6 @@ const PERIOD = {
   finished: 0,
   averageRating: null,
   ratedCount: 0,
-  moodHeadline: 'No mood tags for this December yet.',
   previousSeconds: 0,
   changePercent: null,
   previousLabel: 'November',
@@ -270,9 +268,6 @@ const PERIOD = {
   ],
   busiest: { index: 0, label: 'Monday 14', seconds: 3600 },
   games: [{ name: 'Hades II', seconds: 3600, posterUrl: '' }],
-  moodBreakdown: [],
-  taggedSessions: 0,
-  fiveStarGames: [],
 };
 
 const SUMMARY = {
@@ -325,7 +320,7 @@ test('the dashboard sends the key and timezone, shows the recap and uses the def
   assert.equal(page.els['period-change'].textContent, 'No play time November');
   assert.equal(page.els['games'].children.length, 1);
   assert.equal(page.els['recap-games'].children.length, 1);
-  assert.equal(page.els['five-star'].children.length, 1);
+  assert.equal(page.els['stat-rating'].textContent, '—');
 });
 
 test('game rows describe the game, confirm both actions and announce success', async () => {

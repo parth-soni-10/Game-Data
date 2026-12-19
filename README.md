@@ -123,19 +123,16 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   offline.
 - **Recap screen:** Home is a dark recap view for Week, Month or Year (year
   bars are monthly). It shows hero artwork, the total hours, games, finished
-  count, average rating, a one-line mood headline, the change from the previous
-  period, one bar per day with the busiest day highlighted, a poster grid of
-  every game played, a "How it felt" radar chart and the five-star game strip.
+  count, average rating, the change from the previous period, one bar per day
+  with the busiest day highlighted and a poster grid of every game played.
   An empty period says so and explains how to start a session.
 - **Track screen:** Start/Stop and the live timer sit on their own screen. A
   manual session pauses automatic detection while it runs. The desktop app
   still starts and stops automatic sessions by itself.
-- **Ratings, finished marks and moods:** after a session, optionally give it
-  1–5 stars, mark it finished,
-  and tag it `funny`, `scary`, `cozy`, `tense` or `emotional`. These fields are
-  stored on the session (`rating`, `finished`, `moods`) and all recap stats use
-  only real entries. Old data is kept: no field means unrated, not finished and
-  untagged.
+- **Ratings and finished marks:** after a session, optionally give it 1–5
+  stars and mark it finished. These fields are stored on the session (`rating`,
+  `finished`) and all recap stats use only real entries. Old data is kept: no
+  field means unrated and not finished.
 - **Posters and artwork:** the poster picker cleans messy exe and folder names
   and searches IGDB through the web poster proxy. Pick a match when adding a
   game, or upload a JPG/PNG poster (cropped to 2:3, saved as 600x900). The
@@ -234,11 +231,12 @@ desktop app, logs or the repository:
 Setup steps:
 
 1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
-   `recap.sql`, `downloads.sql`, `ignored-apps.sql` and `app-rule-key.sql`.
-   `recap.sql` adds the
-   optional poster columns to `gamehours.games` and the optional `rating`,
-   `moods` and `finished` columns to `gamehours.sessions`. Existing rows keep
-   their values. See **Web deploy** for the live migration checklist.
+   `recap.sql`, `downloads.sql`, `ignored-apps.sql`, `app-rule-key.sql` and,
+   for an existing database, `drop-moods.sql` after the updated web API is
+   deployed. `recap.sql` adds the optional poster columns to `gamehours.games`
+   and the optional `rating` and `finished` columns to `gamehours.sessions`.
+   Existing rows keep their values. See **Web deploy** for the live migration
+   checklist.
 2. Optional: add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the
    Cloudflare Pages project (Settings → Environment variables) and redeploy to
    use IGDB. Without them, `/api/posters` uses Steam's public store search.
@@ -361,7 +359,10 @@ Migration checklist (run in the Supabase SQL editor before the first deploy or
 when a file changes):
 
 - `web/supabase/recap.sql`: poster columns on `gamehours.games` and `rating`,
-  `moods`, `finished` on `gamehours.sessions`. Uploads fail without these.
+  `finished` on `gamehours.sessions`. Uploads fail without these.
+- `web/supabase/drop-moods.sql`: drops the retired mood tags column from
+  `gamehours.sessions` after the updated API is live. Sessions, ratings and
+  finished marks stay untouched.
 - `web/supabase/downloads.sql`: `gamehours.downloads`, its service role
   grants, and the `bump_download()` and `download_total()` functions.
 - `web/supabase/ignored-apps.sql`: `gamehours.ignored_apps` and the app identity

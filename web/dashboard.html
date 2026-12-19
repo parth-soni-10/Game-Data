@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Your recap: Game Hours</title>
-  <meta name="description" content="Your Game Hours recap: play time, games, finished games, ratings, mood, daily bars and posters.">
+  <meta name="description" content="Your Game Hours recap: play time, games, finished games, ratings, daily bars and posters.">
   <meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0a09" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex">
@@ -53,16 +53,6 @@
           </a>
 
           <p class="recap-nav__label">Insights</p>
-          <a class="recap-nav__row" href="#mood" data-nav="mood">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg>
-            <span class="recap-nav__text">How it felt</span>
-            <span class="recap-nav__count" id="nav-mood-count" aria-hidden="true">0</span>
-          </a>
-          <a class="recap-nav__row" href="#favourites" data-nav="favourites">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#star"></use></svg>
-            <span class="recap-nav__text">Five-star</span>
-            <span class="recap-nav__count" id="nav-star-count" aria-hidden="true">0</span>
-          </a>
           <a class="recap-nav__row" href="#leaderboard" data-nav="leaderboard">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Leaderboard</span>
@@ -277,7 +267,6 @@
                     <dd><span class="recap-glance__value recap-glance__value--sm" id="stat-top-game">—</span><span class="recap-glance__note" id="stat-top-game-time"></span></dd>
                   </div>
                 </dl>
-                <p class="recap-glance__mood" id="mood-headline"></p>
               </article>
             </section>
 
@@ -326,15 +315,6 @@
                     </div>
                   </div>
                 </article>
-                <article class="recap-kpi">
-                  <p class="recap-kpi__label"><span class="recap-kpi__icon" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#smile"></use></svg></span>Mood tags</p>
-                  <div class="recap-kpi__row">
-                    <div>
-                      <p class="recap-kpi__value" id="stat-moods">0</p>
-                      <p class="recap-kpi__note">tagged sessions</p>
-                    </div>
-                  </div>
-                </article>
               </section>
 
               <!-- Rhythm chart + top games -->
@@ -372,32 +352,6 @@
                 </div>
                 <ul class="poster-grid" id="recap-games"></ul>
               </section>
-
-              <!-- Insights -->
-              <div class="recap-insights">
-                <article class="recap-panel recap-feel" id="mood" aria-labelledby="feel-title">
-                  <div class="recap-panel__head">
-                    <div>
-                      <h2 id="feel-title">How it felt</h2>
-                      <p class="recap-note" id="mood-note"></p>
-                    </div>
-                  </div>
-                  <div class="recap-feel__body">
-                    <div class="radar-wrap" id="mood-chart"></div>
-                    <ul class="ranked ranked--mood" id="mood-legend"></ul>
-                  </div>
-                </article>
-
-                <article class="recap-panel recap-stars" id="favourites" aria-labelledby="stars-title">
-                  <div class="recap-panel__head">
-                    <div>
-                      <h2 id="stars-title">Your 5-star games</h2>
-                      <p class="recap-note" id="stars-note"></p>
-                    </div>
-                  </div>
-                  <ul class="five-star" id="five-star"></ul>
-                </article>
-              </div>
 
               <!-- Manage games -->
               <section class="recap-section recap-manage" id="manage" aria-labelledby="manage-title">

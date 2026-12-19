@@ -1070,7 +1070,6 @@ pub struct ReviewDialog {
     pub game: String,
     pub rating: Option<u8>,
     pub finished: bool,
-    pub moods: Vec<String>,
     pub error: String,
     pub open: bool,
 }
@@ -1082,7 +1081,6 @@ impl ReviewDialog {
             game: session.game.clone(),
             rating: session.rating(),
             finished: session.is_finished(),
-            moods: session.moods(),
             error: String::new(),
             open: true,
         }
@@ -1098,7 +1096,7 @@ impl ReviewDialog {
                 "smile",
                 "Session review",
                 "How did it feel?",
-                "Optional. Rate it, mark it finished and tag the moods you felt. Only what you choose is used in your recap.",
+                "Optional. Rate it or mark it finished. Only what you choose is used in your recap.",
                 &mut keep,
             );
             ui.label(
@@ -1148,27 +1146,6 @@ impl ReviewDialog {
                         });
                     });
                 });
-            ui.add_space(GAP_LG);
-            section_icon(ui, "smile", "How did it feel? Pick any that fit");
-            ui.add_space(GAP_SM);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
-                for mood in crate::recap::MOODS {
-                    let on = self.moods.iter().any(|item| item == mood);
-                    let label = format!(
-                        "{}{}",
-                        mood.chars().next().unwrap_or(' ').to_uppercase(),
-                        &mood[mood.chars().next().map(|c| c.len_utf8()).unwrap_or(0)..]
-                    );
-                    if toggle_chip(ui, &label, on).clicked() {
-                        if on {
-                            self.moods.retain(|item| item != mood);
-                        } else {
-                            self.moods.push(mood.to_string());
-                        }
-                    }
-                }
-            });
             if !self.error.is_empty() {
                 ui.add_space(GAP_MD);
                 error_note(ui, &self.error);
@@ -1184,7 +1161,7 @@ impl ReviewDialog {
             });
         });
         if save {
-            if shared.update_review(&self.id, self.rating, self.finished, &self.moods) {
+            if shared.update_review(&self.id, self.rating, self.finished) {
                 keep = false;
             } else {
                 self.error = "Could not save this entry. Try again.".into();

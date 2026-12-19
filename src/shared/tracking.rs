@@ -170,16 +170,10 @@ impl Shared {
         })
     }
 
-    /// Save the optional entry on one session. Empty rating, no moods and a
-    /// false finished flag remove the fields instead of storing fake values.
-    pub fn update_review(
-        &self,
-        id: &str,
-        rating: Option<u8>,
-        finished: bool,
-        moods: &[String],
-    ) -> bool {
-        let result = self.sessions.update_review(id, rating, finished, moods);
+    /// Save the optional entry on one session. An empty rating and a false
+    /// finished flag remove the fields instead of storing fake values.
+    pub fn update_review(&self, id: &str, rating: Option<u8>, finished: bool) -> bool {
+        let result = self.sessions.update_review(id, rating, finished);
         if result {
             self.bump();
             self.sync.request_push();

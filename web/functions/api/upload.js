@@ -6,14 +6,14 @@
 //               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123 }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
 //                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600,
-//                 "rating": 4, "moods": ["cozy"], "finished": true }],
+//                 "rating": 4, "finished": true }],
 //   "deletedSessions": ["<local id>"],
 //   "deletedGames": ["<game name>"],
 //   "ignoredApps": [{ "exe": "vlc.exe", "pathPattern": "*\\...", "name": "VLC",
 //                     "deleted": false, "updated": 1700000000000 }]
 // }
 //
-// Poster fields, app-rule metadata and the rating, moods and finished entry are
+// Poster fields, app-rule metadata and the rating and finished entry are
 // optional. Games without them keep the metadata already stored. The reply
 // carries the full merged ignoredApps rule list for the account, so every
 // laptop and the phone dashboard agree.
@@ -43,7 +43,6 @@ const MAX_DELETES = 5000;
 const MAX_RULES = 500;
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MOODS = ['funny', 'scary', 'cozy', 'tense', 'emotional'];
 const MAX_POSTER_URL = 2000000;
 const UPLOAD_WINDOW_MS = 60 * 1000;
 const MAX_UPLOADS_PER_WINDOW = 60;
@@ -135,16 +134,6 @@ function cleanRating(value) {
   if (!Number.isFinite(n)) return null;
   const rating = Math.round(n);
   return rating >= 1 && rating <= 5 ? rating : null;
-}
-
-function cleanMoods(value) {
-  if (!Array.isArray(value)) return [];
-  const out = [];
-  for (const item of value) {
-    const mood = cleanText(item, 20).toLowerCase();
-    if (MOODS.includes(mood) && !out.includes(mood)) out.push(mood);
-  }
-  return out;
 }
 
 function safePosterUrl(value, allowData) {
@@ -406,7 +395,7 @@ async function existingReviews(env, profileId, ids) {
     if (chunk.length === 0) continue;
     const res = await rest(
       env,
-      `sessions?select=id,rating,moods,finished&profile_id=eq.${encodeURIComponent(profileId)}&id=in.(${chunk.map(encodeURIComponent).join(',')})`,
+      `sessions?select=id,rating,finished&profile_id=eq.${encodeURIComponent(profileId)}&id=in.(${chunk.map(encodeURIComponent).join(',')})`,
     );
     if (!res.ok) throw new HttpError(502);
     const batch = await res.json();
@@ -603,7 +592,6 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
     const has = (key) => Object.prototype.hasOwnProperty.call(item, key);
     reviewKeys.set(id, {
       rating: has('rating'),
-      moods: has('moods'),
       finished: has('finished'),
     });
     byId.set(id, {
@@ -615,7 +603,6 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
       ended_at: new Date(ended).toISOString(),
       seconds,
       rating: cleanRating(item.rating),
-      moods: cleanMoods(item.moods),
       finished: item.finished === true,
     });
   }
@@ -623,7 +610,7 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   const rows = [...byId.values()];
   const partial = rows.filter((row) => {
     const keys = reviewKeys.get(row.id);
-    return keys && (!keys.rating || !keys.moods || !keys.finished);
+    return keys && (!keys.rating || !keys.finished);
   });
   if (partial.length > 0) {
     const previous = await existingReviews(
@@ -636,7 +623,6 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
       const old = previous.get(row.id);
       if (!old) continue;
       if (!keys.rating) row.rating = old.rating ?? null;
-      if (!keys.moods) row.moods = Array.isArray(old.moods) ? old.moods : [];
       if (!keys.finished) row.finished = old.finished === true;
     }
   }

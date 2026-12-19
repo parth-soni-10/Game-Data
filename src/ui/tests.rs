@@ -94,8 +94,8 @@ fn recap_stat_cards_fit_inside_the_home_page() {
         let used = card_w * cols as f32 + GAP_MD * (cols as f32 - 1.0);
         assert!(used <= width + 0.5, "stat row overflow: {used} > {width}");
     }
-    assert_eq!(recap_stat_columns(368.0), 2);
-    assert_eq!(recap_stat_columns(1008.0), 4);
+    assert_eq!(recap_stat_columns(368.0), 1);
+    assert_eq!(recap_stat_columns(1008.0), 3);
     assert!(
         recap_stat_card_width(368.0) >= 150.0,
         "narrow stat cards stay wide enough for full labels"

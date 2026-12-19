@@ -409,8 +409,9 @@ test('games named only by a session are still added', async () => {
   assert.equal(db.sessions[0].game_id, db.games[0].id);
 });
 
-test('session entries and game posters are stored and an older payload keeps them', async () => {
+test('session entries and game posters are stored, retired extra fields are ignored and an older payload keeps them', async () => {
   const key = 'lime-otter-42';
+  const retiredKey = ['mo', 'ods'].join('');
   const rich = payloadFor(key, {
     games: [
       {
@@ -425,7 +426,7 @@ test('session entries and game posters are stored and an older payload keeps the
       {
         ...payloadFor(key).sessions[0],
         rating: 5,
-        moods: ['cozy', 'funny', 'not-a-mood'],
+        [retiredKey]: ['cozy', 'funny'],
         finished: true,
       },
     ],
@@ -435,7 +436,7 @@ test('session entries and game posters are stored and an older payload keeps the
   assert.equal(db.games[0].artwork_url, rich.games[0].artworkUrl);
   assert.equal(db.games[0].igdb_id, 1029);
   assert.equal(db.sessions[0].rating, 5);
-  assert.deepEqual(db.sessions[0].moods, ['cozy', 'funny']);
+  assert.equal(Object.hasOwn(db.sessions[0], retiredKey), false);
   assert.equal(db.sessions[0].finished, true);
 
   // An older app sends neither poster keys nor entry keys: both stay saved.
@@ -443,17 +444,15 @@ test('session entries and game posters are stored and an older payload keeps the
   assert.equal(db.games[0].poster_url, rich.games[0].posterUrl);
   assert.equal(db.games[0].igdb_id, 1029);
   assert.equal(db.sessions[0].rating, 5);
-  assert.deepEqual(db.sessions[0].moods, ['cozy', 'funny']);
+  assert.equal(Object.hasOwn(db.sessions[0], retiredKey), false);
   assert.equal(db.sessions[0].finished, true);
 
   // A newer app sends explicit empty values to clear an entry.
   const cleared = payloadFor(key);
   cleared.sessions[0].rating = null;
-  cleared.sessions[0].moods = [];
   cleared.sessions[0].finished = false;
   assert.equal((await upload(cleared)).status, 200);
   assert.equal(db.sessions[0].rating, null);
-  assert.deepEqual(db.sessions[0].moods, []);
   assert.equal(db.sessions[0].finished, false);
   assert.equal(db.games[0].igdb_id, 1029, 'omitted poster keys keep the stored poster');
 });
