@@ -42,6 +42,11 @@ pub(super) fn recap_stat_card_width(width: f32) -> f32 {
     ((width - GAP_MD * (cols - 1.0)) / cols).max(78.0)
 }
 
+/// Width left for a right-aligned value after the icon, label and status dot.
+pub(super) fn glance_value_width(row_width: f32, label_width: f32) -> f32 {
+    (row_width - 22.0 - label_width - GAP_MD - 16.0).max(40.0)
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
@@ -332,22 +337,33 @@ impl GameHoursApp {
                     icon_name,
                     muted_color(),
                 );
+                let label_font = FontId::new(11.5, egui::FontFamily::Proportional);
+                let label_w = painter
+                    .layout_no_wrap(label.clone(), label_font.clone(), muted_color())
+                    .size()
+                    .x;
                 painter.text(
                     egui::pos2(rect.left() + 22.0, rect.center().y),
                     Align2::LEFT_CENTER,
                     label.clone(),
-                    FontId::new(11.5, egui::FontFamily::Proportional),
+                    label_font,
                     muted_color(),
                 );
                 let value_font = mono_medium(10.0);
+                let value_text = fit_text(
+                    ui,
+                    value,
+                    &value_font,
+                    glance_value_width(rect.width(), label_w),
+                );
                 let value_w = painter
-                    .layout_no_wrap(value.clone(), value_font.clone(), text_color())
+                    .layout_no_wrap(value_text.clone(), value_font.clone(), text_color())
                     .size()
                     .x;
                 painter.text(
                     egui::pos2(rect.right(), rect.center().y),
                     Align2::RIGHT_CENTER,
-                    value,
+                    value_text,
                     value_font,
                     text_color(),
                 );
@@ -811,6 +827,14 @@ impl GameHoursApp {
                 ui.set_width(width);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(width, poster_h), Sense::click());
+                let enabled = ui.is_enabled();
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        enabled,
+                        format!("Open sessions for {game}"),
+                    )
+                });
                 if ui.is_rect_visible(rect) {
                     match self.poster(ui.ctx(), game) {
                         Some(texture) => {
@@ -819,12 +843,21 @@ impl GameHoursApp {
                         }
                         None => placeholder(ui, rect, game, poster_h),
                     }
+                    let active = response.hovered() || response.has_focus();
                     ui.painter().rect_stroke(
                         rect,
                         12.0,
-                        Stroke::new(1.0_f32, line()),
+                        Stroke::new(1.0_f32, if active { accent() } else { line() }),
                         StrokeKind::Inside,
                     );
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect.expand(1.5),
+                            13.5,
+                            Stroke::new(1.4_f32, accent()),
+                            StrokeKind::Outside,
+                        );
+                    }
                     let label = fmt_duration(seconds, false);
                     let font = mono_semibold(8.5);
                     let text_w = ui

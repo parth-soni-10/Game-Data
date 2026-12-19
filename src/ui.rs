@@ -47,9 +47,22 @@ mod widgets;
 use self::home::{home_controls_split, home_header_stacked};
 use self::sessions::{SessionPeriod, SessionSort, SESSION_PAGE_SIZE};
 use self::widgets::{
-    count_label, mini_bars, nav_item_count, page_content_width, paint_grid, period_navigator,
-    title_block, PAGE_PAD, SIDEBAR_W,
+    count_label, fit_text, mini_bars, nav_item_count, page_content_width, paint_grid,
+    period_navigator, title_block, PAGE_PAD, SIDEBAR_W,
 };
+
+/// Global shortcuts stay off while a dialog or text field owns the keyboard.
+pub(super) fn shortcuts_allowed(dialog_open: bool, wants_keyboard_input: bool) -> bool {
+    !dialog_open && !wants_keyboard_input
+}
+
+/// Escape clears a Sessions search only when no dialog is open.
+pub(super) fn escape_clears_search(dialog_open: bool, search: &str) -> bool {
+    !dialog_open && !search.is_empty()
+}
+
+pub(super) const KEY_NOTICE_HELP: &str =
+    "Type this key on gamehours.pages.dev to see your hours on your phone. Keep it safe. You can copy it again in Settings → Web sign-in.";
 
 /// Result message after the Copy key button is pressed.
 pub(super) fn copy_key_with(key: &str, copy: impl FnOnce(&str) -> Result<(), String>) -> String {
@@ -143,6 +156,8 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
+    username_error: String,
+    discard_recovered_confirm: bool,
     session_game: Option<String>,
     session_period: SessionPeriod,
     session_sort: SessionSort,
@@ -217,6 +232,8 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
+            username_error: String::new(),
+            discard_recovered_confirm: false,
             session_game: None,
             session_period: SessionPeriod::All,
             session_sort: SessionSort::Newest,
@@ -569,6 +586,8 @@ impl GameHoursApp {
         if let Some(message) = crate::shared::take_save_error() {
             self.status_message = message;
         }
+        let status_message = self.status_message.clone();
+        let mut dismiss_status = false;
         let side = egui::Panel::left("sidebar")
             .exact_size(SIDEBAR_W)
             .resizable(false)
@@ -599,7 +618,7 @@ impl GameHoursApp {
             )
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    if self.status_message.is_empty() {
+                    if status_message.is_empty() {
                         ui.label(mono_label(
                             format!(
                                 "{} · {} TRACKED · SYNC {}",
@@ -610,21 +629,29 @@ impl GameHoursApp {
                             8.0,
                         ));
                     } else {
+                        let full_w = ui.available_width();
+                        let dismiss_w = pill_button_width(ui, None, "Dismiss");
+                        let max_text_w = (full_w - GAP_SM - dismiss_w - GAP_SM * 2.0).max(80.0);
+                        let shown = fit_text(ui, &status_message, &mono(9.5), max_text_w);
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(GAP_SM), Sense::hover());
                         ui.painter().circle_filled(rect.center(), 3.0, accent());
-                        ui.label(
-                            RichText::new(&self.status_message)
-                                .font(mono(9.5))
-                                .color(muted_color()),
-                        );
+                        let response =
+                            ui.label(RichText::new(&shown).font(mono(9.5)).color(muted_color()));
+                        if shown != status_message {
+                            response.on_hover_text(&status_message);
+                        }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if quiet_button(ui, "Dismiss").clicked() {
-                                self.status_message.clear();
+                                dismiss_status = true;
                             }
                         });
                     }
                 });
             });
+
+        if dismiss_status {
+            self.status_message.clear();
+        }
 
         egui::CentralPanel::default()
             .frame(
@@ -772,8 +799,8 @@ impl GameHoursApp {
         }
     }
 
-    /// The key is shown once, on the first run, with a copy button. After
-    /// "I saved it" it is gone from the window for good.
+    /// The key is shown on the first run, with a copy button. After "I saved
+    /// it" the card closes, and the key stays available in Settings.
     fn key_notice_card(&mut self, ui: &mut Ui) {
         let Some(key) = self.key_notice.clone() else {
             return;
@@ -785,7 +812,7 @@ impl GameHoursApp {
             .stroke(Stroke::new(1.0_f32, accent()))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section(ui, "Your key · shown once");
+                section(ui, "Your key · web sign-in");
                 ui.add_space(GAP_SM);
                 ui.add(
                     egui::Label::new(
@@ -797,11 +824,9 @@ impl GameHoursApp {
                 );
                 ui.add_space(GAP_SM);
                 ui.label(
-                    RichText::new(
-                        "Type this key on gamehours.pages.dev to see your hours on your phone. It is shown only once, so keep it safe.",
-                    )
-                    .font(mono(9.5))
-                    .color(muted_color()),
+                    RichText::new(KEY_NOTICE_HELP)
+                        .font(mono(9.5))
+                        .color(muted_color()),
                 );
                 ui.add_space(GAP_MD);
                 ui.horizontal(|ui| {
@@ -1296,7 +1321,7 @@ impl GameHoursApp {
                 }
             }
             Screen::Settings => {
-                badge(ui, "Local only");
+                badge(ui, "Local data");
                 ui.add_space(GAP_SM);
                 badge(ui, concat!("v", env!("CARGO_PKG_VERSION")));
             }
@@ -1645,7 +1670,9 @@ impl eframe::App for GameHoursApp {
                 input.key_pressed(egui::Key::L),
             )
         });
-        if shortcuts.0 {
+        let shortcuts_enabled =
+            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input());
+        if shortcuts.0 && shortcuts_enabled {
             if shortcuts.1 {
                 self.persist_window_state_now();
                 self.quit = true;

@@ -73,7 +73,7 @@ pub(super) fn library_row(
             .max_rect(switch_rect)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    if switch(&mut switch_ui, tracked).changed() {
+    if switch(&mut switch_ui, &format!("Track {}", game.name), tracked).changed() {
         action = LibraryAction::Toggle(*tracked);
     }
     // One "This is not a game" button and a Delete from library action on

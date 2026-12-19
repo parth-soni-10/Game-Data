@@ -823,6 +823,14 @@ pub fn choice_row(
             Stroke::new(1.0_f32, border),
             StrokeKind::Inside,
         );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(1.5),
+                RADIUS + 1.5,
+                Stroke::new(1.4_f32, accent()),
+                StrokeKind::Outside,
+            );
+        }
         let pad = 10.0;
         let mut right = rect.right() - pad;
         if selected {
@@ -896,18 +904,29 @@ pub fn activated(ui: &Ui, response: &egui::Response) -> bool {
         })
 }
 
-pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), egui::Sense::click());
-    let keyboard = activated(ui, &response);
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
-    if response.clicked() || keyboard {
+pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> egui::Response {
+    let enabled = ui.is_enabled();
+    let (hit, mut response) = ui.allocate_exact_size(Vec2::new(44.0, 28.0), Sense::click());
+    let keyboard = enabled && activated(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, *on, label));
+    if enabled && (response.clicked() || keyboard) {
         *on = !*on;
         response.mark_changed();
     }
     let t = ui.ctx().animate_bool(response.id, *on);
+    let rect = Rect::from_center_size(hit.center(), Vec2::new(38.0, 22.0));
     let painter = ui.painter();
-    painter.rect_filled(rect, 11.0, if *on { accent_fill() } else { panel_soft() });
+    painter.rect_filled(
+        rect,
+        11.0,
+        if !enabled {
+            with_alpha(if *on { accent_fill() } else { panel_soft() }, 110)
+        } else if *on {
+            accent_fill()
+        } else {
+            panel_soft()
+        },
+    );
     painter.rect_stroke(
         rect,
         11.0,
@@ -918,8 +937,22 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     painter.circle_filled(
         egui::pos2(knob_x, rect.center().y),
         7.0,
-        if *on { on_accent() } else { muted_color() },
+        if !enabled {
+            with_alpha(muted_color(), 130)
+        } else if *on {
+            on_accent()
+        } else {
+            muted_color()
+        },
     );
+    if enabled && response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            13.0,
+            Stroke::new(1.4_f32, accent()),
+            StrokeKind::Outside,
+        );
+    }
     response
 }
 
@@ -1030,8 +1063,15 @@ pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
         .layout_no_wrap(label.clone(), font.clone(), muted_color())
         .size()
         .x;
-    let (rect, response) =
+    let (rect, mut response) =
         ui.allocate_exact_size(Vec2::new(text_width + 34.0, 28.0), egui::Sense::click());
+    let keyboard = activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), included, text)
+    });
+    if response.clicked() || keyboard {
+        response.mark_changed();
+    }
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         let (fill, border, ink) = if included {
@@ -1050,6 +1090,14 @@ pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
         let painter = ui.painter();
         painter.rect_filled(rect, 14.0, fill);
         painter.rect_stroke(rect, 14.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(1.5),
+                15.5,
+                Stroke::new(1.4_f32, accent()),
+                StrokeKind::Outside,
+            );
+        }
         painter.circle_filled(
             egui::pos2(rect.left() + 12.0, rect.center().y),
             3.0,

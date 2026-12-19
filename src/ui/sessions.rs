@@ -837,7 +837,9 @@ impl GameHoursApp {
     // --------------------------------------------------------------- sessions
 
     pub(super) fn sessions(&mut self, ui: &mut Ui) {
-        if ui.input(|input| input.key_pressed(egui::Key::Escape)) && !self.search.is_empty() {
+        if ui.input(|input| input.key_pressed(egui::Key::Escape))
+            && escape_clears_search(self.dialog.is_some(), &self.search)
+        {
             self.search.clear();
         }
         self.page_header(
