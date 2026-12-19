@@ -32,6 +32,7 @@ mod tracker;
 mod tracking;
 pub use tracking::ManualSession;
 mod updates;
+pub use updates::UpdateState;
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
@@ -122,6 +123,12 @@ pub struct Snapshot {
     pub tracked: BTreeMap<String, String>,
     pub detected: Vec<AutoGame>,
     pub steam_appids: HashMap<String, String>,
+    /// True after the tracker has completed its first scan. Updates never
+    /// install before this, so a game already running at launch is not cut off.
+    pub tracking_ready: bool,
+    /// True when the last scan saw a tracked game process running, even before
+    /// a session starts or while it is in its grace window.
+    pub game_running: bool,
 }
 
 pub struct Shared {
@@ -137,6 +144,9 @@ pub struct Shared {
     pub steam_dirty: AtomicBool,
     pub update: Arc<Mutex<Option<UpdateInfo>>>,
     pub update_status: Arc<Mutex<String>>,
+    pub update_state: Arc<Mutex<UpdateState>>,
+    pub update_installing: AtomicBool,
+    pub update_quit: AtomicBool,
     pub cover_failed: Arc<Mutex<HashSet<String>>>,
     pub cover_inflight: Arc<Mutex<HashSet<String>>>,
     /// Normalised title -> Steam app id. An empty value means "looked up, no
@@ -392,6 +402,7 @@ impl Shared {
         let poster_index = Arc::new(Mutex::new(crate::posters::PosterIndex::load(
             paths.root.join("posters.json"),
         )));
+        let update_state = Arc::new(Mutex::new(updates::load_state(&paths.root)));
         Arc::new(Self {
             paths,
             config,
@@ -405,6 +416,9 @@ impl Shared {
             steam_dirty: AtomicBool::new(false),
             update: Arc::new(Mutex::new(None)),
             update_status: Arc::new(Mutex::new("Not checked".into())),
+            update_state,
+            update_installing: AtomicBool::new(false),
+            update_quit: AtomicBool::new(false),
             cover_failed: Arc::new(Mutex::new(HashSet::new())),
             cover_inflight: Arc::new(Mutex::new(HashSet::new())),
             cover_titles,

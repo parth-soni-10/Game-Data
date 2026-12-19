@@ -66,6 +66,14 @@ pub fn tray_tooltip_text(live: &[LiveSession], today_total: i64, now: DateTime<U
     format!("Game Hours — {parts} · {today} today")
 }
 
+/// Adds a short update hint to the tray tooltip while a newer release waits.
+pub fn tray_tooltip_with_update(base: String, version: Option<&str>) -> String {
+    match version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(version) => format!("{base} · Update {version} available"),
+        None => base,
+    }
+}
+
 /// One short line for the app header while a session is active.
 pub fn tracking_now_text(
     live: &[LiveSession],
@@ -257,7 +265,9 @@ impl TrayState {
             .iter()
             .map(|session| live_seconds_today(&session.start, today, now))
             .sum::<i64>();
-        let title = tray_tooltip_text(&snapshot.live, saved_today + live_today, now);
+        let base = tray_tooltip_text(&snapshot.live, saved_today + live_today, now);
+        let version = shared.update_info().map(|info| info.version);
+        let title = tray_tooltip_with_update(base, version.as_deref());
         if title != self.last_title {
             self.last_title = title.clone();
             let _ = self
@@ -388,6 +398,18 @@ mod tests {
         assert_eq!(
             tracking_now_text(&two, 0, now).as_deref(),
             Some("Hades II 42m +1 · 0s today")
+        );
+    }
+
+    #[test]
+    fn tooltip_mentions_an_available_update() {
+        assert_eq!(
+            tray_tooltip_with_update("Game Hours — idle".into(), Some("2.7.0-build.119")),
+            "Game Hours — idle · Update 2.7.0-build.119 available"
+        );
+        assert_eq!(
+            tray_tooltip_with_update("Game Hours — idle".into(), None),
+            "Game Hours — idle"
         );
     }
 

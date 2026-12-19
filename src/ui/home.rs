@@ -56,6 +56,7 @@ impl GameHoursApp {
                     "Your play time, wrapped up from real sessions.",
                 );
                 ui.add_space(GAP_LG);
+                self.update_banner(ui);
                 if !self.cache.recap.has_sessions {
                     self.recap_hero(ui, content_w);
                     ui.add_space(GAP_MD);

@@ -93,6 +93,7 @@ impl GameHoursApp {
                     "Detection, appearance and data. Hours also sync to your private dashboard key.",
                 );
                 ui.add_space(GAP_SM);
+                self.update_banner(ui);
                 let left = [
                     Self::appearance_card as fn(&mut Self, &mut Ui),
                     Self::system_card,
@@ -1104,6 +1105,12 @@ impl GameHoursApp {
     fn updates_card(&mut self, ui: &mut Ui) {
         let status = self.shared.update_status();
         let info = self.shared.update_info();
+        let auto_note = info
+            .as_ref()
+            .map(|info| self.shared.update_auto_note(info, utcnow()));
+        let mut check_now = false;
+        let mut update_now = false;
+        let mut notes = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "system-update-01", "Updates", Some("GitHub"));
@@ -1112,25 +1119,41 @@ impl GameHoursApp {
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
+            if let (Some(info), Some(note)) = (&info, &auto_note) {
+                ui.label(
+                    RichText::new(format!("Update {} is ready. {note}", info.version))
+                        .font(FontId::proportional(10.5))
+                        .color(text_color()),
+                );
+            }
             ui.add_space(GAP_MD);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if secondary_icon_button(ui, "refresh-01", "Check now").clicked() {
-                    self.shared.check_updates();
+                    check_now = true;
                 }
-                if let Some(info) = &info {
-                    if primary_icon_button(ui, "download-04", &format!("Install {}", info.version))
-                        .clicked()
-                    {
-                        match self.shared.install_update() {
-                            Ok(()) => {
-                                self.shared.shutdown(Duration::from_millis(500));
-                                std::process::exit(0);
-                            }
-                            Err(err) => self.status_message = err,
-                        }
+                if info.is_some() {
+                    if primary_icon_button(ui, "download-04", "Update now").clicked() {
+                        update_now = true;
+                    }
+                    if quiet_button(ui, "Release notes").clicked() {
+                        notes = true;
                     }
                 }
             });
         });
+        if check_now {
+            self.shared.check_updates();
+        }
+        if update_now {
+            match self.shared.install_update() {
+                Ok(()) => self.status_message = "Updating Game Hours…".into(),
+                Err(err) => self.status_message = err,
+            }
+        }
+        if notes {
+            if let Err(err) = self.shared.open_release_notes() {
+                self.status_message = err;
+            }
+        }
     }
 }

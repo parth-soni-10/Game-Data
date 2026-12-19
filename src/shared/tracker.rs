@@ -74,6 +74,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                     game: manual.game.clone(),
                     start: manual.start.clone(),
                 }];
+                snapshot.tracking_ready = true;
             }
             let elapsed = started.elapsed();
             let poll = poll_interval(&config);
@@ -210,6 +211,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             &store_map,
             utcnow(),
         );
+        let game_running = result.game_running;
         for session in result.started {
             info!(
                 "session started: {} ({}) at {}",
@@ -243,6 +245,8 @@ fn tracker_loop(shared: Arc<Shared>) {
                 })
                 .map(|game| (game.name.to_lowercase(), game.appid.clone()))
                 .collect();
+            snapshot.game_running = game_running;
+            snapshot.tracking_ready = true;
         }
         let elapsed = started.elapsed();
         let poll = poll_interval(&config);
@@ -259,6 +263,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     }
     if let Ok(mut snapshot) = shared.snapshot.lock() {
         snapshot.live.clear();
+        snapshot.game_running = false;
     }
     info!("tracker stopped");
 }

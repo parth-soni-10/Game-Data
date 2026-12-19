@@ -1,3 +1,4 @@
+use super::updates::AutoUpdateDecision;
 use super::*;
 
 use crate::scan::{ScanKind, ScannedGame};
@@ -202,6 +203,140 @@ fn failed_update_check_thread_shows_the_error() {
         !status.to_lowercase().contains("checking for updates"),
         "{status}"
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
+    use crate::timeutil::{format_iso, parse_iso};
+    use chrono::Duration as ChronoDuration;
+
+    let root = std::env::temp_dir().join(format!("gh-update-notice-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let info = UpdateInfo {
+        version: "9.9.9-build.2".into(),
+        url: "https://example.test/gamehours-windows-x64.exe".into(),
+        sha_url: Some("https://example.test/gamehours-windows-x64.sha256".into()),
+        release_url: "https://example.test/releases/tag/v9.9.9-build.2".into(),
+    };
+    let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
+    shared.remember_update_available(&info, first);
+    let state = shared.update_state();
+    assert_eq!(state.version, "9.9.9-build.2");
+    assert_eq!(parse_iso(&state.first_seen), Some(first));
+    let note = shared.update_auto_note(&info, first);
+    assert!(note.contains("installs itself on"), "{note}");
+    assert_eq!(
+        shared.auto_update_decision_at(first, shared.tracking_idle()),
+        AutoUpdateDecision::NotDue
+    );
+    drop(shared);
+
+    // A new process loads the same first-seen time from disk.
+    let restarted = test_shared(root.clone());
+    let saved = restarted.update_state();
+    assert_eq!(saved.version, "9.9.9-build.2");
+    assert_eq!(parse_iso(&saved.first_seen), Some(first));
+    // The startup check sees the release again; the original time stays.
+    restarted.remember_update_available(&info, first + ChronoDuration::days(1));
+    assert_eq!(parse_iso(&restarted.update_state().first_seen), Some(first));
+    // The tracker has not scanned yet, so the app is not idle.
+    assert!(!restarted.tracking_idle());
+    {
+        let mut snapshot = restarted.snapshot.lock().expect("snapshot");
+        snapshot.tracking_ready = true;
+    }
+    assert!(restarted.tracking_idle());
+
+    let before_due = first + ChronoDuration::days(3) - ChronoDuration::seconds(1);
+    assert_eq!(
+        restarted.auto_update_decision_at(before_due, restarted.tracking_idle()),
+        AutoUpdateDecision::NotDue,
+        "before three days the update must not install even when idle"
+    );
+    let due = first + ChronoDuration::days(3) + ChronoDuration::seconds(1);
+
+    // An active automatic session blocks the install.
+    {
+        let mut snapshot = restarted.snapshot.lock().expect("snapshot");
+        snapshot.live.push(crate::detector::LiveSession {
+            game: "Hades II".into(),
+            start: format_iso(first),
+        });
+    }
+    assert!(!restarted.tracking_idle());
+    assert_eq!(
+        restarted.auto_update_decision_at(due, restarted.tracking_idle()),
+        AutoUpdateDecision::Busy
+    );
+
+    // A tracked game process running in its grace window also blocks it.
+    {
+        let mut snapshot = restarted.snapshot.lock().expect("snapshot");
+        snapshot.live.clear();
+        snapshot.game_running = true;
+    }
+    assert!(!restarted.tracking_idle());
+    assert_eq!(
+        restarted.auto_update_decision_at(due, restarted.tracking_idle()),
+        AutoUpdateDecision::Busy
+    );
+
+    // An active manual session blocks the install too.
+    {
+        let mut snapshot = restarted.snapshot.lock().expect("snapshot");
+        snapshot.game_running = false;
+        let mut manual = restarted.manual.lock().expect("manual");
+        *manual = Some(ManualSession {
+            id: "manual-1".into(),
+            game: "Hades II".into(),
+            start: format_iso(first),
+        });
+    }
+    assert!(!restarted.tracking_idle());
+    assert_eq!(
+        restarted.auto_update_decision_at(due, restarted.tracking_idle()),
+        AutoUpdateDecision::Busy
+    );
+
+    // Manual Update now refuses to interrupt a game and never starts a download.
+    let err = restarted
+        .install_update()
+        .expect_err("manual update must refuse while a game is tracked");
+    assert!(err.to_lowercase().contains("game"), "{err}");
+    assert!(!restarted.update_installing.load(Ordering::SeqCst));
+
+    // Once tracking is idle, the same clock allows the install.
+    restarted.manual.lock().expect("manual").take();
+    assert!(restarted.tracking_idle());
+    assert_eq!(
+        restarted.auto_update_decision_at(due, restarted.tracking_idle()),
+        AutoUpdateDecision::Install
+    );
+    assert_eq!(
+        restarted.auto_update_decision_at(before_due, restarted.tracking_idle()),
+        AutoUpdateDecision::NotDue
+    );
+
+    // A different version gets a new first-seen time.
+    let newer = UpdateInfo {
+        version: "9.9.9-build.3".into(),
+        ..info
+    };
+    restarted.remember_update_available(&newer, due + ChronoDuration::hours(1));
+    assert_eq!(
+        restarted.auto_update_decision_at(due + ChronoDuration::hours(2), true),
+        AutoUpdateDecision::NotDue
+    );
+
+    // The restart note is shown once after the new version starts.
+    restarted.update_state.lock().expect("state").updated_to = Some("9.9.9-build.3".into());
+    let note = restarted.take_update_restart_note().expect("restart note");
+    assert_eq!(note, "Game Hours updated to 9.9.9-build.3 and restarted.");
+    assert!(restarted.take_update_restart_note().is_none());
+
+    restarted.shutdown(Duration::from_millis(50));
+    drop(restarted);
     let _ = std::fs::remove_dir_all(root);
 }
 
