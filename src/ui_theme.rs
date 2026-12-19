@@ -52,24 +52,24 @@ const DARK: Palette = Palette {
 };
 
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(246, 246, 243),
-    sidebar: Color32::from_rgb(240, 240, 236),
-    panel: Color32::from_rgb(255, 255, 254),
-    panel_soft: Color32::from_rgb(245, 245, 242),
-    text: Color32::from_rgb(24, 25, 27),
-    muted: Color32::from_rgb(95, 97, 101),
-    faint: Color32::from_rgb(105, 107, 111),
-    line: Color32::from_rgb(230, 230, 226),
-    accent: Color32::from_rgb(74, 100, 31),
-    accent_fill: Color32::from_rgb(27, 28, 30),
-    on_accent: Color32::from_rgb(250, 250, 247),
-    warn: Color32::from_rgb(165, 105, 28),
-    bad: Color32::from_rgb(180, 65, 47),
-    field: Color32::from_rgb(250, 250, 248),
-    hover: Color32::from_rgb(236, 236, 232),
-    good: Color32::from_rgb(47, 125, 79),
-    hero_a: Color32::from_rgb(247, 234, 220),
-    hero_b: Color32::from_rgb(252, 249, 244),
+    bg: Color32::from_rgb(241, 241, 245),
+    sidebar: Color32::from_rgb(245, 245, 248),
+    panel: Color32::from_rgb(255, 255, 255),
+    panel_soft: Color32::from_rgb(241, 241, 246),
+    text: Color32::from_rgb(27, 29, 36),
+    muted: Color32::from_rgb(98, 104, 120),
+    faint: Color32::from_rgb(115, 121, 138),
+    line: Color32::from_rgb(230, 231, 238),
+    accent: Color32::from_rgb(76, 95, 230),
+    accent_fill: Color32::from_rgb(28, 30, 38),
+    on_accent: Color32::from_rgb(251, 251, 253),
+    warn: Color32::from_rgb(154, 107, 31),
+    bad: Color32::from_rgb(184, 74, 62),
+    field: Color32::from_rgb(255, 255, 255),
+    hover: Color32::from_rgb(238, 240, 246),
+    good: Color32::from_rgb(47, 125, 91),
+    hero_a: Color32::from_rgb(222, 214, 250),
+    hero_b: Color32::from_rgb(252, 241, 232),
 };
 
 /// The only gaps the app uses. Every screen reads these.
@@ -411,11 +411,24 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
 }
 
 pub fn card_frame() -> Frame {
+    // A soft shadow lifts each card off the quiet canvas, like the reference
+    // dashboards. Light uses a cool tinted shadow; dark keeps a deep soft one.
+    let shadow_color = if is_light() {
+        Color32::from_rgba_unmultiplied(28, 32, 60, 22)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 90)
+    };
     Frame::NONE
         .fill(panel())
         .stroke(Stroke::new(1.0_f32, line()))
         .corner_radius(CARD_RADIUS)
         .inner_margin(Margin::same(16))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: shadow_color,
+        })
 }
 
 /// Settings cards use the same frame as every other card, so all corners and
@@ -1240,5 +1253,23 @@ mod tests {
             assert_ne!(palette.panel_soft, palette.text);
             assert_ne!(palette.accent, palette.bg);
         }
+    }
+
+    #[test]
+    fn palettes_match_the_reference_design() {
+        // Light: cool soft surfaces with indigo accent and a lavender/peach hero.
+        assert_eq!(LIGHT.bg, Color32::from_rgb(241, 241, 245));
+        assert_eq!(LIGHT.panel, Color32::from_rgb(255, 255, 255));
+        assert_eq!(LIGHT.accent, Color32::from_rgb(76, 95, 230));
+        assert_ne!(LIGHT.hero_a, LIGHT.hero_b);
+        // Dark: charcoal surfaces with the amber accent from the dark reference.
+        assert_eq!(DARK.bg, Color32::from_rgb(11, 11, 10));
+        assert_eq!(DARK.panel, Color32::from_rgb(21, 21, 20));
+        assert_eq!(DARK.accent, Color32::from_rgb(233, 177, 88));
+        assert_eq!(
+            LIGHT.hero_b,
+            Color32::from_rgb(252, 241, 232),
+            "light hero keeps the soft peach tint"
+        );
     }
 }
