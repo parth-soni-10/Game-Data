@@ -180,6 +180,103 @@ fn verify_checksum(bytes: &[u8], text: &str) -> Result<(), String> {
     Ok(())
 }
 
+const UPDATE_DIR_NAME: &str = "gamehours-update";
+const UPDATE_PAYLOAD_NAME: &str = "gamehours.exe";
+const UPDATE_SCRIPT_NAME: &str = "gamehours-update.cmd";
+
+/// Files the updater itself writes inside its temp folder. Cleanup removes
+/// only these names. Anything else in that folder stays.
+const UPDATE_TEMP_FILES: [&str; 2] = [UPDATE_PAYLOAD_NAME, UPDATE_SCRIPT_NAME];
+
+/// The app folder holds the running program and user data. Cleanup never
+/// removes these names, even if the temp folder points at the app folder.
+const KEEP_IN_APP_FOLDER: [&str; 19] = [
+    "gamehours.exe",
+    "config.json",
+    "config.json.bak",
+    "identity.json",
+    "identity.json.bak",
+    "games.json",
+    "sessions.db",
+    "sessions.db-wal",
+    "sessions.db-shm",
+    "sessions.db-journal",
+    "sessions.json",
+    "active_sessions.json",
+    "upload_queue.json",
+    "update_state.json",
+    "window.json",
+    "non-games-removed.txt",
+    "backups",
+    "covers",
+    "logs",
+];
+
+fn update_dir() -> PathBuf {
+    std::env::temp_dir().join(UPDATE_DIR_NAME)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CleanupReport {
+    pub removed_files: usize,
+    pub removed_dirs: usize,
+    pub failed: usize,
+}
+
+fn is_kept_app_path(app_root: &Path, candidate: &Path) -> bool {
+    let Ok(rel) = candidate.strip_prefix(app_root) else {
+        return false;
+    };
+    let Some(first) = rel.components().next() else {
+        return false;
+    };
+    let name = first.as_os_str().to_string_lossy();
+    KEEP_IN_APP_FOLDER
+        .iter()
+        .any(|keep| keep.eq_ignore_ascii_case(&name))
+}
+
+/// Remove leftovers that the updater wrote to its temp folder. Only the files
+/// the updater creates there are removed, and the folder is removed only when
+/// it is empty. A locked file is left for the next start. Safe to run twice.
+pub fn cleanup_update_leftovers(app_root: &Path) -> CleanupReport {
+    cleanup_update_dir(&update_dir(), app_root)
+}
+
+fn cleanup_update_dir(dir: &Path, app_root: &Path) -> CleanupReport {
+    let mut report = CleanupReport::default();
+    if !dir.is_dir() {
+        return report;
+    }
+    for name in UPDATE_TEMP_FILES {
+        let path = dir.join(name);
+        if is_kept_app_path(app_root, &path) {
+            continue;
+        }
+        let is_file = std::fs::symlink_metadata(&path)
+            .map(|meta| meta.is_file())
+            .unwrap_or(false);
+        if !is_file {
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => report.removed_files += 1,
+            Err(_) => report.failed += 1,
+        }
+    }
+    if dir != app_root
+        && std::fs::read_dir(dir)
+            .map(|mut entries| entries.next().is_none())
+            .unwrap_or(false)
+    {
+        match std::fs::remove_dir(dir) {
+            Ok(()) => report.removed_dirs += 1,
+            Err(_) => report.failed += 1,
+        }
+    }
+    report
+}
+
 pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
     // An update without its checksum file cannot be checked, so do not
     // download or install it.
@@ -188,9 +285,9 @@ pub fn download(info: &UpdateInfo) -> Result<PathBuf, String> {
         .as_deref()
         .filter(|url| !url.trim().is_empty())
         .ok_or_else(|| "the release has no checksum file".to_string())?;
-    let dir = std::env::temp_dir().join("gamehours-update");
+    let dir = update_dir();
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    let target = dir.join("gamehours.exe");
+    let target = dir.join(UPDATE_PAYLOAD_NAME);
     let response = agent()
         .get(&info.url)
         .call()
@@ -230,9 +327,9 @@ fn restart_script(downloaded: &Path, current: &Path) -> String {
 
 pub fn install_and_restart(downloaded: &Path) -> Result<(), String> {
     let current = std::env::current_exe().map_err(|err| err.to_string())?;
-    let dir = std::env::temp_dir().join("gamehours-update");
+    let dir = update_dir();
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    let script = dir.join("gamehours-update.cmd");
+    let script = dir.join(UPDATE_SCRIPT_NAME);
     let body = restart_script(downloaded, &current);
     std::fs::write(&script, body).map_err(|err| err.to_string())?;
     std::process::Command::new("cmd")
@@ -355,6 +452,154 @@ mod tests {
         }
         assert!(!script.exists(), "update script should delete itself");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cleanup_removes_only_updater_leftovers_and_keeps_user_data() {
+        let base = std::env::temp_dir().join(format!("gh cleanup {}", uuid::Uuid::new_v4()));
+        let root = base.join("GameHours");
+        let temp = base.join(UPDATE_DIR_NAME);
+        std::fs::create_dir_all(&root).expect("create root");
+        std::fs::create_dir_all(&temp).expect("create temp");
+        for keep in KEEP_IN_APP_FOLDER {
+            let path = root.join(keep);
+            if keep.contains('.') {
+                std::fs::write(&path, b"keep").expect("write kept file");
+            } else {
+                std::fs::create_dir_all(&path).expect("create kept folder");
+                std::fs::write(path.join("item.txt"), b"keep").expect("write kept item");
+            }
+        }
+        std::fs::write(temp.join(UPDATE_PAYLOAD_NAME), b"new exe").expect("write payload");
+        std::fs::write(temp.join(UPDATE_SCRIPT_NAME), b"script").expect("write script");
+        // Names the updater does not create must stay, even in its temp folder.
+        for keep in ["notes.txt", "install.ps1", "gamehours-windows-x64.exe"] {
+            std::fs::write(temp.join(keep), b"not ours").expect("write unknown temp file");
+        }
+
+        let first = cleanup_update_dir(&temp, &root);
+        assert_eq!(
+            first,
+            CleanupReport {
+                removed_files: 2,
+                removed_dirs: 0,
+                failed: 0
+            }
+        );
+        assert!(!temp.join(UPDATE_PAYLOAD_NAME).exists());
+        assert!(!temp.join(UPDATE_SCRIPT_NAME).exists());
+        for keep in ["notes.txt", "install.ps1", "gamehours-windows-x64.exe"] {
+            assert!(temp.join(keep).exists(), "{keep} must stay");
+        }
+        for keep in KEEP_IN_APP_FOLDER {
+            assert!(root.join(keep).exists(), "{keep} must stay");
+            let path = root.join(keep);
+            if keep.contains('.') {
+                assert_eq!(std::fs::read(&path).expect("read kept file"), b"keep");
+            } else {
+                assert_eq!(
+                    std::fs::read(path.join("item.txt")).expect("read kept item"),
+                    b"keep"
+                );
+            }
+        }
+
+        // A second run does nothing and does not fail.
+        let second = cleanup_update_dir(&temp, &root);
+        assert_eq!(second, CleanupReport::default());
+
+        for keep in ["notes.txt", "install.ps1", "gamehours-windows-x64.exe"] {
+            std::fs::remove_file(temp.join(keep)).expect("remove test file");
+        }
+        let third = cleanup_update_dir(&temp, &root);
+        assert_eq!(
+            third,
+            CleanupReport {
+                removed_files: 0,
+                removed_dirs: 1,
+                failed: 0
+            }
+        );
+        assert!(!temp.exists(), "empty temp folder should be removed");
+        assert_eq!(cleanup_update_dir(&temp, &root), CleanupReport::default());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn cleanup_never_deletes_the_running_exe_or_user_data() {
+        let base = std::env::temp_dir().join(format!("gh cleanup root {}", uuid::Uuid::new_v4()));
+        let root = base.join("GameHours");
+        std::fs::create_dir_all(&root).expect("create root");
+        for name in [
+            "gamehours.exe",
+            "config.json",
+            "identity.json",
+            "sessions.db",
+        ] {
+            std::fs::write(root.join(name), b"keep").expect("write kept file");
+        }
+        std::fs::write(root.join(UPDATE_SCRIPT_NAME), b"script").expect("write script");
+        // Even if the temp folder points at the app folder, only updater
+        // leftovers go; the running exe and user data stay.
+        let report = cleanup_update_dir(&root, &root);
+        assert_eq!(
+            report,
+            CleanupReport {
+                removed_files: 1,
+                removed_dirs: 0,
+                failed: 0
+            }
+        );
+        assert!(!root.join(UPDATE_SCRIPT_NAME).exists());
+        for name in [
+            "gamehours.exe",
+            "config.json",
+            "identity.json",
+            "sessions.db",
+        ] {
+            assert!(root.join(name).exists(), "{name} must stay");
+        }
+        assert!(root.is_dir());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cleanup_leaves_a_locked_file_for_the_next_start() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let base = std::env::temp_dir().join(format!("gh cleanup lock {}", uuid::Uuid::new_v4()));
+        let root = base.join("GameHours");
+        let temp = base.join(UPDATE_DIR_NAME);
+        std::fs::create_dir_all(&root).expect("create root");
+        std::fs::create_dir_all(&temp).expect("create temp");
+        let payload = temp.join(UPDATE_PAYLOAD_NAME);
+        std::fs::write(&payload, b"new exe").expect("write payload");
+        // A handle opened with no sharing blocks deletion until it is closed.
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&payload)
+            .expect("lock payload");
+
+        let first = cleanup_update_dir(&temp, &root);
+        assert_eq!(first.removed_files, 0);
+        assert_eq!(first.failed, 1);
+        assert!(payload.exists(), "locked file stays for the next start");
+
+        drop(lock);
+        let second = cleanup_update_dir(&temp, &root);
+        assert_eq!(
+            second,
+            CleanupReport {
+                removed_files: 1,
+                removed_dirs: 1,
+                failed: 0
+            }
+        );
+        assert!(!payload.exists());
+        assert!(!temp.exists());
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

@@ -105,6 +105,23 @@ fn main() {
         return;
     }
 
+    // Remove updater temp files a short time after launch. The delay lets the
+    // restart batch finish before this process touches the shared temp folder.
+    // A locked file is retried on the next start and never fails the update.
+    {
+        let root = paths.root.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let report = updater::cleanup_update_leftovers(&root);
+            if report.removed_files > 0 || report.removed_dirs > 0 || report.failed > 0 {
+                info!(
+                    "update cleanup: removed {} file(s), {} folder(s), {} still in use",
+                    report.removed_files, report.removed_dirs, report.failed
+                );
+            }
+        });
+    }
+
     let saved_window = crate::window_state::load(&paths.window_file());
     let shared = shared::Shared::new(paths, config, games, sessions);
     // On the first run the window opens so the new key is seen once, even
