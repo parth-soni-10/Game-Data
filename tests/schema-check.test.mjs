@@ -49,6 +49,7 @@ test('the schema check reads every migration column and its file', () => {
     assert.equal(byKey.get(`profiles.${column}`), 'leaderboard.sql');
   }
   assert.equal(byKey.get('profiles.daily_goal_minutes'), 'daily-goal.sql');
+  assert.equal(byKey.get('ignored_apps.rule_key'), 'app-rule-key.sql');
 });
 
 test('the live schema check passes when every column exists', async () => {
@@ -79,6 +80,18 @@ test('missing recap columns name recap.sql in the failure message', async () => 
   assert.match(message, /gamehours\.sessions\.rating: run web\/supabase\/recap\.sql/);
   assert.match(message, /gamehours\.sessions\.finished: run web\/supabase\/recap\.sql/);
   assert.match(message, /Supabase SQL editor/);
+});
+
+test('a missing rule_key names app-rule-key.sql in the failure message', async () => {
+  const missing = await checkSchema(ENV, fakeFetch(['ignored_apps.rule_key']));
+  assert.deepEqual(
+    missing.map((item) => `${item.table}.${item.column}`),
+    ['ignored_apps.rule_key'],
+  );
+  assert.match(
+    formatMissing(missing),
+    /gamehours\.ignored_apps\.rule_key: run web\/supabase\/app-rule-key\.sql/,
+  );
 });
 
 test('the schema check requires Supabase credentials and fails on request errors', async () => {

@@ -4,9 +4,11 @@
 -- rules. The key is the conflict target, so two name-only rules for different
 -- apps no longer overwrite each other. Safe to run again.
 --
--- The ALTER TABLE runs through format() so the column checker in
--- scripts/check-supabase-schema.mjs does not require the column before this
--- file is applied; the Functions fall back to the old conflict key until then.
+-- The plain ALTER TABLE below is what scripts/check-supabase-schema.mjs reads,
+-- so the web deploy now requires ignored_apps.rule_key. This migration is
+-- already applied on the live database.
+
+alter table gamehours.ignored_apps add column if not exists rule_key text not null default '';
 
 do $$
 declare
