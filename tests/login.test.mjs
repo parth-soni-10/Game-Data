@@ -132,7 +132,7 @@ test('a QR hash link signs in and removes the key from the URL and history', asy
   assert.equal(page.calls.storage.get('gamehours.key'), 'abcd-efgh-jkmn-pqrs');
   assert.deepEqual(page.calls.assign, ['/dashboard']);
   assert.equal(page.input.value, 'abcd-efgh-jkmn-pqrs');
-  assert.equal(page.statusEl.textContent, 'Signed in. Opening your dashboard...');
+  assert.equal(page.statusEl.textContent, 'Signed in. Opening your dashboard…');
 });
 
 test('a query link is cleaned too and keeps other link parts', async () => {
@@ -158,6 +158,20 @@ test('a bad key from a link is reported after the URL is cleaned', async () => {
   assert.match(page.error.textContent, /did not work/);
   assert.deepEqual(page.calls.assign, []);
   assert.equal(page.calls.storage.has('gamehours.key'), false);
+});
+
+test('editing the key clears the inline error before the next submit', async () => {
+  const page = runLogin({ status: 401 });
+  page.input.value = 'wrong-key';
+  page.form.listeners.get('submit')({ preventDefault() {} });
+  await page.settle();
+  assert.equal(page.error.hidden, false);
+  assert.equal(page.input.getAttribute('aria-invalid'), 'true');
+  page.input.value = 'right-key';
+  page.input.listeners.get('input')();
+  assert.equal(page.error.hidden, true);
+  assert.equal(page.error.textContent, '');
+  assert.equal(page.input.getAttribute('aria-invalid'), null);
 });
 
 test('a saved session still goes to the dashboard without a link key', () => {

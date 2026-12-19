@@ -173,7 +173,7 @@ test('a click starts the native download at once and counts it in the background
   assert.equal(postCall.headers.accept, 'application/json');
 
   const second = page.click();
-  assert.equal(second.defaultPrevented, true, 'a second click while busy is blocked');
+  assert.equal(second.defaultPrevented, false, 'a rapid second click still starts the native download');
   assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 1);
 
   page.post.resolve({ downloads: 43 });

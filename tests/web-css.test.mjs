@@ -148,3 +148,37 @@ test('dashboard full play time totals wrap and stay readable at 390, 768 and 128
   assert.match(phone, /\.recap-hero__total\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*12vw,\s*3\.4rem\)/);
   assert.match(phone, /\.recap-kpis\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
+
+test('the site resets form controls, keeps touch targets and respects reduced motion', () => {
+  assert.match(css, /button,\s*\ninput,\s*\ntextarea\s*\{/);
+  assert.match(rule(css, '.field__toggle'), /min-height:\s*2\.75rem/);
+  assert.match(rule(css, '.hero__proof a'), /padding-block:\s*0\.85rem/);
+  assert.doesNotMatch(css, /\.notfound__actions \.btn--primary/);
+  assert.doesNotMatch(css, /\.notfound__actions \.btn--quiet/);
+  const revealStart = css.indexOf('.reveal');
+  const revealReduce = css.indexOf('@media (prefers-reduced-motion: reduce) {', revealStart);
+  assert.match(blockAfter(css, revealReduce), /\.reveal\s*\{[^}]*opacity:\s*1/);
+});
+
+test('the dashboard shell uses 44px targets and reduced motion', () => {
+  assert.match(rule(recapCss, '.recap-tabs button'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-button'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-icon-button'), /width:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-menu__item'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-nav__row'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-nav__btn'), /width:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-account__btn'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-footer a'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.recap-page .game__action'), /min-height:\s*2\.75rem/);
+  assert.match(rule(recapCss, '.rhythm__zone'), /background:\s*transparent/);
+  assert.ok(remPx(rule(recapCss, '.rhythm__tick'), 'font-size') >= 12);
+  assert.ok(remPx(rule(recapCss, '.weekbars__day'), 'font-size') >= 12);
+  assert.ok(remPx(rule(recapCss, '.poster-tile__time'), 'font-size') >= 12);
+  assert.match(recapCss, /#recap-content\[aria-busy="true"\]/);
+  assert.match(recapCss, /\.recap-mobile-week\s*\{[^}]*display:\s*block/);
+  assert.match(recapCss, /\.recap-page \.game__hours::before\s*\{[^}]*Played/);
+  assert.match(recapCss, /\.leaderboard-public \.site-footer__note\s*\{[^}]*color:\s*var\(--recap-muted\)/);
+  const reduceStart = recapCss.indexOf('@media (prefers-reduced-motion: reduce) {');
+  assert.match(blockAfter(recapCss, reduceStart), /\.recap-page \*[^}]*animation:\s*none !important/);
+  assert.match(recapCss, /\.reduce-motion \*[^}]*transition:\s*none !important/);
+});

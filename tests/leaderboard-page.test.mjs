@@ -154,6 +154,25 @@ test('the public page shows the empty and error states', async () => {
   assert.equal(failed.els['theme-toggle'].getAttribute('aria-label'), 'Switch to dark theme');
 });
 
+test('rows without a usable name do not hide the empty state', async () => {
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      rangeLabel: 'All time',
+      games: [{ rank: 1, name: '   ', seconds: 7200 }],
+      players: [{ rank: 1, username: '', seconds: 3600 }],
+    }),
+  }));
+  await page.settle();
+  assert.equal(page.els['leaderboard-games'].children.length, 0);
+  assert.equal(page.els['leaderboard-users'].children.length, 0);
+  assert.equal(page.els['leaderboard-games-empty'].hidden, false);
+  assert.equal(page.els['leaderboard-users-empty'].hidden, false);
+  assert.equal(page.els['leaderboard-content'].hidden, false);
+});
+
 test('the theme button switches the public page and remembers the choice', async () => {
   const page = runPage(async () => ({
     ok: true,

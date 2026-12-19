@@ -81,13 +81,17 @@ function runDashboard({
   initialAccount = { username: '', displayName: 'Player-abc123', leaderboardOptIn: false },
   taken = [],
   boardStatus = 200,
+  boardData = null,
 } = {}) {
   const ids = [
     'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
     'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label', 'recap-subtitle',
     'recap-heading', 'recap-total', 'stat-total', 'stat-games', 'stat-finished', 'stat-rating',
-    'side-week-total', 'side-week-bars', 'side-goal', 'side-goal-status', 'side-goal-bar',
+    'side-week-card', 'side-week-total', 'side-week-range', 'side-week-bars',
+    'mobile-week', 'mobile-week-total', 'mobile-week-range', 'mobile-week-bars',
+    'mobile-goal', 'mobile-goal-status', 'mobile-goal-bar', 'mobile-goal-fill', 'mobile-goal-note',
+    'side-goal', 'side-goal-status', 'side-goal-bar',
     'side-goal-fill', 'side-goal-note', 'goal-card', 'goal-status', 'goal-bar', 'goal-fill',
     'goal-note', 'period-change', 'profile-name', 'recap-freshness', 'last-updated',
     'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
@@ -114,6 +118,9 @@ function runDashboard({
   els['action-note'].hidden = true;
   els['account-menu'].hidden = true;
   els['confirm-dialog'].hidden = true;
+  els['side-week-card'].hidden = true;
+  els['mobile-week'].hidden = true;
+  els['mobile-goal'].hidden = true;
   els['leaderboard'].hidden = true;
   els['leaderboard-account-note'].hidden = true;
   els['leaderboard-games-empty'].hidden = true;
@@ -121,7 +128,7 @@ function runDashboard({
   els['leaderboard-status'].hidden = true;
   const accountState = { ...initialAccount };
   const takenNames = new Set(taken.map((name) => name.toLowerCase()));
-  const board = {
+  const board = boardData || {
     ok: true,
     range: 'all',
     rangeLabel: 'All time',
@@ -323,6 +330,10 @@ test('the daily goal shows today progress and minutes left in the sidebar and mo
   assert.match(page.els['goal-note'].textContent, /20m left/);
   assert.equal(page.els['side-goal-status'].textContent, 'In progress');
   assert.equal(page.els['goal-status'].textContent, 'In progress');
+  assert.equal(page.els['mobile-goal'].hidden, false);
+  assert.equal(page.els['mobile-goal-status'].textContent, 'In progress');
+  assert.match(page.els['mobile-goal-note'].textContent, /20m left/);
+  assert.equal(page.els['mobile-goal-bar'].getAttribute('aria-valuenow'), '33');
 });
 
 test('the daily goal shows a goal met state and stays hidden when off', async () => {
@@ -352,6 +363,14 @@ test('the dashboard sends the key and timezone, shows the recap and uses the def
   assert.equal(page.els['recap-total'].textContent, '1h 00m 00s');
   assert.equal(page.els['stat-total'].textContent, '1h 00m 00s');
   assert.equal(page.els['side-week-total'].textContent, '30m 00s');
+  assert.equal(page.els['side-week-range'].textContent, 'Dec 14 – 16');
+  assert.equal(page.els['side-week-card'].hidden, false);
+  assert.equal(page.els['mobile-week'].hidden, false);
+  assert.equal(page.els['mobile-week-total'].textContent, '30m 00s');
+  assert.equal(page.els['mobile-week-range'].textContent, 'Dec 14 – 16');
+  assert.equal(page.els['mobile-week-bars'].children.length, 1);
+  assert.equal(page.els['mobile-week-bars'].children[0].children.length, 3, 'week bars exclude days before weekStart');
+  assert.equal(page.els['mobile-goal'].hidden, true);
   assert.equal(page.els['recap-subtitle'].textContent, '1 game · 1h 00m 00s played');
   assert.equal(page.els['recap-heading'].getAttribute('aria-label'), 'Total play time: 1h 00m 00s');
   assert.equal(page.els['stat-games'].textContent, '1');
@@ -733,4 +752,56 @@ test('the empty dashboard still shows when the desktop last uploaded', async () 
   assert.equal(page.els['empty-freshness'].hidden, false);
   assert.match(page.els['empty-last-updated'].textContent, /^Last updated /);
   assert.equal(page.els['empty-stale-note'].hidden, true);
+});
+
+test('the week card is hidden while loading or after a failed summary request', async () => {
+  const page = runDashboard({ summary: SUMMARY, status: 500 });
+  assert.equal(page.els['side-week-card'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, true);
+  await page.settle();
+  assert.equal(page.els['state-error'].hidden, false);
+  assert.equal(page.els['side-week-card'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, true);
+});
+
+test('leaderboard rows with blank names show the empty note', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    boardData: {
+      ok: true,
+      range: 'all',
+      rangeLabel: 'All time',
+      games: [{ rank: 1, name: '   ', seconds: 3600 }],
+      players: [{ rank: 1, username: '', seconds: 3600 }],
+    },
+  });
+  await page.settle();
+  assert.equal(page.els['leaderboard-games'].children.length, 0);
+  assert.equal(page.els['leaderboard-users'].children.length, 0);
+  assert.equal(page.els['leaderboard-games-empty'].hidden, false);
+  assert.equal(page.els['leaderboard-users-empty'].hidden, false);
+});
+
+test('chart zones are buttons with roving tabindex and arrow key navigation', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  const zones = [];
+  const walk = (node) => {
+    if (!node || !node.children) return;
+    if (String(node.className || '').split(/\s+/).includes('rhythm__zone')) zones.push(node);
+    for (const child of node.children) walk(child);
+  };
+  walk(page.els['recap-bars']);
+  assert.ok(zones.length > 1, 'expected chart day zones');
+  assert.equal(zones[0].tagName, 'BUTTON');
+  assert.equal(zones[0].getAttribute('tabindex'), '0');
+  assert.equal(zones[1].getAttribute('tabindex'), '-1');
+  assert.match(zones[0].getAttribute('aria-label'), /: /);
+  zones[0].dispatch('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.equal(zones[0].getAttribute('tabindex'), '-1');
+  assert.equal(zones[1].getAttribute('tabindex'), '0');
+  assert.equal(zones[1].focused, true);
+  zones[1].dispatch('keydown', { key: 'Home', preventDefault() {} });
+  assert.equal(zones[0].getAttribute('tabindex'), '0');
+  assert.equal(zones[0].focused, true);
 });

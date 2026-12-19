@@ -94,7 +94,7 @@
     }
     setError('');
     setBusy(true);
-    setStatus('Checking your key...');
+    setStatus('Checking your key…');
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -126,7 +126,7 @@
         setError('This browser would not save your key. Allow site data for this page and try again.');
         return;
       }
-      setStatus('Signed in. Opening your dashboard...');
+      setStatus('Signed in. Opening your dashboard…');
       location.assign('/dashboard');
     } catch (_) {
       setStatus('');
@@ -136,6 +136,10 @@
       setBusy(false);
     }
   }
+
+  input.addEventListener('input', () => {
+    if (input.getAttribute('aria-invalid') === 'true') setError('');
+  });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();

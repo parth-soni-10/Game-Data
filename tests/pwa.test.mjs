@@ -42,7 +42,8 @@ function runWorker() {
         entries.set(requestKey(request), response);
       },
       async match(request, options = {}) {
-        return entries.get(requestKey(request, Boolean(options.ignoreSearch)));
+        const hit = entries.get(requestKey(request, Boolean(options.ignoreSearch)));
+        return hit ? hit.clone() : undefined;
       },
     };
   }
@@ -60,7 +61,7 @@ function runWorker() {
     async match(request, options = {}) {
       for (const entries of cacheStore.values()) {
         const hit = entries.get(requestKey(request, Boolean(options.ignoreSearch)));
-        if (hit) return hit;
+        if (hit) return hit.clone();
       }
       return undefined;
     },
@@ -284,6 +285,11 @@ test('static shell files come from cache and pages fall back to cache when offli
   });
   const fallback = await offline.responded;
   assert.match(await fallback.text(), /^cached:\/dashboard\.html$/);
+
+  const cleanOffline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard`, mode: 'navigate' },
+  });
+  assert.match(await (await cleanOffline.responded).text(), /^cached:\/dashboard\.html$/);
 
   worker.sandbox.fetch = async () => new Response('fresh page', { status: 200 });
   const online = worker.dispatchEvent('fetch', {
@@ -597,7 +603,7 @@ test('the icon script writes the 256px web favicon too', () => {
 
 test('the launch film has an English captions track, a music credit and a VTT file', () => {
   const html = readWeb('/index.html');
-  assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English">/);
+  assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English" default>/);
   assert.match(html, /46 seconds, 1080p, with sound\./);
   assert.match(html, /https:\/\/incompetech\.com\/music\/royalty-free\/index\.html\?isrc=USUAN1100567/);
   assert.match(html, /https:\/\/creativecommons\.org\/licenses\/by\/4\.0\//);

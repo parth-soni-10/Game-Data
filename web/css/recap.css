@@ -146,7 +146,7 @@
   outline-offset: 2px;
 }
 
-#recap-view[aria-busy="true"] {
+#recap-content[aria-busy="true"] {
   opacity: 0.6;
   transition: opacity 0.12s ease;
 }
@@ -275,7 +275,7 @@
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 2.4rem;
+  min-height: 2.75rem;
   padding: 0 0.65rem;
   border: 1px solid transparent;
   border-radius: 12px;
@@ -357,7 +357,7 @@
 
 .recap-side__card-range {
   color: var(--recap-faint);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -420,7 +420,7 @@
 
 .weekbars__day {
   color: var(--recap-faint);
-  font-size: 0.64rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
 }
@@ -481,6 +481,10 @@
   min-width: 0;
   padding: 1.35rem clamp(1rem, 2vw, 1.65rem) 1.25rem;
   background: var(--recap-bg);
+}
+
+.recap-mobile-week {
+  display: none;
 }
 
 .recap-mobilebar {
@@ -570,7 +574,7 @@
 .recap-nav-pill {
   display: inline-flex;
   align-items: center;
-  height: 2.5rem;
+  height: 2.875rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
   background: var(--recap-panel);
@@ -580,7 +584,7 @@
 .recap-nav__btn {
   display: grid;
   place-items: center;
-  width: 2.5rem;
+  width: 2.75rem;
   height: 100%;
   padding: 0;
   border: 0;
@@ -623,7 +627,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  min-height: 2.1rem;
+  min-height: 2.75rem;
   padding: 0 0.85rem;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -665,7 +669,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.42rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0 0.95rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
@@ -727,8 +731,8 @@
 .recap-icon-button {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
@@ -783,7 +787,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.65rem 0.25rem 0.3rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
@@ -849,7 +853,7 @@
   align-items: center;
   gap: 0.55rem;
   width: 100%;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0 0.65rem;
   border: 0;
   border-radius: 10px;
@@ -1260,7 +1264,7 @@
   min-width: 0;
   max-width: 100%;
   color: var(--recap-muted);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   line-height: 1.3;
 }
 
@@ -1585,7 +1589,7 @@
   position: absolute;
   right: 0;
   color: var(--recap-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1647,7 +1651,7 @@
   border-radius: 999px;
   background: var(--recap-panel);
   color: var(--recap-accent);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
@@ -1713,7 +1717,7 @@
 
 .rhythm__tip-date {
   color: var(--recap-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -1740,7 +1744,7 @@
   position: absolute;
   left: var(--x, 0%);
   color: var(--recap-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1773,7 +1777,19 @@
   top: 0;
   bottom: 0;
   display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: crosshair;
+}
+
+.rhythm__zone:focus-visible {
+  z-index: 3;
+  outline: 2px solid var(--recap-accent);
+  outline-offset: -2px;
 }
 
 /* Ranked lists */
@@ -1974,7 +1990,7 @@
   border-radius: 999px;
   background: rgba(14, 15, 13, 0.78);
   color: #f4f3ec;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -2172,7 +2188,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  min-height: 2rem;
+  min-height: 2.75rem;
   padding: 0 0.58rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
@@ -2265,7 +2281,9 @@
 .recap-footer a {
   display: inline-flex;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
+  padding-inline: 0.35rem;
+  margin-inline: -0.2rem;
   color: var(--recap-muted);
   text-decoration: underline;
   text-decoration-color: var(--recap-line-strong);
@@ -2434,6 +2452,18 @@ body.recap-dialog-open {
     grid-area: actions;
     justify-content: flex-start;
   }
+
+  .recap-page .game__hours::before {
+    content: "Played ";
+    color: var(--recap-faint);
+    font-weight: 400;
+  }
+
+  .recap-page .game__week::before {
+    content: "7 days · ";
+    color: var(--recap-faint);
+    font-weight: 400;
+  }
 }
 
 /* Small laptops / tablets: sidebar collapses */
@@ -2450,6 +2480,19 @@ body.recap-dialog-open {
 
   .recap-mobilebar {
     display: flex;
+  }
+
+  .recap-mobile-week {
+    display: block;
+    margin-top: 0.9rem;
+  }
+
+  .recap-mobile-week .recap-side__card {
+    margin-top: 0;
+  }
+
+  .recap-page .game__action {
+    min-height: 2.75rem;
   }
 
   .recap-body {
@@ -2505,7 +2548,7 @@ body.recap-dialog-open {
   .recap-nav-pill {
     display: flex;
     width: 100%;
-    height: 2.75rem;
+    height: 2.875rem;
   }
 
   .recap-nav__btn {
@@ -2527,7 +2570,7 @@ body.recap-dialog-open {
   }
 
   .recap-tabs button {
-    min-height: 2.4rem;
+    min-height: 2.75rem;
     padding: 0 0.35rem;
     gap: 0.3rem;
     font-size: 0.78rem;
@@ -2540,6 +2583,10 @@ body.recap-dialog-open {
   .recap-icon-button {
     width: 2.75rem;
     height: 2.75rem;
+  }
+
+  .recap-side__card-range {
+    font-size: 0.75rem;
   }
 
   .recap-main {
@@ -2613,11 +2660,11 @@ body.recap-dialog-open {
 
   .rhythm__tick,
   .rhythm__xlabel {
-    font-size: 0.62rem;
+    font-size: 0.75rem;
   }
 
   .rhythm__marker-pill {
-    font-size: 0.62rem;
+    font-size: 0.75rem;
   }
 
   .poster-grid {
@@ -2638,7 +2685,7 @@ body.recap-dialog-open {
     bottom: 0.28rem;
     max-width: calc(100% - 0.56rem);
     padding: 0.14rem 0.34rem;
-    font-size: 0.62rem;
+    font-size: 0.75rem;
   }
 
   .recap-page .game {
@@ -2767,6 +2814,14 @@ body.recap-dialog-open {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
   }
+
+  .recap-page *,
+  .recap-page *::before,
+  .recap-page *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .reduce-motion .poster-tile,
@@ -2786,6 +2841,14 @@ body.recap-dialog-open {
 .reduce-motion .rhythm__line {
   stroke-dasharray: none;
   stroke-dashoffset: 0;
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 
@@ -3060,12 +3123,20 @@ body.recap-dialog-open {
 .leaderboard-public__footbar nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  gap: 0.25rem 0.85rem;
 }
 
 .leaderboard-public__footbar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.15rem;
   color: var(--recap-muted);
   text-decoration: none;
+}
+
+.leaderboard-public .site-footer__note {
+  color: var(--recap-muted);
 }
 
 .leaderboard-public__footbar a:hover {

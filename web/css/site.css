@@ -124,7 +124,8 @@ a {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -543,8 +544,8 @@ input {
 }
 .hero__proof a {
   display: inline-block;
-  padding-block: 0.7rem;
-  margin-block: -0.7rem;
+  padding-block: 0.85rem;
+  margin-block: -0.85rem;
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -932,6 +933,13 @@ input {
   opacity: 1;
   translate: 0 0;
 }
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    translate: none;
+    transition: none;
+  }
+}
 
 /* Footer */
 
@@ -1121,8 +1129,8 @@ input {
   top: 50%;
   right: 0.5rem;
   transform: translateY(-50%);
-  min-height: 2.25rem;
-  padding: 0.35rem 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
   background: transparent;
   color: var(--ink);
   border: 1px solid var(--line-control);
@@ -1656,12 +1664,6 @@ input {
   padding: 0.75rem 1.375rem;
   min-height: 3rem;
   text-decoration: none;
-}
-.prose .notfound__actions .btn--primary {
-  color: var(--accent-ink);
-}
-.prose .notfound__actions .btn--quiet {
-  color: var(--ink);
 }
 
 /* Contact form and compact mobile header */

@@ -122,10 +122,12 @@
   }
 
   function renderList(listEl, rows, nameKey) {
-    if (!listEl) return;
+    if (!listEl) return 0;
     listEl.textContent = '';
     const entries = Array.isArray(rows) ? rows : [];
-    const top = entries.length ? Number(entries[0].seconds) || 0 : 0;
+    const firstNamed = entries.find((row) => String((row && row[nameKey]) || '').trim());
+    const top = firstNamed ? Number(firstNamed.seconds) || 0 : 0;
+    let rendered = 0;
     entries.forEach((row, index) => {
       const name = String(row && row[nameKey] || '').trim();
       if (!name) return;
@@ -133,9 +135,11 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
+      const nameEl = span('ranked__name', name);
+      nameEl.title = name;
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
-        span('ranked__name', name),
+        nameEl,
         span('ranked__value', formatFull(seconds)),
       );
       const track = div('ranked__track');
@@ -146,7 +150,9 @@
       li.append(line, track);
       li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
+      rendered += 1;
     });
+    return rendered;
   }
 
   function render(data) {
@@ -156,10 +162,10 @@
       const label = String((data && data.rangeLabel) || 'All time');
       els.range.textContent = `${label} play time across Game Hours players. Only players who turned it on appear here.`;
     }
-    renderList(els.games, games, 'name');
-    renderList(els.players, players, 'username');
-    if (els.gamesEmpty) els.gamesEmpty.hidden = games.length > 0;
-    if (els.playersEmpty) els.playersEmpty.hidden = players.length > 0;
+    const gameCount = renderList(els.games, games, 'name');
+    const playerCount = renderList(els.players, players, 'username');
+    if (els.gamesEmpty) els.gamesEmpty.hidden = gameCount > 0;
+    if (els.playersEmpty) els.playersEmpty.hidden = playerCount > 0;
     if (els.content) els.content.hidden = false;
     if (els.status) {
       els.status.hidden = true;

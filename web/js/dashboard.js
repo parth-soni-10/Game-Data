@@ -97,9 +97,19 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     kpiSpark: document.getElementById('kpi-spark'),
     topGames: document.getElementById('top-games'),
     rankedNote: document.getElementById('ranked-note'),
+    sideWeekCard: document.getElementById('side-week-card'),
     sideWeekTotal: document.getElementById('side-week-total'),
     sideWeekRange: document.getElementById('side-week-range'),
     sideWeekBars: document.getElementById('side-week-bars'),
+    mobileWeek: document.getElementById('mobile-week'),
+    mobileWeekTotal: document.getElementById('mobile-week-total'),
+    mobileWeekRange: document.getElementById('mobile-week-range'),
+    mobileWeekBars: document.getElementById('mobile-week-bars'),
+    mobileGoal: document.getElementById('mobile-goal'),
+    mobileGoalStatus: document.getElementById('mobile-goal-status'),
+    mobileGoalBar: document.getElementById('mobile-goal-bar'),
+    mobileGoalFill: document.getElementById('mobile-goal-fill'),
+    mobileGoalNote: document.getElementById('mobile-goal-note'),
     sideGoal: document.getElementById('side-goal'),
     sideGoalStatus: document.getElementById('side-goal-status'),
     sideGoalBar: document.getElementById('side-goal-bar'),
@@ -620,7 +630,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     }
     if (els.barsNote) {
       els.barsNote.textContent = peak > 0
-        ? `${period.kind === 'year' ? 'Months' : 'Days'} with play time, scaled to the busiest one. Hover or tap a point for the exact time.`
+        ? `${period.kind === 'year' ? 'Months' : 'Days'} with play time, scaled to the busiest one. Hover, tap or use the arrow keys to read the exact time.`
         : 'No play time recorded in this period yet.';
     }
     if (!els.bars) return;
@@ -757,17 +767,47 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     }
 
     const zones = div('rhythm__zones');
+    const zoneEls = [];
+    const labelFor = (index) => {
+      const bucket = buckets[index];
+      return `${bucketFullLabel(bucket, period.kind)}: ${formatDuration(Number(bucket.seconds) || 0)}`;
+    };
+    const focusZone = (index) => {
+      const next = Math.max(0, Math.min(buckets.length - 1, index));
+      zoneEls.forEach((el, i) => el.setAttribute('tabindex', i === next ? '0' : '-1'));
+      if (zoneEls[next] && typeof zoneEls[next].focus === 'function') zoneEls[next].focus();
+      showTip(next);
+    };
     buckets.forEach((bucket, index) => {
       const seconds = Number(bucket.seconds) || 0;
-      const zone = span('rhythm__zone');
+      const zone = document.createElement('button');
+      zone.type = 'button';
+      zone.className = 'rhythm__zone';
       zone.style.setProperty('left', `${(index / count) * 100}%`);
       zone.style.setProperty('width', `${(1 / count) * 100}%`);
-      zone.setAttribute('title', `${bucketFullLabel(bucket, period.kind)}: ${formatDuration(seconds)}`);
+      zone.setAttribute('title', labelFor(index));
+      zone.setAttribute('aria-label', labelFor(index));
+      zone.setAttribute('tabindex', index === 0 ? '0' : '-1');
       zone.addEventListener('pointerenter', () => showTip(index));
+      zone.addEventListener('focus', () => showTip(index));
       zone.addEventListener('click', () => showTip(index));
+      zone.addEventListener('keydown', (event) => {
+        let target = null;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') target = (index + 1) % buckets.length;
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') target = (index - 1 + buckets.length) % buckets.length;
+        else if (event.key === 'Home') target = 0;
+        else if (event.key === 'End') target = buckets.length - 1;
+        if (target === null) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        focusZone(target);
+      });
+      zoneEls.push(zone);
       zones.appendChild(zone);
     });
     zones.addEventListener('pointerleave', hideTip);
+    zones.addEventListener('focusout', (event) => {
+      if (!event.relatedTarget || !zones.contains(event.relatedTarget)) hideTip();
+    });
     plot.appendChild(zones);
 
     chart.append(yAxis, plot);
@@ -876,6 +916,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       const dot = span(`share__dot share__dot--${part.index}`);
       dot.setAttribute('aria-hidden', 'true');
       const name = span('share__name', part.name);
+      name.title = part.name;
       const value = span('share__value', `${Math.round(pct)}%`);
       li.append(dot, name, value);
       els.shareLegend.appendChild(li);
@@ -897,8 +938,11 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       const li = document.createElement('li');
       li.className = 'ranked__item';
       const row = div('ranked__row');
+      const nameText = String(game.name || 'Unnamed game');
+      const nameEl = span('ranked__name', nameText);
+      nameEl.title = nameText;
       row.append(
-        span('ranked__name', String(game.name || 'Unnamed game')),
+        nameEl,
         span('ranked__value', formatDuration(game.seconds)),
       );
       const track = div('ranked__track');
@@ -1025,48 +1069,71 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   }
 
   function renderWeekSide(summaryData) {
-    const days = Array.isArray(summaryData.days) ? summaryData.days : [];
+    const allDays = Array.isArray(summaryData.days) ? summaryData.days : [];
+    const weekStart = String(summaryData.weekStart || '');
+    const today = String(summaryData.today || '');
+    let days = allDays.filter((day) => {
+      const date = String((day && day.date) || '');
+      if (!date) return false;
+      if (weekStart && date < weekStart) return false;
+      if (today && date > today) return false;
+      return true;
+    });
+    if (!days.length) days = allDays;
     const weekSeconds = clampSeconds(summaryData.weekSeconds);
-    setText(els.sideWeekTotal, formatFull(weekSeconds));
-    if (els.sideWeekRange && days.length) {
+    let range = '';
+    if (days.length) {
       const first = parseDay(days[0].date);
       const last = parseDay(days[days.length - 1].date);
       const firstLabel = `${MONTHS[first.getMonth()].slice(0, 3)} ${first.getDate()}`;
-      const lastLabel = first.getMonth() === last.getMonth()
-        ? String(last.getDate())
-        : `${MONTHS[last.getMonth()].slice(0, 3)} ${last.getDate()}`;
-      els.sideWeekRange.textContent = `${firstLabel} – ${lastLabel}`;
+      if (first.getTime() === last.getTime()) {
+        range = firstLabel;
+      } else {
+        const lastLabel = first.getMonth() === last.getMonth()
+          ? String(last.getDate())
+          : `${MONTHS[last.getMonth()].slice(0, 3)} ${last.getDate()}`;
+        range = `${firstLabel} – ${lastLabel}`;
+      }
     }
     const rawName = String((summaryData.profile && summaryData.profile.name) || '').trim();
     const name = rawName === 'Player' ? '' : rawName;
     setText(els.sideName, name || 'Played on Game Hours');
     setText(els.sideAvatar, name ? initials(name) : 'GH');
-    if (!els.sideWeekBars) return;
-    els.sideWeekBars.textContent = '';
-    const max = Math.max(0, ...days.map((day) => Number(day.seconds) || 0));
-    const today = String(summaryData.today || '');
-    const bars = div('weekbars');
-    days.forEach((day) => {
-      const seconds = Number(day.seconds) || 0;
-      const d = parseDay(day.date);
-      const pct = max > 0 && seconds > 0 ? Math.max(8, Math.min(100, (seconds / max) * 100)) : 0;
-      const col = div('weekbars__col');
-      if (day.date === today) col.classList.add('is-today');
-      col.setAttribute('title', `${WEEKDAYS[d.getDay()]} ${d.getDate()}: ${formatDuration(seconds)}`);
-      const track = div('weekbars__track');
-      const bar = span('weekbars__bar');
-      if (seconds === 0) bar.classList.add('is-zero');
-      bar.style.setProperty('--h', `${pct.toFixed(1)}%`);
-      track.appendChild(bar);
-      const letter = span('weekbars__day', WEEKDAYS[d.getDay()].slice(0, 1));
-      col.append(track, letter);
-      bars.appendChild(col);
-    });
-    els.sideWeekBars.appendChild(bars);
-    els.sideWeekBars.setAttribute(
-      'aria-label',
-      `Daily play time this week: ${days.map((day) => formatDuration(day.seconds)).join(', ')}. Total ${formatFull(weekSeconds)}.`,
-    );
+    const targets = [
+      [els.sideWeekTotal, els.sideWeekRange, els.sideWeekBars],
+      [els.mobileWeekTotal, els.mobileWeekRange, els.mobileWeekBars],
+    ];
+    for (const [totalEl, rangeEl, barsEl] of targets) {
+      setText(totalEl, formatFull(weekSeconds));
+      setText(rangeEl, range);
+      if (!barsEl) continue;
+      barsEl.textContent = '';
+      const max = Math.max(0, ...days.map((day) => Number(day.seconds) || 0));
+      const bars = div('weekbars');
+      days.forEach((day) => {
+        const seconds = Number(day.seconds) || 0;
+        const d = parseDay(day.date);
+        const pct = max > 0 && seconds > 0 ? Math.max(8, Math.min(100, (seconds / max) * 100)) : 0;
+        const col = div('weekbars__col');
+        if (day.date === today) col.classList.add('is-today');
+        col.setAttribute('title', `${WEEKDAYS[d.getDay()]} ${d.getDate()}: ${formatDuration(seconds)}`);
+        const track = div('weekbars__track');
+        const bar = span('weekbars__bar');
+        if (seconds === 0) bar.classList.add('is-zero');
+        bar.style.setProperty('--h', `${pct.toFixed(1)}%`);
+        track.appendChild(bar);
+        const letter = span('weekbars__day', WEEKDAYS[d.getDay()].slice(0, 1));
+        col.append(track, letter);
+        bars.appendChild(col);
+      });
+      barsEl.appendChild(bars);
+      barsEl.setAttribute(
+        'aria-label',
+        `Daily play time this week: ${days.map((day) => formatDuration(Number(day.seconds) || 0)).join(', ')}. Total ${formatFull(weekSeconds)}.`,
+      );
+    }
+    if (els.sideWeekCard) els.sideWeekCard.hidden = false;
+    if (els.mobileWeek) els.mobileWeek.hidden = false;
   }
 
   function renderFreshness(summaryData) {
@@ -1105,6 +1172,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     const goal = Number.isFinite(goalNumber) ? Math.max(0, Math.min(1440, Math.round(goalNumber))) : 0;
     if (goal <= 0) {
       if (els.sideGoal) els.sideGoal.hidden = true;
+      if (els.mobileGoal) els.mobileGoal.hidden = true;
       if (els.goalCard) els.goalCard.hidden = true;
       return;
     }
@@ -1122,10 +1190,8 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       ? `${played} of ${target} — goal met`
       : `${played} of ${target} · ${formatDuration(leftMinutes * 60)} left`;
     const status = met ? 'Goal met' : 'In progress';
-    setText(els.sideGoalStatus, status);
-    setText(els.goalStatus, status);
-    setText(els.sideGoalNote, note);
-    setText(els.goalNote, note);
+    for (const el of [els.sideGoalStatus, els.goalStatus, els.mobileGoalStatus]) setText(el, status);
+    for (const el of [els.sideGoalNote, els.goalNote, els.mobileGoalNote]) setText(el, note);
     for (const el of [els.goalStatus]) {
       if (el && el.classList) {
         el.classList.toggle('recap-chip--good', met);
@@ -1133,10 +1199,12 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       }
     }
     if (els.sideGoal) els.sideGoal.hidden = false;
+    if (els.mobileGoal) els.mobileGoal.hidden = false;
     if (els.goalCard) els.goalCard.hidden = false;
     for (const [bar, fill] of [
       [els.sideGoalBar, els.sideGoalFill],
       [els.goalBar, els.goalFill],
+      [els.mobileGoalBar, els.mobileGoalFill],
     ]) {
       if (bar) {
         bar.setAttribute('aria-valuemin', '0');
@@ -1222,10 +1290,6 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       tab.classList.toggle('is-active', selected);
       tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
-    if (els.content && typeof els.content.setAttribute === 'function') {
-      els.content.setAttribute('aria-busy', 'false');
-      els.content.removeAttribute('aria-busy');
-    }
   }
 
   function render() {
@@ -1375,7 +1439,9 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!listEl) return;
     listEl.textContent = '';
     const entries = Array.isArray(rows) ? rows : [];
-    const top = entries.length ? Number(entries[0].seconds) || 0 : 0;
+    const firstNamed = entries.find((row) => String((row && row[nameKey]) || '').trim());
+    const top = firstNamed ? Number(firstNamed.seconds) || 0 : 0;
+    let rendered = 0;
     entries.forEach((row, index) => {
       const name = String((row && row[nameKey]) || '').trim();
       if (!name) return;
@@ -1383,9 +1449,11 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
+      const nameEl = span('ranked__name', name);
+      nameEl.title = name;
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
-        span('ranked__name', name),
+        nameEl,
         span('ranked__value', formatFull(seconds)),
       );
       const track = div('ranked__track');
@@ -1396,8 +1464,9 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       li.append(line, track);
       li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
+      rendered += 1;
     });
-    if (emptyEl) emptyEl.hidden = entries.length > 0;
+    if (emptyEl) emptyEl.hidden = rendered > 0;
   }
 
   function renderLeaderboard(next) {
@@ -1580,6 +1649,10 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     els.empty.hidden = state !== 'empty';
     els.view.hidden = state !== 'data';
     els.controls.hidden = state !== 'data';
+    if (state === 'loading' || state === 'error') {
+      if (els.sideWeekCard) els.sideWeekCard.hidden = true;
+      if (els.mobileWeek) els.mobileWeek.hidden = true;
+    }
     if (els.leaderboard && state !== 'data' && state !== 'empty') els.leaderboard.hidden = true;
   }
 
