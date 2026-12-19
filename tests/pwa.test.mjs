@@ -613,6 +613,37 @@ test('the launch film has an English captions track, a music credit and a VTT fi
   assert.match(vtt, /00:00:46\.000/);
 });
 
+test('old screenshot URLs redirect to the versioned replacements', () => {
+  const lines = readWeb('/_redirects').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#'));
+  const rules = new Map();
+  for (const line of lines) {
+    const [from, to, code] = line.trim().split(/\s+/);
+    assert.equal(code, '301', `${from} must use a permanent redirect`);
+    assert.ok(existsSync(webUrl(to)), `${from} target ${to} must exist`);
+    assert.equal(existsSync(webUrl(from)), false, `${from} old file must be deleted`);
+    rules.set(from, to);
+  }
+  const families = [
+    ['/assets/img/headers/01-live-timer', '/assets/img/shots/dashboard-phone-light-2026-12.webp'],
+    ['/assets/img/headers/02-weekly-hours', '/assets/img/shots/dashboard-desktop-light-2026-12.webp'],
+    ['/assets/img/headers/03-game-library', '/assets/img/shots/dashboard-desktop-dark-2026-12.webp'],
+    ['/assets/img/headers/04-not-a-game', '/assets/img/shots/dashboard-phone-dark-2026-12.webp'],
+    ['/assets/img/headers/05-phone-sync', '/assets/img/shots/login-desktop-light-2026-12.webp'],
+  ];
+  for (const [prefix, target] of families) {
+    for (const suffix of ['', '-480', '-800', '-1200']) {
+      assert.equal(rules.get(`${prefix}${suffix}.webp`), target, `${prefix}${suffix}.webp redirect`);
+    }
+  }
+  const oldApp = ['settings', 'phone-signin-qr', 'dashboard-this-week', 'dashboard-stats-week', 'dashboard-rhythm', 'manual-session'];
+  for (const name of oldApp) {
+    assert.ok(rules.get(`/assets/img/app/${name}.webp`)?.startsWith('/assets/img/app/'), `${name}.webp redirect`);
+  }
+  assert.equal(rules.get('/assets/img/app/dashboard-stats-week.webp'), '/assets/img/app/dashboard-kpis-2026-12.webp');
+  assert.equal(rules.get('/assets/img/pwa/dashboard-narrow.png'), '/assets/img/pwa/dashboard-narrow-2026-12.png');
+  assert.equal(rules.get('/assets/img/pwa/dashboard-wide.png'), '/assets/img/pwa/dashboard-wide-2026-12.png');
+});
+
 test('the landing screenshots are labelled as real captures with no mockups', () => {
   const html = readWeb('/index.html');
   assert.match(html, /Real captures of the live Game Hours site at gamehours\.pages\.dev, taken on 19 December 2026/);
