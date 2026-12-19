@@ -149,6 +149,7 @@ pub struct GameHoursApp {
     focus_search: bool,
     window_visible: bool,
     covers: posters::CoverCache,
+    app_icon: Option<egui::TextureHandle>,
     left_out_all: bool,
     left_out_open: [bool; 5],
     left_out_seeded: bool,
@@ -226,6 +227,7 @@ impl GameHoursApp {
             focus_search: false,
             window_visible,
             covers: posters::CoverCache::default(),
+            app_icon: None,
             left_out_all: false,
             left_out_open: [false; 5],
             left_out_seeded: false,
@@ -872,14 +874,24 @@ impl GameHoursApp {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, 11.0, accent_fill());
-                    paint_icon(
-                        ui,
-                        Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
-                        "gamepad-01",
-                        on_accent(),
-                    );
+                    let icon = posters::app_icon_texture(ui.ctx(), &mut self.app_icon);
+                    if let Some(texture) = icon {
+                        ui.painter().image(
+                            texture.id(),
+                            rect,
+                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        let painter = ui.painter();
+                        painter.rect_filled(rect, 11.0, accent_fill());
+                        paint_icon(
+                            ui,
+                            Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
+                            "gamepad-01",
+                            on_accent(),
+                        );
+                    }
                     ui.add_space(GAP_SM);
                     ui.vertical(|ui| {
                         ui.label(

@@ -56,6 +56,25 @@ pub(super) fn file_texture(
     loaded
 }
 
+/// The app icon (dark rounded square with a lime clock) for the sidebar brand
+/// mark. Decoded once from the same PNG that ships in assets/icon-256.png.
+pub(super) fn app_icon_texture(
+    ctx: &egui::Context,
+    slot: &mut Option<egui::TextureHandle>,
+) -> Option<egui::TextureHandle> {
+    if let Some(texture) = slot {
+        return Some(texture.clone());
+    }
+    let bytes = include_bytes!("../../assets/icon-256.png");
+    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let color =
+        egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], rgba.as_raw());
+    let texture = ctx.load_texture("app-icon", color, egui::TextureOptions::LINEAR);
+    *slot = Some(texture.clone());
+    Some(texture)
+}
+
 /// Fill a fixed slot without stretching the art: take the middle crop.
 pub(super) fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
     let size = texture.resolution_vec2();
