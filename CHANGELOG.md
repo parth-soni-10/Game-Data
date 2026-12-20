@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.9.0
+
+- **Dashboard covers match the app Library.** Each upload now sends the Steam
+  app id and poster URL the desktop app already resolved for a game, from the
+  Steam library or its saved title lookup. The dashboard shows that cover when
+  the game comes from the summary, and `/api/posters` remains the backup lookup.
+- **Cover name matching follows the app.** The poster lookup and the dashboard
+  now handle edition and version suffixes, repack words, punctuation and case
+  the same way as the desktop Library, while still refusing sequels and DLC.
+  A renamed folder or a title such as "Euro Truck Simulator 2 Latest" finds
+  the same cover as the app.
+- **Old placeholder caches refresh.** The browser poster cache now carries a
+  version and replaces a cached placeholder when a sync sends a new cover or
+  a fresh lookup finds one. A game with no cover anywhere keeps its initials
+  placeholder.
+
 ## 2.8.0
 
 - **Suggest box on the website.** Home, dashboard and the other web pages now

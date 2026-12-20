@@ -24,6 +24,20 @@ const UPSTREAM_TIMEOUT_MS = 8000;
 const posterLimits = new Map();
 const posterCache = new Map();
 
+// Same words the desktop app drops from a title before matching cover art.
+const NOISE = new Set([
+  'repack', 'repacks', 'fitgirl', 'dodi', 'codex', 'plaza', 'skidrow',
+  'empress', 'razor1911', 'reloaded', 'prophet', 'cpy', 'goldberg', 'steamemu',
+  'onlinefix', 'crack', 'cracked', 'elamigos', 'tenoke', 'masquerade', 'hoodlum',
+  'rune', 'goggames', 'multi', 'uncut',
+]);
+const EDITION = new Set([
+  'definitive', 'deluxe', 'ultimate', 'complete', 'gold', 'premium', 'standard',
+  'enhanced', 'remastered', 'goty', 'game', 'of', 'the', 'year', 'collection',
+  'bundle', 'directors', 'cut', 'special', 'edition', 'latest', 'proper', 'rip',
+]);
+const POSTER_MATCH_VERSION = 'v2';
+
 // A server-side token cache. Cloudflare may reuse one isolate for several
 // requests, so the app token is not fetched for every search.
 let tokenCache = { value: '', expiresAt: 0, clientId: '' };
@@ -132,6 +146,7 @@ export function cleanGameName(raw) {
   const compact = (value) => value.replace(/[^a-z0-9]/gi, '').toLowerCase();
   if (parent && compact(text) && compact(text) === compact(parent)) text = parent;
   text = text.replace(/[\[\(\{【][^\]\)\}】]*[\]\)\}】]/g, ' ');
+  text = text.replace(/[™®©]/g, ' ');
   // Underscores separate words. Dots stay for now so "v1.2" is removed whole.
   text = text.replace(/_+/g, ' ');
   text = text.replace(/\b(?:v\d+(?:\.\d+)*|\d+(?:\.\d+){1,3}[a-z]?|build\s*\d+|update\s*\d+)\b/gi, ' ');
@@ -308,17 +323,58 @@ function hasTwitchKeys(env) {
   );
 }
 
+function isVersionWord(word) {
+  const body = word.startsWith('v') ? word.slice(1) : word;
+  return /[0-9]/.test(body) && /^[0-9._-]+$/.test(body) && body.includes('.');
+}
+
+// The same normalisation as src/covers.rs: lowercase, drop punctuation,
+// repack markers and version strings, and drop a leading "the".
+function normalizeTitle(value) {
+  const text = String(value || '').replace(/\bv?\d+(?:[._]\d+)+\b|\bv\d+\b/gi, ' ');
+  const words = [];
+  let current = '';
+  for (const ch of text) {
+    if (ch === '™' || ch === '®' || ch === '©' || ch === "'" || ch === '’') continue;
+    if (/[\p{L}\p{N}+#]/u.test(ch)) {
+      current += ch.toLowerCase();
+    } else if (current) {
+      words.push(current);
+      current = '';
+    }
+  }
+  if (current) words.push(current);
+  const cleaned = words
+    .filter((word) => !NOISE.has(word) && !isVersionWord(word))
+    .join(' ');
+  return cleaned.startsWith('the ') ? cleaned.slice(4) : cleaned;
+}
+
+// Remove trailing edition words so "Elden Ring Deluxe Edition" and
+// "Elden Ring" compare equal. This mirrors strip_edition in src/covers.rs.
+function stripEdition(normalized) {
+  const words = normalized.split(' ').filter(Boolean);
+  while (words.length > 0 && EDITION.has(words[words.length - 1])) words.pop();
+  return words.join(' ');
+}
+
 // Search names in order: the cleaned title first, then shorter forms when a
-// folder name ends in a harmless store or version word such as "Latest".
+// folder name ends in an edition, version or repack word such as "Latest".
 export function coverQueryNames(rawName) {
   const cleaned = cleanGameName(rawName);
   if (!cleaned) return [];
   const out = [cleaned];
   let base = cleaned;
-  for (let step = 0; step < 3; step += 1) {
-    const next = base
+  for (let step = 0; step < 8; step += 1) {
+    let next = base
       .replace(/\s+(?:latest(?:\s+(?:version|edition))?|new\s+version|final\s+version|full\s+version|latest\s+update)$/i, '')
       .trim();
+    if (next === base) {
+      const words = base.split(/\s+/);
+      if (words.length > 1 && EDITION.has(words[words.length - 1].toLowerCase())) {
+        next = words.slice(0, -1).join(' ').trim();
+      }
+    }
     if (!next || next === base) break;
     if (!out.some((name) => name.toLowerCase() === next.toLowerCase())) out.push(next);
     base = next;
@@ -326,37 +382,37 @@ export function coverQueryNames(rawName) {
   return out;
 }
 
-function titleKey(value) {
-  return String(value || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
 function safeCoverUrl(value) {
   return typeof value === 'string' && /^https:\/\//i.test(value.trim()) ? value.trim() : '';
 }
 
-// A cover match must have the same title after punctuation and case are
-// removed. This keeps a sequel or a DLC from showing another game's art.
+// Pick the same title after edition, version, punctuation and case are
+// removed. A sequel or DLC near-miss gets no cover. When several rows tie,
+// the first row wins, like pick_match in src/covers.rs.
 function pickCoverMatch(rows, query) {
-  const wanted = titleKey(query);
+  const wanted = normalizeTitle(query);
   if (!wanted || !Array.isArray(rows)) return null;
-  const matches = rows.filter((row) => (
-    row &&
-    typeof row === 'object' &&
-    titleKey(row.name) === wanted &&
-    safeCoverUrl(row.posterUrl)
-  ));
-  if (matches.length !== 1) return null;
-  const row = matches[0];
-  const posterUrl = safeCoverUrl(row.posterUrl);
-  const artworkUrl = safeCoverUrl(row.artworkUrl) || posterUrl;
-  const igdbId = Number(row.igdbId);
+  const short = stripEdition(wanted);
+  let best = null;
+  let bestScore = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || !safeCoverUrl(row.posterUrl)) continue;
+    const candidate = normalizeTitle(row.name);
+    if (!candidate) continue;
+    let score = 0;
+    if (candidate === wanted) score = 2;
+    else if (short && stripEdition(candidate) === short) score = 1;
+    if (score > bestScore) {
+      best = row;
+      bestScore = score;
+    }
+  }
+  if (!best) return null;
+  const posterUrl = safeCoverUrl(best.posterUrl);
+  const artworkUrl = safeCoverUrl(best.artworkUrl) || posterUrl;
+  const igdbId = Number(best.igdbId);
   return {
-    name: String(row.name || ''),
+    name: String(best.name || ''),
     posterUrl,
     artworkUrl,
     igdbId: Number.isFinite(igdbId) && igdbId > 0 ? igdbId : null,
@@ -366,7 +422,7 @@ function pickCoverMatch(rows, query) {
 async function searchProviderCovers(env, provider, rawName, fetchImpl = fetch) {
   const cleaned = cleanGameName(rawName);
   if (!cleaned) return { query: '', matchedQuery: '', results: [], cover: null, cached: false };
-  const cacheKey = `${provider}\u001f${cleaned.toLowerCase()}`;
+  const cacheKey = `${provider}\u001f${POSTER_MATCH_VERSION}\u001f${cleaned.toLowerCase()}`;
   const cached = cachedResults(cacheKey);
   if (cached) {
     return {
@@ -467,6 +523,7 @@ export async function handlePosterRequest(request, env, fetchImpl = fetch) {
       query: found.query,
       matchedQuery: found.matchedQuery,
       results: found.results,
+      cover: found.cover || null,
     };
     if (found.cached) payload.cached = true;
     return json(payload);

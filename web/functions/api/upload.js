@@ -3,7 +3,8 @@
 //   "device": { "id": "<uuid>", "name": "<computer name>" },
 //   "games": [{ "name": "...", "source": "...",
 //               "exe": "vlc.exe", "pathPattern": "*\\...\\vlc.exe",
-//               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123 }],
+//               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123,
+//               "steamAppId": 730 }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
 //                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600,
 //                 "rating": 4, "finished": true }],
@@ -139,6 +140,13 @@ function cleanRating(value) {
   return rating >= 1 && rating <= 5 ? rating : null;
 }
 
+function cleanSteamAppId(value) {
+  if (typeof value === 'string' && !/^\d+$/.test(value.trim())) return null;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n <= 0 || n > 4294967295) return null;
+  return n;
+}
+
 function safePosterUrl(value, allowData) {
   if (typeof value !== 'string') return null;
   const text = value.trim();
@@ -160,9 +168,19 @@ function posterFields(item) {
   if (has('artworkUrl') || has('artwork_url')) {
     fields.artwork_url = safePosterUrl(item.artworkUrl ?? item.artwork_url, false);
   }
-  if (has('igdbId') || has('igdb_id')) {
+  const hasIgdb = has('igdbId') || has('igdb_id');
+  const hasSteam = has('steamAppId') || has('steam_app_id');
+  // The app now sends the Steam app id it resolved for the cover. When there
+  // is no manual IGDB id, store that id in the shared igdb_id column, the
+  // same column /api/posters already uses for Steam ids.
+  if (hasIgdb) {
     const n = Number(item.igdbId ?? item.igdb_id);
     fields.igdb_id = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  }
+  if (hasSteam && (!fields.igdb_id || !hasIgdb)) {
+    const steamId = cleanSteamAppId(item.steamAppId ?? item.steam_app_id);
+    if (steamId) fields.igdb_id = steamId;
+    else if (!hasIgdb) fields.igdb_id = null;
   }
   return fields;
 }
