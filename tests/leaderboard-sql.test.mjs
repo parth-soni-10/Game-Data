@@ -13,6 +13,7 @@ const functions = lower.slice(lower.indexOf('create or replace function'));
 test('the opt-in column defaults to false and the username has a unique generated key', () => {
   assert.match(sql, /alter table gamehours\.profiles add column if not exists leaderboard_opt_in boolean not null default false;/);
   assert.match(sql, /add column if not exists username text;/);
+  assert.match(sql, /add column if not exists username_locked_until timestamptz;/);
   assert.match(sql, /username_key text\s+generated always as \(lower\(btrim\(username\)\)\) stored;/);
   assert.match(sql, /profiles_username_key_key unique \(username_key\)/);
   assert.match(sql, /char_length\(username\) between 3 and 20/);

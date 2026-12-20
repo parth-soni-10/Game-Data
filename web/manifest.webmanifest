@@ -42,14 +42,14 @@
       "name": "This week",
       "short_name": "This week",
       "description": "See this week's play time and daily bars",
-      "url": "/dashboard#overview",
+      "url": "/dashboard/overview",
       "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Games and play time",
       "short_name": "Games",
       "description": "Open the games list in your recap",
-      "url": "/dashboard#games",
+      "url": "/dashboard/games",
       "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

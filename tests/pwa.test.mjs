@@ -161,7 +161,8 @@ test('manifest lists real screenshots and shortcuts for the dashboard', () => {
       assert.ok(existsSync(webUrl(icon.src)), `missing shortcut icon ${icon.src}`);
     }
   }
-  assert.ok(urls.has('/dashboard#overview'), 'this week shortcut');
+  assert.ok(urls.has('/dashboard/overview'), 'this week shortcut uses the Overview page URL');
+  assert.ok(urls.has('/dashboard/games'), 'games shortcut uses the Games page URL');
   assert.ok(urls.size >= 2);
 });
 
@@ -290,6 +291,16 @@ test('static shell files come from cache and pages fall back to cache when offli
     request: { method: 'GET', url: `${ORIGIN}/dashboard`, mode: 'navigate' },
   });
   assert.match(await (await cleanOffline.responded).text(), /^cached:\/dashboard\.html$/);
+
+  const pageOffline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard/rhythm`, mode: 'navigate' },
+  });
+  assert.match(await (await pageOffline.responded).text(), /^cached:\/dashboard\.html$/);
+
+  const otherPageOffline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/dashboard/leaderboard`, mode: 'navigate' },
+  });
+  assert.match(await (await otherPageOffline.responded).text(), /^cached:\/dashboard\.html$/);
 
   worker.sandbox.fetch = async () => new Response('fresh page', { status: 200 });
   const online = worker.dispatchEvent('fetch', {
@@ -618,6 +629,12 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
   const rules = new Map();
   for (const line of lines) {
     const [from, to, code] = line.trim().split(/\s+/);
+    if (from.startsWith('/dashboard/')) {
+      assert.equal(code, '200', `${from} serves the dashboard shell`);
+      assert.equal(to, '/dashboard.html', `${from} rewrite target`);
+      assert.ok(existsSync(webUrl(to)), `${from} target ${to} must exist`);
+      continue;
+    }
     assert.equal(code, '301', `${from} must use a permanent redirect`);
     assert.ok(existsSync(webUrl(to)), `${from} target ${to} must exist`);
     assert.equal(existsSync(webUrl(from)), false, `${from} old file must be deleted`);

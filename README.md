@@ -247,18 +247,21 @@ desktop app, logs or the repository:
 Setup steps:
 
 1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
-   `recap.sql`, `downloads.sql`, `ignored-apps.sql`, `app-rule-key.sql` and,
-   for an existing database, `drop-moods.sql` after the updated web API is
-   deployed. `recap.sql` adds the optional poster columns to `gamehours.games`
-   and the optional `rating` and `finished` columns to `gamehours.sessions`.
-   Existing rows keep their values. See **Web deploy** for the live migration
-   checklist.
+   `recap.sql`, `downloads.sql`, `ignored-apps.sql`, `app-rule-key.sql`,
+   `leaderboard.sql` and, for an existing database, `drop-moods.sql` after the
+   updated web API is deployed. `recap.sql` adds the optional poster columns to
+   `gamehours.games` and the optional `rating` and `finished` columns to
+   `gamehours.sessions`. `leaderboard.sql` adds the opt-in, username and
+   `username_locked_until` columns to `gamehours.profiles`. Existing rows keep
+   their values. See **Web deploy** for the live migration checklist.
 2. Optional: add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to the
    Cloudflare Pages project (Settings → Environment variables) and redeploy to
    use IGDB. Without them, `/api/posters` uses Steam's public store search.
 3. The desktop poster picker accepts JPG or PNG, crops to 2:3 and saves a
    600x900 JPEG (up to 1.4 MB). The upload stores that small data URL or an
-   `https` image URL.
+   `https` image URL. When a game has no stored cover, `/api/summary` looks up
+   a real cover once (IGDB when Twitch keys are set, else Steam), saves it on
+   the game row and keeps the plain placeholder when no source matches.
 
 ## Local files
 
@@ -397,6 +400,10 @@ when a file changes):
   columns on `gamehours.games`.
 - `web/supabase/app-rule-key.sql`: the `rule_key` column and primary key on
   `gamehours.ignored_apps`, so name-only rules for different apps stay apart.
+- `web/supabase/leaderboard.sql`: `leaderboard_opt_in`, `username`,
+  `username_key` and `username_locked_until` on `gamehours.profiles`, plus the
+  two public leaderboard functions. The server refuses username changes while
+  `username_locked_until` is in the future (15 days after a username is set).
 
 The `Irish-Visa-Tracker` deploy workflow runs
 `scripts/check-supabase-schema.mjs` before it deploys. It reads the columns from

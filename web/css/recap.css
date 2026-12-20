@@ -298,6 +298,22 @@
   margin-top: 0;
 }
 
+.recap-nav__label--link {
+  align-self: flex-start;
+  border-radius: 6px;
+  text-decoration: none;
+  transition: color 0.15s var(--ease);
+}
+
+.recap-nav__label--link:hover,
+.recap-nav__label--link:focus-visible {
+  color: var(--recap-text);
+}
+
+.recap-nav__label--link.is-active {
+  color: var(--recap-accent);
+}
+
 .recap-nav__row {
   display: flex;
   align-items: center;
@@ -1034,6 +1050,18 @@
   flex: 1 0 auto;
   min-width: 0;
   padding: 1.05rem 0 0.5rem;
+}
+
+/* Each sidebar item is a real page. A section shows only on the pages named
+   in its data-page-section list (for example "recap overview"). */
+.recap-main[data-page="recap"] [data-page-section]:not([data-page-section~="recap"]),
+.recap-main[data-page="overview"] [data-page-section]:not([data-page-section~="overview"]),
+.recap-main[data-page="rhythm"] [data-page-section]:not([data-page-section~="rhythm"]),
+.recap-main[data-page="games"] [data-page-section]:not([data-page-section~="games"]),
+.recap-main[data-page="insights"] [data-page-section]:not([data-page-section~="insights"]),
+.recap-main[data-page="leaderboard"] [data-page-section]:not([data-page-section~="leaderboard"]),
+.recap-main[data-page="manage"] [data-page-section]:not([data-page-section~="manage"]) {
+  display: none !important;
 }
 
 .recap-state {
@@ -3083,6 +3111,21 @@ body.recap-dialog-open {
   color: var(--recap-faint);
   font-size: 0.74rem;
   line-height: 1.4;
+}
+
+.leaderboard-lock {
+  margin: 0.15rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--recap-accent) 28%, var(--recap-line));
+  border-radius: 12px;
+  background: var(--recap-accent-soft);
+  color: var(--recap-text);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.leaderboard-lock[hidden] {
+  display: none;
 }
 
 .leaderboard-note {

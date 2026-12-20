@@ -42,7 +42,22 @@ test('every local file linked by a web page or stylesheet exists', () => {
     );
     assert.ok(refs.length > 0, `${page} links no local files`);
     for (const ref of refs) {
-      const clean = { '/': 'web/index.html', '/login': 'web/login.html', '/dashboard': 'web/dashboard.html', '/leaderboard': 'web/leaderboard.html', '/privacy': 'web/privacy.html', '/about': 'web/about.html', '/contact': 'web/contact.html' }[ref];
+      const clean = {
+        '/': 'web/index.html',
+        '/login': 'web/login.html',
+        '/dashboard': 'web/dashboard.html',
+        '/dashboard/recap': 'web/dashboard.html',
+        '/dashboard/overview': 'web/dashboard.html',
+        '/dashboard/rhythm': 'web/dashboard.html',
+        '/dashboard/games': 'web/dashboard.html',
+        '/dashboard/insights': 'web/dashboard.html',
+        '/dashboard/leaderboard': 'web/dashboard.html',
+        '/dashboard/manage': 'web/dashboard.html',
+        '/leaderboard': 'web/leaderboard.html',
+        '/privacy': 'web/privacy.html',
+        '/about': 'web/about.html',
+        '/contact': 'web/contact.html',
+      }[ref];
       const file = clean || `web${ref}`;
       assert.ok(existsSync(repoUrl(file)), `${page} links missing file ${ref}`);
     }

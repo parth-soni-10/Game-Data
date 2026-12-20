@@ -3,8 +3,12 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSummary, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
+import { resetPosterCache } from '../web/functions/api/posters.js';
 
-beforeEach(() => resetSummaryLimits());
+beforeEach(() => {
+  resetSummaryLimits();
+  resetPosterCache();
+});
 
 const GAME = { id: 'g1', name: 'Test Game', source: 'steam' };
 const NOW = Date.parse('2026-12-16T12:00:00Z'); // Wednesday, UTC
@@ -277,6 +281,93 @@ test('a cut session list sets the truncated flag in the summary response', async
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.truncated, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('missing game covers are fetched from Steam, cached in the database and custom art is kept', async () => {
+  const originalFetch = globalThis.fetch;
+  const games = [
+    { id: 'g1', name: 'Euro Truck Simulator 2 Latest', source: 'Steam', poster_url: null, artwork_url: null, igdb_id: null },
+    { id: 'g2', name: 'Unknown App', source: 'Other', poster_url: null, artwork_url: null, igdb_id: null },
+    { id: 'g3', name: 'Custom Game', source: 'Other', poster_url: 'data:image/png;base64,AAAA', artwork_url: null, igdb_id: null },
+  ];
+  const patches = [];
+  const searches = [];
+  const env = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'key' };
+  const request = () => new Request('https://gamehours.pages.dev/api/summary', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+  });
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const target = new URL(String(url));
+      const method = (init.method || 'GET').toUpperCase();
+      const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status });
+      if (target.pathname.endsWith('/rest/v1/profiles')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.pathname.endsWith('/rest/v1/games') && method === 'GET') return reply(games);
+      if (target.pathname.endsWith('/rest/v1/games') && method === 'PATCH') {
+        const id = target.searchParams.get('id').slice(3);
+        const body = JSON.parse(init.body);
+        patches.push({ id, body, query: target.search });
+        const row = games.find((game) => game.id === id);
+        if (row) Object.assign(row, body);
+        return new Response(null, { status: 204 });
+      }
+      if (target.pathname.endsWith('/rest/v1/ignored_apps')) return reply([]);
+      if (target.pathname.endsWith('/rest/v1/devices')) return reply([]);
+      if (target.pathname.endsWith('/rest/v1/sessions')) {
+        const range = String((init.headers && init.headers.range) || '0-999');
+        if (!range.startsWith('0-')) return reply([]);
+        return reply([{
+          game_id: 'g1',
+          started_at: '2026-12-16T09:00:00Z',
+          ended_at: '2026-12-16T09:10:00Z',
+          seconds: 600,
+          rating: null,
+          finished: false,
+        }]);
+      }
+      if (target.hostname === 'store.steampowered.com') {
+        const term = target.searchParams.get('term');
+        searches.push(term);
+        const items = term === 'Euro Truck Simulator 2'
+          ? [{ type: 'app', id: 227300, name: 'Euro Truck Simulator 2', platforms: { windows: true } }]
+          : [];
+        return new Response(JSON.stringify({ items }), { status: 200 });
+      }
+      if (target.hostname === 'cdn.cloudflare.steamstatic.com') {
+        return new Response('', { status: 200 });
+      }
+      return reply([]);
+    };
+
+    const first = await onRequest({ request: request(), env });
+    assert.equal(first.status, 200);
+    const body = await first.json();
+    const covered = body.games.find((game) => game.id === 'g1');
+    const missing = body.games.find((game) => game.id === 'g2');
+    const custom = body.games.find((game) => game.id === 'g3');
+    assert.equal(covered.posterUrl, 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg');
+    assert.equal(covered.artworkUrl, 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_hero.jpg');
+    assert.equal(missing.posterUrl, '', 'a game with no real cover keeps the placeholder');
+    assert.equal(custom.posterUrl, 'data:image/png;base64,AAAA', 'custom art is never replaced');
+    assert.equal(patches.length, 1, 'only the game with a found cover is saved');
+    assert.equal(patches[0].id, 'g1');
+    assert.equal(patches[0].body.poster_url, covered.posterUrl);
+    assert.equal(patches[0].body.igdb_id, 227300);
+    assert.ok(patches[0].query.includes('poster_url=is.null'), 'the write never overwrites a cover set meanwhile');
+    assert.ok(!searches.includes('Custom Game'), 'custom art skips the lookup');
+
+    const searchCount = searches.length;
+    const second = await onRequest({ request: request(), env });
+    assert.equal(second.status, 200);
+    const again = await second.json();
+    assert.equal(again.games.find((game) => game.id === 'g1').posterUrl, covered.posterUrl);
+    assert.equal(searches.length, searchCount, 'the cover lookup result is cached on the server');
+    assert.equal(patches.length, 1, 'an existing cover is not saved again');
   } finally {
     globalThis.fetch = originalFetch;
   }

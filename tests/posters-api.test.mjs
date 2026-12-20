@@ -3,6 +3,8 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cleanGameName,
+  coverQueryNames,
+  findCover,
   handlePosterRequest,
   parseIgdbResults,
   parseSteamResults,
@@ -53,7 +55,9 @@ function fakeFetch(calls, options = {}) {
     if (String(url).includes('store.steampowered.com/api/storesearch')) {
       if (options.steamError) throw new Error('steam_offline');
       if (options.steamStatus) return new Response('error', { status: options.steamStatus });
-      return new Response(JSON.stringify({ items: options.steamItems || [] }), {
+      const term = new URL(url).searchParams.get('term');
+      const items = typeof options.steamItems === 'function' ? options.steamItems(term) : (options.steamItems || []);
+      return new Response(JSON.stringify({ items }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -362,6 +366,81 @@ test('Steam failure or no matches returns an empty list, not an error', async ()
   );
   assert.equal(unknown.status, 401);
   assert.equal((await unknown.json()).error, 'invalid_key');
+});
+
+test('a trailing Latest is dropped for the cover lookup so the real Steam app is found', () => {
+  assert.deepEqual(coverQueryNames('Euro Truck Simulator 2 Latest'), ['Euro Truck Simulator 2 Latest', 'Euro Truck Simulator 2']);
+  assert.deepEqual(coverQueryNames('Hollow Knight'), ['Hollow Knight']);
+  assert.deepEqual(coverQueryNames(''), []);
+});
+
+test('poster search falls back to the base title and reports the matched query', async () => {
+  resetPosterCache();
+  const calls = [];
+  const items = (term) => {
+    if (term === 'Euro Truck Simulator 2 Latest') return [];
+    if (term === 'Euro Truck Simulator 2') {
+      return [{ type: 'app', id: 227300, name: 'Euro Truck Simulator 2', platforms: { windows: true } }];
+    }
+    return [];
+  };
+  const res = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Euro Truck Simulator 2 Latest' }),
+    STEAM_ENV,
+    fakeFetch(calls, { steamItems: items }),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.query, 'Euro Truck Simulator 2 Latest');
+  assert.equal(body.matchedQuery, 'Euro Truck Simulator 2');
+  assert.equal(body.results.length, 1);
+  assert.equal(body.results[0].igdbId, 227300);
+  const terms = calls
+    .filter((call) => call.url.includes('store.steampowered.com/api/storesearch'))
+    .map((call) => new URL(call.url).searchParams.get('term'));
+  assert.deepEqual(terms, ['Euro Truck Simulator 2 Latest', 'Euro Truck Simulator 2']);
+
+  const again = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Euro Truck Simulator 2 Latest' }),
+    STEAM_ENV,
+    fakeFetch(calls, { steamItems: items }),
+  );
+  const cached = await again.json();
+  assert.equal(cached.cached, true);
+  assert.equal(cached.matchedQuery, 'Euro Truck Simulator 2');
+  assert.equal(calls.filter((call) => call.url.includes('store.steampowered.com')).length, 2);
+});
+
+test('findCover returns a real cover only for an exact title match', async () => {
+  resetPosterCache();
+  const calls = [];
+  const fetchImpl = fakeFetch(calls, {
+    steamItems: (term) => {
+      if (term === 'Euro Truck Simulator 2 Latest') return [];
+      if (term === 'Euro Truck Simulator 2') {
+        return [{ type: 'app', id: 227300, name: 'Euro Truck Simulator 2', platforms: { windows: true } }];
+      }
+      if (term === 'Hades') {
+        return [{ type: 'app', id: 1, name: 'Hades II', platforms: { windows: true } }];
+      }
+      return [];
+    },
+  });
+  const cover = await findCover('Euro Truck Simulator 2 Latest', STEAM_ENV, fetchImpl);
+  assert.ok(cover);
+  assert.equal(cover.name, 'Euro Truck Simulator 2');
+  assert.equal(cover.matchedQuery, 'Euro Truck Simulator 2');
+  assert.equal(cover.provider, 'steam');
+  assert.equal(cover.posterUrl, 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg');
+  assert.equal(cover.artworkUrl, 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_hero.jpg');
+
+  resetPosterCache();
+  const noMatch = await findCover('Hades', STEAM_ENV, fetchImpl);
+  assert.equal(noMatch, null, 'a sequel with a different title is not used');
+
+  resetPosterCache();
+  const missing = await findCover('No Such Game', STEAM_ENV, fakeFetch([], { steamItems: [] }));
+  assert.equal(missing, null);
 });
 
 test('quotes in a search cannot break the IGDB query', async () => {

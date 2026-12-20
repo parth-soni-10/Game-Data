@@ -70,10 +70,10 @@ function cachedResults(cacheKey) {
     posterCache.delete(cacheKey);
     return null;
   }
-  return hit.results;
+  return { results: hit.results, matchedQuery: hit.matchedQuery || '' };
 }
 
-function storeResults(cacheKey, results) {
+function storeResults(cacheKey, results, matchedQuery = '') {
   if (posterCache.size >= MAX_POSTER_CACHE && !posterCache.has(cacheKey)) {
     const now = Date.now();
     for (const [key, entry] of posterCache) {
@@ -84,7 +84,11 @@ function storeResults(cacheKey, results) {
       if (oldest !== undefined) posterCache.delete(oldest);
     }
   }
-  posterCache.set(cacheKey, { results, expiresAt: Date.now() + POSTER_CACHE_MS });
+  posterCache.set(cacheKey, {
+    results,
+    matchedQuery: matchedQuery || '',
+    expiresAt: Date.now() + POSTER_CACHE_MS,
+  });
 }
 
 function json(data, status = 200, extra = {}) {
@@ -304,6 +308,122 @@ function hasTwitchKeys(env) {
   );
 }
 
+// Search names in order: the cleaned title first, then shorter forms when a
+// folder name ends in a harmless store or version word such as "Latest".
+export function coverQueryNames(rawName) {
+  const cleaned = cleanGameName(rawName);
+  if (!cleaned) return [];
+  const out = [cleaned];
+  let base = cleaned;
+  for (let step = 0; step < 3; step += 1) {
+    const next = base
+      .replace(/\s+(?:latest(?:\s+(?:version|edition))?|new\s+version|final\s+version|full\s+version|latest\s+update)$/i, '')
+      .trim();
+    if (!next || next === base) break;
+    if (!out.some((name) => name.toLowerCase() === next.toLowerCase())) out.push(next);
+    base = next;
+  }
+  return out;
+}
+
+function titleKey(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function safeCoverUrl(value) {
+  return typeof value === 'string' && /^https:\/\//i.test(value.trim()) ? value.trim() : '';
+}
+
+// A cover match must have the same title after punctuation and case are
+// removed. This keeps a sequel or a DLC from showing another game's art.
+function pickCoverMatch(rows, query) {
+  const wanted = titleKey(query);
+  if (!wanted || !Array.isArray(rows)) return null;
+  const matches = rows.filter((row) => (
+    row &&
+    typeof row === 'object' &&
+    titleKey(row.name) === wanted &&
+    safeCoverUrl(row.posterUrl)
+  ));
+  if (matches.length !== 1) return null;
+  const row = matches[0];
+  const posterUrl = safeCoverUrl(row.posterUrl);
+  const artworkUrl = safeCoverUrl(row.artworkUrl) || posterUrl;
+  const igdbId = Number(row.igdbId);
+  return {
+    name: String(row.name || ''),
+    posterUrl,
+    artworkUrl,
+    igdbId: Number.isFinite(igdbId) && igdbId > 0 ? igdbId : null,
+  };
+}
+
+async function searchProviderCovers(env, provider, rawName, fetchImpl = fetch) {
+  const cleaned = cleanGameName(rawName);
+  if (!cleaned) return { query: '', matchedQuery: '', results: [], cover: null, cached: false };
+  const cacheKey = `${provider}\u001f${cleaned.toLowerCase()}`;
+  const cached = cachedResults(cacheKey);
+  if (cached) {
+    return {
+      query: cleaned,
+      matchedQuery: cached.matchedQuery || cleaned,
+      results: cached.results,
+      cover: pickCoverMatch(cached.results, cached.matchedQuery || cleaned),
+      cached: true,
+    };
+  }
+  let fallback = null;
+  let chosen = null;
+  for (const queryName of coverQueryNames(cleaned)) {
+    const rows = provider === 'igdb'
+      ? await searchIgdb(env, queryName, fetchImpl)
+      : await searchSteam(queryName, fetchImpl);
+    if (!rows.length) continue;
+    const cover = pickCoverMatch(rows, queryName);
+    if (cover) {
+      chosen = { results: rows, matchedQuery: queryName, cover };
+      break;
+    }
+    if (!fallback) fallback = { results: rows, matchedQuery: queryName, cover: null };
+  }
+  const picked = chosen || fallback || { results: [], matchedQuery: cleaned, cover: null };
+  storeResults(cacheKey, picked.results, picked.matchedQuery);
+  return {
+    query: cleaned,
+    matchedQuery: picked.matchedQuery,
+    results: picked.results,
+    cover: picked.cover,
+    cached: false,
+  };
+}
+
+// Server-side cover lookup used by the summary at fetch time. IGDB is tried
+// first when Twitch keys are set, then Steam. A missing match returns null so
+// the dashboard can show its plain placeholder.
+export async function findCover(rawName, env, fetchImpl = fetch) {
+  const providers = hasTwitchKeys(env) ? ['igdb', 'steam'] : ['steam'];
+  for (const provider of providers) {
+    try {
+      const found = await searchProviderCovers(env, provider, rawName, fetchImpl);
+      if (found.cover) {
+        return {
+          ...found.cover,
+          matchedQuery: found.matchedQuery,
+          provider,
+        };
+      }
+    } catch (_) {
+      // Try the next provider; a cover failure never breaks the dashboard.
+    }
+  }
+  return null;
+}
+
 async function profileExists(env, keyHash, fetchImpl = fetch) {
   const res = await rest(env, `profiles?select=id&key_hash=eq.${encodeURIComponent(keyHash)}&limit=1`, {}, fetchImpl);
   if (!res.ok) throw new Error('db_unavailable');
@@ -341,15 +461,15 @@ export async function handlePosterRequest(request, env, fetchImpl = fetch) {
 
   try {
     if (!(await profileExists(env, keyHash, fetchImpl))) return json({ error: 'invalid_key' }, 401);
-    const useIgdb = hasTwitchKeys(env);
-    const cacheKey = `${useIgdb ? 'igdb' : 'steam'}\u001f${cleaned.toLowerCase()}`;
-    const cached = cachedResults(cacheKey);
-    if (cached) return json({ query: cleaned, results: cached, cached: true });
-    const results = useIgdb
-      ? await searchIgdb(env, rawName, fetchImpl)
-      : await searchSteam(rawName, fetchImpl);
-    storeResults(cacheKey, results);
-    return json({ query: cleaned, results });
+    const provider = hasTwitchKeys(env) ? 'igdb' : 'steam';
+    const found = await searchProviderCovers(env, provider, rawName, fetchImpl);
+    const payload = {
+      query: found.query,
+      matchedQuery: found.matchedQuery,
+      results: found.results,
+    };
+    if (found.cached) payload.cached = true;
+    return json(payload);
   } catch (err) {
     if (String(err && err.message) === 'missing_credentials') {
       return json({ error: 'posters_not_configured' }, 503);

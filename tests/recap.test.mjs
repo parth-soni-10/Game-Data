@@ -81,6 +81,26 @@ test('a month with no previous play time says there is no percentage', () => {
   assert.equal(month.averageRating, null);
 });
 
+test('period games are sorted by time in that period, with a name tie-break', () => {
+  const games = [
+    { id: 'g1', name: 'Long Game', source: 'Steam' },
+    { id: 'g2', name: 'Short Game', source: 'Steam' },
+    { id: 'g3', name: 'Tie B', source: 'Steam' },
+    { id: 'g4', name: 'Tie A', source: 'Steam' },
+  ];
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-05T10:00:00Z', ended_at: '2026-12-05T10:15:00Z', seconds: 900 },
+    { game_id: 'g2', started_at: '2026-12-05T11:00:00Z', ended_at: '2026-12-05T11:05:00Z', seconds: 300 },
+    { game_id: 'g3', started_at: '2026-12-05T12:00:00Z', ended_at: '2026-12-05T12:10:00Z', seconds: 600 },
+    { game_id: 'g4', started_at: '2026-12-05T13:00:00Z', ended_at: '2026-12-05T13:10:00Z', seconds: 600 },
+  ];
+  const month = buildRecapPeriod(games, sessions, 'month', DEC_ANCHOR, 0, NOW);
+  assert.deepEqual(
+    month.games.map((game) => [game.name, game.seconds]),
+    [['Long Game', 900], ['Tie A', 600], ['Tie B', 600], ['Short Game', 300]],
+  );
+});
+
 test('the anchor moves Week, Month and Year together and previous labels are right', () => {
   const recap = buildRecap(GAMES, rows(), 0, NOW, '2026-11-10');
   assert.equal(recap.month.label, 'November 2026');

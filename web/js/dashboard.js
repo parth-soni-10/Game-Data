@@ -36,6 +36,8 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     empty: document.getElementById('state-empty'),
     emptyTitle: document.getElementById('empty-title'),
     again: document.getElementById('again'),
+    main: document.getElementById('main'),
+    pageTitle: document.getElementById('recap-page-title'),
     view: document.getElementById('recap-view'),
     controls: document.getElementById('recap-controls'),
     tabs: [...document.querySelectorAll('[data-period]')],
@@ -66,6 +68,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     barsNote: document.getElementById('bars-note'),
     busiest: document.getElementById('busiest-label'),
     gameCount: document.getElementById('game-count'),
+    gameCountWord: document.getElementById('game-count-word'),
     gamesChip: document.getElementById('games-chip'),
     manageChip: document.getElementById('manage-chip'),
     posterGrid: document.getElementById('recap-games'),
@@ -134,6 +137,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     usernameInput: document.getElementById('leaderboard-username'),
     saveUsername: document.getElementById('save-username'),
     accountNote: document.getElementById('leaderboard-account-note'),
+    lockNote: document.getElementById('leaderboard-lock-note'),
     optIn: document.getElementById('leaderboard-opt-in'),
     current: document.getElementById('leaderboard-current'),
     leaderboardGames: document.getElementById('leaderboard-games'),
@@ -269,42 +273,140 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     });
   }
 
-  // ---------- sidebar nav ----------
+  // ---------- pages and sidebar nav ----------
 
+  const PAGES = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage'];
+  const PAGE_TITLES = {
+    recap: 'Your recap',
+    overview: 'Overview',
+    rhythm: 'Rhythm',
+    games: 'Games',
+    insights: 'Insights',
+    leaderboard: 'Leaderboard',
+    manage: 'Manage games',
+  };
+  // Old sidebar links used hash fragments. Map each one to its own page URL.
+  const LEGACY_HASHES = {
+    '#recap': 'recap',
+    '#overview': 'overview',
+    '#rhythm': 'rhythm',
+    '#library': 'games',
+    '#games': 'games',
+    '#insights': 'insights',
+    '#leaderboard': 'leaderboard',
+    '#manage': 'manage',
+  };
   const navLinks = typeof document.querySelectorAll === 'function'
     ? [...document.querySelectorAll('[data-nav]')]
     : [];
-  function setActiveNav(active) {
-    const href = active && typeof active.getAttribute === 'function' ? active.getAttribute('href') : '';
+  let currentPage = 'recap';
+
+  function pageFromPath(pathname) {
+    const clean = String(pathname || '').replace(/\/+$/, '');
+    if (clean === '/dashboard') return 'recap';
+    const match = clean.match(/^\/dashboard\/([a-z]+)$/);
+    return match && PAGES.includes(match[1]) ? match[1] : '';
+  }
+
+  function pageUrl(page) {
+    return `/dashboard/${page}`;
+  }
+
+  function legacyHashPage(hash) {
+    const key = String(hash || '').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(LEGACY_HASHES, key) ? LEGACY_HASHES[key] : '';
+  }
+
+  function setActiveNav(page) {
     for (const other of navLinks) {
       if (!other) continue;
       // The sidebar and the compact phone nav both carry the same links, so
-      // the active state follows the section, not one copy of the link.
-      const otherHref = typeof other.getAttribute === 'function' ? other.getAttribute('href') : '';
-      const on = other === active || (Boolean(href) && otherHref === href);
+      // the active state follows the page, not one copy of the link.
+      const linkPage = typeof other.getAttribute === 'function' ? other.getAttribute('data-nav') : '';
+      const on = linkPage === page;
       if (other.classList) other.classList.toggle('is-active', on);
       if (on && typeof other.setAttribute === 'function') other.setAttribute('aria-current', 'true');
       else if (typeof other.removeAttribute === 'function') other.removeAttribute('aria-current');
     }
   }
-  function syncNavFromHash() {
-    let current = navLinks[0];
-    try {
-      const hash = decodeURIComponent(location.hash || '');
-      const match = navLinks.find((link) => link.getAttribute('href') === hash);
-      if (match) current = match;
-    } catch (_) {
-      // Keep the first row when the hash is not a section anchor.
-    }
-    setActiveNav(current);
+
+  function pageNeedsLeaderboard(page) {
+    return page === 'insights' || page === 'leaderboard';
   }
+
+  function readyForLeaderboard() {
+    return Boolean((els.view && !els.view.hidden) || (els.empty && !els.empty.hidden));
+  }
+
+  function applyPage(page) {
+    const next = PAGES.includes(page) ? page : 'recap';
+    currentPage = next;
+    if (els.main && els.main.dataset) els.main.dataset.page = next;
+    const heading = PAGE_TITLES[next];
+    setText(els.pageTitle, heading);
+    try {
+      document.title = `${heading}: Game Hours`;
+    } catch (_) {
+      // Title updates are optional on a minimal DOM.
+    }
+    setActiveNav(next);
+    if (els.content) {
+      const period = currentPeriod();
+      if (next === 'manage') els.content.hidden = false;
+      else if (period) els.content.hidden = !period.hasSessions;
+    }
+    if (els.leaderboard) {
+      if (!pageNeedsLeaderboard(next)) els.leaderboard.hidden = true;
+      else if (readyForLeaderboard()) showLeaderboard();
+    }
+  }
+
+  function writeHistory(page, method) {
+    try {
+      const historyApi = window.history;
+      if (!historyApi || typeof historyApi[method] !== 'function') return;
+      historyApi[method]({ page }, '', pageUrl(page));
+    } catch (_) {
+      // The page still changes when history is blocked.
+    }
+  }
+
+  function syncFromLocation() {
+    const hashPage = legacyHashPage(location.hash);
+    if (hashPage) {
+      applyPage(hashPage);
+      writeHistory(hashPage, 'replaceState');
+      return;
+    }
+    const pathPage = pageFromPath(location.pathname);
+    if (pathPage) {
+      applyPage(pathPage);
+      return;
+    }
+    applyPage('recap');
+    writeHistory('recap', 'replaceState');
+  }
+
   for (const link of navLinks) {
-    link.addEventListener('click', () => setActiveNav(link));
+    if (!link || typeof link.addEventListener !== 'function') continue;
+    link.addEventListener('click', (event) => {
+      if (event && event.defaultPrevented) return;
+      if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+      if (event && event.button !== undefined && event.button !== 0) return;
+      const page = typeof link.getAttribute === 'function' ? link.getAttribute('data-nav') : '';
+      if (!PAGES.includes(page)) return;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      writeHistory(page, 'pushState');
+      applyPage(page);
+    });
   }
   if (typeof window.addEventListener === 'function') {
-    window.addEventListener('hashchange', syncNavFromHash);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', () => {
+      if (legacyHashPage(location.hash)) syncFromLocation();
+    });
   }
-  syncNavFromHash();
+  syncFromLocation();
 
   // ---------- account menu ----------
 
@@ -570,15 +672,15 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     savePosterCache();
   }
 
-  function pickPosterMatch(results, name) {
+  function pickPosterMatch(results, name, matchedQuery) {
     const wanted = posterTitleKey(name);
+    const alternate = posterTitleKey(matchedQuery);
     if (!wanted || !Array.isArray(results)) return '';
-    const matches = results.filter((item) => (
-      item &&
-      typeof item === 'object' &&
-      posterTitleKey(item.name) === wanted &&
-      safeImage(item.posterUrl)
-    ));
+    const matches = results.filter((item) => {
+      if (!item || typeof item !== 'object' || !safeImage(item.posterUrl)) return false;
+      const title = posterTitleKey(item.name);
+      return title === wanted || (Boolean(alternate) && alternate !== wanted && title === alternate);
+    });
     if (matches.length !== 1) return '';
     return safeImage(matches[0].posterUrl);
   }
@@ -625,7 +727,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         let url = '';
         if (res && res.ok) {
           const payload = await res.json();
-          url = pickPosterMatch(payload && payload.results, name);
+          url = pickPosterMatch(payload && payload.results, name, payload && payload.matchedQuery);
         }
         posterCacheSet(key, url);
         return url;
@@ -673,7 +775,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     const src = safeImage(posterUrl);
     if (!art || !src || art.img) return false;
     const img = document.createElement('img');
-    img.alt = '';
+    img.alt = art.alt || '';
     img.loading = 'lazy';
     img.decoding = 'async';
     img.addEventListener('load', () => {
@@ -705,7 +807,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     time.textContent = label;
     box.appendChild(fallback);
     box.appendChild(time);
-    box._posterArt = { fallback, img: null };
+    box._posterArt = { fallback, img: null, alt: `${name} cover art` };
     if (!attachPosterImage(box, posterUrl)) box.classList.add('is-placeholder');
     return box;
   }
@@ -1176,6 +1278,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   function renderGames(period) {
     const games = Array.isArray(period.games) ? period.games : [];
     setText(els.gameCount, String(games.length));
+    setText(els.gameCountWord, games.length === 1 ? 'game' : 'games');
     setText(els.gamesChip, `${games.length} ${games.length === 1 ? 'title' : 'titles'}`);
     setText(els.navGamesCount, String(games.length));
     setNavCount('games', games.length);
@@ -1523,7 +1626,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     renderRanked(period);
     if (els.truncatedNote) els.truncatedNote.hidden = !data.truncated;
     renderManageGames(Array.isArray(data.games) ? data.games : []);
-    els.content.hidden = !period.hasSessions;
+    els.content.hidden = !period.hasSessions && currentPage !== 'manage';
     els.periodEmpty.hidden = Boolean(period.hasSessions);
     if (period.hasSessions) {
       renderBars(period);
@@ -1535,6 +1638,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       }
       setText(els.busiest, 'No play time in this period');
       setText(els.gameCount, '0');
+      setText(els.gameCountWord, 'games');
       setText(els.navGamesCount, '0');
       setNavCount('games', 0);
       if (els.posterGrid) els.posterGrid.textContent = '';
@@ -1636,8 +1740,24 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return fallback;
   }
 
+  function lockDateText(iso) {
+    const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
+    if (!Number.isFinite(ms)) return '';
+    try {
+      return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    } catch (_) {
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+  }
+
   function applyAccount(next) {
-    account = next || { username: '', displayName: '', leaderboardOptIn: false };
+    account = next || {
+      username: '',
+      displayName: '',
+      leaderboardOptIn: false,
+      usernameLocked: false,
+      usernameLockedUntil: null,
+    };
     if (els.usernameInput && document.activeElement !== els.usernameInput) {
       els.usernameInput.value = String(account.username || '');
     }
@@ -1647,6 +1767,21 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         ? `Shown on the public leaderboard as ${account.displayName || 'Player'}.`
         : 'Not on the public leaderboard. Your name stays private.';
     }
+    const locked = account.usernameLocked === true && Boolean(account.usernameLockedUntil);
+    if (els.lockNote) {
+      if (locked) {
+        const date = lockDateText(account.usernameLockedUntil);
+        els.lockNote.textContent = date
+          ? `Username locked until ${date}. You can change it again after that date.`
+          : 'Username is locked for 15 days after it is saved.';
+        els.lockNote.hidden = false;
+      } else {
+        els.lockNote.textContent = '';
+        els.lockNote.hidden = true;
+      }
+    }
+    if (els.usernameInput) els.usernameInput.readOnly = accountBusy || locked;
+    if (els.saveUsername) els.saveUsername.disabled = accountBusy || locked;
   }
 
   function signedOut() {
@@ -1746,15 +1881,17 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   }
 
   function showLeaderboard() {
-    if (els.leaderboard) els.leaderboard.hidden = false;
+    if (!els.leaderboard || !pageNeedsLeaderboard(currentPage)) return;
+    els.leaderboard.hidden = false;
     loadLeaderboard();
   }
 
   function setAccountBusy(busy) {
     accountBusy = busy;
-    if (els.saveUsername) els.saveUsername.disabled = busy;
+    const locked = Boolean(account && account.usernameLocked === true && account.usernameLockedUntil);
+    if (els.saveUsername) els.saveUsername.disabled = busy || locked;
     if (els.optIn) els.optIn.disabled = busy;
-    if (els.usernameInput) els.usernameInput.readOnly = busy;
+    if (els.usernameInput) els.usernameInput.readOnly = busy || locked;
   }
 
   async function accountPost(payload) {
@@ -1780,6 +1917,11 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   async function saveUsername(event) {
     if (event && event.preventDefault) event.preventDefault();
     if (accountBusy) return;
+    if (account && account.usernameLocked === true && account.usernameLockedUntil) {
+      const date = lockDateText(account.usernameLockedUntil);
+      setNote(els.accountNote, date ? `Username is locked until ${date}.` : 'Username is locked for now.', false);
+      return;
+    }
     const username = els.usernameInput ? String(els.usernameInput.value || '').trim() : '';
     setAccountBusy(true);
     setNote(els.accountNote, '', true);
@@ -1809,6 +1951,25 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       if (saved.res.status === 409 || (saved.body && saved.body.error === 'username_taken')) {
         setNote(els.accountNote, 'That username is already taken.', false);
         focusEl(els.usernameInput);
+        return;
+      }
+      if (saved.res.status === 423 || (saved.body && saved.body.error === 'username_locked')) {
+        if (saved.body && saved.body.account) {
+          applyAccount(saved.body.account);
+        } else if (saved.body && saved.body.unlockAt) {
+          applyAccount({
+            ...(account || { username: '', displayName: '', leaderboardOptIn: false }),
+            usernameLocked: true,
+            usernameLockedUntil: saved.body.unlockAt,
+          });
+        }
+        const unlockAt = saved.body && (saved.body.unlockAt || (saved.body.account && saved.body.account.usernameLockedUntil));
+        const date = lockDateText(unlockAt);
+        setNote(
+          els.accountNote,
+          date ? `Username is locked until ${date}.` : accountErrorText(saved.res.status, saved.body, 'Username is locked for now.'),
+          false,
+        );
         return;
       }
       if (!saved.res.ok || !saved.body || !saved.body.account) {

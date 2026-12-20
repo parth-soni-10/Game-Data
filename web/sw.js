@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.7.0-9087485994ed';
+const VERSION = '2.7.0-d8ff4f533d52';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
@@ -48,6 +48,13 @@ const SHELL = [
 // when the network is offline.
 const NAV_ALIASES = {
   '/dashboard': '/dashboard.html',
+  '/dashboard/recap': '/dashboard.html',
+  '/dashboard/overview': '/dashboard.html',
+  '/dashboard/rhythm': '/dashboard.html',
+  '/dashboard/games': '/dashboard.html',
+  '/dashboard/insights': '/dashboard.html',
+  '/dashboard/leaderboard': '/dashboard.html',
+  '/dashboard/manage': '/dashboard.html',
   '/login': '/login.html',
   '/leaderboard': '/leaderboard.html',
   '/privacy': '/privacy.html',
@@ -104,7 +111,8 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request, { ignoreSearch: true });
           if (cached) return cached;
-          const alias = NAV_ALIASES[url.pathname];
+          const alias = NAV_ALIASES[url.pathname]
+            || (url.pathname.startsWith('/dashboard/') ? '/dashboard.html' : '');
           if (alias) {
             const aliased = await caches.match(alias);
             if (aliased) return aliased.clone();
