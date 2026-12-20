@@ -777,9 +777,17 @@ export async function onRequest(context) {
         rawDeleted.some((id) => cleanText(id, 200)) ||
         rawIgnored.some((rule) => cleanRule(rule) !== null) ||
         rawDeletedGames.some((name) => cleanText(name, 200));
-      if (!canonicalUuid(rawDevice.id) || !hasData) {
-        // Do not make a profile for an empty or anonymous probe with an
-        // arbitrary valid-looking hash.
+      const hasRawInput =
+        rawGames.length > 0 ||
+        rawSessions.length > 0 ||
+        rawDeleted.length > 0 ||
+        rawIgnored.length > 0 ||
+        rawDeletedGames.length > 0;
+      if (!canonicalUuid(rawDevice.id) || (hasRawInput && !hasData)) {
+        // A junk-only upload or one without a device id must not make a
+        // profile. A real first app start has empty lists and its device id,
+        // so it must create the profile before the first game session; the
+        // key has to work for dashboard sign-in right after install.
         return json({ error: 'profile_creation_refused' }, 400);
       }
       const profileLimit = takeRateLimit(
