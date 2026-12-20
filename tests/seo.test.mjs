@@ -13,12 +13,12 @@ const existsWeb = (path) => existsSync(webUrl(path));
 const pages = [
   { file: '/index.html', route: '/', title: 'Game Hours: automatic play time tracker for Windows' },
   { file: '/about.html', route: '/about', title: 'About Game Hours: how automatic play time tracking works' },
-  { file: '/contact.html', route: '/contact', title: 'Contact: Game Hours' },
-  { file: '/privacy.html', route: '/privacy', title: 'Privacy: Game Hours' },
-  { file: '/leaderboard.html', route: '/leaderboard', title: 'Leaderboard: Game Hours' },
-  { file: '/login.html', route: '/login', title: 'Sign in: Game Hours' },
-  { file: '/dashboard.html', route: '/dashboard', title: 'Your recap: Game Hours' },
-  { file: '/404.html', route: '/404.html', title: 'Page not found: Game Hours' },
+  { file: '/contact.html', route: '/contact', title: 'Contact Game Hours: bugs, questions and data removal' },
+  { file: '/privacy.html', route: '/privacy', title: 'Game Hours privacy: what stays on your PC and what syncs' },
+  { file: '/leaderboard.html', route: '/leaderboard', title: 'Game Hours leaderboard: most played games and top players' },
+  { file: '/login.html', route: '/login', title: 'Sign in to your Game Hours dashboard with your key' },
+  { file: '/dashboard.html', route: '/dashboard', title: 'Your Game Hours recap: play time, games and rhythm' },
+  { file: '/404.html', route: '/404.html', title: 'Page not found: Game Hours play time tracker' },
 ];
 
 function metaMap(html) {
@@ -97,6 +97,7 @@ test('every page has a unique title, a 130-160 character description, canonical 
     assert.equal(metas.get('og:image'), `${BASE}/assets/img/${ogImage}`, `${page.file} og:image`);
     assert.equal(metas.get('og:image:width'), '1200', `${page.file} og:image:width`);
     assert.equal(metas.get('og:image:height'), '630', `${page.file} og:image:height`);
+    assert.equal(metas.get('og:image:type'), 'image/jpeg', `${page.file} og:image:type`);
     assert.equal(metas.get('twitter:card'), 'summary_large_image', `${page.file} twitter:card`);
     assert.equal(metas.get('twitter:image'), `${BASE}/assets/img/${ogImage}`, `${page.file} twitter:image`);
     for (const key of ['og:title', 'og:description', 'og:url', 'og:image:alt', 'twitter:title', 'twitter:description', 'twitter:image:alt']) {
@@ -105,6 +106,7 @@ test('every page has a unique title, a 130-160 character description, canonical 
     assert.doesNotMatch(metas.get('og:image:alt'), /downloads/i, `${page.file} og:image:alt must not hardcode a count`);
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
     assert.equal(title, page.title, `${page.file} title`);
+    assert.ok(title.length >= 30 && title.length <= 60, `${page.file} title length`);
     assert.equal(metas.get('og:title'), title, `${page.file} og:title should match title`);
     assert.equal(metas.get('twitter:title'), title, `${page.file} twitter:title should match title`);
     titles.add(title);
@@ -144,12 +146,63 @@ test('the homepage has Organization, WebSite and SoftwareApplication JSON-LD wit
   assert.match(app, /Windows 11/);
   const offers = collect(blocks, 'offers')[0];
   assert.equal(offers.price, '0');
+  assert.equal(collect(blocks, 'isAccessibleForFree')[0], true);
+  const founders = collect(blocks, 'founder')[0];
+  assert.deepEqual(founders.map((person) => person.name), ['Parth Soni', 'Aaradhya']);
+  assert.deepEqual(founders.map((person) => person.url), ['https://github.com/parth-soni-10', 'https://github.com/Aarson13']);
+  const features = collect(blocks, 'featureList')[0];
+  assert.ok(Array.isArray(features) && features.length >= 5, 'homepage featureList');
+  const screenshots = collect(blocks, 'screenshot')[0];
+  assert.ok(Array.isArray(screenshots) && screenshots.length >= 3, 'homepage screenshots');
+  for (const screenshot of screenshots) {
+    assert.match(screenshot, /^https:\/\/gamehours\.pages\.dev\/assets\/img\//);
+    assert.ok(existsWeb(new URL(screenshot).pathname), `screenshot file ${screenshot}`);
+  }
   for (const forbidden of ['aggregateRating', 'review', 'ratingValue', 'reviewCount']) {
     assert.equal(collect(blocks, forbidden).length, 0, `homepage JSON-LD must not invent ${forbidden}`);
   }
   assert.equal(typesOf(jsonLdBlocks(html)).length > 0, true);
-  assert.equal(html.includes('id="download-count"'), true, 'the live downloads counter must stay');
+  assert.match(html, /<p class="hero__count" id="download-count" aria-live="polite"><\/p>/, 'the live downloads counter must stay visible and announced');
   assert.equal(html.includes('id="download"'), true, 'the download button must stay');
+});
+
+test('every JSON-LD page node matches the served title, description and canonical URL', () => {
+  const pageFiles = ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/leaderboard.html'];
+  const pageTypes = ['WebPage', 'AboutPage', 'ContactPage', 'CollectionPage'];
+  for (const file of pageFiles) {
+    const html = readWeb(file);
+    const metas = metaMap(html);
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)">/)?.[1];
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+    const nodes = jsonLdOn(file).flatMap((block) => block['@graph'] || [block]);
+    const node = nodes.find((item) => pageTypes.includes(item['@type']));
+    assert.ok(node, `${file} missing page JSON-LD node`);
+    assert.equal(node.name, title, `${file} JSON-LD name matches title`);
+    assert.equal(node.description, metas.get('description'), `${file} JSON-LD description matches meta description`);
+    assert.equal(node.url, canonical, `${file} JSON-LD URL matches canonical`);
+  }
+});
+
+test('public pages carry their main text in the served HTML, not only in JavaScript', () => {
+  const index = readWeb('/index.html');
+  assert.match(index, /Game Hours is a free Windows tray app\. It sees which game is running/);
+  assert.match(index, /By default, every five seconds it looks at which games are running\./);
+  assert.match(index, /Download for Windows/);
+  assert.match(index, /id="download-count"/);
+  const about = readWeb('/about.html');
+  assert.match(about, /Game Hours is a free Windows tray app that records how long you play each game/);
+  assert.match(about, /How does Game Hours detect games\?/);
+  const contact = readWeb('/contact.html');
+  assert.match(contact, /Questions, bug reports and data removal requests go through/);
+  assert.match(contact, /Open a GitHub issue/);
+  const privacy = readWeb('/privacy.html');
+  assert.match(privacy, /Game Hours is a small play-time tracker for Windows, with a web dashboard\./);
+  assert.match(privacy, /The Windows app/);
+  const leaderboard = readWeb('/leaderboard.html');
+  assert.match(leaderboard, /All time play time across Game Hours players\. Only players who turned it on appear here\./);
+  assert.match(leaderboard, /<h1 class="leaderboard-public__title">Most played<\/h1>/);
+  assert.match(leaderboard, /<h2 id="public-games-title">Top games<\/h2>/);
+  assert.match(leaderboard, /<h2 id="public-users-title">Top players<\/h2>/);
 });
 
 test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcrumbs and FAQ content', () => {
@@ -159,6 +212,9 @@ test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcr
   for (const type of ['AboutPage', 'BreadcrumbList']) {
     assert.ok(aboutTypes.includes(type), `about JSON-LD missing ${type}`);
   }
+  const aboutNode = aboutBlocks.flatMap((block) => block['@graph'] || []).find((node) => node['@type'] === 'AboutPage');
+  assert.equal(aboutNode.breadcrumb?.['@id'], 'https://gamehours.pages.dev/about#breadcrumb', 'about breadcrumb link');
+  assert.deepEqual(collect(aboutNode, 'founder')[0].map((person) => person.name), ['Parth Soni', 'Aaradhya']);
   assert.equal(aboutTypes.includes('FAQPage'), false, 'FAQPage markup was removed because Google retired the rich result');
   const visible = about.replace(/<script[\s\S]*?<\/script>/g, '');
   const h3s = [...visible.matchAll(/<h3>([\s\S]*?)<\/h3>/g)].map((match) => match[1].replace(/<[^>]+>/g, '').trim());
@@ -212,7 +268,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
   const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
   assert.equal(lastmods.length, locs.length);
-  assert.deepEqual(lastmods, ['2026-12-20', '2026-12-19', '2026-12-19', '2026-12-19', '2026-12-19']);
+  assert.deepEqual(lastmods, ['2026-12-20', '2026-12-20', '2026-12-20', '2026-12-20', '2026-12-20']);
   for (const date of lastmods) {
     assert.equal(Number.isNaN(Date.parse(date)), false);
   }
