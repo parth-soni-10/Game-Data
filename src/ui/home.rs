@@ -51,6 +51,39 @@ pub(super) fn glance_value_width(row_width: f32, label_width: f32) -> f32 {
     (row_width - 22.0 - label_width - GAP_MD - 16.0).max(40.0)
 }
 
+/// Change note for the hero chip and the Play time KPI, from real periods only.
+fn recap_change_note(recap: &crate::recap::RecapSummary) -> (String, Color32) {
+    match (recap.change_percent, recap.previous_seconds) {
+        (Some(percent), previous) if previous > 0 && percent > 0 => (
+            format!("+{percent}% vs {}", recap.previous_label),
+            crate::ui_theme::colors().good,
+        ),
+        (Some(percent), previous) if previous > 0 && percent < 0 => (
+            format!("{percent}% vs {}", recap.previous_label),
+            crate::ui_theme::colors().bad,
+        ),
+        (Some(_), previous) if previous > 0 => {
+            (format!("Same as {}", recap.previous_label), faint_color())
+        }
+        _ => (
+            format!("No play time {}", recap.previous_label),
+            faint_color(),
+        ),
+    }
+}
+
+/// Share bar colours: top game in full accent, lower shares fade to the panel.
+fn share_color(index: usize) -> Color32 {
+    let accent = accent();
+    match index {
+        0 => accent,
+        1 => crate::ui_theme::blend(accent, panel(), 0.30),
+        2 => crate::ui_theme::blend(accent, panel(), 0.52),
+        3 => crate::ui_theme::blend(accent, panel(), 0.70),
+        _ => crate::ui_theme::blend(line(), text_color(), 0.18),
+    }
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
@@ -125,40 +158,101 @@ impl GameHoursApp {
     }
 
     fn recap_hero(&mut self, ui: &mut Ui, width: f32) {
-        let height = if width < 520.0 { 200.0 } else { 228.0 };
+        let wide = width >= 520.0;
+        let height = if wide { 244.0 } else { 204.0 };
         let panel_rect = hero_panel(ui, Vec2::new(width, height)).rect;
         let painter = ui.painter_at(panel_rect);
-        let pad = if width < 520.0 { GAP_LG } else { GAP_XL };
-        let top_game = self.cache.recap.games.first().map(|(name, _)| name.clone());
-        let poster_reserve = if width >= 520.0 && top_game.is_some() {
-            100.0
-        } else {
-            0.0
-        };
-        if let Some(game) = top_game {
-            if let Some(texture) = self.artwork(ui.ctx(), &game) {
-                let poster_w = if width < 520.0 { 0.0 } else { 86.0 };
-                if poster_w > 0.0 {
-                    let poster = Rect::from_min_size(
-                        egui::pos2(panel_rect.right() - pad - poster_w, panel_rect.top() + pad),
-                        Vec2::new(poster_w, poster_w * 4.0 / 3.0),
+        let pad = if wide { GAP_XL } else { GAP_LG };
+        let content_w = (panel_rect.width() - pad * 2.0).max(120.0);
+        let games = self.cache.recap.games.clone();
+        let total_seconds = self.cache.recap.total_seconds;
+        let top_game = games.first().map(|(name, _)| name.clone());
+
+        // Banner art: cover the right side of the card and fade into the
+        // background on its left, like the web recap banner.
+        if wide {
+            if let Some(game) = top_game {
+                if let Some(texture) = self.artwork(ui.ctx(), &game) {
+                    let art_rect = Rect::from_min_max(
+                        egui::pos2(
+                            panel_rect.left() + panel_rect.width() * 0.44,
+                            panel_rect.top(),
+                        ),
+                        panel_rect.max,
                     );
-                    let uv = crop_uv(&texture, poster.width() / poster.height());
-                    painter.image(
-                        texture.id(),
-                        poster,
-                        uv,
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 235),
+                    let uv = crop_uv_focus(&texture, art_rect.width() / art_rect.height(), 0.30);
+                    let corners = egui::CornerRadius {
+                        nw: 0,
+                        ne: crate::ui_theme::CARD_RADIUS as u8,
+                        sw: 0,
+                        se: crate::ui_theme::CARD_RADIUS as u8,
+                    };
+                    let tint = Color32::from_rgba_unmultiplied(
+                        255,
+                        255,
+                        255,
+                        if crate::ui_theme::is_light() {
+                            140
+                        } else {
+                            135
+                        },
                     );
-                    painter.rect_stroke(
-                        poster,
-                        12.0,
-                        Stroke::new(1.0_f32, with_alpha(line(), 200)),
-                        StrokeKind::Inside,
+                    painter.add(
+                        egui::epaint::RectShape::filled(art_rect, corners, tint)
+                            .with_texture(texture.id(), uv),
+                    );
+                    let base = crate::ui_theme::blend(
+                        crate::ui_theme::colors().hero_b,
+                        crate::ui_theme::colors().hero_a,
+                        0.35,
+                    );
+                    let fade_start = 0.44;
+                    let fade_end = 0.82;
+                    let bands = 56;
+                    let x0 = panel_rect.left() + crate::ui_theme::CARD_RADIUS;
+                    let span = (panel_rect.left() + panel_rect.width() * fade_end - x0).max(1.0);
+                    for band in 0..bands {
+                        let t0 = band as f32 / bands as f32;
+                        let t1 = (band + 1) as f32 / bands as f32;
+                        let x = x0 + span * t0;
+                        let next = x0 + span * t1;
+                        let fraction = (x - panel_rect.left()) / panel_rect.width().max(1.0);
+                        let alpha = if fraction <= fade_start {
+                            255.0
+                        } else {
+                            let u =
+                                ((fade_end - fraction) / (fade_end - fade_start)).clamp(0.0, 1.0);
+                            255.0 * u
+                        };
+                        let a = alpha.round() as u8;
+                        if a > 0 {
+                            painter.rect_filled(
+                                Rect::from_min_max(
+                                    egui::pos2(x, panel_rect.top()),
+                                    egui::pos2(next + 0.5, panel_rect.bottom()),
+                                ),
+                                0.0,
+                                with_alpha(base, a),
+                            );
+                        }
+                    }
+                    let hatch_rect = Rect::from_min_max(
+                        egui::pos2(
+                            panel_rect.left() + panel_rect.width() * 0.55,
+                            panel_rect.top() + 2.0,
+                        ),
+                        egui::pos2(panel_rect.right() - 2.0, panel_rect.bottom() - 2.0),
+                    );
+                    crate::ui_theme::paint_hatch(
+                        &painter,
+                        hatch_rect,
+                        with_alpha(accent(), if crate::ui_theme::is_light() { 16 } else { 38 }),
+                        8.0,
                     );
                 }
             }
         }
+
         let device = self.shared.upload.device_name();
         paint_icon(
             ui,
@@ -183,9 +277,163 @@ impl GameHoursApp {
             FontId::new(11.5, egui::FontFamily::Proportional),
             muted_color(),
         );
-        let base_big_size = if width < 520.0 { 42.0 } else { 56.0 };
-        let total_text = fmt_duration(self.cache.recap.total_seconds, true);
-        let max_big_w = (panel_rect.width() - pad * 2.0 - poster_reserve).max(120.0);
+
+        // Share bar and legend for the top games, from real period values only.
+        let mut parts: Vec<(String, i64, usize)> = games
+            .iter()
+            .take(4)
+            .enumerate()
+            .map(|(index, (name, seconds))| (name.clone(), *seconds, index))
+            .collect();
+        let rest: i64 = games.iter().skip(4).map(|(_, seconds)| *seconds).sum();
+        if rest > 0 {
+            parts.push(("Other games".into(), rest, 4));
+        }
+        let show_share = wide && total_seconds > 0 && !parts.is_empty();
+
+        let legend_h = 14.0;
+        let bar_h = 7.0;
+        let bar_gap = 8.0;
+        let bar_top = panel_rect.bottom() - pad - legend_h - bar_gap - bar_h;
+        let legend_center = panel_rect.bottom() - pad - legend_h * 0.5;
+
+        let mut total_bottom = panel_rect.bottom() - pad - 40.0;
+        if show_share {
+            let total = total_seconds.max(1) as f32;
+            let track = Rect::from_min_size(
+                egui::pos2(panel_rect.left() + pad, bar_top),
+                Vec2::new(content_w, bar_h),
+            );
+            painter.rect_filled(track, bar_h * 0.5, with_alpha(line(), 170));
+            let gap = 3.0;
+            let available = (track.width() - gap * (parts.len() as f32 - 1.0)).max(20.0);
+            let mut widths: Vec<f32> = parts
+                .iter()
+                .map(|(_, seconds, _)| (available * (*seconds as f32 / total)).max(5.0))
+                .collect();
+            let sum: f32 = widths.iter().sum();
+            if sum > available {
+                let scale = available / sum;
+                for w in &mut widths {
+                    *w *= scale;
+                }
+            }
+            let mut x = track.left();
+            for (index, part) in parts.iter().enumerate() {
+                let w = widths[index];
+                painter.rect_filled(
+                    Rect::from_min_size(egui::pos2(x, bar_top), Vec2::new(w, bar_h)),
+                    bar_h * 0.5,
+                    share_color(part.2),
+                );
+                x += w + gap;
+            }
+
+            let name_font = FontId::new(11.0, egui::FontFamily::Proportional);
+            let value_font = mono_medium(10.0);
+            let dot_r = 3.0;
+            let item_gap = 14.0;
+            let value_texts: Vec<String> = parts
+                .iter()
+                .map(|(_, seconds, _)| {
+                    format!("{}%", ((*seconds as f32 / total) * 100.0).round() as i64)
+                })
+                .collect();
+            let fixed: f32 = value_texts
+                .iter()
+                .map(|value| {
+                    dot_r * 2.0
+                        + 5.0
+                        + 4.0
+                        + painter
+                            .layout_no_wrap(value.clone(), value_font.clone(), muted_color())
+                            .size()
+                            .x
+                })
+                .sum();
+            let names_room = (content_w - fixed - item_gap * (parts.len() as f32 - 1.0)).max(0.0);
+            let max_name_w = (names_room / parts.len() as f32).max(24.0);
+            let mut x = panel_rect.left() + pad;
+            for (index, (name, _, _)) in parts.iter().enumerate() {
+                let color = share_color(parts[index].2);
+                painter.circle_filled(egui::pos2(x + dot_r, legend_center), dot_r, color);
+                x += dot_r * 2.0 + 5.0;
+                let name_text = fit_text(ui, name, &name_font, max_name_w);
+                let name_w = painter
+                    .layout_no_wrap(name_text.clone(), name_font.clone(), text_color())
+                    .size()
+                    .x;
+                painter.text(
+                    egui::pos2(x, legend_center),
+                    Align2::LEFT_CENTER,
+                    name_text,
+                    name_font.clone(),
+                    text_color(),
+                );
+                x += name_w + 4.0;
+                let value_text = value_texts[index].clone();
+                let value_w = painter
+                    .layout_no_wrap(value_text.clone(), value_font.clone(), muted_color())
+                    .size()
+                    .x;
+                painter.text(
+                    egui::pos2(x, legend_center),
+                    Align2::LEFT_CENTER,
+                    value_text,
+                    value_font.clone(),
+                    muted_color(),
+                );
+                x += value_w + item_gap;
+            }
+            total_bottom = bar_top - 10.0;
+        }
+
+        // Change chip under the total, like the web recap.
+        if wide && total_seconds > 0 {
+            let (change_note, change_color) = recap_change_note(&self.cache.recap);
+            let change_font = FontId::new(10.5, egui::FontFamily::Proportional);
+            let note = fit_text(ui, &change_note, &change_font, (content_w - 20.0).max(40.0));
+            let text_w = painter
+                .layout_no_wrap(note.clone(), change_font.clone(), muted_color())
+                .size()
+                .x;
+            let pill_h = 21.0;
+            let pill_top = bar_top - 10.0 - pill_h;
+            let pill = Rect::from_min_size(
+                egui::pos2(panel_rect.left() + pad, pill_top),
+                Vec2::new(text_w + 20.0, pill_h),
+            );
+            let neutral = change_color == faint_color();
+            let border_color = with_alpha(if neutral { line() } else { change_color }, 170);
+            let fill_color = with_alpha(
+                if neutral { panel() } else { change_color },
+                if neutral { 170 } else { 26 },
+            );
+            let text_color_pill = if neutral { muted_color() } else { change_color };
+            painter.rect(
+                pill,
+                pill_h * 0.5,
+                fill_color,
+                Stroke::new(1.0_f32, border_color),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                pill.center(),
+                Align2::CENTER_CENTER,
+                note,
+                change_font,
+                text_color_pill,
+            );
+            total_bottom = pill_top - 8.0;
+        }
+
+        let base_big_size = if wide { 56.0 } else { 42.0 };
+        let total_text = fmt_duration(total_seconds, true);
+        let base_bottom = if wide {
+            total_bottom
+        } else {
+            panel_rect.bottom() - pad - 40.0
+        };
         let measured = painter
             .layout_no_wrap(
                 total_text.clone(),
@@ -194,68 +442,33 @@ impl GameHoursApp {
             )
             .size()
             .x;
-        let big_size = if measured > max_big_w {
-            (base_big_size * max_big_w / measured).max(22.0)
+        let big_size = if measured > content_w {
+            (base_big_size * content_w / measured).max(22.0)
         } else {
             base_big_size
         };
         painter.text(
-            panel_rect.left_bottom() + Vec2::new(pad, -pad - 40.0),
+            egui::pos2(panel_rect.left() + pad, base_bottom),
             Align2::LEFT_BOTTOM,
             total_text,
             display_font(big_size),
             text_color(),
         );
-        painter.text(
-            panel_rect.left_bottom() + Vec2::new(pad, -pad - 12.0),
-            Align2::LEFT_BOTTOM,
-            self.cache.period.label.clone(),
-            mono_medium(10.0),
-            muted_color(),
-        );
-        // Share bar of the top games, from real period values only.
-        let total_seconds = self.cache.recap.total_seconds.max(1) as f32;
-        let games = &self.cache.recap.games;
-        if width >= 520.0 && !games.is_empty() {
-            let bar_w = (panel_rect.width() - pad * 2.0 - 110.0).max(120.0);
-            let segments: Vec<(f32, Color32, String, String)> = games
-                .iter()
-                .take(4)
-                .enumerate()
-                .map(|(index, (name, seconds))| {
-                    let color = if index == 0 {
-                        accent()
-                    } else {
-                        with_alpha(accent(), (150_i32 - index as i32 * 30).max(60) as u8)
-                    };
-                    (
-                        *seconds as f32 / total_seconds,
-                        color,
-                        name.clone(),
-                        fmt_duration(*seconds, false),
-                    )
-                })
-                .collect();
-            let bar_rect = Rect::from_min_size(
-                egui::pos2(panel_rect.left() + pad, panel_rect.bottom() - pad - 4.0),
-                Vec2::new(bar_w, 6.0),
+        if !show_share {
+            painter.text(
+                panel_rect.left_bottom() + Vec2::new(pad, -pad - 12.0),
+                Align2::LEFT_BOTTOM,
+                self.cache.period.label.clone(),
+                mono_medium(10.0),
+                muted_color(),
             );
-            let mut x = bar_rect.left();
-            for (fraction, color, _, _) in &segments {
-                let w = bar_rect.width() * fraction.clamp(0.0, 1.0);
-                if w > 0.5 {
-                    painter.rect_filled(
-                        Rect::from_min_max(
-                            egui::pos2(x, bar_rect.top()),
-                            egui::pos2(x + w - 1.5, bar_rect.bottom()),
-                        ),
-                        3.0,
-                        *color,
-                    );
-                }
-                x += w;
-            }
         }
+        painter.rect_stroke(
+            panel_rect,
+            crate::ui_theme::CARD_RADIUS,
+            Stroke::new(1.0_f32, with_alpha(line(), 200)),
+            StrokeKind::Inside,
+        );
     }
 
     /// "Period at a glance" card, like the reference payout card: label rows
@@ -455,23 +668,7 @@ impl GameHoursApp {
     fn recap_stats(&mut self, ui: &mut Ui, width: f32) {
         let recap = &self.cache.recap;
         let period = &self.cache.period;
-        let (change_note, change_color) = match (recap.change_percent, recap.previous_seconds) {
-            (Some(percent), previous) if previous > 0 && percent > 0 => (
-                format!("+{percent}% vs {}", recap.previous_label),
-                crate::ui_theme::colors().good,
-            ),
-            (Some(percent), previous) if previous > 0 && percent < 0 => (
-                format!("{percent}% vs {}", recap.previous_label),
-                crate::ui_theme::colors().bad,
-            ),
-            (Some(_), previous) if previous > 0 => {
-                (format!("Same as {}", recap.previous_label), faint_color())
-            }
-            _ => (
-                format!("No play time {}", recap.previous_label),
-                faint_color(),
-            ),
-        };
+        let (change_note, change_color) = recap_change_note(recap);
         let play_spark: Vec<i64> = period.buckets.iter().map(|bucket| bucket.seconds).collect();
         let games_spark: Vec<i64> = recap.games_buckets.clone();
         let stats: [(&str, &str, String, String, Color32, KpiSpark<'_>); 3] = [
