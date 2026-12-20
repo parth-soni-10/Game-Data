@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.9.0-8b8529ad35b9';
+const VERSION = '2.9.0-25f4bdee5853';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
