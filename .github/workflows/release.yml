@@ -57,6 +57,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches.Groups[1].Value
           $tag = "v$version-build.${{ github.run_number }}"
           $signature = if ('${{ steps.sign.outputs.signed }}' -eq 'true') { 'signed' } else { 'unsigned' }
+          "SIGNATURE=$signature" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/gamehours.exe dist/gamehours-windows-x64.exe
           Copy-Item installer/install.ps1 dist/install.ps1
@@ -71,6 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $signature = if ($env:SIGNATURE) { $env:SIGNATURE } else { 'not stated' }
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG `
