@@ -1325,6 +1325,7 @@ mod tests {
         let detected = vec![crate::gamedetect::AutoGame {
             key: "auto:x".into(),
             name: "Other Game".into(),
+            window_title: "Other Game".into(),
             exe_path: r"C:\Games\ETS2\eurotrucks2.exe".into(),
             score: 10,
             reasons: Vec::new(),

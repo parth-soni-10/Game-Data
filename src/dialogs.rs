@@ -8,7 +8,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, Vec2,
 };
 
-use crate::shared::{BackupEntry, Shared};
+use crate::shared::{BackupEntry, Shared, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_icons::paint_icon;
@@ -47,6 +47,7 @@ pub enum Dialog {
     Remove(RemoveGames),
     Track(TrackProcess),
     Review(ReviewDialog),
+    UnknownApp(UnknownAppDialog),
     Confirm(ConfirmDialog),
     KeyQr(KeyQrDialog),
     Restore(RestoreBackupDialog),
@@ -106,12 +107,14 @@ impl Dialog {
         // until the write finishes.
         if ctx.input(|input| input.key_pressed(egui::Key::Escape))
             && !matches!(self, Self::Track(dialog) if dialog.poster_saving())
+            && !matches!(self, Self::UnknownApp(_))
         {
             match self {
                 Self::Session(dialog) => dialog.open = false,
                 Self::Remove(dialog) => dialog.open = false,
                 Self::Track(dialog) => dialog.open = false,
                 Self::Review(dialog) => dialog.open = false,
+                Self::UnknownApp(dialog) => dialog.open = false,
                 Self::Confirm(dialog) => dialog.open = false,
                 Self::KeyQr(dialog) => dialog.open = false,
                 Self::Restore(dialog) => dialog.open = false,
@@ -128,6 +131,7 @@ impl Dialog {
             Self::Remove(dialog) => dialog.show(ctx, shared),
             Self::Track(dialog) => dialog.show(ctx, shared),
             Self::Review(dialog) => dialog.show(ctx, shared),
+            Self::UnknownApp(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
             Self::KeyQr(dialog) => dialog.show(ctx),
             Self::Restore(dialog) => dialog.show(ctx, shared),
@@ -217,6 +221,17 @@ fn modal_header(
     subtitle: &str,
     close: &mut bool,
 ) {
+    modal_header_with_close(ui, icon_name, kicker, title, subtitle, Some(close));
+}
+
+fn modal_header_with_close(
+    ui: &mut Ui,
+    icon_name: &str,
+    kicker: &str,
+    title: &str,
+    subtitle: &str,
+    close: Option<&mut bool>,
+) {
     ui.horizontal(|ui| {
         let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
         ui.painter().rect(
@@ -246,16 +261,18 @@ fn modal_header(
                     .color(text_color()),
             );
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let response = close_button(ui);
-            let clicked = response.clicked() || activated(ui, &response);
-            if take_focus_pending(ui.ctx()) {
-                response.request_focus();
-            }
-            if clicked {
-                *close = false;
-            }
-        });
+        if let Some(close) = close {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let response = close_button(ui);
+                let clicked = response.clicked() || activated(ui, &response);
+                if take_focus_pending(ui.ctx()) {
+                    response.request_focus();
+                }
+                if clicked {
+                    *close = false;
+                }
+            });
+        }
     });
     if !subtitle.is_empty() {
         ui.add_space(GAP_SM);
@@ -1344,6 +1361,75 @@ impl ReviewDialog {
             }
         }
         if skip {
+            keep = false;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------ unknown app
+
+/// Asked in the app's own window after an unknown app closes. The session is
+/// held in memory until Yes is chosen; a known game never reaches this dialog.
+pub struct UnknownAppDialog {
+    pub question: UnknownAppQuestion,
+    pub open: bool,
+}
+
+impl UnknownAppDialog {
+    pub fn new(question: UnknownAppQuestion) -> Self {
+        Self {
+            question,
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut answer: Option<bool> = None;
+        modal("Was this a game?", 500.0).show(ctx, |ui| {
+            modal_header_with_close(
+                ui,
+                "help-circle",
+                "Detection check",
+                "Was that a game?",
+                "The app closed, so the session is saved only after you answer. A known game never asks.",
+                None,
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::confirm::unknown_app_text(&self.question.name))
+                        .font(display_font(16.0))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new(format!(
+                    "Tracked for {} while it ran.",
+                    crate::format::fmt_duration(self.question.session.duration, false)
+                ))
+                .font(FontId::proportional(11.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let yes = primary_icon_button(ui, "checkmark-circle-02", "Yes, it's a game");
+                if take_focus_pending(ctx) {
+                    yes.request_focus();
+                }
+                if yes.clicked() {
+                    answer = Some(true);
+                }
+                if secondary_button(ui, "No, not a game").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            shared.answer_unknown_app(self.question.clone(), yes);
             keep = false;
         }
         self.open = keep;

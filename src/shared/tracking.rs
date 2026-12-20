@@ -314,6 +314,93 @@ impl Shared {
         })
     }
 
+    /// Hold a closed unknown-app session in memory until the user answers the
+    /// in-app question. The tracker calls this instead of saving directly.
+    pub fn queue_unknown_app(&self, session: Session) {
+        let key = session_exe_key(&session);
+        let exe_path = session_exe_path(&session);
+        let install_dir = {
+            let saved = session_install_dir(&session);
+            if saved.is_empty() {
+                crate::confirm::install_dir(&exe_path)
+            } else {
+                saved
+            }
+        };
+        let question = super::UnknownAppQuestion {
+            key,
+            name: session.game.clone(),
+            exe_path,
+            install_dir,
+            session,
+        };
+        if let Ok(mut queue) = self.pending_unknown_apps.lock() {
+            if !queue
+                .iter()
+                .any(|item| item.session.id == question.session.id)
+            {
+                queue.push(question);
+            }
+        }
+    }
+
+    /// Return the oldest closed unknown-app session, if one is waiting.
+    pub fn take_unknown_app(&self) -> Option<super::UnknownAppQuestion> {
+        self.pending_unknown_apps.lock().ok().and_then(|mut queue| {
+            if queue.is_empty() {
+                None
+            } else {
+                Some(queue.remove(0))
+            }
+        })
+    }
+
+    /// Apply the user's answer after the app closed. Yes remembers the app and
+    /// saves the waiting session (and any other queued session for that app).
+    /// No marks it not a game and drops those waiting sessions.
+    pub fn answer_unknown_app(&self, question: super::UnknownAppQuestion, yes: bool) {
+        if yes {
+            let rule = crate::apprules::AppRule::new(
+                &question.name,
+                &question.exe_path,
+                &question.install_dir,
+            );
+            self.update_config(|config| {
+                config.set_app_allowed(rule);
+            });
+            log::info!(
+                "unknown app confirmed after close: {} ({})",
+                question.name,
+                question.exe_path
+            );
+            let mut extra_sessions = Vec::new();
+            if let Ok(mut queue) = self.pending_unknown_apps.lock() {
+                let mut index = 0;
+                while index < queue.len() {
+                    if queue[index].key == question.key {
+                        extra_sessions.push(queue.remove(index).session);
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+            super::tracker::finish_session(self, question.session);
+            for session in extra_sessions {
+                super::tracker::finish_session(self, session);
+            }
+        } else {
+            log::warn!(
+                "unknown app excluded after close: {} ({})",
+                question.name,
+                question.exe_path
+            );
+            self.mark_not_a_game(&question.name, &question.exe_path, &question.install_dir);
+            if let Ok(mut queue) = self.pending_unknown_apps.lock() {
+                queue.retain(|item| item.key != question.key);
+            }
+        }
+    }
+
     /// Save the optional entry on one session. An empty rating and a false
     /// finished flag remove the fields instead of storing fake values.
     pub fn update_review(&self, id: &str, rating: Option<u8>, finished: bool) -> bool {

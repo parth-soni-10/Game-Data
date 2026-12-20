@@ -48,8 +48,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         finish_session(&shared, session);
     }
     let mut detector = AutoDetector::new();
-    let mut failed_confirms: HashSet<String> = HashSet::new();
-    let mut prompts = crate::confirm::UnknownAppPrompts::new();
+    let mut unknown_keys: HashSet<String> = HashSet::new();
     let Ok(mut system) = sysinfo::System::new() else {
         warn!("could not create the process list; the tracker stops");
         return;
@@ -61,11 +60,6 @@ fn tracker_loop(shared: Arc<Shared>) {
             break;
         }
         let started = Instant::now();
-        // Answers from a question opened on a worker thread. Polling never
-        // waits, so the tracker keeps ticking while a dialog is open.
-        for (game, answer) in prompts.poll() {
-            apply_prompt_answer(&shared, &mut failed_confirms, &game, answer);
-        }
         let config = shared.config();
         engine.set_rules(
             config.grace_seconds as i64,
@@ -163,48 +157,10 @@ fn tracker_loop(shared: Arc<Shared>) {
                         .as_str(),
                 )
         });
-        let confirm_plan = crate::confirm::screen_auto_games(
-            &config,
-            &mut auto_games,
-            crate::confirm::ScreenContext {
-                manual: &manual,
-                steam_games: &steam_cache,
-                snapshot: &snapshot,
-                focus_only: config.enabled(Setting::CountOnlyFocused),
-                idle_pause: config.idle_pause_seconds as i64,
-                failed_keys: &failed_confirms,
-            },
-            |game| prompts.ask(game),
-        );
-        for game in &confirm_plan.allowed {
-            let rule = crate::apprules::AppRule::new(
-                &game.name,
-                &game.exe_path,
-                &crate::confirm::install_dir(&game.exe_path),
-            );
-            shared.update_config(|config| {
-                config.set_app_allowed(rule);
-            });
-            info!(
-                "unknown app confirmed as a game: {} ({})",
-                game.name, game.exe_path
-            );
-        }
-        for game in &confirm_plan.excluded {
-            let dir = crate::confirm::install_dir(&game.exe_path);
-            warn!(
-                "unknown app excluded by user: {} ({})",
-                game.name, game.exe_path
-            );
-            shared.mark_not_a_game(&game.name, &game.exe_path, &dir);
-        }
-        for (game, reason) in &confirm_plan.failed {
-            warn!(
-                "could not show confirmation dialog for {} ({}): {}; not tracking",
-                game.name, game.exe_path, reason
-            );
-            failed_confirms.insert(game.key.clone());
-        }
+        let confirm_plan =
+            crate::confirm::screen_auto_games(&config, &mut auto_games, &manual, &steam_cache);
+        unknown_keys.clear();
+        unknown_keys.extend(confirm_plan.unknown.iter().map(|game| game.key.clone()));
         let mut store_map: HashMap<String, String> = HashMap::new();
         for key in manual.keys() {
             store_map.insert(key.clone(), "Manual".into());
@@ -237,7 +193,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             }
         }
         for session in result.finished {
-            finish_session(&shared, session);
+            finish_or_ask(&shared, &unknown_keys, session);
         }
         let mut tracked = manual.clone();
         for game in &steam_cache {
@@ -271,7 +227,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     }
     let finished = engine.stop(true);
     for session in finished {
-        finish_session(&shared, session);
+        finish_or_ask(&shared, &unknown_keys, session);
     }
     if let Ok(mut snapshot) = shared.snapshot.lock() {
         snapshot.live.clear();
@@ -280,49 +236,22 @@ fn tracker_loop(shared: Arc<Shared>) {
     info!("tracker stopped");
 }
 
-/// Applies a Yes, No or Failed answer from an unknown-app question. Yes adds
-/// the app rule so the next tick starts its session like any known game.
-fn apply_prompt_answer(
-    shared: &Shared,
-    failed_confirms: &mut HashSet<String>,
-    game: &crate::gamedetect::AutoGame,
-    answer: crate::confirm::DialogAnswer,
-) {
-    match answer {
-        crate::confirm::DialogAnswer::Yes => {
-            let rule = crate::apprules::AppRule::new(
-                &game.name,
-                &game.exe_path,
-                &crate::confirm::install_dir(&game.exe_path),
-            );
-            shared.update_config(|config| {
-                config.set_app_allowed(rule);
-            });
-            info!(
-                "unknown app confirmed as a game: {} ({})",
-                game.name, game.exe_path
-            );
-        }
-        crate::confirm::DialogAnswer::No => {
-            let dir = crate::confirm::install_dir(&game.exe_path);
-            warn!(
-                "unknown app excluded by user: {} ({})",
-                game.name, game.exe_path
-            );
-            shared.mark_not_a_game(&game.name, &game.exe_path, &dir);
-        }
-        crate::confirm::DialogAnswer::Failed(reason) => {
-            warn!(
-                "could not show confirmation dialog for {} ({}): {}; not tracking",
-                game.name, game.exe_path, reason
-            );
-            failed_confirms.insert(game.key.clone());
-        }
-        crate::confirm::DialogAnswer::Pending => {}
+/// Known games save at once. An unknown app waits in memory until the user
+/// answers the in-app question shown after the app closes.
+pub(super) fn finish_or_ask(shared: &Shared, unknown_keys: &HashSet<String>, session: Session) {
+    let key = session
+        .extra
+        .get("exe")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    if unknown_keys.contains(key) {
+        shared.queue_unknown_app(session);
+    } else {
+        finish_session(shared, session);
     }
 }
 
-fn finish_session(shared: &Shared, session: Session) {
+pub(super) fn finish_session(shared: &Shared, session: Session) {
     // A known non-game never reaches the ledger, whatever the detector thought.
     if crate::nongames::is_non_game_title(&session.game)
         || crate::nongames::is_non_game_process(&session.game)

@@ -119,6 +119,17 @@ impl FolderAdd {
     }
 }
 
+/// An unknown app session that ended and waits in memory for the user's
+/// answer. Nothing is saved to the ledger until Yes is chosen.
+#[derive(Clone, Debug)]
+pub struct UnknownAppQuestion {
+    pub key: String,
+    pub name: String,
+    pub exe_path: String,
+    pub install_dir: String,
+    pub session: Session,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub live: Vec<LiveSession>,
@@ -166,6 +177,8 @@ pub struct Shared {
     /// A manual session left open by a previous run, waiting on Track.
     pub manual_recovered: Arc<Mutex<Option<ManualSession>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
+    /// Closed unknown-app sessions waiting for the in-app Yes/No question.
+    pub pending_unknown_apps: Arc<Mutex<Vec<UnknownAppQuestion>>>,
     /// The last session deleted from the ledger, waiting for the Undo toast.
     pub last_deleted_session: Arc<Mutex<Option<Session>>>,
     /// Leaderboard account request state and the public leaderboard snapshot.
@@ -228,6 +241,10 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
     say!("log file: {}", paths.log_file().display());
     say!("config: {}", paths.config_file().display());
     say!("games tracked: {}", games.normalized().len());
+    say!(
+        "known games list: {} (Discord detectable list, local copy)",
+        crate::known_games::database().count()
+    );
     say!(
         "universal detection: {}",
         if config.enabled(Setting::DetectAllGames) {
@@ -437,6 +454,7 @@ impl Shared {
             manual: Arc::new(Mutex::new(None)),
             manual_recovered,
             pending_review: Arc::new(Mutex::new(Vec::new())),
+            pending_unknown_apps: Arc::new(Mutex::new(Vec::new())),
             last_deleted_session: Arc::new(Mutex::new(None)),
             account_busy: AtomicBool::new(false),
             account_message: Arc::new(Mutex::new(None)),

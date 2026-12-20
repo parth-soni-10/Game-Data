@@ -15,7 +15,7 @@ use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, PendingDelete,
     RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, TrackProcess,
-    UpdateConfirmDialog,
+    UnknownAppDialog, UpdateConfirmDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -1756,6 +1756,15 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        // A closed unknown app asks whether detection was right. The question
+        // stays in memory until it can open in our own window after play, so
+        // it never takes focus from a running game.
+        if self.dialog.is_none() && !self.shared.snapshot().game_running {
+            if let Some(question) = self.shared.take_unknown_app() {
+                self.dialog = Some(Dialog::UnknownApp(UnknownAppDialog::new(question)));
+                self.show_window(&ctx);
+            }
+        }
         // A finished session asks for its optional review. The prompt waits
         // until no other dialog is open, so it never replaces an editor.
         if self.dialog.is_none() {

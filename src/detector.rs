@@ -50,30 +50,6 @@ pub struct ActiveSession {
     pub paused: bool,
 }
 
-impl ActiveSession {
-    fn record(&self) -> ActiveRecord {
-        ActiveRecord {
-            id: self.id.clone(),
-            game: self.game.clone(),
-            exe: self.exe.clone(),
-            exe_path: self.exe_path.clone(),
-            install_dir: self.install_dir.clone(),
-            store: self.store.clone(),
-            start: format_iso(self.start),
-            last_seen: format_iso(self.last_seen),
-            paused: self.paused,
-            segments: self
-                .segments
-                .iter()
-                .map(|segment| SegmentRecord {
-                    start: format_iso(segment.start),
-                    end: format_iso(segment.end),
-                })
-                .collect(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ActiveRecord {
     #[serde(default)]
@@ -249,15 +225,8 @@ impl DetectionEngine {
     /// When the manual session ends, the next tick opens a new segment at that
     /// time, so the manual minutes are not counted twice.
     pub fn pause_all(&mut self) {
-        let mut changed = false;
         for session in self.active.values_mut() {
-            if !session.paused {
-                session.paused = true;
-                changed = true;
-            }
-        }
-        if changed {
-            self.save_state();
+            session.paused = true;
         }
     }
 
@@ -276,7 +245,9 @@ impl DetectionEngine {
                 finished.push(self.finish_record(&session));
             }
         }
-        self.save_state();
+        // Older versions wrote this file. The active state now lives in RAM
+        // while the app runs, so the old copy is read once and removed.
+        let _ = fs::remove_file(&self.state_path);
         finished
     }
 
@@ -532,7 +503,6 @@ impl DetectionEngine {
                 finished.push(self.finish_record(&session));
             }
         }
-        self.save_state();
         TickResult {
             started,
             finished,
@@ -559,12 +529,10 @@ impl DetectionEngine {
         }
         let sessions = self.active.values().cloned().collect::<Vec<_>>();
         self.active.clear();
-        let finished = sessions
+        sessions
             .iter()
             .map(|session| self.finish_record(session))
-            .collect::<Vec<_>>();
-        self.save_state();
-        finished
+            .collect::<Vec<_>>()
     }
 
     fn finish_record(&self, session: &ActiveSession) -> Session {
@@ -669,21 +637,40 @@ impl DetectionEngine {
             }
         }
     }
+}
 
-    fn save_state(&self) {
-        let records = self
-            .active
-            .values()
-            .map(ActiveSession::record)
-            .collect::<Vec<_>>();
-        if records.is_empty() {
-            let _ = fs::remove_file(&self.state_path);
-            return;
+const ACTIVE_TEMP_PREFIX: &str = "active_sessions.json.";
+const ACTIVE_CORRUPT_PREFIX: &str = "active_sessions.json.corrupt-";
+
+/// Remove leftover `active_sessions.json.*` temp files from older versions.
+/// Only regular files with that exact prefix are removed; the main data file,
+/// corrupt-state backups and every other file stay untouched.
+pub fn cleanup_active_temp_files(root: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
         }
-        if let Ok(text) = serde_json::to_string_pretty(&records) {
-            let _ = crate::store::write_atomic(&self.state_path, &(text + "\n"));
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else {
+            continue;
+        };
+        if !file_name.starts_with(ACTIVE_TEMP_PREFIX)
+            || file_name.starts_with(ACTIVE_CORRUPT_PREFIX)
+        {
+            continue;
+        }
+        if fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
         }
     }
+    removed
 }
 
 #[cfg(test)]
@@ -934,6 +921,7 @@ mod tests {
         let auto = vec![AutoGame {
             key: "auto:recovered".into(),
             name: "Recovered Game".into(),
+            window_title: "Recovered Game".into(),
             exe_path: r"C:\Games\Recovered\game.exe".into(),
             score: 12,
             reasons: vec!["game folder".into()],
@@ -995,14 +983,20 @@ mod tests {
         let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
         assert!(engine.recover().is_empty(), "recent state must stay active");
         assert_eq!(engine.live().len(), 1);
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).expect("saved state"))
-                .expect("saved json");
-        let segments = saved[0]["segments"].as_array().expect("migrated segments");
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0]["start"], json!(format_iso(start)));
-        assert_eq!(segments[0]["end"], json!(format_iso(last_seen)));
-        let _ = std::fs::remove_file(path);
+        let active = engine.active.values().next().expect("active in memory");
+        assert_eq!(active.segments.len(), 1);
+        assert_eq!(
+            active.segments[0].start,
+            parse_iso(&format_iso(start)).unwrap()
+        );
+        assert_eq!(
+            active.segments[0].end,
+            parse_iso(&format_iso(last_seen)).unwrap()
+        );
+        assert!(
+            !path.exists(),
+            "the legacy file is read once and removed because active state stays in RAM"
+        );
     }
 
     #[test]
@@ -1016,6 +1010,7 @@ mod tests {
         let auto = vec![AutoGame {
             key: "auto:test".into(),
             name: "Cracked Game".into(),
+            window_title: "Cracked Game".into(),
             exe_path: r"C:\Games\Cracked Game\game.exe".into(),
             score: 12,
             reasons: vec!["game folder".into()],
@@ -1070,6 +1065,7 @@ mod tests {
         let auto = vec![AutoGame {
             key: "auto:quick-end".into(),
             name: "Quick End Game".into(),
+            window_title: "Quick End Game".into(),
             exe_path: r"C:\Games\Quick End\game.exe".into(),
             score: 12,
             reasons: vec!["game folder".into()],
@@ -1314,6 +1310,91 @@ mod tests {
             "the two-hour sleep gap is excluded"
         );
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn tick_pause_and_stop_write_nothing_to_the_data_folder() {
+        let root =
+            std::env::temp_dir().join(format!("gamehours-no-disk-write-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let path = root.join("active_sessions.json");
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let auto = vec![AutoGame {
+            key: "auto:ram-only".into(),
+            name: "Ram Only".into(),
+            window_title: "Ram Only".into(),
+            exe_path: r"C:\Games\Ram Only\game.exe".into(),
+            score: 12,
+            reasons: vec![],
+            store: "Other".into(),
+        }];
+        let manual =
+            std::collections::BTreeMap::from([("manual.exe".to_string(), "Manual".to_string())]);
+        let snapshot = Snapshot {
+            by_name: HashMap::from([("manual.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\Ram Only\game.exe".into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        engine.tick(&snapshot, &manual, &[], &[], &Default::default(), now);
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &auto,
+            &Default::default(),
+            now + Duration::seconds(5),
+        );
+        engine.pause_all();
+        engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &auto,
+            &Default::default(),
+            now + Duration::seconds(10),
+        );
+        let finished = engine.stop(true);
+        assert!(!finished.is_empty());
+        assert!(!path.exists(), "no active_sessions.json is written");
+        let leftovers = fs::read_dir(&root)
+            .expect("read data folder")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with("active_sessions.json."))
+            .collect::<Vec<_>>();
+        assert!(
+            leftovers.is_empty(),
+            "no temp files left behind: {leftovers:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn leftover_active_temp_files_are_cleaned_up_with_the_exact_prefix() {
+        let root =
+            std::env::temp_dir().join(format!("gamehours-active-cleanup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let files = [
+            "active_sessions.json",
+            "active_sessions.json.acc7b363ca3247ec99.tmp",
+            "active_sessions.json.real-temp",
+            "active_sessions.json.corrupt-123.json",
+            "other.json",
+        ];
+        for file in files {
+            fs::write(root.join(file), "x").expect("seed file");
+        }
+        assert_eq!(cleanup_active_temp_files(&root), 2);
+        assert!(root.join("active_sessions.json").exists());
+        assert!(!root
+            .join("active_sessions.json.acc7b363ca3247ec99.tmp")
+            .exists());
+        assert!(!root.join("active_sessions.json.real-temp").exists());
+        assert!(root.join("active_sessions.json.corrupt-123.json").exists());
+        assert!(root.join("other.json").exists());
+        assert_eq!(cleanup_active_temp_files(&root), 0);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
