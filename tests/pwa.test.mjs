@@ -626,6 +626,21 @@ test('the launch film has an English captions track, no music credit on the site
   assert.doesNotMatch(vtt, /\[Music\]|incompetech|Kevin MacLeod|CC BY|NOTE/i);
 });
 
+test('the launch film file is a 36 second MP4 and the poster is a real WebP', () => {
+  const mp4 = readFileSync(webUrl('/assets/video/gamehours-film.mp4'));
+  assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
+  const mvhd = mp4.indexOf(Buffer.from('mvhd'));
+  assert.ok(mvhd > 0, 'MP4 must have a movie header');
+  const version = mp4[mvhd + 4];
+  const timescale = version === 1 ? mp4.readUInt32BE(mvhd + 24) : mp4.readUInt32BE(mvhd + 16);
+  const duration = version === 1 ? Number(mp4.readBigUInt64BE(mvhd + 28)) : mp4.readUInt32BE(mvhd + 20);
+  assert.equal(duration / timescale, 36);
+  const poster = readFileSync(webUrl('/assets/video/gamehours-film-poster.webp'));
+  assert.equal(poster.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(poster.toString('ascii', 8, 12), 'WEBP');
+  assert.ok(poster.length > 10000, 'poster must hold the real frame');
+});
+
 test('old screenshot URLs redirect to the versioned replacements', () => {
   const lines = readWeb('/_redirects').split(/\r?\n/).filter((line) => line.trim() && !line.startsWith('#'));
   const rules = new Map();
