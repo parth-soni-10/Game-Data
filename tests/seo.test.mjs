@@ -212,8 +212,8 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
   const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
   assert.equal(lastmods.length, locs.length);
+  assert.deepEqual(lastmods, ['2026-12-20', '2026-12-19', '2026-12-19', '2026-12-19', '2026-12-19']);
   for (const date of lastmods) {
-    assert.match(date, /^2026-12-19$/);
     assert.equal(Number.isNaN(Date.parse(date)), false);
   }
   for (const privatePath of ['/login', '/dashboard', '/404', '/api/']) {
@@ -266,8 +266,8 @@ test('favicon set, hero image, image alt text and the social card are real and c
 
   const index = readWeb('/index.html');
   const heroFigure = index.match(/<figure class="hero__shot">([\s\S]*?)<\/figure>/)?.[1] || '';
-  assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12\.webp">/);
-  assert.match(heroFigure, /<img src="\/assets\/img\/shots\/dashboard-desktop-light-2026-12\.webp"[^>]*fetchpriority="high"/);
+  assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20\.webp">/);
+  assert.match(heroFigure, /<img src="\/assets\/img\/shots\/dashboard-desktop-light-2026-12-20\.webp"[^>]*fetchpriority="high"/);
   assert.doesNotMatch(index, /\/assets\/img\/headers\//);
   for (const img of index.matchAll(/<img\b[^>]*>/g)) {
     const tag = img[0];
