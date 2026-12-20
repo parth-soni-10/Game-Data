@@ -1906,3 +1906,12 @@ body.has-suggest .site-footer {
 body.has-suggest .recap-footer {
   padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
 }
+
+/* On the public leaderboard the pill sits in the flow after the lists and
+   before the footer, so it never covers a leaderboard row while scrolling. */
+body.has-suggest .leaderboard-public > .suggest-widget {
+  position: static;
+  width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem);
+  max-width: none;
+  margin: 0 auto 1rem;
+}

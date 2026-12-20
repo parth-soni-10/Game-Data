@@ -335,6 +335,8 @@ test('the pill stays clear of the bottom edge, safe areas and page footer', () =
   assert.match(css, /body\.has-suggest \.site-footer\s*\{[^}]*padding-bottom:/);
   assert.match(css, /body\.has-suggest \.recap-footer\s*\{[^}]*padding-bottom:/);
   assert.match(css, /\.suggest-dialog__panel\s*\{[^}]*width:\s*min\(100%,\s*28rem\)/);
+  assert.match(css, /body\.has-suggest \.leaderboard-public > \.suggest-widget\s*\{[^}]*position:\s*static/);
+  assert.match(source, /\.leaderboard-public__footbar/);
   const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'contact', 'privacy', '404'];
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}.html`, import.meta.url), 'utf8');
