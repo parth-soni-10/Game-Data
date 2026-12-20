@@ -651,6 +651,45 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   return rows.length;
 }
 
+// A full sync sends every live local session and its id list. Remove rows
+// uploaded by this same device that are no longer local (for example a
+// delete whose queue entry was lost). Other devices keep their own rows.
+async function pruneDeviceSessions(env, profileId, deviceId, keepLocalIds) {
+  const keep = new Set();
+  for (const raw of keepLocalIds.slice(0, MAX_SESSIONS)) {
+    const localId = cleanText(raw, 200);
+    if (!localId) continue;
+    keep.add(await sessionUuid(profileId, localId));
+  }
+  const pid = encodeURIComponent(profileId);
+  const did = encodeURIComponent(deviceId);
+  const rows = [];
+  for (let page = 0; page < 20; page++) {
+    const from = page * PAGE_SIZE;
+    const res = await rest(
+      env,
+      `sessions?select=id&profile_id=eq.${pid}&device_id=eq.${did}&order=id.asc`,
+      { headers: { range: `${from}-${from + PAGE_SIZE - 1}` } },
+    );
+    if (!res.ok) throw new HttpError(502);
+    const batch = await res.json();
+    if (!Array.isArray(batch)) throw new HttpError(502);
+    for (const row of batch) rows.push(row);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  const extra = rows.map((row) => String(row.id || '')).filter((id) => id && !keep.has(id));
+  for (let index = 0; index < extra.length; index += 100) {
+    const chunk = extra.slice(index, index + 100).map(encodeURIComponent);
+    const res = await rest(
+      env,
+      `sessions?id=in.(${chunk.join(',')})&profile_id=eq.${pid}&device_id=eq.${did}`,
+      { method: 'DELETE', headers: { prefer: 'return=minimal' } },
+    );
+    if (!res.ok) throw new HttpError(502);
+  }
+  return extra.length;
+}
+
 async function removeSessions(env, profileId, localIds) {
   const ids = [];
   const seen = new Set();
@@ -733,6 +772,8 @@ export async function onRequest(context) {
   const rawGoal = Object.prototype.hasOwnProperty.call(body, 'dailyGoalMinutes')
     ? cleanGoalMinutes(body.dailyGoalMinutes)
     : null;
+  const fullSync = body.fullSync === true && Array.isArray(body.keepSessionIds);
+  const rawKeep = fullSync ? body.keepSessionIds : [];
 
   // One row per game name. Games named only by a session are still added.
   // A poster sent with a game is kept with that game.
@@ -823,6 +864,9 @@ export async function onRequest(context) {
     const removed = await removeSessions(env, profileId, rawDeleted);
     const synced = await syncIgnoredApps(env, profileId, rawIgnored);
     const deletedGames = await removeDeletedGames(env, profileId, rawDeletedGames);
+    const pruned = fullSync
+      ? await pruneDeviceSessions(env, profileId, deviceId, rawKeep)
+      : 0;
     const rulesNow = await fetchIgnoredApps(env, profileId);
     return json({
       ok: true,
@@ -830,6 +874,7 @@ export async function onRequest(context) {
       games: games.length,
       sessions: saved,
       deleted: removed,
+      pruned,
       deletedGames,
       ignoredApps: Array.isArray(rulesNow) ? rulesNow : synced || [],
       account: accountFromProfile(profile),

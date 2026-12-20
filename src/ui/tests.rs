@@ -493,16 +493,46 @@ fn compact_session_row_keeps_text_and_actions_apart_at_640() {
 }
 
 #[test]
+fn session_rows_and_actions_name_the_game_and_date_for_screen_readers() {
+    let session = filter_session(
+        "aria-row",
+        "Hades II",
+        "Steam",
+        parse_iso("2026-12-18T10:00:00Z").expect("time"),
+        31,
+    );
+    let row = session_row_accessible(&session);
+    assert!(row.contains("Hades II"), "{row}");
+    assert!(row.contains("Steam"), "{row}");
+    assert!(row.contains("2026"), "{row}");
+    assert!(
+        row.contains(&fmt_duration(session.duration, false)),
+        "{row}"
+    );
+    let (edit, delete) = session_action_labels(&session);
+    assert!(edit.starts_with("Edit Hades II on "), "{edit}");
+    assert!(delete.starts_with("Delete Hades II on "), "{delete}");
+    assert!(edit.contains("2026"), "{edit}");
+    assert!(delete.contains("2026"), "{delete}");
+}
+
+#[test]
+fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
+    assert_eq!(storage_status_label("Local only"), "LOCAL + DASHBOARD");
+    assert_eq!(storage_status_label("Synced 17:30"), "SYNC SYNCED 17:30");
+}
+
+#[test]
 fn compact_date_fits_without_truncation_at_640() {
     let card_width = page_content_width(640.0) - 32.0;
     let (actions_col, date_w, duration_w) = with_test_ui(|ui| {
-        let date_font = mono(8.5);
+        let date_font = mono(10.0);
         let date_w = ui
             .painter()
             .layout_no_wrap("Dec 06 · 23:59".into(), date_font, muted_color())
             .size()
             .x;
-        let duration_font = mono_semibold(9.0);
+        let duration_font = mono_semibold(10.0);
         let duration_w = ["0s", "12m 34s", "12h 34m", "123h 45m"]
             .iter()
             .map(|text| {

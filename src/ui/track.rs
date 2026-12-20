@@ -56,7 +56,7 @@ fn recent_game_card(
             icon.center(),
             Align2::CENTER_CENTER,
             initials(name),
-            mono_semibold(9.0),
+            mono_semibold(10.0),
             if selected { accent() } else { muted_color() },
         );
         let text_left = icon.right() + 10.0;
@@ -70,7 +70,7 @@ fn recent_game_card(
             title_font,
             text_color(),
         );
-        let meta_font = FontId::proportional(9.5);
+        let meta_font = FontId::proportional(10.0);
         let meta = fit_text(ui, meta, &meta_font, text_w);
         painter.text(
             egui::pos2(text_left, rect.center().y + 9.0),
@@ -157,7 +157,7 @@ impl GameHoursApp {
                 live_dot(ui, true);
                 let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 paint_icon(ui, icon_rect, "timer-01", muted_color());
-                ui.label(mono_label("MANUAL SESSION · TRACKING NOW", 8.5));
+                ui.label(mono_label("MANUAL SESSION · TRACKING NOW", 10.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(fmt_duration(elapsed, true))
@@ -244,7 +244,7 @@ impl GameHoursApp {
                 let (icon_rect, _) =
                     ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 paint_icon(ui, icon_rect, "alert-circle", accent());
-                ui.label(mono_label("MANUAL SESSION · RECOVERED", 8.5));
+                ui.label(mono_label("MANUAL SESSION · RECOVERED", 10.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(fmt_duration(saved_seconds, true))
@@ -272,7 +272,7 @@ impl GameHoursApp {
             ui.add_space(GAP_XS);
             ui.label(
                 RichText::new(format!("Started {started} · Last seen {seen}"))
-                    .font(mono(8.0))
+                    .font(mono(10.0))
                     .color(muted_color()),
             );
             ui.add_space(GAP_MD);
@@ -335,7 +335,7 @@ impl GameHoursApp {
                 live_dot(ui, true);
                 let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 paint_icon(ui, icon_rect, "play-circle", muted_color());
-                ui.label(mono_label("TRACKING NOW · AUTOMATIC", 8.5));
+                ui.label(mono_label("TRACKING NOW · AUTOMATIC", 10.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(fmt_duration(elapsed, true))
@@ -615,7 +615,7 @@ impl GameHoursApp {
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(details)
-                                        .font(mono(8.0))
+                                        .font(mono(10.0))
                                         .color(muted_color()),
                                 )
                                 .truncate(),

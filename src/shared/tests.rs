@@ -367,6 +367,35 @@ fn stopping_manual_session_uses_real_end_time_and_removes_active_file() {
 }
 
 #[test]
+fn stopping_manual_session_clears_its_live_snapshot_immediately() {
+    let root = std::env::temp_dir().join(format!("gh-manual-live-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared
+        .start_manual("Hades II")
+        .expect("start manual session");
+    // Mirror the tracker thread: the snapshot carries the active manual row.
+    {
+        let manual = shared.manual_active().expect("active manual");
+        let mut snapshot = shared.snapshot.lock().expect("snapshot");
+        snapshot.live = vec![LiveSession {
+            game: manual.game.clone(),
+            start: manual.start.clone(),
+        }];
+    }
+    assert_eq!(shared.snapshot().live.len(), 1);
+    let saved = shared.stop_manual().expect("stop saves session");
+    assert!(shared.manual_active().is_none());
+    assert!(
+        shared.snapshot().live.is_empty(),
+        "the stopped manual row must not remain as an automatic live session"
+    );
+    assert_eq!(saved.game, "Hades II");
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn failed_update_check_thread_shows_the_error() {
     let root = std::env::temp_dir().join(format!("gh-update-fail-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

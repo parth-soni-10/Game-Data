@@ -653,9 +653,15 @@ impl Worker {
     }
 
     /// App start: send every visible local session and game, so a session that
-    /// missed an earlier upload is sent again. Hidden sessions get a tombstone
-    /// delete, and queued ids that are now deleted go as deletes too.
+    /// missed an earlier upload is sent again. Local tombstones always go as
+    /// deletes, so a delete that lost its queue entry still reaches the server.
+    /// The final request also carries `fullSync` and `keepSessionIds`, so the
+    /// server can remove sessions for this device that are no longer local.
     fn sync_all(&self) -> bool {
+        // Read the queue before the records. A delete that lands between these
+        // two reads is then either in the snapshot or in the records, so it
+        // cannot be cleared from the queue without being sent.
+        let snapshot = self.queue_snapshot();
         let records = self.sessions.records();
         let mut live = Vec::new();
         let mut live_names = HashSet::new();
@@ -663,6 +669,9 @@ impl Worker {
         let mut deleted = Vec::new();
         for record in &records {
             if record.deleted {
+                if !deleted.contains(&record.id) {
+                    deleted.push(record.id.clone());
+                }
                 continue;
             }
             if self.uploadable(record) {
@@ -673,11 +682,11 @@ impl Worker {
                 excluded_names.push(record.game.clone());
             }
         }
-        let live_ids = live
+        let keep_session_ids = live
             .iter()
             .map(|record| record.id.clone())
-            .collect::<HashSet<_>>();
-        let snapshot = self.queue_snapshot();
+            .collect::<Vec<_>>();
+        let live_ids = keep_session_ids.iter().cloned().collect::<HashSet<_>>();
         let queued = snapshot
             .iter()
             .map(|(id, _)| id.clone())
@@ -688,7 +697,7 @@ impl Worker {
             }
         }
         let deleted_games = self.deleted_games_with(&excluded_names, &live_names);
-        if self.send(&live, &deleted, &deleted_games) {
+        if self.send_with_keep(&live, &deleted, &deleted_games, Some(&keep_session_ids)) {
             self.finish(&snapshot);
             self.clear_deleted_games();
             true
@@ -708,10 +717,11 @@ impl Worker {
             .collect::<Vec<_>>();
         let queued_deleted_games = self.deleted_names();
         let has_rules = !self.ignored_rules().is_empty();
-        if pending.is_empty() && queued_deleted_games.is_empty() && !has_rules {
+        let records = self.sessions.records();
+        let has_tombstones = records.iter().any(|record| record.deleted);
+        if pending.is_empty() && queued_deleted_games.is_empty() && !has_rules && !has_tombstones {
             return true;
         }
-        let records = self.sessions.records();
         let by_id = records
             .iter()
             .map(|record| (record.id.as_str(), record))
@@ -721,6 +731,9 @@ impl Worker {
         let mut deleted = Vec::new();
         for record in &records {
             if record.deleted {
+                if !deleted.contains(&record.id) {
+                    deleted.push(record.id.clone());
+                }
                 continue;
             }
             if self.uploadable(record) {
@@ -753,7 +766,13 @@ impl Worker {
         }
     }
 
-    fn payload(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> Value {
+    fn payload(
+        &self,
+        sessions: &[Session],
+        deleted: &[String],
+        deleted_games: &[String],
+        keep_session_ids: Option<&[String]>,
+    ) -> Value {
         let mut games: BTreeMap<String, (String, String, String)> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
         let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
@@ -854,7 +873,7 @@ impl Worker {
                 device_id: String::new(),
                 device_name: String::new(),
             });
-        json!({
+        let mut out = json!({
             "keyHash": hash_key(&identity.key),
             "device": {
                 "id": identity.device_id,
@@ -866,17 +885,39 @@ impl Worker {
             "deletedSessions": deleted,
             "deletedGames": deleted_games,
             "ignoredApps": rule_rows,
-        })
+        });
+        if let (Some(ids), Some(map)) = (keep_session_ids, out.as_object_mut()) {
+            map.insert("fullSync".into(), json!(true));
+            map.insert("keepSessionIds".into(), json!(ids));
+        }
+        out
     }
 
     fn send(&self, sessions: &[Session], deleted: &[String], deleted_games: &[String]) -> bool {
+        self.send_with_keep(sessions, deleted, deleted_games, None)
+    }
+
+    fn send_with_keep(
+        &self,
+        sessions: &[Session],
+        deleted: &[String],
+        deleted_games: &[String],
+        keep_session_ids: Option<&[String]>,
+    ) -> bool {
         let session_chunks = upload_chunks(sessions, MAX_SESSIONS_PER_REQUEST);
         let deleted_chunks = upload_chunks(deleted, MAX_DELETES_PER_REQUEST);
         let total = session_chunks.len().max(deleted_chunks.len());
         for index in 0..total {
             let session_part = session_chunks.get(index).copied().unwrap_or(&[]);
             let deleted_part = deleted_chunks.get(index).copied().unwrap_or(&[]);
-            if !self.send_chunk(session_part, deleted_part, deleted_games) {
+            // Only the last chunk prunes; earlier chunks still have sessions
+            // in flight. A failed earlier chunk skips the prune too.
+            let keep = if index + 1 == total {
+                keep_session_ids
+            } else {
+                None
+            };
+            if !self.send_chunk(session_part, deleted_part, deleted_games, keep) {
                 return false;
             }
         }
@@ -888,8 +929,9 @@ impl Worker {
         sessions: &[Session],
         deleted: &[String],
         deleted_games: &[String],
+        keep_session_ids: Option<&[String]>,
     ) -> bool {
-        let payload = self.payload(sessions, deleted, deleted_games);
+        let payload = self.payload(sessions, deleted, deleted_games, keep_session_ids);
         match self
             .agent
             .post(&self.endpoint)
@@ -1399,6 +1441,64 @@ mod tests {
         let (_, payload) = sent_payload(handle.join().expect("mock server"));
         assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
         assert_eq!(payload["deletedSessions"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_then_full_sync_removes_the_session_without_a_queue_entry() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("keep", "Elden Ring"));
+        sessions.add_session(record("gone", "Counter-Strike 2"));
+
+        // First sync uploads both live sessions and marks the request as full.
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let first = worker(&dir, sessions.clone(), url);
+        assert!(first.sync_all());
+        let (_, first_payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(first_payload["sessions"].as_array().map(Vec::len), Some(2));
+        assert_eq!(first_payload["deletedSessions"], json!([]));
+        assert_eq!(first_payload["fullSync"], json!(true));
+        let keep: HashSet<String> = first_payload["keepSessionIds"]
+            .as_array()
+            .expect("keepSessionIds")
+            .iter()
+            .map(|value| value.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(keep.len(), 2);
+        assert!(keep.contains("keep"));
+        assert!(keep.contains("gone"));
+
+        // Delete locally, then simulate a full sync with an empty queue (for
+        // example after a queue file was lost). The tombstone still goes as a
+        // delete, and the keep list no longer names it.
+        assert!(sessions.delete_session("gone"));
+        assert!(Queue::load(dir.join(QUEUE_FILE)).ids.is_empty());
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let second = worker(&dir, sessions.clone(), url);
+        assert!(second.sync_all());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"].as_array().map(Vec::len), Some(1));
+        assert_eq!(payload["sessions"][0]["id"], "keep");
+        assert_eq!(payload["deletedSessions"], json!(["gone"]));
+        assert_eq!(payload["fullSync"], json!(true));
+        assert_eq!(payload["keepSessionIds"], json!(["keep"]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn flush_sends_local_tombstones_even_when_the_queue_is_empty() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("gone", "Old Game"));
+        assert!(sessions.delete_session("gone"));
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let sender = worker(&dir, sessions.clone(), url);
+        assert!(sender.flush_pending());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"], json!([]));
+        assert_eq!(payload["deletedSessions"], json!(["gone"]));
+        assert_eq!(payload.get("fullSync"), None, "only a full sync prunes");
         let _ = fs::remove_dir_all(dir);
     }
 

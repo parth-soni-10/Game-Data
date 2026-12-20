@@ -82,6 +82,16 @@ fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
+/// The bottom bar's storage label. Optional file/GitHub sync being off does
+/// not make the app local-only: hours still upload to the private dashboard.
+pub(crate) fn storage_status_label(status: &str) -> String {
+    if status.trim().eq_ignore_ascii_case("Local only") {
+        "LOCAL + DASHBOARD".into()
+    } else {
+        format!("SYNC {}", status.to_uppercase())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Home,
@@ -626,22 +636,22 @@ impl GameHoursApp {
                     if status_message.is_empty() {
                         ui.label(mono_label(
                             format!(
-                                "{} · {} TRACKED · SYNC {}",
+                                "{} · {} TRACKED · {}",
                                 count_label(self.cache.all.len(), "SESSION", "SESSIONS"),
                                 self.shared.tracked_games().len(),
-                                self.shared.sync_status().to_uppercase()
+                                storage_status_label(&self.shared.sync_status())
                             ),
-                            8.0,
+                            10.0,
                         ));
                     } else {
                         let full_w = ui.available_width();
                         let dismiss_w = pill_button_width(ui, None, "Dismiss");
                         let max_text_w = (full_w - GAP_SM - dismiss_w - GAP_SM * 2.0).max(80.0);
-                        let shown = fit_text(ui, &status_message, &mono(9.5), max_text_w);
+                        let shown = fit_text(ui, &status_message, &mono(10.0), max_text_w);
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(GAP_SM), Sense::hover());
                         ui.painter().circle_filled(rect.center(), 3.0, accent());
                         let response =
-                            ui.label(RichText::new(&shown).font(mono(9.5)).color(muted_color()));
+                            ui.label(RichText::new(&shown).font(mono(10.0)).color(muted_color()));
                         if shown != status_message {
                             response.on_hover_text(&status_message);
                         }
@@ -704,7 +714,7 @@ impl GameHoursApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(format!("v{}", info.version))
-                                .font(mono(8.0))
+                                .font(mono(10.0))
                                 .color(accent()),
                         );
                     });
@@ -830,7 +840,7 @@ impl GameHoursApp {
                 ui.add_space(GAP_SM);
                 ui.label(
                     RichText::new(KEY_NOTICE_HELP)
-                        .font(mono(9.5))
+                        .font(mono(10.0))
                         .color(muted_color()),
                 );
                 ui.add_space(GAP_MD);
@@ -917,7 +927,7 @@ impl GameHoursApp {
                         );
                         ui.label(
                             RichText::new("Play recap")
-                                .font(FontId::proportional(9.5))
+                                .font(FontId::proportional(10.0))
                                 .color(muted_color()),
                         );
                     });
@@ -978,7 +988,7 @@ impl GameHoursApp {
                         cap.center(),
                         Align2::CENTER_CENTER,
                         "Ctrl F",
-                        mono(7.5),
+                        mono(10.0),
                         faint_color(),
                     );
                 }
@@ -1077,9 +1087,9 @@ impl GameHoursApp {
                                 widgets::daily_goal_status(today_seconds, goal_minutes);
                             ui.add_space(GAP_SM);
                             ui.horizontal(|ui| {
-                                ui.label(mono_label("DAILY GOAL", 7.5));
+                                ui.label(mono_label("DAILY GOAL", 10.0));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(RichText::new(note).font(mono(8.5)).color(if met {
+                                    ui.label(RichText::new(note).font(mono(10.0)).color(if met {
                                         accent()
                                     } else {
                                         muted_color()
@@ -1095,7 +1105,7 @@ impl GameHoursApp {
                                     fmt_duration(today_seconds.max(0), false),
                                     fmt_duration(goal_minutes as i64 * 60, false)
                                 ))
-                                .font(FontId::proportional(9.5))
+                                .font(FontId::proportional(10.0))
                                 .color(muted_color()),
                             );
                         }
@@ -1123,7 +1133,7 @@ impl GameHoursApp {
                     ui.add_space(GAP_XS);
                     ui.label(
                         RichText::new("No account key yet — check Settings.")
-                            .font(FontId::proportional(9.5))
+                            .font(FontId::proportional(10.0))
                             .color(muted_color()),
                     );
                 }
@@ -1181,7 +1191,7 @@ impl GameHoursApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(concat!("V", env!("CARGO_PKG_VERSION")))
-                            .font(mono(7.5))
+                            .font(mono(10.0))
                             .color(faint_color()),
                     );
                 });
@@ -1253,10 +1263,10 @@ impl GameHoursApp {
                 ui.add_space(GAP_SM);
                 ui.horizontal(|ui| {
                     live_dot(ui, true);
-                    ui.label(mono_label("TRACKING NOW", 8.0));
+                    ui.label(mono_label("TRACKING NOW", 10.0));
                     ui.add_space(GAP_XS);
                     ui.add(
-                        egui::Label::new(RichText::new(line).font(mono(9.5)).color(muted_color()))
+                        egui::Label::new(RichText::new(line).font(mono(10.0)).color(muted_color()))
                             .truncate(),
                     );
                 });
@@ -1531,7 +1541,7 @@ fn web_dashboard_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Respon
             egui::pos2(rect.right() - 10.0, rect.center().y),
             Align2::RIGHT_CENTER,
             "WEB",
-            mono_medium(7.5),
+            mono_medium(10.0),
             faint_color(),
         );
     }
@@ -1587,7 +1597,7 @@ fn theme_toggle_button(ui: &mut Ui, light_now: bool, label: &str) -> egui::Respo
             egui::pos2(rect.right() - 10.0, rect.center().y),
             Align2::RIGHT_CENTER,
             chip,
-            mono_medium(7.5),
+            mono_medium(10.0),
             faint_color(),
         );
     }

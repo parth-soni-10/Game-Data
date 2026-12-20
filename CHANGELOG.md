@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.8.0
+
+- **Suggest box on the website.** Home, dashboard and the other web pages now
+  have a small Suggest pill at the bottom right. It sends the note to the same
+  Google Form as Herbarium through `/api/suggest`, with a pre-filled GitHub
+  issue fallback when the form is closed or a send fails. Only the note, page
+  path, site version and browser are sent.
+- **Totals match after a sync.** Local deletes now always go to the server as
+  tombstones, and a full sync tells the server which sessions this device
+  still has, so stale rows left by a lost delete queue are removed. Other
+  devices on the same account keep their sessions.
+- **Track clears at once after manual Stop.** Stopping a manual session clears
+  its live snapshot immediately, so the card no longer flashes
+  "TRACKING NOW · AUTOMATIC" before going idle.
+- **Readable labels on Windows.** Session rows and their Edit/Delete actions
+  now expose the game, date and duration to screen readers under unique
+  labels. The bottom bar says `LOCAL + DASHBOARD` instead of `SYNC LOCAL ONLY`,
+  and micro-type in Settings tags, store chips, sidebar kickers and action
+  pills is raised, with a stronger light-theme faint label colour.
+
 ## 2.7.1
 
 - **Dashboard sign-in on a fresh install.** The Windows app now creates the
