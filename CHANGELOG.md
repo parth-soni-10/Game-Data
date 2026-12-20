@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.1
+
+- **Dashboard sign-in on a fresh install.** The Windows app now creates the
+  dashboard account on its first empty upload, using the install's device id.
+  Before, a new key was refused until a game session was uploaded, so signing
+  in right after install showed "That key did not work." Junk-only uploads and
+  uploads without a valid device id still do not create a profile.
+
 ## 2.7.0
 
 - **New recap screen.** The desktop Home screen and the browser dashboard now

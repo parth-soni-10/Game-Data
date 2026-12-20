@@ -638,26 +638,37 @@ test('deleted games remove their game row, sessions and rules', async () => {
   assert.equal(db.ignored_apps.length, 0);
 });
 
-test('an empty upload or one without a device id does not create a profile', async () => {
-  const key = 'empty-key';
-  const empty = payloadFor(key, { games: [], sessions: [] });
-  const refused = await upload(empty);
-  assert.equal(refused.status, 400);
-  assert.equal((await refused.json()).error, 'profile_creation_refused');
-  assert.equal(db.profiles.length, 0);
+test('a real first empty upload creates the profile so the key can sign in before any session', async () => {
+  const key = 'fresh-key-4x4';
+  const empty = payloadFor(key, { games: [], sessions: [], deletedSessions: [] });
+  const created = await upload(empty);
+  assert.equal(created.status, 200);
+  const reply = await created.json();
+  assert.equal(reply.ok, true);
+  assert.equal(reply.deviceId, DEVICE_A);
+  assert.equal(reply.sessions, 0);
+  assert.equal(db.profiles.length, 1);
+  assert.equal(db.profiles[0].key_hash, keyHash(key));
+  assert.equal(db.devices.length, 1);
+  assert.equal(db.devices[0].profile_id, db.profiles[0].id);
 
+  // An existing profile can still upload an empty queue.
+  const existing = await upload(empty);
+  assert.equal(existing.status, 200);
+  assert.equal(db.profiles.length, 1);
+});
+
+test('an upload without a device id or with only junk still does not create a profile', async () => {
+  const key = 'empty-key';
   const noDevice = payloadFor(key, { device: {} });
   const refusedDevice = await upload(noDevice);
   assert.equal(refusedDevice.status, 400);
+  assert.equal((await refusedDevice.json()).error, 'profile_creation_refused');
   assert.equal(db.profiles.length, 0);
 
   const accepted = await upload(payloadFor(key));
   assert.equal(accepted.status, 200);
   assert.equal(db.profiles.length, 1);
-
-  // An existing profile can still upload an empty queue.
-  const existing = await upload(payloadFor(key, { games: [], sessions: [] }));
-  assert.equal(existing.status, 200);
 });
 
 test('junk-only payloads do not create a profile', async () => {
