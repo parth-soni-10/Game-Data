@@ -1,4 +1,4 @@
-// Landing page: scroll reveals, the number ticks, the downloads counter and the film.
+// Landing page: the number ticks, the downloads counter and the film.
 // The download link starts at once. The click count is sent in the background
 // and the counter says unavailable if that request fails. The release line
 // reads the latest GitHub release and says unavailable if that request fails.
@@ -9,26 +9,6 @@
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canObserve = 'IntersectionObserver' in window && 'requestAnimationFrame' in window;
-
-  // Reveal sections on scroll, only when the visitor allows motion.
-  if (!reduceMotion.matches && canObserve) {
-    const items = document.querySelectorAll('[data-reveal]');
-    if (items.length) {
-      for (const el of items) el.classList.add('reveal');
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              entry.target.classList.add('is-in');
-              observer.unobserve(entry.target);
-            }
-          }
-        },
-        { rootMargin: '0px 0px -8% 0px' },
-      );
-      for (const el of items) observer.observe(el);
-    }
-  }
 
   // The three facts count up from zero the first time the section is seen.
   // The final numbers are already in the HTML, so this only animates them.

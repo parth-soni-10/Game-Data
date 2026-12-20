@@ -7,6 +7,15 @@
 
   const THEME_KEY = 'gamehours.theme';
   const NS = 'http://www.w3.org/2000/svg';
+  const reduceMotion = (() => {
+    try {
+      return window.matchMedia('(prefers-reduced-motion: reduce)');
+    } catch (_) {
+      return { matches: false };
+    }
+  })();
+  let introPlayed = false;
+  let revealObserver = null;
 
   const els = {
     status: document.getElementById('leaderboard-status'),
@@ -156,6 +165,38 @@
     return rendered;
   }
 
+  function revealPanels() {
+    if (reduceMotion.matches || !('IntersectionObserver' in window)) return;
+    if (!els.content || typeof els.content.querySelectorAll !== 'function') return;
+    const panels = [...els.content.querySelectorAll('[data-reveal]')];
+    if (!panels.length) return;
+    if (!revealObserver) {
+      revealObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-in');
+          revealObserver.unobserve(entry.target);
+        }
+      }, { rootMargin: '0px 0px -8% 0px' });
+    }
+    for (const panel of panels) {
+      if (panel.classList.contains('reveal')) continue;
+      panel.classList.add('reveal');
+      revealObserver.observe(panel);
+    }
+  }
+
+  function playIntro() {
+    if (introPlayed || !els.content || !els.content.classList) return;
+    if (reduceMotion.matches) return;
+    introPlayed = true;
+    els.content.classList.add('recap-intro');
+    const setTimer = typeof window.setTimeout === 'function'
+      ? window.setTimeout.bind(window)
+      : (typeof setTimeout === 'function' ? setTimeout : null);
+    if (setTimer) setTimer(() => els.content.classList.remove('recap-intro'), 900);
+  }
+
   function render(data) {
     const games = Array.isArray(data && data.games) ? data.games : [];
     const players = Array.isArray(data && data.players) ? data.players : [];
@@ -167,6 +208,8 @@
     const playerCount = renderList(els.players, players, 'username');
     if (els.gamesEmpty) els.gamesEmpty.hidden = gameCount > 0;
     if (els.playersEmpty) els.playersEmpty.hidden = playerCount > 0;
+    revealPanels();
+    playIntro();
     if (els.content) els.content.hidden = false;
     if (els.foot) els.foot.hidden = false;
     if (els.status) {

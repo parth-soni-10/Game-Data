@@ -23,6 +23,18 @@
   --recap-radius-inner: 18px;
   --recap-pad-card: 1.35rem;
   --recap-gap: 1rem;
+  /* Type and spacing scale. Values match the existing design. */
+  --recap-text-2xs: 0.76rem;
+  --recap-text-xs: 0.8rem;
+  --recap-text-sm: 0.84rem;
+  --recap-text-base: 0.95rem;
+  --recap-text-lg: 1.05rem;
+  --recap-space-1: 0.25rem;
+  --recap-space-2: 0.5rem;
+  --recap-space-3: 0.75rem;
+  --recap-space-4: 1rem;
+  --recap-space-5: 1.5rem;
+  --recap-space-6: 2rem;
   --recap-hover: #eef0f6;
   --recap-ink: #1c1e26;
   --recap-on-ink: #fbfbfd;
@@ -1430,14 +1442,14 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--recap-space-3);
 }
 
 .recap-panel h2,
 .recap-section h2 {
   margin: 0;
   color: var(--recap-text);
-  font-size: 1.05rem;
+  font-size: var(--recap-text-lg);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.25;
@@ -1446,7 +1458,7 @@
 .recap-note {
   margin: 0.2rem 0 0;
   color: var(--recap-muted);
-  font-size: 0.76rem;
+  font-size: var(--recap-text-2xs);
   line-height: 1.45;
 }
 
@@ -1471,7 +1483,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--recap-space-3);
   padding: 0.65rem 0;
   border-bottom: 1px solid var(--recap-line);
 }
@@ -1545,7 +1557,7 @@
 .recap-kpi {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--recap-space-2);
   min-width: 0;
   padding: 1.15rem 1.3rem 1.1rem;
   border-left: 1px solid var(--recap-line);
@@ -2945,6 +2957,84 @@ body.recap-dialog-open {
     stroke-dashoffset: 1400;
     animation: recap-draw 1s var(--ease) 0.1s forwards;
   }
+
+  /* First load only: bars grow and sparklines fade in once. */
+  .recap-intro .weekbars__bar {
+    transform-origin: bottom;
+    animation: recap-grow-y 0.6s var(--ease) both;
+  }
+
+  .recap-intro .ranked__fill,
+  .recap-intro .share__seg,
+  .recap-intro .recap-goal__bar > span {
+    transform-origin: left center;
+    animation: recap-grow-x 0.65s var(--ease) both;
+  }
+
+  .recap-intro .spark__line,
+  .recap-intro .spark__area,
+  .recap-intro .spark__dot {
+    animation: recap-fade 0.6s var(--ease) both;
+  }
+
+  .recap-intro .rhythm__marker,
+  .recap-intro .rhythm__dot {
+    animation: recap-fade 0.45s var(--ease) 0.15s both;
+  }
+}
+
+/* Soft card and button hover / press. Transform only, so layout stays still. */
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .recap-panel,
+  .recap-side__card,
+  .poster-tile__art,
+  .recap-games,
+  .recap-manage {
+    transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), background-color 0.18s var(--ease);
+  }
+
+  .recap-panel:hover,
+  .recap-side__card:hover,
+  .poster-tile:hover .poster-tile__art {
+    transform: translateY(-2px);
+    border-color: var(--recap-line-strong);
+  }
+
+  .recap-kpi {
+    transition: background-color 0.18s var(--ease);
+  }
+
+  .recap-kpi:hover {
+    background: color-mix(in srgb, var(--recap-panel-2) 65%, var(--recap-panel));
+  }
+
+  .recap-button,
+  .recap-tabs button,
+  .recap-icon-button,
+  .recap-account__btn,
+  .recap-nav__row,
+  .recap-page .game__action {
+    transition: background-color 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease), transform 0.18s var(--ease);
+  }
+
+  .recap-button:hover,
+  .recap-tabs button:hover,
+  .recap-icon-button:hover,
+  .recap-account__btn:hover,
+  .recap-nav__row:hover,
+  .recap-page .game__action:hover {
+    transform: translateY(-1px);
+  }
+
+  .recap-button:active,
+  .recap-tabs button:active,
+  .recap-icon-button:active,
+  .recap-account__btn:active,
+  .recap-nav__row:active,
+  .recap-page .game__action:active {
+    transform: scale(0.97);
+  }
 }
 
 @keyframes recap-spin {
@@ -2983,6 +3073,36 @@ body.recap-dialog-open {
   }
 }
 
+@keyframes recap-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes recap-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes recap-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .poster-tile,
   .poster-tile__art img,
@@ -2993,7 +3113,16 @@ body.recap-dialog-open {
   .recap-bars,
   .recap-games,
   .recap-manage,
-  .rhythm__line {
+  .rhythm__line,
+  .recap-intro .weekbars__bar,
+  .recap-intro .ranked__fill,
+  .recap-intro .share__seg,
+  .recap-intro .recap-goal__bar > span,
+  .recap-intro .spark__line,
+  .recap-intro .spark__area,
+  .recap-intro .spark__dot,
+  .recap-intro .rhythm__marker,
+  .recap-intro .rhythm__dot {
     animation: none;
     transition: none;
   }
@@ -3021,7 +3150,16 @@ body.recap-dialog-open {
 .reduce-motion .recap-bars,
 .reduce-motion .recap-games,
 .reduce-motion .recap-manage,
-.reduce-motion .rhythm__line {
+.reduce-motion .rhythm__line,
+.reduce-motion .recap-intro .weekbars__bar,
+.reduce-motion .recap-intro .ranked__fill,
+.reduce-motion .recap-intro .share__seg,
+.reduce-motion .recap-intro .recap-goal__bar > span,
+.reduce-motion .recap-intro .spark__line,
+.reduce-motion .recap-intro .spark__area,
+.reduce-motion .recap-intro .spark__dot,
+.reduce-motion .recap-intro .rhythm__marker,
+.reduce-motion .recap-intro .rhythm__dot {
   animation: none;
   transition: none;
 }

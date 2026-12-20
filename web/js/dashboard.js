@@ -206,6 +206,71 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return node;
   }
 
+  // KPI count-up: each number runs once, when it first scrolls into view.
+  // Reduced motion, hidden pages and the test DOM keep the final value.
+  const canCount = typeof window !== 'undefined'
+    && 'IntersectionObserver' in window
+    && 'requestAnimationFrame' in window;
+  const counted = new WeakSet();
+  const pendingCounts = new WeakMap();
+  let countObserver = null;
+
+  function animateNumber(el, to, format) {
+    if (!el) return;
+    const target = Number(to);
+    const finalText = format(Number.isFinite(target) ? target : 0);
+    if (!Number.isFinite(target) || target <= 0 || reduceMotion.matches || !canCount || counted.has(el)) {
+      el.textContent = finalText;
+      return;
+    }
+    const existing = pendingCounts.get(el);
+    if (existing) {
+      existing.to = target;
+      existing.format = format;
+      if (existing.state === 'pending') el.textContent = format(0);
+      return;
+    }
+    const entry = { to: target, format, state: 'pending' };
+    pendingCounts.set(el, entry);
+    el.textContent = format(0);
+    if (!countObserver) {
+      countObserver = new IntersectionObserver((entries) => {
+        for (const item of entries) {
+          if (!item.isIntersecting) continue;
+          const targetEl = item.target;
+          const current = pendingCounts.get(targetEl);
+          countObserver.unobserve(targetEl);
+          if (!current || current.state !== 'pending') continue;
+          current.state = 'running';
+          const showFinal = () => {
+            targetEl.textContent = current.format(current.to);
+            counted.add(targetEl);
+            pendingCounts.delete(targetEl);
+          };
+          if (reduceMotion.matches) {
+            showFinal();
+            continue;
+          }
+          const started = performance.now();
+          const duration = 620;
+          const step = (now) => {
+            if (reduceMotion.matches) {
+              showFinal();
+              return;
+            }
+            const t = Math.min(1, (now - started) / duration);
+            const eased = 1 - Math.pow(1 - t, 3);
+            targetEl.textContent = current.format(current.to * eased);
+            if (t < 1) requestAnimationFrame(step);
+            else showFinal();
+          };
+          requestAnimationFrame(step);
+        }
+      }, { threshold: 0.2 });
+    }
+    countObserver.observe(el);
+  }
+
   function labelNode(text) {
     const node = document.createElement('span');
     node.textContent = text;
@@ -350,6 +415,14 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return Boolean((els.view && !els.view.hidden) || (els.empty && !els.empty.hidden));
   }
 
+  function withViewTransition(update) {
+    if (typeof document.startViewTransition === 'function' && !reduceMotion.matches) {
+      document.startViewTransition(() => { update(); });
+    } else {
+      update();
+    }
+  }
+
   function applyPage(page) {
     const next = PAGES.includes(page) ? page : 'recap';
     currentPage = next;
@@ -409,13 +482,13 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       if (!PAGES.includes(page)) return;
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
       writeHistory(page, 'pushState');
-      applyPage(page);
+      withViewTransition(() => applyPage(page));
     });
   }
   if (typeof window.addEventListener === 'function') {
-    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('popstate', () => withViewTransition(syncFromLocation));
     window.addEventListener('hashchange', () => {
-      if (legacyHashPage(location.hash)) syncFromLocation();
+      if (legacyHashPage(location.hash)) withViewTransition(syncFromLocation);
     });
   }
   syncFromLocation();
@@ -1131,7 +1204,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
 
   function renderKpis(period) {
     const total = clampSeconds(period.totalSeconds);
-    setText(els.statTotal, formatFull(total));
+    animateNumber(els.statTotal, total, formatFull);
     if (els.statGamesNote) {
       const name = period.kind === 'week' ? 'this week' : period.kind === 'year' ? 'this year' : 'this month';
       els.statGamesNote.textContent = `in ${name}`;
@@ -1488,7 +1561,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       [els.mobileWeekTotal, els.mobileWeekRange, els.mobileWeekBars],
     ];
     for (const [totalEl, rangeEl, barsEl] of targets) {
-      setText(totalEl, formatFull(weekSeconds));
+      animateNumber(totalEl, weekSeconds, formatFull);
       setText(rangeEl, range);
       if (!barsEl) continue;
       barsEl.textContent = '';
@@ -1645,16 +1718,18 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       }
     }
     setText(els.periodLabel, period.label || '');
-    setText(els.total, formatFull(period.totalSeconds));
+    animateNumber(els.total, clampSeconds(period.totalSeconds), formatFull);
     if (els.heading) {
       els.heading.setAttribute('aria-label', `Total play time: ${formatFull(period.totalSeconds)}`);
     }
-    setText(els.games, String(period.gamesPlayed || 0));
-    setText(els.finished, String(period.finished || 0));
+    animateNumber(els.games, Number(period.gamesPlayed) || 0, (value) => String(Math.round(value)));
+    animateNumber(els.finished, Number(period.finished) || 0, (value) => String(Math.round(value)));
     if (els.rating) {
-      els.rating.textContent = period.averageRating === null || period.averageRating === undefined
-        ? '—'
-        : Number(period.averageRating).toFixed(1);
+      const rating = period.averageRating === null || period.averageRating === undefined
+        ? null
+        : Number(period.averageRating);
+      if (rating === null || !Number.isFinite(rating)) els.rating.textContent = '—';
+      else animateNumber(els.rating, rating, (value) => value.toFixed(1));
       els.rating.title = period.ratedCount > 0
         ? `Average of ${period.ratedCount} rated ${period.ratedCount === 1 ? 'session' : 'sessions'}`
         : 'No rated sessions in this period';
@@ -1668,6 +1743,21 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     setText(els.who, name ? `Played by ${name}` : 'Played on Game Hours');
   }
 
+  let introPlayed = false;
+
+  function playIntroOnce(active) {
+    if (introPlayed || !active) return;
+    const introRoot = document.body && document.body.classList ? document.body : els.view;
+    if (!introRoot || !introRoot.classList) return;
+    if (reduceMotion.matches || !('requestAnimationFrame' in window)) return;
+    introPlayed = true;
+    introRoot.classList.add('recap-intro');
+    const setTimer = typeof window.setTimeout === 'function'
+      ? window.setTimeout.bind(window)
+      : (typeof setTimeout === 'function' ? setTimeout : null);
+    if (setTimer) setTimer(() => introRoot.classList.remove('recap-intro'), 900);
+  }
+
   function setActiveTabs() {
     els.tabs.forEach((tab) => {
       const selected = tab.dataset.period === kind;
@@ -1679,6 +1769,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   function render() {
     const period = currentPeriod();
     if (!period) return;
+    playIntroOnce(Boolean(period.hasSessions));
     setActiveTabs();
     renderWeekSide(data);
     renderFreshness(data);
