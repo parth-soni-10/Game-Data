@@ -265,8 +265,9 @@ test('favicon set, hero image, image alt text and the social card are real and c
   assert.equal(seenCards.size, 5, 'each public page must have its own social card');
 
   const index = readWeb('/index.html');
-  const hero = index.match(/<img src="(\/assets\/img\/shots\/dashboard-desktop-light-2026-12\.webp)"[^>]*fetchpriority="high"/)?.[1];
-  assert.equal(hero, '/assets/img/shots/dashboard-desktop-light-2026-12.webp');
+  const heroFigure = index.match(/<figure class="hero__shot">([\s\S]*?)<\/figure>/)?.[1] || '';
+  assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12\.webp">/);
+  assert.match(heroFigure, /<img src="\/assets\/img\/shots\/dashboard-desktop-light-2026-12\.webp"[^>]*fetchpriority="high"/);
   assert.doesNotMatch(index, /\/assets\/img\/headers\//);
   for (const img of index.matchAll(/<img\b[^>]*>/g)) {
     const tag = img[0];

@@ -234,19 +234,6 @@ textarea {
   transform-origin: 32px 32px;
   transform: rotate(140deg);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .brand__second {
-    animation: tick 60s steps(60) infinite;
-  }
-}
-@keyframes tick {
-  from {
-    transform: rotate(140deg);
-  }
-  to {
-    transform: rotate(500deg);
-  }
-}
 
 .nav {
   display: flex;
@@ -525,12 +512,19 @@ textarea {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.hero__release {
+  min-height: 1.2em;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .hero__meta {
   margin-top: 1rem;
   font-family: var(--mono);
   font-size: 0.8125rem;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .hero__proof {
@@ -555,6 +549,9 @@ textarea {
   max-width: 34rem;
   font-size: 0.875rem;
   color: var(--muted);
+}
+.hero__shot picture {
+  display: block;
 }
 .hero__shot img {
   width: 100%;
@@ -1034,7 +1031,6 @@ textarea {
   font-family: var(--mono);
   font-size: 0.75rem;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 .prose h2 {

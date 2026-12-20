@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn games_sparkline_counts_real_games_in_each_bucket() {
-        let today = local_date(utcnow());
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).expect("date");
         let day_start = crate::timeutil::local_midnight(today).expect("midnight");
         let make = |game: &str, start: chrono::DateTime<chrono::Utc>| Session {
             id: uuid::Uuid::new_v4().simple().to_string(),

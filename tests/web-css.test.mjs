@@ -62,6 +62,22 @@ test('hero meta is 13px with tighter tracking', () => {
   assert.match(meta, /letter-spacing:\s*0\.04em/);
 });
 
+test('hero meta and page updated lines keep mono type in sentence case, and the brand clock stays still', () => {
+  for (const selector of ['.hero__meta', '.prose__updated']) {
+    const style = rule(css, selector);
+    assert.match(style, /font-family:\s*var\(--mono\)/);
+    assert.doesNotMatch(style, /text-transform:\s*uppercase/);
+  }
+  const second = rule(css, '.brand__second');
+  assert.doesNotMatch(second, /animation:/);
+  assert.doesNotMatch(css, /@keyframes tick\b/);
+  assert.doesNotMatch(css, /animation:\s*tick\b/);
+});
+
+test('the hero picture fills its frame in both themes', () => {
+  assert.match(rule(css, '.hero__shot picture'), /display:\s*block/);
+});
+
 test('the desktop image wall is a balanced 2x2 grid', () => {
   assert.match(rule(css, '.shots__side'), /display:\s*contents/);
   const desktop = mediaBlock('.shots__wall');
@@ -127,6 +143,7 @@ test('dashboard error and action notes use the error colour', () => {
   assert.match(rule(css, '#action-note'), /color:\s*var\(--error\)/);
   assert.match(rule(css, '#state-error .state__title'), /color:\s*var\(--error\)/);
   assert.match(rule(css, '.hero__count'), /min-height:\s*1\.2em/);
+  assert.match(rule(css, '.hero__release'), /min-height:\s*1\.2em/);
 });
 
 test('dashboard full play time totals wrap and stay readable at 390, 768 and 1280 widths', () => {

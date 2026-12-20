@@ -30,6 +30,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Sign executable (optional)
+        id: sign
         shell: pwsh
         env:
           CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
@@ -37,6 +38,7 @@ jobs:
         run: |
           if ([string]::IsNullOrEmpty($env:CERT_PFX)) {
             Write-Host "No signing certificate configured; skipping"
+            "signed=false" >> $env:GITHUB_OUTPUT
             exit 0
           }
           $cert = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
@@ -47,12 +49,14 @@ jobs:
           & $signtool.FullName verify /pa /v target/release/gamehours.exe
           if ($LASTEXITCODE -ne 0) { throw "signature verification failed" }
           Remove-Item -Force $cert
+          "signed=true" >> $env:GITHUB_OUTPUT
 
       - name: Package release
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches.Groups[1].Value
           $tag = "v$version-build.${{ github.run_number }}"
+          $signature = if ('${{ steps.sign.outputs.signed }}' -eq 'true') { 'signed' } else { 'unsigned' }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/gamehours.exe dist/gamehours-windows-x64.exe
           Copy-Item installer/install.ps1 dist/install.ps1
@@ -84,5 +88,5 @@ jobs:
               dist/install.ps1 `
               dist/uninstall.ps1 `
               --title "Game Hours $env:TAG" `
-              --notes "Automated Windows build from main at commit ${{ github.sha }}. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10)."
+              --notes "Automated Windows build from main at commit ${{ github.sha }}. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: $signature."
           }

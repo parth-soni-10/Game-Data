@@ -54,20 +54,26 @@ function deferred() {
   return { promise, resolve };
 }
 
-function runSite({ getFails = false } = {}) {
+function runSite({ getFails = false, releaseFails = false, release = null } = {}) {
   const label = element({ textContent: 'Download for Windows' });
   const button = element({
     href: 'https://example.test/gamehours.exe',
     querySelector: () => label,
   });
   const counter = element({ hidden: false });
+  const releaseInfo = element({ hidden: false });
+  const releaseData = release || {
+    tag_name: 'v2.7.0-build.155',
+    published_at: '2026-12-19T23:17:13Z',
+    body: 'Automated Windows build from main. Code signature: unsigned.',
+  };
   const fetches = [];
   const post = deferred();
 
   const document = {
     body: { appendChild() {} },
     getElementById(id) {
-      return { download: button, 'download-count': counter }[id] || null;
+      return { download: button, 'download-count': counter, 'release-info': releaseInfo }[id] || null;
     },
     querySelector() {
       return null;
@@ -84,6 +90,10 @@ function runSite({ getFails = false } = {}) {
     document,
     fetch: async (url, init) => {
       fetches.push({ url, method: init.method, keepalive: init.keepalive, headers: init.headers });
+      if (String(url).startsWith('https://api.github.com/')) {
+        if (releaseFails) return { ok: false, status: 500, json: async () => ({}) };
+        return { ok: true, status: 200, json: async () => releaseData };
+      }
       if (init.method === 'POST') {
         const body = await post.promise;
         return { ok: true, status: 200, json: async () => body };
@@ -115,7 +125,7 @@ function runSite({ getFails = false } = {}) {
     return event;
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { button, counter, label, fetches, post, click, settle };
+  return { button, counter, releaseInfo, label, fetches, post, click, settle };
 }
 
 test('the content security policy allows IGDB and Steam poster images', () => {
@@ -126,6 +136,9 @@ test('the content security policy allows IGDB and Steam poster images', () => {
   assert.ok(imgSrc, 'img-src missing');
   assert.match(imgSrc[1], /https:\/\/images\.igdb\.com/);
   assert.match(imgSrc[1], /https:\/\/cdn\.cloudflare\.steamstatic\.com/);
+  const connectSrc = csp.match(/connect-src([^;]+)/);
+  assert.ok(connectSrc, 'connect-src missing');
+  assert.match(connectSrc[1], /https:\/\/api\.github\.com/);
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   assert.match(privacy, /Poster search[^<]*Steam[^<]*store search[^<]*IGDB/);
 });
@@ -159,10 +172,40 @@ test('privacy lists all local data files and login explains how to find or reset
   assert.match(login, /old key stops working/);
 });
 
+test('the hero shows a labelled download count and the latest release line', async () => {
+  const page = runSite();
+  await page.settle();
+  assert.equal(page.counter.textContent, 'Downloads: 42');
+  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: 19 Dec 2026 · Signature: unsigned');
+  const releaseCall = page.fetches.find((call) => String(call.url).startsWith('https://api.github.com/'));
+  assert.equal(releaseCall.method, 'GET');
+  assert.equal(releaseCall.headers.accept, 'application/vnd.github+json');
+});
+
+test('the release line reports a signed build when the release notes say signed', async () => {
+  const page = runSite({
+    release: {
+      tag_name: 'v2.7.0-build.160',
+      published_at: '2026-12-20T01:05:00Z',
+      body: 'Automated Windows build from main. Code signature: signed.',
+    },
+  });
+  await page.settle();
+  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.160 · Release date: 20 Dec 2026 · Signature: signed');
+});
+
+test('a release without a signature statement does not invent one', async () => {
+  const page = runSite({
+    release: { tag_name: 'v2.7.0-build.155', published_at: 'not a date', body: 'Automated Windows build.' },
+  });
+  await page.settle();
+  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: unavailable · Signature: not stated');
+});
+
 test('a click starts the native download at once and counts it in the background', async () => {
   const page = runSite();
   await page.settle();
-  assert.equal(page.counter.textContent, '42 download clicks');
+  assert.equal(page.counter.textContent, 'Downloads: 42');
 
   const first = page.click();
   assert.equal(first.defaultPrevented, false, 'the native download link must not be blocked');
@@ -180,7 +223,7 @@ test('a click starts the native download at once and counts it in the background
   page.post.resolve({ downloads: 43 });
   await page.settle();
   await page.settle();
-  assert.equal(page.counter.textContent, '43 download clicks');
+  assert.equal(page.counter.textContent, 'Downloads: 43');
   assert.equal(page.counter.hidden, false);
 
   const third = page.click();
@@ -188,19 +231,20 @@ test('a click starts the native download at once and counts it in the background
   assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 2);
 });
 
-test('a failed counter request leaves the counter empty and visible', async () => {
-  const page = runSite({ getFails: true });
+test('failed counter and release requests say unavailable instead of showing fake values', async () => {
+  const page = runSite({ getFails: true, releaseFails: true });
   await page.settle();
-  assert.equal(page.counter.textContent, '');
+  assert.equal(page.counter.textContent, 'Downloads: unavailable');
   assert.equal(page.counter.hidden, false);
+  assert.equal(page.releaseInfo.textContent, 'Version: unavailable · Release date: unavailable · Signature: not stated');
 });
 
-test('one click shows the singular label', async () => {
+test('a count of one keeps the same labelled format', async () => {
   const page = runSite();
   await page.settle();
   page.post.resolve({ downloads: 1 });
   page.click();
   await page.settle();
   await page.settle();
-  assert.equal(page.counter.textContent, '1 download click');
+  assert.equal(page.counter.textContent, 'Downloads: 1');
 });
