@@ -396,3 +396,10 @@ test('security headers stay in place and discovery files are served with sensibl
     assert.ok(age >= 2592000, `${path} cache lifetime must be at least 30 days`);
   }
 });
+
+test('the home page carries the exact Google Search Console verification tag in its head', () => {
+  const tag = '<meta name="google-site-verification" content="HkazW2pbKNbaIJp901Sa-uoQz8MDAvnu9Sk01uhfFCo" />';
+  const html = readWeb('/index.html');
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? '';
+  assert.equal(head.split(tag).length - 1, 1, 'verification tag appears once in the home page head');
+});
