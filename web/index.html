@@ -18,6 +18,7 @@
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Game Hours: automatic play time tracker for Windows">
@@ -48,7 +49,20 @@
           "width": 512,
           "height": 512
         },
-        "sameAs": ["https://github.com/parth-soni-10/Game-Data"]
+        "sameAs": ["https://github.com/parth-soni-10/Game-Data"],
+        "founder": [
+          {
+            "@type": "Person",
+            "name": "Parth Soni",
+            "url": "https://github.com/parth-soni-10"
+          },
+          {
+            "@type": "Person",
+            "name": "Aaradhya",
+            "alternateName": "Aarson13",
+            "url": "https://github.com/Aarson13"
+          }
+        ]
       },
       {
         "@type": "WebSite",
@@ -60,6 +74,22 @@
         "publisher": {"@id": "https://gamehours.pages.dev/#organization"}
       },
       {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/#webpage",
+        "url": "https://gamehours.pages.dev/",
+        "name": "Game Hours: automatic play time tracker for Windows",
+        "description": "Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.",
+        "inLanguage": "en",
+        "isPartOf": {"@id": "https://gamehours.pages.dev/#website"},
+        "about": {"@id": "https://gamehours.pages.dev/#software"},
+        "primaryImageOfPage": {
+          "@type": "ImageObject",
+          "url": "https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg",
+          "width": 1200,
+          "height": 630
+        }
+      },
+      {
         "@type": "SoftwareApplication",
         "@id": "https://gamehours.pages.dev/#software",
         "name": "Game Hours",
@@ -68,6 +98,21 @@
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Windows 10, Windows 11",
         "description": "Free Windows tray app that records how long you play each game automatically.",
+        "isAccessibleForFree": true,
+        "featureList": [
+          "Automatic game detection every five seconds",
+          "Play time tracking with no start or stop buttons",
+          "Private web dashboard with weekly and monthly totals",
+          "Games wall with real cover art",
+          "Daily play time rhythm and top games",
+          "Opt-in public leaderboard",
+          "Local session storage with optional web sync"
+        ],
+        "screenshot": [
+          "https://gamehours.pages.dev/assets/img/shots/dashboard-desktop-light-2026-12-20.webp",
+          "https://gamehours.pages.dev/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp",
+          "https://gamehours.pages.dev/assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp"
+        ],
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -112,7 +157,7 @@
           <span class="btn__text">Download for Windows</span>
           <svg class="btn__icon" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#download"></use></svg>
         </a>
-        <p class="hero__count" id="download-count"></p>
+        <p class="hero__count" id="download-count" aria-live="polite"></p>
         <p class="hero__release" id="release-info"></p>
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
       </div>
