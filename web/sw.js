@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.7.0-3bf73f706d87';
+const VERSION = '2.7.0-c8441e3f3c25';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
@@ -33,6 +33,7 @@ const SHELL = [
   '/apple-touch-icon.png',
   '/assets/icon-256.png',
   '/assets/img/shots/dashboard-desktop-light-2026-12.webp',
+  '/assets/img/shots/dashboard-desktop-dark-2026-12.webp',
   '/assets/fonts/space-grotesk.woff2',
   '/assets/fonts/plex-mono-400.woff2',
   '/assets/fonts/plex-mono-500.woff2',

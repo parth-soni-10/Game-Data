@@ -114,12 +114,16 @@
           <svg class="btn__icon" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#download"></use></svg>
         </a>
         <p class="hero__count" id="download-count"></p>
+        <p class="hero__release" id="release-info"></p>
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
       </div>
       <p class="hero__meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
       <p class="hero__note">Portable app: no installer or admin rights needed. If Windows shows a warning, compare the SHA-256 with the published file.</p>
       <figure class="hero__shot">
-        <img src="/assets/img/shots/dashboard-desktop-light-2026-12.webp" width="1280" height="800" alt="Game Hours web dashboard on a desktop in light theme: 13h 01m 29s played this month, a This week card showing 1h 44m 29s and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async" fetchpriority="high">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12.webp">
+          <img src="/assets/img/shots/dashboard-desktop-light-2026-12.webp" width="1280" height="800" alt="Game Hours web dashboard on a desktop: 13h 01m 29s played this month, a This week card showing 1h 44m 29s and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async" fetchpriority="high">
+        </picture>
       </figure>
     </section>
 

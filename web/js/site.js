@@ -1,7 +1,8 @@
 // Landing page: scroll reveals, the number ticks, the downloads counter and the film.
 // The download link starts at once. The click count is sent in the background
-// and the counter stays empty if that request fails. Every animation is skipped
-// when the visitor asks for reduced motion.
+// and the counter says unavailable if that request fails. The release line
+// reads the latest GitHub release and says unavailable if that request fails.
+// Every animation is skipped when the visitor asks for reduced motion.
 
 (() => {
   'use strict';
@@ -108,6 +109,56 @@
     }
   }
 
+  const releaseInfo = document.getElementById('release-info');
+  const releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const releaseUnavailable = 'Version: unavailable · Release date: unavailable · Signature: not stated';
+
+  function formatReleaseDate(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return releaseDateFormat.format(date);
+  }
+
+  function releaseSignature(body) {
+    const match = String(body || '').match(/\bCode signature:\s*(signed|unsigned)\b/i);
+    return match ? match[1].toLowerCase() : 'not stated';
+  }
+
+  function releaseText(data) {
+    if (!data || typeof data !== 'object') return releaseUnavailable;
+    const tag = typeof data.tag_name === 'string' && data.tag_name.trim() ? data.tag_name.trim() : null;
+    const date = formatReleaseDate(data.published_at);
+    const version = tag ? `Version: ${tag}` : 'Version: unavailable';
+    const released = date ? `Release date: ${date}` : 'Release date: unavailable';
+    return `${version} · ${released} · Signature: ${releaseSignature(data.body)}`;
+  }
+
+  async function loadRelease() {
+    if (!releaseInfo) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch('https://api.github.com/repos/parth-soni-10/Game-Data/releases/latest', {
+        method: 'GET',
+        headers: { accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      releaseInfo.textContent = releaseText(await res.json());
+    } catch {
+      releaseInfo.textContent = releaseUnavailable;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  loadRelease();
+
   const button = document.getElementById('download');
   const counter = document.getElementById('download-count');
   if (!button || !counter) return;
@@ -117,7 +168,7 @@
   let tickFrame = 0;
 
   function counterText(value) {
-    return value === 1 ? '1 download click' : `${numberFormat.format(value)} download clicks`;
+    return `Downloads: ${numberFormat.format(value)}`;
   }
 
   function paint(value) {
@@ -179,7 +230,7 @@
     const request = ++newestRequest;
     return requestCount(method, timeoutMs, keepalive)
       .then((value) => { if (request === newestRequest) show(value); })
-      .catch(() => { if (known === null) counter.textContent = ''; });
+      .catch(() => { if (known === null) counter.textContent = 'Downloads: unavailable'; });
   }
 
   // First read of the total. Read only: it does not add a download.
