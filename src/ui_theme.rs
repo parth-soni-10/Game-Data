@@ -58,7 +58,7 @@ const LIGHT: Palette = Palette {
     panel_soft: Color32::from_rgb(241, 241, 246),
     text: Color32::from_rgb(27, 29, 36),
     muted: Color32::from_rgb(98, 104, 120),
-    faint: Color32::from_rgb(115, 121, 138),
+    faint: Color32::from_rgb(99, 105, 122),
     line: Color32::from_rgb(230, 231, 238),
     accent: Color32::from_rgb(76, 95, 230),
     accent_fill: Color32::from_rgb(28, 30, 38),
@@ -985,7 +985,7 @@ pub fn status_chip(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
 
 fn status_chip_with(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
     let label = text.to_uppercase();
-    let font = FontId::new(9.0, FontFamily::Proportional);
+    let font = FontId::new(10.5, FontFamily::Proportional);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.clone(), font.clone(), muted_color())
@@ -1074,7 +1074,7 @@ pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
 
 pub fn store_chip(ui: &mut Ui, text: &str, included: bool) -> egui::Response {
     let label = text.to_uppercase();
-    let font = FontId::new(10.0, FontFamily::Proportional);
+    let font = FontId::new(11.0, FontFamily::Proportional);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.clone(), font.clone(), muted_color())
@@ -1198,7 +1198,7 @@ pub fn muted(text: impl Into<String>) -> RichText {
 pub fn section(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text.to_uppercase())
-            .font(mono_medium(8.5))
+            .font(mono_medium(10.0))
             .color(colors().muted),
     );
 }
@@ -1210,7 +1210,7 @@ pub fn section_icon(ui: &mut Ui, icon_name: &str, text: &str) {
         huge_icon(ui, icon_name, 15.0, muted_color());
         ui.label(
             RichText::new(text.to_uppercase())
-                .font(mono_medium(8.5))
+                .font(mono_medium(10.0))
                 .color(colors().muted),
         );
     });

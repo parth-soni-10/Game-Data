@@ -423,6 +423,37 @@ test('deleted sessions are removed only from their own profile', async () => {
   assert.equal(db.sessions[0].device_id, DEVICE_B);
 });
 
+test('full sync removes stale rows for this device only and leaves partial uploads alone', async () => {
+  const key = 'lime-otter-42';
+  const base = payloadFor(key).sessions[0];
+  const second = { ...base, id: 'second-local-session', game: 'Celeste', startedAt: '2026-12-16T10:00:00Z', endedAt: '2026-12-16T11:00:00Z', seconds: 3600 };
+  const otherDevice = { ...base, id: 'other-device-session', game: 'Hades II', startedAt: '2026-12-17T10:00:00Z', endedAt: '2026-12-17T11:00:00Z', seconds: 3600 };
+  await upload(payloadFor(key, { sessions: [base, second] }));
+  await upload(payloadFor(key, {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: [otherDevice],
+  }));
+  assert.equal(db.sessions.length, 3);
+
+  // A partial upload that omits a local session keeps the server row.
+  await upload(payloadFor(key, { sessions: [base] }));
+  assert.equal(db.sessions.length, 3);
+
+  const full = await upload(payloadFor(key, {
+    sessions: [base],
+    fullSync: true,
+    keepSessionIds: [base.id],
+  }));
+  const body = await full.json();
+  assert.equal(full.status, 200);
+  assert.equal(body.pruned, 1);
+  assert.equal(db.sessions.length, 2);
+  const remaining = db.sessions.map((row) => row.game_id);
+  assert.ok(remaining.includes(db.games.find((game) => game.name === 'Hollow Knight').id));
+  assert.ok(remaining.includes(db.games.find((game) => game.name === 'Hades II').id));
+  assert.equal(db.games.some((game) => game.name === 'Celeste'), true, 'game row stays for other history');
+});
+
 test('games named only by a session are still added', async () => {
   const body = payloadFor('lime-otter-42', { games: [] });
   const res = await upload(body);

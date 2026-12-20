@@ -85,7 +85,7 @@ pub(super) fn poster_title_font(ui: &Ui, text: &str, width: f32) -> FontId {
         }
         size -= 0.5;
     }
-    display_font(9.5)
+    display_font(10.0)
 }
 
 /// Screen title on the left. One width, so a long subtitle cannot push the
@@ -95,7 +95,7 @@ pub(super) fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &st
         ui.set_max_width(620.0_f32.min(ui.available_width()));
         ui.label(
             RichText::new(eyebrow)
-                .font(mono_medium(8.0))
+                .font(mono_medium(10.0))
                 .color(accent()),
         );
         ui.add_space(GAP_XS + 1.0);
@@ -249,7 +249,7 @@ pub(super) fn nav_item_count(
                 egui::pos2(rect.right() - 10.0, rect.center().y),
                 Align2::RIGHT_CENTER,
                 count,
-                mono_medium(8.5),
+                mono_medium(10.0),
                 faint_color(),
             );
         }
@@ -380,7 +380,7 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
             painter.rect_filled(bar, 2.5, color);
             if Some(index) == peak_index {
                 let label = crate::format::fmt_duration(bucket.seconds, false);
-                let font = mono_semibold(7.5);
+                let font = mono_semibold(10.0);
                 let text_w = ui
                     .painter()
                     .layout_no_wrap(label.clone(), font.clone(), accent())
@@ -412,9 +412,9 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
             Align2::CENTER_CENTER,
             letter,
             if is_today {
-                mono_semibold(8.0)
+                mono_semibold(10.0)
             } else {
-                mono_medium(8.0)
+                mono_medium(10.0)
             },
             if is_today {
                 text_color()
@@ -509,7 +509,7 @@ pub(super) fn ranked_row(
             egui::pos2(rect.left(), rect.top() + 40.0),
             Align2::LEFT_CENTER,
             meta,
-            FontId::new(9.5, egui::FontFamily::Proportional),
+            FontId::new(10.0, egui::FontFamily::Proportional),
             faint_color(),
         );
     }
@@ -583,7 +583,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             egui::pos2(plot.left() - 10.0, y),
             Align2::RIGHT_CENTER,
             crate::format::fmt_duration(tick_value, false),
-            mono_medium(8.5),
+            mono_medium(10.0),
             muted_color(),
         );
     }
@@ -636,7 +636,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 y = next - 4.0;
             }
             let label = bucket.label.clone();
-            let font = mono_medium(8.0);
+            let font = mono_medium(10.0);
             let text_w = painter
                 .layout_no_wrap(label.clone(), font.clone(), accent())
                 .size()
@@ -718,9 +718,9 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 muted_color()
             };
             let font = if is_busiest || is_today || is_hovered {
-                mono_medium(8.5)
+                mono_medium(10.0)
             } else {
-                mono(8.5)
+                mono(10.0)
             };
             let x = point_x(index).clamp(plot.left() + 10.0, plot.right() - 10.0);
             painter.text(
@@ -760,7 +760,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 Stroke::new(1.0_f32, line()),
                 StrokeKind::Inside,
             );
-            let label_font = FontId::new(9.5, egui::FontFamily::Proportional);
+            let label_font = FontId::new(10.0, egui::FontFamily::Proportional);
             let label = fit_text(ui, &bucket.label, &label_font, card_w - 20.0);
             painter.text(
                 egui::pos2(card.left() + 10.0, card.top() + 13.0),

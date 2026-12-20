@@ -109,7 +109,7 @@ pub(super) fn library_row(
     } else {
         format!("{} · {}", game.source, game.install_dir)
     };
-    let note_font = mono(8.5);
+    let note_font = mono(10.0);
     let note_right = if wide {
         metrics.badge.right() + GAP_SM
     } else {
@@ -159,6 +159,7 @@ pub(super) fn library_row(
         &mut actions_ui,
         "trash",
         "DELETE FROM LIBRARY",
+        "DELETE FROM LIBRARY",
         crate::ui_theme::bad(),
     ) {
         action = LibraryAction::Delete;
@@ -166,6 +167,7 @@ pub(super) fn library_row(
     if text_action(
         &mut actions_ui,
         "eye-off",
+        "THIS IS NOT A GAME",
         "THIS IS NOT A GAME",
         muted_color(),
     ) {

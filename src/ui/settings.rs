@@ -59,7 +59,7 @@ pub(super) fn card_heading(ui: &mut Ui, icon_name: &str, label: &str, meta: Opti
             if let Some(meta) = meta {
                 ui.label(
                     RichText::new(meta.to_uppercase())
-                        .font(mono(7.5))
+                        .font(mono(10.0))
                         .color(faint_color()),
                 );
             }
@@ -362,7 +362,7 @@ impl GameHoursApp {
                     ui,
                     26.0,
                     keys,
-                    mono_semibold(9.0),
+                    mono_semibold(10.0),
                     accent(),
                     action,
                     FontId::proportional(11.0),
@@ -563,7 +563,7 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             const PREVIEW: usize = 5;
             if titles.is_empty() {
-                ui.label(mono_label("NO TITLES YET", 8.0));
+                ui.label(mono_label("NO TITLES YET", 10.0));
             } else {
                 let shown = if self.titles_all {
                     total.min(60)
@@ -589,7 +589,7 @@ impl GameHoursApp {
                 }
                 if self.titles_all && total > 60 {
                     ui.add_space(GAP_SM);
-                    ui.label(mono_label(format!("SHOWING 60 OF {total}"), 7.5));
+                    ui.label(mono_label(format!("SHOWING 60 OF {total}"), 10.0));
                 }
             }
         });
@@ -637,7 +637,7 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             if skipped.is_empty() {
-                ui.label(mono_label("NONE SEEN YET", 8.0));
+                ui.label(mono_label("NONE SEEN YET", 10.0));
                 return;
             }
 
@@ -645,7 +645,7 @@ impl GameHoursApp {
             if total > LEFT_OUT_LIMIT {
                 ui.horizontal(|ui| {
                     if self.left_out_all {
-                        ui.label(mono_label(format!("SHOWING ALL {total}"), 7.5));
+                        ui.label(mono_label(format!("SHOWING ALL {total}"), 10.0));
                         if secondary_button(ui, "Show less").clicked() {
                             self.left_out_all = false;
                         }
@@ -697,7 +697,7 @@ impl GameHoursApp {
                         } else {
                             format!("SHOWING {take} OF {} IN THIS GROUP", rows.len())
                         };
-                        ui.label(mono_label(note, 7.5));
+                        ui.label(mono_label(note, 10.0));
                     }
                 }
                 ui.add_space(GAP_XS);
@@ -727,7 +727,7 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_MD);
             if rules.is_empty() {
-                ui.label(mono_label("NO IGNORED APPS YET", 8.0));
+                ui.label(mono_label("NO IGNORED APPS YET", 10.0));
                 return;
             }
             for rule in &rules {
@@ -754,7 +754,7 @@ impl GameHoursApp {
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(truncate(&note, 88))
-                                            .font(mono(8.0))
+                                            .font(mono(10.0))
                                             .color(faint_color()),
                                     )
                                     .truncate(),
@@ -794,7 +794,7 @@ impl GameHoursApp {
                         - GAP_MD)
                         .max(80.0);
                     ui.set_max_width(path_w);
-                    ui.label(mono_label("STORAGE", 7.0));
+                    ui.label(mono_label("STORAGE", 10.0));
                     ui.add_space(GAP_XS);
                     ui.add(
                         egui::Label::new(
@@ -802,7 +802,7 @@ impl GameHoursApp {
                                 &self.shared.paths.root.display().to_string(),
                                 72,
                             ))
-                            .font(mono(9.0))
+                            .font(mono(10.0))
                             .color(text_color()),
                         )
                         .truncate(),
@@ -908,7 +908,7 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             ui.label(
                 RichText::new("sessions.json  ·  games.json  ·  config.json")
-                    .font(mono(8.0))
+                    .font(mono(10.0))
                     .color(faint_color()),
             );
         });
@@ -1150,10 +1150,10 @@ impl GameHoursApp {
             );
             if busy {
                 ui.add_space(GAP_XS);
-                ui.label(mono_label("SAVING…", 7.5).color(faint_color()));
+                ui.label(mono_label("SAVING…", 10.0).color(faint_color()));
             }
             ui.add_space(GAP_MD);
-            ui.label(mono_label("TOP GAMES · ALL TIME", 7.5).color(faint_color()));
+            ui.label(mono_label("TOP GAMES · ALL TIME", 10.0).color(faint_color()));
             match &board {
                 Some(data) if !data.games.is_empty() => {
                     for entry in data.games.iter().take(5) {
@@ -1161,7 +1161,7 @@ impl GameHoursApp {
                             ui,
                             24.0,
                             &format!("{}.", entry.rank),
-                            mono(9.0),
+                            mono(10.0),
                             faint_color(),
                             &format!("{}  ·  {}", entry.name, fmt_duration(entry.seconds, false)),
                             FontId::proportional(11.0),
@@ -1189,7 +1189,7 @@ impl GameHoursApp {
                 }
             }
             ui.add_space(GAP_SM);
-            ui.label(mono_label("TOP PLAYERS · ALL TIME", 7.5).color(faint_color()));
+            ui.label(mono_label("TOP PLAYERS · ALL TIME", 10.0).color(faint_color()));
             match &board {
                 Some(data) if !data.players.is_empty() => {
                     for entry in data.players.iter().take(5) {
@@ -1197,7 +1197,7 @@ impl GameHoursApp {
                             ui,
                             24.0,
                             &format!("{}.", entry.rank),
-                            mono(9.0),
+                            mono(10.0),
                             faint_color(),
                             &format!("{}  ·  {}", entry.name, fmt_duration(entry.seconds, false)),
                             FontId::proportional(11.0),
@@ -1285,7 +1285,7 @@ impl GameHoursApp {
                             fmt_duration(conflict.local.duration, false),
                             if conflict.local.deleted { "deleted" } else { "kept" }
                         ))
-                        .font(mono(9.0))
+                        .font(mono(10.0))
                         .color(muted_color()),
                     );
                     ui.label(
@@ -1295,7 +1295,7 @@ impl GameHoursApp {
                             fmt_duration(conflict.remote.duration, false),
                             if conflict.remote.deleted { "deleted" } else { "kept" }
                         ))
-                        .font(mono(9.0))
+                        .font(mono(10.0))
                         .color(muted_color()),
                     );
                     ui.add_space(GAP_SM);

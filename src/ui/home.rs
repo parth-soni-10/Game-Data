@@ -173,7 +173,7 @@ impl GameHoursApp {
             panel_rect.left_top() + Vec2::new(pad + 19.0, pad + 8.0),
             Align2::LEFT_CENTER,
             "TOTAL PLAY TIME",
-            mono_medium(8.5),
+            mono_medium(10.0),
             accent(),
         );
         painter.text(
@@ -210,7 +210,7 @@ impl GameHoursApp {
             panel_rect.left_bottom() + Vec2::new(pad, -pad - 12.0),
             Align2::LEFT_BOTTOM,
             self.cache.period.label.clone(),
-            mono_medium(8.5),
+            mono_medium(10.0),
             muted_color(),
         );
         // Share bar of the top games, from real period values only.
@@ -786,7 +786,7 @@ impl GameHoursApp {
                         "+{} more below in every game played",
                         games.len() - 6
                     ))
-                    .font(FontId::proportional(9.5))
+                    .font(FontId::proportional(10.0))
                     .color(faint_color()),
                 );
             }
@@ -868,7 +868,7 @@ impl GameHoursApp {
                         );
                     }
                     let label = fmt_duration(seconds, false);
-                    let font = mono_semibold(8.5);
+                    let font = mono_semibold(10.0);
                     let text_w = ui
                         .painter()
                         .layout_no_wrap(label.clone(), font.clone(), accent())

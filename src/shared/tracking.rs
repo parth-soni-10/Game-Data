@@ -251,6 +251,15 @@ impl Shared {
     pub fn stop_manual(&self) -> Option<Session> {
         let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
         remove_manual_file(&self.paths.root);
+        // The tracker thread writes the manual session into `snapshot.live`
+        // while it runs. Clear that entry now, so the Track screen does not
+        // show the stopped manual time as an automatic session until the next
+        // tracker tick.
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            snapshot
+                .live
+                .retain(|live| !(live.game == manual.game && live.start == manual.start));
+        }
         let start = parse_iso(&manual.start).unwrap_or_else(utcnow);
         let end = utcnow().max(start);
         self.commit_manual(&manual, end)

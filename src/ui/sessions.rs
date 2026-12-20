@@ -32,7 +32,7 @@ pub(super) const COL_ACTIONS: f32 = 164.0;
 pub(super) const COL_GAME_MIN: f32 = 240.0;
 
 const ACTION_H: f32 = 26.0;
-const ACTION_FONT_SIZE: f32 = 10.0;
+const ACTION_FONT_SIZE: f32 = 11.0;
 
 pub(super) fn action_width(ui: &Ui, label: &str) -> f32 {
     let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
@@ -362,7 +362,7 @@ fn game_summary_card(
                     ];
                     for (label, value) in stats {
                         ui.vertical(|ui| {
-                            ui.label(mono_label(label.to_uppercase(), 7.5));
+                            ui.label(mono_label(label.to_uppercase(), 10.0));
                             ui.label(
                                 RichText::new(value)
                                     .font(mono_semibold(10.5))
@@ -401,10 +401,12 @@ pub(super) struct CompactMetrics {
 pub(super) fn compact_row_metrics(row: Rect, actions_col: f32) -> CompactMetrics {
     let actions_col = actions_col.max(1.0);
     let poster = Rect::from_min_size(
-        egui::pos2(row.left(), row.top() + 12.0),
-        Vec2::new(32.0, 48.0),
+        egui::pos2(row.left(), row.top() + (COMPACT_ROW_H - 40.0) * 0.5),
+        Vec2::new(26.0, 40.0),
     );
-    let text_left = poster.right() + GAP_SM;
+    // A tighter poster gap keeps the full date visible in the 288 px card
+    // after the micro-type floor went up to 10 px.
+    let text_left = poster.right() + GAP_XS;
     let actions = Rect::from_min_size(
         egui::pos2(row.right() - actions_col, row.center().y - ACTION_H * 0.5),
         Vec2::new(actions_col, ACTION_H),
@@ -486,9 +488,36 @@ fn paint_store_badge(ui: &mut Ui, rect: Rect, store: &str) {
     );
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     let label = store.to_uppercase();
-    let font = FontId::new(9.0, egui::FontFamily::Proportional);
+    let font = FontId::new(10.0, egui::FontFamily::Proportional);
     let fitted = fit_text(ui, &label, &font, (rect.width() - 30.0).max(12.0));
     let _ = badge(&mut child, &fitted);
+}
+
+/// Full local date and time for screen-reader labels on a session row.
+fn session_accessible_when(session: &Session) -> String {
+    parse_iso(&session.start)
+        .map(|moment| local_naive(moment).format("%b %d, %Y %H:%M").to_string())
+        .unwrap_or_else(|| session.start.clone())
+}
+
+/// One spoken line for a session row: game, store, date and time, duration.
+pub(super) fn session_row_accessible(session: &Session) -> String {
+    format!(
+        "{} · {} · {} · {}",
+        session.game,
+        session_store(session),
+        session_accessible_when(session),
+        fmt_duration(session.duration, false)
+    )
+}
+
+/// Spoken labels for the two row actions, each with the game and its date.
+pub(super) fn session_action_labels(session: &Session) -> (String, String) {
+    let when = session_accessible_when(session);
+    (
+        format!("Edit {} on {}", session.game, when),
+        format!("Delete {} on {}", session.game, when),
+    )
 }
 
 /// Right-aligned EDIT/DELETE pills, clipped to their reserved column.
@@ -499,12 +528,19 @@ fn row_actions(ui: &mut Ui, rect: Rect, session: &Session) -> Option<RowAction> 
             .layout(Layout::right_to_left(Align::Center)),
     );
     actions.set_clip_rect(ui.clip_rect().intersect(rect));
+    let (edit_label, delete_label) = session_action_labels(session);
     let mut action = None;
-    if text_action(&mut actions, "trash", "DELETE", crate::ui_theme::bad()) {
+    if text_action(
+        &mut actions,
+        "trash",
+        "DELETE",
+        &delete_label,
+        crate::ui_theme::bad(),
+    ) {
         action = Some(RowAction::Delete(session.clone()));
     }
     actions.add_space(GAP_SM);
-    if text_action(&mut actions, "edit-02", "EDIT", muted_color()) {
+    if text_action(&mut actions, "edit-02", "EDIT", &edit_label, muted_color()) {
         action = Some(RowAction::Edit(session.clone()));
     }
     action
@@ -514,7 +550,7 @@ pub(super) fn table_header(ui: &mut Ui) {
     let actions_col = table_actions_width(ui);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
-    let font = mono_medium(7.5);
+    let font = mono_medium(10.0);
     let color = muted_color();
     if width < table_breakpoint(actions_col) {
         let actions_x = (rect.right() - actions_col).max(rect.left());
@@ -607,6 +643,13 @@ pub(super) fn session_row(
         return session_row_compact(ui, session, covers, root);
     }
     let (row_rect, row_response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
+    row_response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Label,
+            ui.is_enabled(),
+            session_row_accessible(session),
+        )
+    });
     if row_response.hovered() {
         ui.painter()
             .rect_filled(row_rect, RADIUS - 2.0, with_alpha(panel_soft(), 90));
@@ -657,7 +700,7 @@ pub(super) fn session_row(
         ui,
         cols.started,
         &started_text,
-        mono(9.5),
+        mono(10.0),
         muted_color(),
         Align2::LEFT_CENTER,
     );
@@ -693,6 +736,13 @@ pub(super) fn session_row_compact(
     let width = ui.available_width();
     let (row_rect, row_response) =
         ui.allocate_exact_size(Vec2::new(width, COMPACT_ROW_H), Sense::hover());
+    row_response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Label,
+            ui.is_enabled(),
+            session_row_accessible(session),
+        )
+    });
     if row_response.hovered() {
         ui.painter()
             .rect_filled(row_rect, RADIUS - 2.0, with_alpha(panel_soft(), 90));
@@ -729,13 +779,13 @@ pub(super) fn session_row_compact(
         .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
         .unwrap_or_default();
     let duration_text = fmt_duration(session.duration, false);
-    let duration_font = mono_semibold(9.0);
+    let duration_font = mono_semibold(10.0);
     let duration_w = ui
         .painter()
         .layout_no_wrap(duration_text.clone(), duration_font.clone(), text_color())
         .size()
         .x;
-    let started_font = mono(8.5);
+    let started_font = mono(10.0);
     let started_full_w = ui
         .painter()
         .layout_no_wrap(started_text.clone(), started_font.clone(), muted_color())
@@ -836,11 +886,19 @@ pub(super) fn session_row_compact(
     action
 }
 
-pub(super) fn text_action(ui: &mut Ui, icon_name: &str, label: &str, color: Color32) -> bool {
+pub(super) fn text_action(
+    ui: &mut Ui,
+    icon_name: &str,
+    label: &str,
+    accessible_label: &str,
+    color: Color32,
+) -> bool {
     let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
     let width = action_width(ui, label);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ACTION_H), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), accessible_label)
+    });
     let active = response.hovered() || response.has_focus();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
