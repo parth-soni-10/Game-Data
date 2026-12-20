@@ -20,6 +20,10 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   ];
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+  const POSTER_CACHE_KEY = 'gamehours.poster-cache.v1';
+  const POSTER_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+  const POSTER_MISS_MS = 24 * 60 * 60 * 1000;
+  const POSTER_CACHE_LIMIT = 300;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const els = {
@@ -507,6 +511,135 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return '';
   }
 
+  let posterCache = loadPosterCache();
+  const posterInflight = new Map();
+  let keyHashCache = '';
+  let keyHashPromise = null;
+
+  function posterTitleKey(value) {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function loadPosterCache() {
+    try {
+      const raw = localStorage.getItem(POSTER_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch (_) {
+      // Storage blocked or damaged: keep a memory cache for this visit.
+    }
+    return {};
+  }
+
+  function savePosterCache() {
+    try {
+      const keys = Object.keys(posterCache);
+      if (keys.length > POSTER_CACHE_LIMIT) {
+        keys.sort((a, b) => (Number(posterCache[a] && posterCache[a].at) || 0) - (Number(posterCache[b] && posterCache[b].at) || 0));
+        for (const key of keys.slice(0, keys.length - POSTER_CACHE_LIMIT)) delete posterCache[key];
+      }
+      localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(posterCache));
+    } catch (_) {
+      // Storage blocked: the memory cache still stops repeat lookups.
+    }
+  }
+
+  function posterCacheGet(name) {
+    const key = posterTitleKey(name);
+    if (!key) return null;
+    const entry = posterCache[key];
+    if (!entry || typeof entry !== 'object') return null;
+    const ttl = safeImage(entry.url) ? POSTER_CACHE_MS : POSTER_MISS_MS;
+    const at = Number(entry.at) || 0;
+    if (!at || Date.now() - at > ttl) {
+      delete posterCache[key];
+      savePosterCache();
+      return null;
+    }
+    return { key, url: safeImage(entry.url) };
+  }
+
+  function posterCacheSet(key, url) {
+    if (!key) return;
+    posterCache[key] = { url: safeImage(url), at: Date.now() };
+    savePosterCache();
+  }
+
+  function pickPosterMatch(results, name) {
+    const wanted = posterTitleKey(name);
+    if (!wanted || !Array.isArray(results)) return '';
+    const matches = results.filter((item) => (
+      item &&
+      typeof item === 'object' &&
+      posterTitleKey(item.name) === wanted &&
+      safeImage(item.posterUrl)
+    ));
+    if (matches.length !== 1) return '';
+    return safeImage(matches[0].posterUrl);
+  }
+
+  async function getKeyHash(key) {
+    if (keyHashCache) return keyHashCache;
+    if (!keyHashPromise) {
+      keyHashPromise = (async () => {
+        const cryptoApi = window.crypto || (typeof crypto !== 'undefined' ? crypto : null);
+        const TextEncoderCtor = window.TextEncoder || (typeof TextEncoder !== 'undefined' ? TextEncoder : null);
+        if (!cryptoApi || !cryptoApi.subtle || !TextEncoderCtor) return '';
+        const normalized = String(key || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (!normalized) return '';
+        const digest = await cryptoApi.subtle.digest('SHA-256', new TextEncoderCtor().encode(normalized));
+        const hash = [...new Uint8Array(digest)]
+          .map((byte) => byte.toString(16).padStart(2, '0'))
+          .join('');
+        keyHashCache = hash;
+        return hash;
+      })();
+      keyHashPromise.finally(() => { keyHashPromise = null; }).catch(() => {});
+    }
+    return keyHashPromise;
+  }
+
+  function lookupPoster(name) {
+    const key = posterTitleKey(name);
+    if (!key) return Promise.resolve('');
+    const cached = posterCacheGet(name);
+    if (cached) return Promise.resolve(cached.url);
+    const existing = posterInflight.get(key);
+    if (existing) return existing;
+    const rawKey = getKey();
+    if (!rawKey) return Promise.resolve('');
+    const task = (async () => {
+      try {
+        const keyHash = await getKeyHash(rawKey);
+        if (!keyHash) return '';
+        const res = await fetch('/api/posters', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ keyHash, name: String(name || '') }),
+        });
+        let url = '';
+        if (res && res.ok) {
+          const payload = await res.json();
+          url = pickPosterMatch(payload && payload.results, name);
+        }
+        posterCacheSet(key, url);
+        return url;
+      } catch (_) {
+        posterCacheSet(key, '');
+        return '';
+      } finally {
+        posterInflight.delete(key);
+      }
+    })();
+    posterInflight.set(key, task);
+    return task;
+  }
+
   function parseDay(iso) {
     const parts = String(iso || '').split('-').map(Number);
     return new Date(parts[0] || 1970, (parts[1] || 1) - 1, parts[2] || 1);
@@ -535,37 +668,58 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
 
   // ---------- drawing ----------
 
+  function attachPosterImage(box, posterUrl) {
+    const art = box && box._posterArt;
+    const src = safeImage(posterUrl);
+    if (!art || !src || art.img) return false;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.hidden = true;
+    img.addEventListener('load', () => {
+      img.hidden = false;
+      art.fallback.hidden = true;
+      box.classList.add('is-loaded');
+      box.classList.remove('is-placeholder');
+    });
+    img.addEventListener('error', () => {
+      img.hidden = true;
+      art.fallback.hidden = false;
+      box.classList.remove('is-loaded');
+      box.classList.add('is-placeholder');
+    });
+    img.src = src;
+    art.img = img;
+    box.appendChild(img);
+    return true;
+  }
+
   function makePoster(name, posterUrl, label) {
     const box = document.createElement('div');
     box.className = 'poster-tile__art';
-    const src = safeImage(posterUrl);
-    if (src) {
-      const img = document.createElement('img');
-      img.src = src;
-      img.alt = '';
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.addEventListener('error', () => {
-        img.remove();
-        box.classList.add('is-placeholder');
-        const fallback = document.createElement('span');
-        fallback.className = 'poster-placeholder';
-        fallback.textContent = initials(name);
-        box.prepend(fallback);
-      });
-      box.appendChild(img);
-    } else {
-      box.classList.add('is-placeholder');
-      const fallback = document.createElement('span');
-      fallback.className = 'poster-placeholder';
-      fallback.textContent = initials(name);
-      box.appendChild(fallback);
-    }
+    const fallback = document.createElement('span');
+    fallback.className = 'poster-placeholder';
+    fallback.textContent = initials(name);
     const time = document.createElement('span');
     time.className = 'poster-tile__time';
     time.textContent = label;
+    box.appendChild(fallback);
     box.appendChild(time);
+    box._posterArt = { fallback, img: null };
+    if (!attachPosterImage(box, posterUrl)) box.classList.add('is-placeholder');
     return box;
+  }
+
+  function hydratePoster(box, name) {
+    const cached = posterCacheGet(name);
+    if (cached) {
+      if (cached.url) attachPosterImage(box, cached.url);
+      return;
+    }
+    lookupPoster(name).then((url) => {
+      if (url && box && box.isConnected !== false) attachPosterImage(box, url);
+    });
   }
 
   function niceAxisMax(seconds) {
@@ -1034,7 +1188,12 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         li.className = 'poster-tile';
         li.style.setProperty('--i', String(index));
         li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
-        li.appendChild(makePoster(name, game.posterUrl, formatDuration(game.seconds)));
+        const storedPoster = safeImage(game.posterUrl);
+        const cachedPoster = storedPoster ? null : posterCacheGet(name);
+        const posterUrl = storedPoster || (cachedPoster ? cachedPoster.url : '');
+        const art = makePoster(name, posterUrl, formatDuration(game.seconds));
+        li.appendChild(art);
+        if (!storedPoster && !cachedPoster) hydratePoster(art, name);
         const caption = document.createElement('p');
         caption.className = 'poster-tile__name';
         caption.textContent = name;
