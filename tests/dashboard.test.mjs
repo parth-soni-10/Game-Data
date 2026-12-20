@@ -509,9 +509,8 @@ test('a game with no stored poster gets a matching poster after the lookup', asy
   const img = art.children.find((child) => child.tagName === 'IMG');
   assert.ok(img, 'lookup result was not added to the tile');
   assert.equal(img.src, poster);
-  assert.equal(img.hidden, true, 'image stays hidden while it loads');
   assert.equal(placeholder.hidden, false, 'letter placeholder stays visible while the image loads');
-  assert.equal(art.classList.contains('is-loaded'), false);
+  assert.equal(art.classList.contains('is-loaded'), false, 'image stays transparent until it loads');
   img.dispatch('load');
   assert.equal(img.hidden, false);
   assert.equal(placeholder.hidden, true);

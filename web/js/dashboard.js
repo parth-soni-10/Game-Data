@@ -676,7 +676,6 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
-    img.hidden = true;
     img.addEventListener('load', () => {
       img.hidden = false;
       art.fallback.hidden = true;
