@@ -612,16 +612,18 @@ test('the icon script writes the 256px web favicon too', () => {
   assert.match(script, /icon-256\.png/);
 });
 
-test('the launch film has an English captions track, a music credit and a VTT file', () => {
+test('the launch film has an English captions track, no music credit on the site, and a 36 second VTT file', () => {
   const html = readWeb('/index.html');
   assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English" default>/);
-  assert.match(html, /46 seconds, 1080p, with sound\./);
-  assert.match(html, /https:\/\/incompetech\.com\/music\/royalty-free\/index\.html\?isrc=USUAN1100567/);
-  assert.match(html, /https:\/\/creativecommons\.org\/licenses\/by\/4\.0\//);
+  assert.match(html, /36 seconds, 1080p, with sound\./);
+  assert.match(html, /Thirty-six seconds of Game Hours\./);
+  assert.doesNotMatch(html, /incompetech|Somewhere Sunny|Kevin MacLeod|CC BY/i);
+  assert.doesNotMatch(html, /Forty-six|forty-six|46 seconds/);
   const vtt = readWeb('/assets/video/gamehours-film.vtt');
   assert.match(vtt, /^WEBVTT/);
-  assert.match(vtt, /\[Music\]/);
-  assert.match(vtt, /00:00:46\.000/);
+  assert.match(vtt, /00:00:36\.000/);
+  assert.match(vtt, /00:57:45/);
+  assert.doesNotMatch(vtt, /\[Music\]|incompetech|Kevin MacLeod|CC BY|NOTE/i);
 });
 
 test('old screenshot URLs redirect to the versioned replacements', () => {
@@ -725,10 +727,10 @@ test('the landing page shows the six real app screenshots at their real size', (
   }
 });
 
-test('the film music credit names the track and its license', () => {
+test('the film section keeps the open-file link and shows no music credit', () => {
   const html = readWeb('/index.html');
-  assert.match(html, /“Somewhere Sunny \(ver 2\)” by Kevin MacLeod/);
-  assert.match(html, /CC BY 4\.0/);
+  assert.match(html, /<a href="\/assets\/video\/gamehours-film\.mp4">Open the video file<\/a>/);
+  assert.doesNotMatch(html, /Music:|Somewhere Sunny|Kevin MacLeod|incompetech|CC BY/i);
 });
 
 test('every page shows the footer credit', () => {
