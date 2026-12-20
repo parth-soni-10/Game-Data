@@ -401,10 +401,12 @@ pub(super) struct CompactMetrics {
 pub(super) fn compact_row_metrics(row: Rect, actions_col: f32) -> CompactMetrics {
     let actions_col = actions_col.max(1.0);
     let poster = Rect::from_min_size(
-        egui::pos2(row.left(), row.top() + 12.0),
-        Vec2::new(32.0, 48.0),
+        egui::pos2(row.left(), row.top() + (COMPACT_ROW_H - 40.0) * 0.5),
+        Vec2::new(26.0, 40.0),
     );
-    let text_left = poster.right() + GAP_SM;
+    // A tighter poster gap keeps the full date visible in the 288 px card
+    // after the micro-type floor went up to 10 px.
+    let text_left = poster.right() + GAP_XS;
     let actions = Rect::from_min_size(
         egui::pos2(row.right() - actions_col, row.center().y - ACTION_H * 0.5),
         Vec2::new(actions_col, ACTION_H),
