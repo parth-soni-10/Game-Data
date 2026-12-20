@@ -1,3 +1,13 @@
+# Dashboard pages: each sidebar item has its own clean URL and serves the
+# dashboard shell. The browser router shows the section for the path.
+/dashboard/recap /dashboard.html 200
+/dashboard/overview /dashboard.html 200
+/dashboard/rhythm /dashboard.html 200
+/dashboard/games /dashboard.html 200
+/dashboard/insights /dashboard.html 200
+/dashboard/leaderboard /dashboard.html 200
+/dashboard/manage /dashboard.html 200
+
 # Old screenshot and social card URLs redirect to the versioned replacements.
 /assets/img/social-card.jpg /assets/img/social-card-2026-12.jpg 301
 /assets/img/about-card.jpg /assets/img/about-card-2026-12.jpg 301

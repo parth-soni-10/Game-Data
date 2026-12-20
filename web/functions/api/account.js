@@ -38,13 +38,15 @@ export function resetAccountLimits() {
 const USERNAME_MIN = 3;
 const USERNAME_MAX = 20;
 const USERNAME_RE = /^[A-Za-z0-9_]+$/;
+const USERNAME_LOCK_DAYS = 15;
+const USERNAME_LOCK_MS = USERNAME_LOCK_DAYS * 24 * 60 * 60 * 1000;
 const RESERVED = new Set([
   'admin', 'administrator', 'moderator', 'mod', 'official', 'support',
   'staff', 'system', 'owner', 'root', 'gamehours', 'null', 'undefined',
   'anonymous',
 ]);
 const KEY_HASH_RE = /^[0-9a-f]{64}$/;
-const PROFILE_FIELDS = 'id,name,username,leaderboard_opt_in';
+const PROFILE_FIELDS = 'id,name,username,leaderboard_opt_in,username_locked_until';
 const UPSTREAM_TIMEOUT_MS = 8000;
 
 function json(data, status = 200, extra = {}) {
@@ -104,12 +106,17 @@ export function validateUsername(raw) {
   return { username: name };
 }
 
-function accountFromProfile(profile) {
+function accountFromProfile(profile, nowMs = Date.now()) {
   const username = typeof profile.username === 'string' ? profile.username.trim() : '';
+  const rawUntil = profile && profile.username_locked_until;
+  const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil) : NaN;
+  const locked = Boolean(username) && Number.isFinite(untilMs) && untilMs > nowMs;
   return {
     username,
     displayName: username || fallbackDisplayName(profile.id),
     leaderboardOptIn: profile.leaderboard_opt_in === true,
+    usernameLocked: locked,
+    usernameLockedUntil: locked ? new Date(untilMs).toISOString() : null,
   };
 }
 
@@ -147,12 +154,30 @@ async function checkUsername(env, profile, raw) {
   return { ok: true, status: 200, body: { ok: true, available: !taken, username: checked.username } };
 }
 
-async function saveUsername(env, profile, raw) {
+async function saveUsername(env, profile, raw, nowMs = Date.now()) {
   const checked = validateUsername(raw);
   if (checked.error) {
     return { ok: false, status: 400, body: { error: checked.error } };
   }
   const name = checked.username;
+  const current = typeof profile.username === 'string' ? profile.username.trim() : '';
+  const changing = !current || name.toLowerCase() !== current.toLowerCase();
+  const existingUntil = typeof profile.username_locked_until === 'string'
+    ? Date.parse(profile.username_locked_until)
+    : NaN;
+  if (changing && Number.isFinite(existingUntil) && existingUntil > nowMs) {
+    const unlockAt = new Date(existingUntil).toISOString();
+    return {
+      ok: false,
+      status: 423,
+      body: {
+        error: 'username_locked',
+        message: `Username is locked until ${unlockAt}.`,
+        unlockAt,
+        account: accountFromProfile(profile, nowMs),
+      },
+    };
+  }
   const taken = await usernameTaken(env, String(profile.id), name);
   if (taken) {
     return {
@@ -161,6 +186,8 @@ async function saveUsername(env, profile, raw) {
       body: { error: 'username_taken', message: 'That username is already taken.' },
     };
   }
+  const lockedUntil = changing ? new Date(nowMs + USERNAME_LOCK_MS).toISOString() : null;
+  const patch = lockedUntil ? { username: name, username_locked_until: lockedUntil } : { username: name };
   const pid = encodeURIComponent(String(profile.id));
   const keyHash = encodeURIComponent(String(profile.key_hash));
   const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${keyHash}`, {
@@ -169,7 +196,7 @@ async function saveUsername(env, profile, raw) {
       'content-type': 'application/json',
       prefer: 'return=representation',
     },
-    body: JSON.stringify({ username: name }),
+    body: JSON.stringify(patch),
   });
   if (res.status === 409) {
     return {
@@ -187,11 +214,15 @@ async function saveUsername(env, profile, raw) {
     // A no-content reply is fine; read the saved row again below.
   }
   const saved = rows[0] || null;
+  const until = saved && saved.username_locked_until !== undefined
+    ? saved.username_locked_until
+    : (lockedUntil || profile.username_locked_until || null);
   const account = accountFromProfile({
     id: profile.id,
     username: saved ? saved.username : name,
     leaderboard_opt_in: saved ? saved.leaderboard_opt_in : profile.leaderboard_opt_in,
-  });
+    username_locked_until: until,
+  }, nowMs);
   return { ok: true, status: 200, body: { ok: true, account } };
 }
 
@@ -267,6 +298,9 @@ async function saveOptIn(env, profile, value) {
     id: profile.id,
     username: saved ? saved.username : profile.username,
     leaderboard_opt_in: saved ? saved.leaderboard_opt_in === true : value,
+    username_locked_until: saved && saved.username_locked_until !== undefined
+      ? saved.username_locked_until
+      : profile.username_locked_until,
   });
   return { ok: true, status: 200, body: { ok: true, account } };
 }

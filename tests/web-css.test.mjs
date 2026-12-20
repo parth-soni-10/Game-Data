@@ -199,11 +199,11 @@ test('the dashboard uses the soft reference palette in light and dark themes', (
 test('the dashboard uses a compact section nav, slim top bar and sparkline KPI', () => {
   const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
   assert.match(html, /class="recap-mobilenav" aria-label="Recap sections"/);
-  for (const section of ['overview', 'rhythm', 'library', 'leaderboard', 'manage']) {
+  for (const page of ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage']) {
     assert.match(
       html,
-      new RegExp(`class="recap-mobilenav__row[^"]*" href="#${section}"[^>]*data-nav="${section}"`),
-      `phone nav is missing ${section}`,
+      new RegExp(`class="recap-mobilenav__row[^"]*" href="/dashboard/${page}"[^>]*data-nav="${page}"`),
+      `phone nav is missing ${page}`,
     );
   }
   const actions = html.slice(
@@ -232,6 +232,38 @@ test('the dashboard uses a compact section nav, slim top bar and sparkline KPI',
   assert.match(rule(recapCss, '.recap-frame'), /border-radius:\s*var\(--recap-radius-frame\)/);
   assert.match(rule(recapCss, '.recap-panel'), /border-radius:\s*var\(--recap-radius-card\)/);
   assert.match(recapCss, /--recap-pad-card:\s*1\.35rem/);
+});
+
+test('each sidebar page has its own URL, section rule and count wording', () => {
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  for (const page of ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage']) {
+    if (page === 'recap' || page === 'insights') {
+      assert.match(
+        html,
+        new RegExp(`class="recap-nav__label recap-nav__label--link" href="/dashboard/${page}" data-nav="${page}"`),
+        `sidebar label link is missing ${page}`,
+      );
+    } else {
+      assert.match(
+        html,
+        new RegExp(`class="recap-nav__row[^"]*" href="/dashboard/${page}" data-nav="${page}"`),
+        `sidebar row is missing ${page}`,
+      );
+    }
+    assert.match(
+      recapCss,
+      new RegExp(`\\.recap-main\\[data-page="${page}"\\] \\[data-page-section\\]:not\\(\\[data-page-section~="${page}"\\]\\)`),
+      `section rule is missing ${page}`,
+    );
+  }
+  for (const page of ['recap', 'overview', 'rhythm', 'games', 'leaderboard', 'manage']) {
+    assert.match(readFileSync(new URL('../web/_redirects', import.meta.url), 'utf8'), new RegExp(`^/dashboard/${page} /dashboard\\.html 200$`, 'm'));
+  }
+  assert.match(html, /Your <span id="game-count">0<\/span> <span id="game-count-word">games<\/span>/);
+  assert.match(html, /Sorted by time in this period/);
+  assert.match(html, /id="leaderboard-lock-note"/);
+  assert.match(rule(recapCss, '.recap-nav__label--link'), /text-decoration:\s*none/);
+  assert.match(rule(recapCss, '.leaderboard-lock'), /border-radius:\s*12px/);
 });
 
 test('the site resets form controls, keeps touch targets and respects reduced motion', () => {

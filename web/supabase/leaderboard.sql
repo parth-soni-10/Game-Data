@@ -8,6 +8,9 @@ alter table gamehours.profiles add column if not exists leaderboard_opt_in boole
 alter table gamehours.profiles add column if not exists username text;
 alter table gamehours.profiles add column if not exists username_key text
   generated always as (lower(btrim(username))) stored;
+-- A username cannot be changed for 15 days after it is set. The account API
+-- writes this timestamp and rejects changes while it is in the future.
+alter table gamehours.profiles add column if not exists username_locked_until timestamptz;
 
 do $$
 begin

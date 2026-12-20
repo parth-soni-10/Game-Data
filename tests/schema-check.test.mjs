@@ -45,7 +45,7 @@ test('the schema check reads every migration column and its file', () => {
   assert.equal(byKey.has(`sessions.${retiredKey}`), false, 'retired columns are not required');
   assert.equal(byKey.get('games.exe'), 'downloads.sql');
   assert.equal(byKey.get('games.path_pattern'), 'downloads.sql');
-  for (const column of ['username', 'leaderboard_opt_in', 'username_key']) {
+  for (const column of ['username', 'leaderboard_opt_in', 'username_key', 'username_locked_until']) {
     assert.equal(byKey.get(`profiles.${column}`), 'leaderboard.sql');
   }
   assert.equal(byKey.get('profiles.daily_goal_minutes'), 'daily-goal.sql');

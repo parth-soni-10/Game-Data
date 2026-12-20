@@ -9,6 +9,7 @@
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY from the environment.
 
 import { buildRecap } from '../lib/recap.js';
+import { findCover } from './posters.js';
 
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
@@ -91,6 +92,50 @@ async function fetchGames(env, pid) {
   } catch {
     return fetchAll(env, `games?select=id,name,source&profile_id=eq.${pid}&order=id.asc`);
   }
+}
+
+// Fill missing covers from a real source (IGDB when configured, else Steam)
+// at fetch time. The result is saved on the game row, so the next request is
+// served from the database. A missing cover leaves the plain placeholder.
+async function enrichCovers(env, pid, games) {
+  const missing = (Array.isArray(games) ? games : []).filter((game) => (
+    game &&
+    game.id !== null &&
+    game.id !== undefined &&
+    !safeUrl(game.poster_url ?? game.posterUrl, true)
+  ));
+  if (missing.length === 0 || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return games;
+  let index = 0;
+  async function worker() {
+    while (index < missing.length) {
+      const game = missing[index];
+      index += 1;
+      try {
+        const cover = await findCover(String(game.name || ''), env);
+        if (!cover) continue;
+        game.poster_url = cover.posterUrl;
+        if (!safeUrl(game.artwork_url ?? game.artworkUrl, false)) game.artwork_url = cover.artworkUrl;
+        if (game.igdb_id === null || game.igdb_id === undefined) game.igdb_id = cover.igdbId;
+        await rest(
+          env,
+          `games?id=eq.${encodeURIComponent(String(game.id))}&profile_id=eq.${encodeURIComponent(String(pid))}&poster_url=is.null`,
+          {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+            body: JSON.stringify({
+              poster_url: cover.posterUrl,
+              artwork_url: cover.artworkUrl,
+              igdb_id: cover.igdbId,
+            }),
+          },
+        );
+      } catch (_) {
+        // A cover lookup or cache write failure never breaks the summary.
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, missing.length) }, () => worker()));
+  return games;
 }
 
 async function fetchIgnoredApps(env, pid) {
@@ -529,6 +574,7 @@ export async function onRequest(context) {
       fetchIgnoredApps(env, pid),
       fetchLastUpdated(env, pid),
     ]);
+    await enrichCovers(env, profile.id, games.rows);
     const summary = buildSummary(
       profile,
       games.rows,

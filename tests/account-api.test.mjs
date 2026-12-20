@@ -22,6 +22,7 @@ function keyHash(raw) {
 const KEY_A = '  Key-One \t';
 const KEY_B = 'key-two';
 const KEY_C = 'key-three';
+const LOCK_MS = 15 * 24 * 60 * 60 * 1000;
 
 let db;
 let calls;
@@ -30,9 +31,9 @@ let patchRace;
 function resetDb() {
   db = {
     profiles: [
-      { id: ID_A, name: 'Player', key_hash: keyHash(KEY_A), username: 'Parth_7', username_key: 'parth_7', leaderboard_opt_in: false },
-      { id: ID_B, name: 'Player', key_hash: keyHash(KEY_B), username: 'Other_Name', username_key: 'other_name', leaderboard_opt_in: true },
-      { id: ID_C, name: 'Player', key_hash: keyHash(KEY_C), username: null, username_key: null, leaderboard_opt_in: false },
+      { id: ID_A, name: 'Player', key_hash: keyHash(KEY_A), username: 'Parth_7', username_key: 'parth_7', leaderboard_opt_in: false, username_locked_until: null },
+      { id: ID_B, name: 'Player', key_hash: keyHash(KEY_B), username: 'Other_Name', username_key: 'other_name', leaderboard_opt_in: true, username_locked_until: null },
+      { id: ID_C, name: 'Player', key_hash: keyHash(KEY_C), username: null, username_key: null, leaderboard_opt_in: false, username_locked_until: null },
     ],
   };
   calls = [];
@@ -107,6 +108,7 @@ async function fakeFetch(url, init = {}) {
         row.username_key = body.username === null ? null : String(body.username).trim().toLowerCase();
       }
       if (body && body.leaderboard_opt_in !== undefined) row.leaderboard_opt_in = body.leaderboard_opt_in;
+      if (body && body.username_locked_until !== undefined) row.username_locked_until = body.username_locked_until;
       if (body && body.key_hash !== undefined) row.key_hash = body.key_hash;
       updated.push(project(row, select));
     }
@@ -271,9 +273,91 @@ test('saving an unchanged own name is fine and a successful change frees the old
   assert.equal(db.profiles.find((row) => row.id === ID_B).username, 'Parth_7');
 
   // A case-insensitive duplicate of the first account is still blocked.
+  // Expire the first account's lock so the uniqueness check is what refuses it.
+  db.profiles.find((row) => row.id === ID_A).username_locked_until = new Date(Date.now() - 1000).toISOString();
   const duplicate = await account({ key: KEY_A, action: 'username', username: 'parth_7' });
   assert.equal(duplicate.status, 409);
   assert.equal((await duplicate.json()).error, 'username_taken');
+});
+
+test('a saved username locks for 15 days, is enforced on the server and shows the real unlock date', async () => {
+  const before = Date.now();
+  const first = await account({ key: KEY_C, action: 'username', username: 'Locked_Name' });
+  const after = Date.now();
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.equal(body.account.username, 'Locked_Name');
+  assert.equal(body.account.usernameLocked, true);
+  const until = Date.parse(body.account.usernameLockedUntil);
+  assert.ok(until >= before + LOCK_MS, 'lock is at least 15 days from the request start');
+  assert.ok(until <= after + LOCK_MS, 'lock is at most 15 days from the request end');
+  const row = db.profiles.find((item) => item.id === ID_C);
+  assert.equal(row.username_locked_until, body.account.usernameLockedUntil);
+
+  const got = await bodyOf(await account({ key: KEY_C }));
+  assert.equal(got.account.usernameLocked, true);
+  assert.equal(got.account.usernameLockedUntil, body.account.usernameLockedUntil);
+
+  const patches = calls.filter((call) => call.method === 'PATCH').length;
+  const blocked = await account({ key: KEY_C, action: 'username', username: 'New_Name' });
+  assert.equal(blocked.status, 423);
+  const error = await blocked.json();
+  assert.equal(error.error, 'username_locked');
+  assert.equal(error.unlockAt, body.account.usernameLockedUntil);
+  assert.equal(error.account.usernameLocked, true);
+  assert.match(error.message, /locked until/i);
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, patches, 'blocked change writes nothing');
+  assert.equal(row.username, 'Locked_Name');
+
+  // Saving the same name in a different case is allowed and keeps the lock.
+  const same = await account({ key: KEY_C, action: 'username', username: 'locked_name' });
+  assert.equal(same.status, 200);
+  const sameBody = await same.json();
+  assert.equal(sameBody.account.username, 'locked_name');
+  assert.equal(sameBody.account.usernameLocked, true);
+  assert.equal(sameBody.account.usernameLockedUntil, body.account.usernameLockedUntil);
+});
+
+test('turning the leaderboard off still works while the username is locked', async () => {
+  const saved = await bodyOf(await account({ key: KEY_C, action: 'username', username: 'Locked_Off' }));
+  const until = saved.account.usernameLockedUntil;
+
+  const on = await account({ key: KEY_C, action: 'leaderboard', leaderboardOptIn: true });
+  assert.equal(on.status, 200);
+  const onBody = await on.json();
+  assert.equal(onBody.account.leaderboardOptIn, true);
+  assert.equal(onBody.account.usernameLocked, true);
+  assert.equal(onBody.account.usernameLockedUntil, until);
+
+  const off = await account({ keyHash: keyHash(KEY_C), action: 'leaderboard', leaderboardOptIn: false });
+  assert.equal(off.status, 200);
+  const offBody = await off.json();
+  assert.equal(offBody.account.leaderboardOptIn, false);
+  assert.equal(offBody.account.usernameLocked, true);
+  assert.equal(offBody.account.usernameLockedUntil, until);
+  assert.equal(db.profiles.find((row) => row.id === ID_C).leaderboard_opt_in, false);
+});
+
+test('the username unlocks after 15 days and the next change starts a new lock', async () => {
+  await account({ key: KEY_C, action: 'username', username: 'First_Name' });
+  const row = db.profiles.find((item) => item.id === ID_C);
+  row.username_locked_until = new Date(Date.now() - 1000).toISOString();
+
+  const unlocked = await bodyOf(await account({ key: KEY_C }));
+  assert.equal(unlocked.account.usernameLocked, false);
+  assert.equal(unlocked.account.usernameLockedUntil, null);
+
+  const before = Date.now();
+  const changed = await account({ key: KEY_C, action: 'username', username: 'Second_Name' });
+  const after = Date.now();
+  assert.equal(changed.status, 200);
+  const body = await changed.json();
+  assert.equal(body.account.username, 'Second_Name');
+  assert.equal(body.account.usernameLocked, true);
+  const until = Date.parse(body.account.usernameLockedUntil);
+  assert.ok(until >= before + LOCK_MS);
+  assert.ok(until <= after + LOCK_MS);
+  assert.equal(row.username, 'Second_Name');
 });
 
 test('the unique constraint is the final guard when two saves race', async () => {

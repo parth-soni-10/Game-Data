@@ -85,9 +85,12 @@ function runDashboard({
   boardData = null,
   posterResults = null,
   posterStatus = 200,
+  posterMatchedQuery = null,
+  pathname = '/dashboard',
+  hash = '',
 } = {}) {
   const ids = [
-    'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
+    'main', 'recap-page-title', 'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
     'state-empty', 'empty-title', 'again', 'recap-view', 'recap-controls',
     'period-prev', 'period-next', 'recap-hero', 'hero-art', 'recap-period-label', 'recap-subtitle',
     'recap-heading', 'recap-total', 'stat-total', 'stat-games', 'stat-finished', 'stat-rating',
@@ -99,18 +102,20 @@ function runDashboard({
     'goal-note', 'period-change', 'profile-name', 'recap-freshness', 'last-updated',
     'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
     'recap-content', 'period-empty',
-    'again-period', 'recap-bars', 'busiest-label', 'game-count', 'recap-games',
+    'again-period', 'recap-bars', 'busiest-label', 'game-count', 'game-count-word', 'recap-games',
     'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
     'confirm-backdrop',
     'leaderboard', 'username-form', 'leaderboard-username', 'save-username',
-    'leaderboard-account-note', 'leaderboard-opt-in', 'leaderboard-current',
+    'leaderboard-account-note', 'leaderboard-lock-note', 'leaderboard-opt-in', 'leaderboard-current',
     'leaderboard-games', 'leaderboard-games-empty', 'leaderboard-users',
     'leaderboard-users-empty', 'leaderboard-status',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
+  els.main.dataset.page = 'recap';
+  els['game-count-word'].textContent = 'games';
   els.retry._label = makeEl('span');
   els.retry._label.textContent = 'Try again';
   els['state-error'].hidden = true;
@@ -126,10 +131,15 @@ function runDashboard({
   els['mobile-goal'].hidden = true;
   els['leaderboard'].hidden = true;
   els['leaderboard-account-note'].hidden = true;
+  els['leaderboard-lock-note'].hidden = true;
   els['leaderboard-games-empty'].hidden = true;
   els['leaderboard-users-empty'].hidden = true;
   els['leaderboard-status'].hidden = true;
-  const accountState = { ...initialAccount };
+  const accountState = {
+    usernameLocked: false,
+    usernameLockedUntil: null,
+    ...initialAccount,
+  };
   const takenNames = new Set(taken.map((name) => name.toLowerCase()));
   const board = boardData || {
     ok: true,
@@ -154,27 +164,65 @@ function runDashboard({
 
   const storage = new Map();
   if (key) storage.set('gamehours.key', key);
-  const calls = { fetch: [], assign: [], replace: [], confirm: [] };
+  const calls = { fetch: [], assign: [], replace: [], confirm: [], pushState: [], replaceState: [] };
   const location = {
+    pathname,
+    hash,
     assign(url) { calls.assign.push(url); },
     replace(url) { calls.replace.push(url); },
   };
+  const history = {
+    state: null,
+    pushState(state, title, url) {
+      calls.pushState.push(url);
+      const parsed = new URL(url, 'https://gamehours.pages.dev');
+      location.pathname = parsed.pathname;
+      location.hash = parsed.hash;
+      this.state = state;
+    },
+    replaceState(state, title, url) {
+      calls.replaceState.push(url);
+      const parsed = new URL(url, 'https://gamehours.pages.dev');
+      location.pathname = parsed.pathname;
+      location.hash = parsed.hash;
+      this.state = state;
+    },
+  };
+  const navPages = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage'];
+  const navLinks = [];
+  for (const name of navPages) {
+    for (const className of ['recap-nav__row', 'recap-mobilenav__row']) {
+      const link = makeEl('a');
+      link.className = className;
+      link.setAttribute('href', `/dashboard/${name}`);
+      link.setAttribute('data-nav', name);
+      link.dataset.nav = name;
+      navLinks.push(link);
+    }
+  }
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
     setItem(name, value) { storage.set(name, String(value)); },
     removeItem(name) { storage.delete(name); },
   };
   const document = {
+    title: 'Your recap: Game Hours',
     activeElement: null,
     documentElement: makeEl('html'),
     body: { appendChild() {}, classList: { add() {}, remove() {} } },
     addEventListener() {},
     getElementById(id) { return els[id] || null; },
-    querySelectorAll(selector) { return selector === '[data-period]' ? tabs : []; },
+    querySelectorAll(selector) {
+      if (selector === '[data-period]') return tabs;
+      if (selector === '[data-nav]') return navLinks;
+      return [];
+    },
     createElement(tag) { return makeEl(tag); },
     createElementNS(_ns, tag) { return makeEl(tag); },
   };
+  const winListeners = new Map();
   const window = {
+    history,
     matchMedia: () => ({ matches: true }),
     confirm(message) {
       calls.confirm.push(message);
@@ -182,6 +230,10 @@ function runDashboard({
     },
     crypto: crypto.webcrypto,
     TextEncoder,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
   };
   const sandbox = {
     window,
@@ -209,10 +261,13 @@ function runDashboard({
           ? (posterResults(name) || [])
           : ((posterResults && posterResults[name]) || []);
         const posterReplyStatus = typeof posterStatus === 'function' ? posterStatus(name) : posterStatus;
+        const matchedQuery = typeof posterMatchedQuery === 'function'
+          ? posterMatchedQuery(name)
+          : ((posterMatchedQuery && posterMatchedQuery[name]) || name);
         return {
           status: posterReplyStatus,
           ok: posterReplyStatus >= 200 && posterReplyStatus < 300,
-          json: async () => ({ query: name, results }),
+          json: async () => ({ query: name, matchedQuery, results }),
         };
       }
       if (url === '/api/leaderboard') {
@@ -242,8 +297,23 @@ function runDashboard({
         if (action === 'username') {
           const name = String(body.username || '').trim();
           const lower = name.toLowerCase();
-          if (takenNames.has(lower) && lower !== accountState.username.toLowerCase()) {
+          const current = String(accountState.username || '');
+          const changing = !current || lower !== current.toLowerCase();
+          const lockMs = Date.parse(accountState.usernameLockedUntil || '');
+          if (changing && accountState.usernameLocked === true && Number.isFinite(lockMs) && lockMs > Date.now()) {
+            return reply(423, {
+              error: 'username_locked',
+              message: `Username is locked until ${accountState.usernameLockedUntil}.`,
+              unlockAt: accountState.usernameLockedUntil,
+              account: { ...accountState },
+            });
+          }
+          if (takenNames.has(lower) && lower !== current.toLowerCase()) {
             return reply(409, { error: 'username_taken' });
+          }
+          if (changing) {
+            accountState.usernameLocked = true;
+            accountState.usernameLockedUntil = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
           }
           accountState.username = name;
           accountState.displayName = name;
@@ -278,7 +348,24 @@ function runDashboard({
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, tabs, calls, storage, menuItems, settle, document, accountState, takenNames };
+  return {
+    els,
+    tabs,
+    calls,
+    storage,
+    menuItems,
+    settle,
+    document,
+    accountState,
+    takenNames,
+    navLinks,
+    location,
+    history,
+    winListeners,
+    fire(type, event = {}) {
+      for (const fn of winListeners.get(type) || []) fn(event);
+    },
+  };
 }
 
 async function waitFor(check, message = 'condition was not met') {
@@ -404,7 +491,12 @@ test('the dashboard sends the key and timezone, shows the recap and uses the def
   assert.equal(page.els['period-change'].textContent, 'No play time November');
   assert.equal(page.els['games'].children.length, 1);
   assert.equal(page.els['recap-games'].children.length, 1);
+  assert.equal(page.els['game-count'].textContent, '1');
+  assert.equal(page.els['game-count-word'].textContent, 'game', 'one game uses the singular');
   assert.equal(page.els['stat-rating'].textContent, '—');
+  assert.equal(page.els['leaderboard'].hidden, true, 'the leaderboard is on its own page');
+  assert.equal(page.els['leaderboard-lock-note'].hidden, true);
+  assert.equal(page.els['main'].dataset.page, 'recap');
 });
 
 test('game rows describe the game, confirm both actions and announce success', async () => {
@@ -509,6 +601,7 @@ test('a game with no stored poster gets a matching poster after the lookup', asy
   const img = art.children.find((child) => child.tagName === 'IMG');
   assert.ok(img, 'lookup result was not added to the tile');
   assert.equal(img.src, poster);
+  assert.equal(img.alt, 'Hades II cover art', 'cover art has descriptive alt text');
   assert.equal(placeholder.hidden, false, 'letter placeholder stays visible while the image loads');
   assert.equal(art.classList.contains('is-loaded'), false, 'image stays transparent until it loads');
   img.dispatch('load');
@@ -694,9 +787,10 @@ test('a missing key goes to login without a request', async () => {
   assert.equal(page.calls.fetch.length, 0);
 });
 
-test('the leaderboard section loads the account and public lists after the recap', async () => {
+test('the leaderboard page loads the account and public lists after the recap', async () => {
   const page = runDashboard({
     summary: SUMMARY,
+    pathname: '/dashboard/leaderboard',
     initialAccount: { username: 'Parth_7', displayName: 'Parth_7', leaderboardOptIn: true },
   });
   await page.settle();
@@ -737,8 +831,11 @@ test('the dashboard totals show the full exact time for every summary card', asy
   assert.match(page.els['side-week-bars'].getAttribute('aria-label'), /Total 1h 02m 10s\.$/);
 });
 
-test('the leaderboard section also shows with an empty recap', async () => {
-  const page = runDashboard({ summary: { ...SUMMARY, totalSeconds: 0, weekSeconds: 0, games: [] } });
+test('the leaderboard page also shows with an empty recap', async () => {
+  const page = runDashboard({
+    summary: { ...SUMMARY, totalSeconds: 0, weekSeconds: 0, games: [] },
+    pathname: '/dashboard/leaderboard',
+  });
   await page.settle();
   assert.equal(page.els['state-empty'].hidden, false);
   assert.equal(page.els['leaderboard'].hidden, false);
@@ -746,7 +843,7 @@ test('the leaderboard section also shows with an empty recap', async () => {
 });
 
 test('a taken username shows the error and never sends a save', async () => {
-  const page = runDashboard({ summary: SUMMARY, taken: ['Taken_Name'] });
+  const page = runDashboard({ summary: SUMMARY, taken: ['Taken_Name'], pathname: '/dashboard/leaderboard' });
   await page.settle();
   page.els['leaderboard-username'].value = '  taken_name ';
   await page.els['username-form'].dispatch('submit', { preventDefault() {} });
@@ -763,33 +860,30 @@ test('a taken username shows the error and never sends a save', async () => {
   assert.equal(page.accountState.username, '');
 });
 
-test('a free username is checked, saved, and saving the same name is allowed', async () => {
-  const page = runDashboard({ summary: SUMMARY, taken: ['Other_Name'] });
+test('a free username is checked, saved, and the page shows the 15-day lock', async () => {
+  const page = runDashboard({ summary: SUMMARY, taken: ['Other_Name'], pathname: '/dashboard/leaderboard' });
   await page.settle();
   page.els['leaderboard-username'].value = '  New_Name ';
   await page.els['username-form'].dispatch('submit', { preventDefault() {} });
   await page.settle();
-  let accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
-  let save = accountCalls.find((call) => call.body.action === 'username');
+  const accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
+  const save = accountCalls.find((call) => call.body.action === 'username');
   assert.ok(save, 'free name is saved');
   assert.equal(save.body.username, 'New_Name');
   assert.equal(page.accountState.username, 'New_Name');
   assert.equal(page.els['leaderboard-username'].value, 'New_Name');
   assert.equal(page.els['leaderboard-account-note'].textContent, 'Username saved as New_Name.');
   assert.equal(page.els['leaderboard-account-note'].classList.contains('is-ok'), true);
-
-  // Saving the unchanged own name goes through the check and the save.
-  page.els['leaderboard-username'].value = 'new_name';
-  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
-  await page.settle();
-  accountCalls = page.calls.fetch.filter((call) => call.url === '/api/account');
-  const ownSave = accountCalls.filter((call) => call.body.action === 'username').at(-1);
-  assert.equal(ownSave.body.username, 'new_name');
-  assert.equal(page.els['leaderboard-account-note'].textContent, 'Username saved as new_name.');
+  assert.equal(page.els['leaderboard-lock-note'].hidden, false, 'lock note appears after saving');
+  const until = new Date(page.accountState.usernameLockedUntil).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  assert.match(page.els['leaderboard-lock-note'].textContent, new RegExp(`Username locked until ${until}`));
+  assert.equal(page.els['leaderboard-username'].readOnly, true);
+  assert.equal(page.els['save-username'].disabled, true);
+  assert.equal(page.els['leaderboard-opt-in'].disabled, false, 'the leaderboard toggle stays usable');
 });
 
 test('the opt-in toggle sends the account flag and turning it off hides the user at once', async () => {
-  const page = runDashboard({ summary: SUMMARY });
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/leaderboard' });
   await page.settle();
   assert.equal(page.els['leaderboard-opt-in'].checked, false, 'off by default');
   assert.match(page.els['leaderboard-current'].textContent, /Not on the public leaderboard/);
@@ -818,7 +912,7 @@ test('the opt-in toggle sends the account flag and turning it off hides the user
 });
 
 test('a failed leaderboard request shows a status note', async () => {
-  const page = runDashboard({ summary: SUMMARY, boardStatus: 502 });
+  const page = runDashboard({ summary: SUMMARY, boardStatus: 502, pathname: '/dashboard/leaderboard' });
   await page.settle();
   assert.equal(page.els['leaderboard-status'].hidden, false);
   assert.equal(page.els['leaderboard-status'].textContent, 'Could not load the leaderboard right now.');
@@ -887,6 +981,7 @@ test('the week card is hidden while loading or after a failed summary request', 
 test('leaderboard rows with blank names show the empty note', async () => {
   const page = runDashboard({
     summary: SUMMARY,
+    pathname: '/dashboard/leaderboard',
     boardData: {
       ok: true,
       range: 'all',
@@ -900,6 +995,269 @@ test('leaderboard rows with blank names show the empty note', async () => {
   assert.equal(page.els['leaderboard-users'].children.length, 0);
   assert.equal(page.els['leaderboard-games-empty'].hidden, false);
   assert.equal(page.els['leaderboard-users-empty'].hidden, false);
+});
+
+test('the game heading uses plural for several games and keeps the period order', async () => {
+  const games = [
+    { name: 'Counter-Strike 2', seconds: 8842, days: [] },
+    { name: 'Euro Truck Simulator 2 Latest', seconds: 491, days: [] },
+    { name: 'Steam Deck Check', seconds: 17, days: [] },
+  ];
+  const period = { ...PERIOD, gamesPlayed: 3, games };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({ summary });
+  await page.settle();
+  assert.equal(page.els['game-count'].textContent, '3');
+  assert.equal(page.els['game-count-word'].textContent, 'games');
+  assert.equal(page.els['recap-games'].children.length, 3);
+  const names = page.els['recap-games'].children.map((tile) => (
+    tile.children.find((child) => child.className === 'poster-tile__name').textContent
+  ));
+  assert.deepEqual(names, ['Counter-Strike 2', 'Euro Truck Simulator 2 Latest', 'Steam Deck Check']);
+});
+
+test('a cover from the summary shows with alt text and no extra poster lookup', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_600x900.jpg';
+  const period = { ...PERIOD, games: [{ ...PERIOD.games[0], posterUrl: poster }] };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({ summary });
+  await page.settle();
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.ok(img, 'stored cover was not drawn');
+  assert.equal(img.src, poster);
+  assert.equal(img.alt, 'Hades II cover art');
+  assert.equal(page.calls.fetch.some((call) => call.url === '/api/posters'), false);
+});
+
+test('the client accepts a cover matched by the server base title', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg';
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Euro Truck Simulator 2 Latest', seconds: 491, posterUrl: '', days: [] }],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({
+    summary,
+    posterResults: { 'Euro Truck Simulator 2 Latest': [{ name: 'Euro Truck Simulator 2', posterUrl: poster }] },
+    posterMatchedQuery: { 'Euro Truck Simulator 2 Latest': 'Euro Truck Simulator 2' },
+  });
+  await waitFor(
+    () => page.storage.has('gamehours.poster-cache.v1'),
+    'fallback poster lookup was not cached',
+  );
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.ok(img, 'matched cover was not shown');
+  assert.equal(img.src, poster);
+  assert.equal(img.alt, 'Euro Truck Simulator 2 Latest cover art');
+});
+
+const PAGE_EXPECTATIONS = [
+  ['recap', 'Your recap'],
+  ['overview', 'Overview'],
+  ['rhythm', 'Rhythm'],
+  ['games', 'Games'],
+  ['insights', 'Insights'],
+  ['leaderboard', 'Leaderboard'],
+  ['manage', 'Manage games'],
+];
+
+test('each sidebar item has its own clean URL, title, heading and active nav state', async () => {
+  for (const [pageName, heading] of PAGE_EXPECTATIONS) {
+    const page = runDashboard({ summary: SUMMARY, pathname: `/dashboard/${pageName}` });
+    await page.settle();
+    assert.equal(page.els.main.dataset.page, pageName, pageName);
+    assert.equal(page.document.title, `${heading}: Game Hours`, pageName);
+    assert.equal(page.els['recap-page-title'].textContent, heading, pageName);
+    const active = page.navLinks.filter((link) => link.classList.contains('is-active'));
+    assert.equal(active.length, 2, `sidebar and phone nav are active for ${pageName}`);
+    assert.ok(active.every((link) => link.getAttribute('data-nav') === pageName), pageName);
+    assert.equal(
+      page.els['leaderboard'].hidden,
+      pageName !== 'leaderboard' && pageName !== 'insights',
+      `leaderboard visibility on ${pageName}`,
+    );
+  }
+});
+
+test('/dashboard opens Recap without changing the URL', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard' });
+  await page.settle();
+  assert.equal(page.els.main.dataset.page, 'recap');
+  assert.equal(page.location.pathname, '/dashboard');
+  assert.deepEqual(page.calls.pushState, []);
+  assert.deepEqual(page.calls.replaceState, []);
+});
+
+test('clicking a sidebar link switches pages instantly without another summary request', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/recap' });
+  await page.settle();
+  const summariesBefore = page.calls.fetch.filter((call) => call.url === '/api/summary').length;
+  const gamesLink = page.navLinks.find((link) => (
+    link.getAttribute('data-nav') === 'games' && link.className.includes('recap-nav__row')
+  ));
+  gamesLink.click();
+  assert.equal(page.els.main.dataset.page, 'games');
+  assert.equal(page.document.title, 'Games: Game Hours');
+  assert.equal(page.els['recap-page-title'].textContent, 'Games');
+  assert.deepEqual(page.calls.pushState, ['/dashboard/games']);
+  assert.equal(page.location.pathname, '/dashboard/games');
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/summary').length, summariesBefore);
+  assert.equal(
+    page.navLinks.filter((link) => link.getAttribute('data-nav') === 'games' && link.classList.contains('is-active')).length,
+    2,
+  );
+  assert.equal(page.els['leaderboard'].hidden, true);
+
+  const leaderboardLink = page.navLinks.find((link) => (
+    link.getAttribute('data-nav') === 'leaderboard' && link.className.includes('recap-nav__row')
+  ));
+  leaderboardLink.click();
+  await page.settle();
+  assert.equal(page.els.main.dataset.page, 'leaderboard');
+  assert.equal(page.els['leaderboard'].hidden, false);
+  assert.ok(page.calls.fetch.some((call) => call.url === '/api/leaderboard'));
+});
+
+test('Back and Forward restore the page from the URL with popstate', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/rhythm' });
+  await page.settle();
+  assert.equal(page.els.main.dataset.page, 'rhythm');
+
+  page.location.pathname = '/dashboard/overview';
+  page.location.hash = '';
+  page.fire('popstate', {});
+  assert.equal(page.els.main.dataset.page, 'overview');
+  assert.equal(page.document.title, 'Overview: Game Hours');
+  assert.equal(page.navLinks.filter((link) => link.getAttribute('data-nav') === 'overview' && link.classList.contains('is-active')).length, 2);
+
+  page.location.pathname = '/dashboard/manage';
+  page.fire('popstate', {});
+  assert.equal(page.els.main.dataset.page, 'manage');
+  assert.equal(page.els['recap-content'].hidden, false);
+
+  page.location.pathname = '/dashboard/rhythm';
+  page.fire('popstate', {});
+  assert.equal(page.els.main.dataset.page, 'rhythm');
+  assert.equal(page.document.title, 'Rhythm: Game Hours');
+});
+
+test('old hash links map to the new clean URLs and remove the hash', async () => {
+  const map = [
+    ['#recap', 'recap'],
+    ['#overview', 'overview'],
+    ['#rhythm', 'rhythm'],
+    ['#library', 'games'],
+    ['#games', 'games'],
+    ['#insights', 'insights'],
+    ['#leaderboard', 'leaderboard'],
+    ['#manage', 'manage'],
+  ];
+  for (const [legacy, expected] of map) {
+    const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard', hash: legacy });
+    await page.settle();
+    assert.equal(page.els.main.dataset.page, expected, legacy);
+    assert.equal(page.location.pathname, `/dashboard/${expected}`, legacy);
+    assert.equal(page.location.hash, '', `${legacy} hash is removed`);
+    assert.deepEqual(page.calls.replaceState, [`/dashboard/${expected}`], legacy);
+  }
+});
+
+test('a hash change after load also maps to the clean page', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/recap' });
+  await page.settle();
+  page.location.hash = '#library';
+  page.fire('hashchange', {});
+  assert.equal(page.els.main.dataset.page, 'games');
+  assert.equal(page.location.pathname, '/dashboard/games');
+  assert.deepEqual(page.calls.replaceState, ['/dashboard/games']);
+});
+
+test('an unknown dashboard path falls back to Recap with a clean URL', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/unknown' });
+  await page.settle();
+  assert.equal(page.els.main.dataset.page, 'recap');
+  assert.equal(page.location.pathname, '/dashboard/recap');
+  assert.deepEqual(page.calls.replaceState, ['/dashboard/recap']);
+});
+
+test('a locked username shows the real unlock date and disables only the username edit', async () => {
+  const until = '2027-01-04T12:00:00.000Z';
+  const page = runDashboard({
+    summary: SUMMARY,
+    pathname: '/dashboard/leaderboard',
+    initialAccount: {
+      username: 'Sparta',
+      displayName: 'Sparta',
+      leaderboardOptIn: true,
+      usernameLocked: true,
+      usernameLockedUntil: until,
+    },
+  });
+  await page.settle();
+  const label = new Date(until).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  assert.equal(page.els['leaderboard-lock-note'].hidden, false);
+  assert.match(page.els['leaderboard-lock-note'].textContent, new RegExp(`Username locked until ${label}`));
+  assert.equal(page.els['leaderboard-username'].readOnly, true);
+  assert.equal(page.els['save-username'].disabled, true);
+  assert.equal(page.els['leaderboard-opt-in'].disabled, false);
+  const before = page.calls.fetch.length;
+  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
+  await page.settle();
+  assert.equal(page.calls.fetch.length, before, 'a locked form sends no account request');
+  assert.match(page.els['leaderboard-account-note'].textContent, /locked/i);
+});
+
+test('turning the leaderboard off works while the username is locked', async () => {
+  const until = '2027-01-04T12:00:00.000Z';
+  const page = runDashboard({
+    summary: SUMMARY,
+    pathname: '/dashboard/leaderboard',
+    initialAccount: {
+      username: 'Sparta',
+      displayName: 'Sparta',
+      leaderboardOptIn: true,
+      usernameLocked: true,
+      usernameLockedUntil: until,
+    },
+  });
+  await page.settle();
+  page.els['leaderboard-opt-in'].checked = false;
+  await page.els['leaderboard-opt-in'].dispatch('change');
+  await page.settle();
+  const toggle = page.calls.fetch.filter((call) => call.url === '/api/account').find((call) => call.body.action === 'leaderboard');
+  assert.ok(toggle, 'leaderboard toggle request was sent');
+  assert.equal(toggle.body.leaderboardOptIn, false);
+  assert.equal(page.accountState.leaderboardOptIn, false);
+  assert.equal(page.els['leaderboard-opt-in'].checked, false);
+  assert.equal(page.els['leaderboard-opt-in'].disabled, false);
+  assert.equal(page.els['leaderboard-username'].readOnly, true);
+  assert.equal(page.els['save-username'].disabled, true);
+  assert.equal(page.els['leaderboard-lock-note'].hidden, false);
+  assert.match(page.els['leaderboard-account-note'].textContent, /You are off the public leaderboard/);
+});
+
+test('a server lock reply shows the unlock date and locks the form', async () => {
+  const page = runDashboard({ summary: SUMMARY, pathname: '/dashboard/leaderboard' });
+  await page.settle();
+  const until = '2027-01-04T12:00:00.000Z';
+  page.accountState.usernameLocked = true;
+  page.accountState.usernameLockedUntil = until;
+  page.els['leaderboard-username'].value = 'Another_Name';
+  await page.els['username-form'].dispatch('submit', { preventDefault() {} });
+  await page.settle();
+  const label = new Date(until).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  assert.equal(page.els['leaderboard-lock-note'].hidden, false);
+  assert.match(page.els['leaderboard-lock-note'].textContent, new RegExp(`Username locked until ${label}`));
+  assert.equal(page.els['leaderboard-account-note'].hidden, false);
+  assert.match(page.els['leaderboard-account-note'].textContent, new RegExp(`Username is locked until ${label}`));
+  assert.equal(page.els['leaderboard-username'].readOnly, true);
+  assert.equal(page.els['save-username'].disabled, true);
+  assert.equal(page.els['leaderboard-opt-in'].disabled, false);
+  assert.equal(page.accountState.username, '');
 });
 
 test('chart zones are buttons with roving tabindex and arrow key navigation', async () => {
