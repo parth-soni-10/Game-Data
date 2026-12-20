@@ -615,8 +615,8 @@ test('the icon script writes the 256px web favicon too', () => {
 test('the launch film has an English captions track, no music credit on the site, and a 36 second VTT file', () => {
   const html = readWeb('/index.html');
   assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English" default>/);
-  assert.match(html, /36 seconds, 1080p, with sound\./);
   assert.match(html, /Thirty-six seconds of Game Hours\./);
+  assert.doesNotMatch(html, /36 seconds, 1080p|if it does not play here/i);
   assert.doesNotMatch(html, /incompetech|Somewhere Sunny|Kevin MacLeod|CC BY/i);
   assert.doesNotMatch(html, /Forty-six|forty-six|46 seconds/);
   const vtt = readWeb('/assets/video/gamehours-film.vtt');
@@ -679,13 +679,23 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
   }
 });
 
-test('the landing screenshots are labelled as real captures with no mockups', () => {
+test('the landing page shows no capture notes near the screenshots or the video', () => {
   const html = readWeb('/index.html');
-  assert.match(html, /Real captures of the live Game Hours site at gamehours\.pages\.dev, taken on 20 December 2026/);
-  assert.match(html, /Data shown: 13h 08m 21s this month and 1h 51m 21s this week\./);
-  assert.match(html, /No mockups and no edited data\./);
+  assert.doesNotMatch(html, /Real captures/i);
+  assert.doesNotMatch(html, /Data shown/i);
+  assert.doesNotMatch(html, /taken on 19 December 2026|taken on 20 December 2026/i);
+  assert.doesNotMatch(html, /scaled to fit the page/i);
+  assert.doesNotMatch(html, /No mockups|no edited data/i);
+  assert.doesNotMatch(html, /Manual session: play a game that is not tracked automatically\./);
+  assert.doesNotMatch(html, /captured from Game Hours/i);
+  assert.doesNotMatch(html, /shots__note/);
   assert.doesNotMatch(html, /3D phone mockups/);
   assert.doesNotMatch(html, /sketchfab\.com/);
+  assert.ok(html.includes('src="/assets/img/app/manual-session-2026-12.webp"'), 'manual session screenshot stays');
+  assert.match(html, /alt="Game Hours Now playing screen with a Start a session by hand card/, 'manual session alt text stays');
+  assert.match(html, /<a href="\/assets\/video\/gamehours-film\.mp4">Open the video file<\/a>/, 'open-file link stays');
+  const css = readWeb('/css/site.css');
+  assert.doesNotMatch(css, /\.shots__note/);
 });
 
 test('the landing page shows the new dashboard screenshots at their real size', () => {
