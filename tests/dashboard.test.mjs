@@ -86,6 +86,8 @@ function runDashboard({
   posterResults = null,
   posterStatus = 200,
   posterMatchedQuery = null,
+  posterCover = null,
+  initialStorage = null,
   pathname = '/dashboard',
   hash = '',
 } = {}) {
@@ -163,6 +165,11 @@ function runDashboard({
   });
 
   const storage = new Map();
+  if (initialStorage) {
+    for (const [storageKey, value] of Object.entries(initialStorage)) {
+      storage.set(storageKey, String(value));
+    }
+  }
   if (key) storage.set('gamehours.key', key);
   const calls = { fetch: [], assign: [], replace: [], confirm: [], pushState: [], replaceState: [] };
   const location = {
@@ -264,10 +271,13 @@ function runDashboard({
         const matchedQuery = typeof posterMatchedQuery === 'function'
           ? posterMatchedQuery(name)
           : ((posterMatchedQuery && posterMatchedQuery[name]) || name);
+        const cover = typeof posterCover === 'function'
+          ? posterCover(name)
+          : ((posterCover && posterCover[name]) || null);
         return {
           status: posterReplyStatus,
           ok: posterReplyStatus >= 200 && posterReplyStatus < 300,
-          json: async () => ({ query: name, matchedQuery, results }),
+          json: async () => ({ query: name, matchedQuery, results, cover }),
         };
       }
       if (url === '/api/leaderboard') {
@@ -1053,6 +1063,127 @@ test('the client accepts a cover matched by the server base title', async () => 
   assert.ok(img, 'matched cover was not shown');
   assert.equal(img.src, poster);
   assert.equal(img.alt, 'Euro Truck Simulator 2 Latest cover art');
+});
+
+test('an old cached placeholder is looked up again and replaced with the new cover', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg';
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Euro Truck Simulator 2 Latest', seconds: 491, posterUrl: '', days: [] }],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({
+    summary,
+    // This is the old cache shape: no version, and a cached placeholder miss.
+    initialStorage: {
+      'gamehours.poster-cache.v1': JSON.stringify({
+        'euro truck simulator 2 latest': { url: '', at: Date.now() },
+      }),
+    },
+    posterResults: {
+      'Euro Truck Simulator 2 Latest': [
+        { name: 'Euro Truck Simulator 2', posterUrl: poster },
+      ],
+    },
+  });
+  await waitFor(
+    () => {
+      const tile = page.els['recap-games'].children[0];
+      const art = tile && tile.children.find((child) => child.className === 'poster-tile__art');
+      return Boolean(art && art.children.find((child) => child.tagName === 'IMG'));
+    },
+    'old cached placeholder was not refreshed',
+  );
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.equal(img.src, poster);
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/posters').length, 1);
+  const cache = JSON.parse(page.storage.get('gamehours.poster-cache.v1'));
+  assert.equal(cache['euro truck simulator 2 latest'].url, poster);
+  assert.equal(cache['euro truck simulator 2 latest'].v, 2);
+});
+
+test('a cover sent with the summary replaces a cached placeholder without another lookup', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/1145350/library_600x900.jpg';
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Hades II', seconds: 3600, posterUrl: poster, days: [] }],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({
+    summary,
+    initialStorage: {
+      'gamehours.poster-cache.v1': JSON.stringify({
+        'hades ii': { url: '', at: Date.now(), v: 2 },
+      }),
+    },
+  });
+  await page.settle();
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.ok(img, 'summary cover was not drawn');
+  assert.equal(img.src, poster);
+  assert.equal(page.calls.fetch.some((call) => call.url === '/api/posters'), false);
+  const cache = JSON.parse(page.storage.get('gamehours.poster-cache.v1'));
+  assert.equal(cache['hades ii'].url, poster);
+  assert.equal(cache['hades ii'].v, 2);
+});
+
+test('a game with no cover anywhere keeps its clean initials placeholder', async () => {
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Mystery Game', seconds: 120, posterUrl: '', days: [] }],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({
+    summary,
+    posterResults: { 'Mystery Game': [] },
+    posterMatchedQuery: { 'Mystery Game': 'Mystery Game' },
+  });
+  await waitFor(
+    () => page.calls.fetch.some((call) => call.url === '/api/posters'),
+    'poster lookup was not made',
+  );
+  await page.settle();
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const placeholder = art.children.find((child) => child.className === 'poster-placeholder');
+  assert.equal(placeholder.textContent, 'MG');
+  assert.equal(art.children.some((child) => child.tagName === 'IMG'), false);
+  const cache = JSON.parse(page.storage.get('gamehours.poster-cache.v1'));
+  assert.equal(cache['mystery game'].url, '');
+  assert.equal(cache['mystery game'].v, 2);
+});
+
+test('the client matches an edition suffix from the server result without a base matchedQuery', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_600x900.jpg';
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Elden Ring Deluxe Edition', seconds: 600, posterUrl: '', days: [] }],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({
+    summary,
+    posterResults: {
+      'Elden Ring Deluxe Edition': [{ name: 'ELDEN RING', posterUrl: poster }],
+    },
+    posterMatchedQuery: { 'Elden Ring Deluxe Edition': 'Elden Ring Deluxe Edition' },
+  });
+  await waitFor(
+    () => {
+      const tile = page.els['recap-games'].children[0];
+      const art = tile && tile.children.find((child) => child.className === 'poster-tile__art');
+      return Boolean(art && art.children.find((child) => child.tagName === 'IMG'));
+    },
+    'edition suffix cover was not matched',
+  );
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.equal(img.src, poster);
+  assert.equal(img.alt, 'Elden Ring Deluxe Edition cover art');
 });
 
 const PAGE_EXPECTATIONS = [

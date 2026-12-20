@@ -511,6 +511,54 @@ test('session entries and game posters are stored, retired extra fields are igno
   assert.equal(db.games[0].igdb_id, 1029, 'omitted poster keys keep the stored poster');
 });
 
+test('the cover app id and poster URL the app resolved are stored per game', async () => {
+  const key = 'lime-otter-42';
+  const etsPoster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg';
+  const payload = payloadFor(key, {
+    sessions: [],
+    games: [
+      { name: 'Euro Truck Simulator 2 Latest', source: 'Steam', posterUrl: etsPoster, steamAppId: 227300 },
+      { name: 'Hades II', source: 'Steam', steamAppId: '1145350' },
+      { name: 'GameHours 2.7.0 Test', source: 'Other' },
+    ],
+  });
+  assert.equal((await upload(payload)).status, 200);
+  const row = (name) => db.games.find((game) => game.name === name);
+  assert.equal(row('Euro Truck Simulator 2 Latest').poster_url, etsPoster);
+  assert.equal(row('Euro Truck Simulator 2 Latest').igdb_id, 227300);
+  assert.equal(row('Hades II').igdb_id, 1145350);
+  assert.equal(row('Hades II').poster_url ?? null, null);
+  assert.equal(row('GameHours 2.7.0 Test').igdb_id ?? null, null);
+  assert.equal(row('GameHours 2.7.0 Test').poster_url ?? null, null);
+
+  // An older app sends no cover keys: the stored cover and app id stay.
+  assert.equal((await upload(payloadFor(key, { sessions: [] }))).status, 200);
+  assert.equal(row('Euro Truck Simulator 2 Latest').poster_url, etsPoster);
+  assert.equal(row('Euro Truck Simulator 2 Latest').igdb_id, 227300);
+
+  // A manual IGDB choice keeps its id even when a Steam id also arrives.
+  const manual = payloadFor(key, {
+    sessions: [],
+    games: [{
+      name: 'Hollow Knight',
+      source: 'Steam',
+      posterUrl: 'https://images.igdb.com/a.jpg',
+      igdbId: 1029,
+      steamAppId: 367520,
+    }],
+  });
+  assert.equal((await upload(manual)).status, 200);
+  assert.equal(row('Hollow Knight').igdb_id, 1029);
+
+  // An invalid Steam id is ignored instead of being stored as a cover id.
+  const bad = payloadFor(key, {
+    sessions: [],
+    games: [{ name: 'Bad App Id', source: 'Steam', steamAppId: 'epic:123' }],
+  });
+  assert.equal((await upload(bad)).status, 200);
+  assert.equal(row('Bad App Id').igdb_id ?? null, null);
+});
+
 test('an uploaded poster data URL is stored but a script URL is refused', async () => {
   const key = 'lime-otter-42';
   const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EH//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EH//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EH//2Q==';  

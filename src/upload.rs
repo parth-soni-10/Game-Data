@@ -29,7 +29,9 @@ use uuid::Uuid;
 
 use crate::apprules::{dir_pattern, exe_name, path_pattern, AppRule};
 use crate::config::{write_json, Config};
-use crate::shared::{session_exe_key, session_exe_path, session_install_dir, session_store};
+use crate::shared::{
+    session_exe_key, session_exe_path, session_install_dir, session_store, Snapshot,
+};
 use crate::store::{write_atomic, Session, SessionStore};
 
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
@@ -326,6 +328,7 @@ impl UploadHandle {
         sessions: Arc<SessionStore>,
         config: Arc<Mutex<Config>>,
         revision: Arc<AtomicU64>,
+        snapshot: Arc<Mutex<Snapshot>>,
     ) -> Self {
         let identity_path = root.join(IDENTITY_FILE);
         let (identity, created) = Identity::load_or_create(&identity_path);
@@ -353,6 +356,7 @@ impl UploadHandle {
             sessions,
             config,
             revision,
+            snapshot,
             identity: identity.clone(),
             queue: queue.clone(),
             deleted_games: deleted_games.clone(),
@@ -523,6 +527,7 @@ struct Worker {
     sessions: Arc<SessionStore>,
     config: Arc<Mutex<Config>>,
     revision: Arc<AtomicU64>,
+    snapshot: Arc<Mutex<Snapshot>>,
     identity: Arc<RwLock<Identity>>,
     queue: Arc<Mutex<Queue>>,
     deleted_games: Arc<Mutex<DeletedGames>>,
@@ -773,9 +778,17 @@ impl Worker {
         deleted_games: &[String],
         keep_session_ids: Option<&[String]>,
     ) -> Value {
-        let mut games: BTreeMap<String, (String, String, String)> = BTreeMap::new();
+        let mut games: BTreeMap<String, (String, String, String, Option<String>)> = BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
         let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
+        // The cover the app already resolved: a Steam app id from the library
+        // or one saved by the title lookup in covers/titles.json.
+        let steam_by_name = self
+            .snapshot
+            .lock()
+            .map(|snapshot| snapshot.steam_appids.clone())
+            .unwrap_or_default();
+        let title_appids = crate::covers::load_index(&self.root);
         for record in sessions {
             let name = record.game.trim();
             if name.is_empty() {
@@ -797,14 +810,26 @@ impl Worker {
             } else {
                 String::new()
             };
+            let by_title = crate::covers::normalize_title(name);
+            let resolved_appid = crate::covers::appid_for_record(record, &steam_by_name)
+                .or_else(|| steam_by_name.get(&name.to_lowercase()).cloned())
+                .or_else(|| {
+                    title_appids
+                        .get(&by_title)
+                        .filter(|appid| crate::covers::is_appid(appid))
+                        .cloned()
+                });
             let slot = games
                 .entry(name.to_string())
-                .or_insert_with(|| (source.clone(), String::new(), String::new()));
+                .or_insert_with(|| (source.clone(), String::new(), String::new(), None));
             if slot.1.is_empty() && !exe.is_empty() {
                 slot.1 = exe;
             }
             if slot.2.is_empty() && !pattern.is_empty() {
                 slot.2 = pattern;
+            }
+            if slot.3.is_none() {
+                slot.3 = resolved_appid.filter(|appid| crate::covers::is_appid(appid));
             }
             let mut row = Map::new();
             row.insert("id".into(), json!(record.id));
@@ -822,7 +847,7 @@ impl Worker {
         }
         let game_rows = games
             .iter()
-            .map(|(name, (source, exe, pattern))| {
+            .map(|(name, (source, exe, pattern, appid))| {
                 let mut row = Map::new();
                 row.insert("name".into(), json!(name));
                 row.insert("source".into(), json!(source));
@@ -832,8 +857,10 @@ impl Worker {
                 if !pattern.is_empty() {
                     row.insert("pathPattern".into(), json!(pattern));
                 }
+                let mut has_manual_poster = false;
                 if let Some(choice) = posters.get(name) {
                     if !choice.poster_url.is_empty() {
+                        has_manual_poster = true;
                         row.insert("posterUrl".into(), json!(choice.poster_url));
                     }
                     if !choice.artwork_url.is_empty() {
@@ -841,6 +868,17 @@ impl Worker {
                     }
                     if let Some(igdb_id) = choice.igdb_id {
                         row.insert("igdbId".into(), json!(igdb_id));
+                    }
+                }
+                if !has_manual_poster {
+                    if let Some(id) = appid
+                        .as_deref()
+                        .filter(|appid| crate::covers::is_appid(appid))
+                    {
+                        if let Ok(number) = id.parse::<u64>() {
+                            row.insert("steamAppId".into(), json!(number));
+                            row.insert("posterUrl".into(), json!(crate::covers::poster_url(id)));
+                        }
                     }
                 }
                 Value::Object(row)
@@ -1068,6 +1106,7 @@ mod tests {
             sessions,
             config: Arc::new(Mutex::new(Config::default())),
             revision: Arc::new(AtomicU64::new(1)),
+            snapshot: Arc::new(Mutex::new(Snapshot::default())),
             identity: Arc::new(RwLock::new(identity)),
             queue,
             deleted_games,
@@ -1228,7 +1267,14 @@ mod tests {
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
         let config = Arc::new(Mutex::new(Config::default()));
         let revision = Arc::new(AtomicU64::new(1));
-        let first = UploadHandle::start(&dir, sessions.clone(), config.clone(), revision.clone());
+        let snapshot = Arc::new(Mutex::new(Snapshot::default()));
+        let first = UploadHandle::start(
+            &dir,
+            sessions.clone(),
+            config.clone(),
+            revision.clone(),
+            snapshot.clone(),
+        );
         assert!(first.has_new_key());
         let key = first.take_new_key().expect("key on first run");
         assert_eq!(first.key(), key);
@@ -1245,7 +1291,7 @@ mod tests {
         assert_eq!(saved.key, key);
         assert!(Uuid::parse_str(&saved.device_id).is_ok());
 
-        let second = UploadHandle::start(&dir, sessions, config, revision);
+        let second = UploadHandle::start(&dir, sessions, config, revision, snapshot);
         assert!(!second.has_new_key());
         assert!(second.take_new_key().is_none());
         let (again, created) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
@@ -1259,7 +1305,13 @@ mod tests {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
         let config = Arc::new(Mutex::new(Config::default()));
-        let handle = UploadHandle::start(&dir, sessions, config, Arc::new(AtomicU64::new(1)));
+        let handle = UploadHandle::start(
+            &dir,
+            sessions,
+            config,
+            Arc::new(AtomicU64::new(1)),
+            Arc::new(Mutex::new(Snapshot::default())),
+        );
         let old = handle.identity_snapshot().expect("identity");
         let next = old.regenerated_key();
         assert_ne!(next.key, old.key);
@@ -1507,7 +1559,13 @@ mod tests {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
         let config = Arc::new(Mutex::new(Config::default()));
-        let handle = UploadHandle::start(&dir, sessions, config, Arc::new(AtomicU64::new(1)));
+        let handle = UploadHandle::start(
+            &dir,
+            sessions,
+            config,
+            Arc::new(AtomicU64::new(1)),
+            Arc::new(Mutex::new(Snapshot::default())),
+        );
         handle.request_delete_ids(&["removed-a".into(), "removed-b".into()]);
         let ids = handle.queue.lock().expect("queue").ids.clone();
         assert_eq!(ids, vec!["removed-a".to_string(), "removed-b".to_string()]);
@@ -1585,6 +1643,105 @@ mod tests {
         assert!(DeletedGames::load(dir.join(DELETED_GAMES_FILE))
             .names
             .is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn resolved_covers_are_sent_with_each_game() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut ets = record("ets", "Euro Truck Simulator 2 Latest");
+        ets.extra.insert(
+            "exePath".into(),
+            json!(r"C:\Games\Renamed ETS Folder\eurotrucks2.exe"),
+        );
+        sessions.add_session(ets);
+        let mut elden = record("elden", "Elden Ring");
+        elden.extra.insert(
+            "exePath".into(),
+            json!(r"C:\Games\Renamed Folder\eldenring.exe"),
+        );
+        sessions.add_session(elden);
+        sessions.add_session(record("cs", "Counter-Strike 2"));
+        sessions.add_session(record("test", "GameHours 2.7.0 Test"));
+        sessions.add_session(record("mystery", "Mystery Game"));
+        sessions.add_session(record("hades", "Hades II"));
+
+        // One cover came from the app's saved title lookup, the others from
+        // the Steam library snapshot. The manual choice must win over both.
+        fs::create_dir_all(dir.join("covers")).expect("covers dir");
+        fs::write(
+            crate::covers::index_path(&dir),
+            r#"{"euro truck simulator 2 latest":"227300"}"#,
+        )
+        .expect("title index");
+        fs::write(
+            dir.join("posters.json"),
+            json!({
+                "hades ii": {
+                    "name": "Hades II",
+                    "igdb_id": 99,
+                    "poster_url": "data:image/jpeg;base64,AAAA",
+                    "artwork_url": "https://images.igdb.com/x.jpg"
+                }
+            })
+            .to_string(),
+        )
+        .expect("posters.json");
+
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        let worker = worker(&dir, sessions, url);
+        {
+            let mut snapshot = worker.snapshot.lock().expect("snapshot");
+            snapshot
+                .steam_appids
+                .insert("elden ring".into(), "1245620".into());
+            snapshot
+                .steam_appids
+                .insert("counter-strike 2".into(), "730".into());
+            snapshot.steam_appids.insert("hades ii".into(), "1".into());
+        }
+        assert!(worker.sync_all());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        let games = payload["games"].as_array().expect("games");
+        let game = |name: &str| {
+            games
+                .iter()
+                .find(|row| row["name"] == name)
+                .unwrap_or_else(|| panic!("missing game {name}"))
+        };
+
+        let ets = game("Euro Truck Simulator 2 Latest");
+        assert_eq!(ets["steamAppId"], json!(227300));
+        assert_eq!(
+            ets["posterUrl"],
+            json!("https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg")
+        );
+
+        let elden = game("Elden Ring");
+        assert_eq!(elden["steamAppId"], json!(1245620));
+        assert_eq!(
+            elden["posterUrl"],
+            json!("https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_600x900.jpg")
+        );
+
+        let cs = game("Counter-Strike 2");
+        assert_eq!(cs["steamAppId"], json!(730));
+        assert_eq!(
+            cs["posterUrl"],
+            json!("https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_600x900.jpg")
+        );
+
+        let hades = game("Hades II");
+        assert_eq!(hades["posterUrl"], json!("data:image/jpeg;base64,AAAA"));
+        assert_eq!(hades["igdbId"], json!(99));
+        assert!(hades.get("steamAppId").is_none(), "manual cover wins");
+
+        for name in ["GameHours 2.7.0 Test", "Mystery Game"] {
+            let row = game(name);
+            assert!(row.get("posterUrl").is_none(), "{name} has no cover");
+            assert!(row.get("steamAppId").is_none(), "{name} has no app id");
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

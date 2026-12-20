@@ -398,11 +398,13 @@ impl Shared {
         let sessions = Arc::new(sessions);
         let revision = Arc::new(AtomicU64::new(1));
         let sync = SyncHandle::start(sessions.clone(), config.clone());
+        let snapshot = Arc::new(Mutex::new(Snapshot::default()));
         let upload = UploadHandle::start(
             &paths.root,
             sessions.clone(),
             config.clone(),
             revision.clone(),
+            snapshot.clone(),
         );
         let cover_titles = Arc::new(Mutex::new(crate::covers::load_index(&paths.root)));
         let poster_index = Arc::new(Mutex::new(crate::posters::PosterIndex::load(
@@ -415,7 +417,7 @@ impl Shared {
             config,
             games: Arc::new(Mutex::new(games)),
             sessions,
-            snapshot: Arc::new(Mutex::new(Snapshot::default())),
+            snapshot,
             sync,
             upload,
             revision,

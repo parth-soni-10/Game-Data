@@ -97,6 +97,17 @@ pub fn url(appid: &str) -> String {
     format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg")
 }
 
+/// Public poster url for the web dashboard. It uses the Steam CDN host that
+/// the site's Content-Security-Policy allows.
+pub fn poster_url(appid: &str) -> String {
+    format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg")
+}
+
+/// True when a value is a non-empty Steam app id made only of digits.
+pub fn is_appid(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|ch| ch.is_ascii_digit())
+}
+
 /// Every candidate asset for an app id, largest first.
 pub fn asset_urls(appid: &str) -> Vec<String> {
     FALLBACKS
@@ -387,6 +398,13 @@ mod tests {
             asset_urls("570").first().map(String::as_str),
             Some("https://cdn.akamai.steamstatic.com/steam/apps/570/library_600x900_2x.jpg")
         );
+        assert_eq!(
+            poster_url("227300"),
+            "https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg"
+        );
+        assert!(is_appid("227300"));
+        assert!(!is_appid("epic:abc"));
+        assert!(!is_appid(""));
     }
 
     #[test]

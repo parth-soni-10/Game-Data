@@ -82,6 +82,7 @@ test('folder and exe names become clean game searches', () => {
   assert.equal(cleanGameName('Cyberpunk.2077.v1.63-FitGirl.RePack'), 'Cyberpunk 2077');
   assert.equal(cleanGameName('Hades_II_Update_7[CODEX]'), 'Hades II');
   assert.equal(cleanGameName('C:\\Games\\Elden Ring\\eldenring.exe'), 'Elden Ring');
+  assert.equal(cleanGameName('D:\\Renamed Folder\\EldenRing.exe'), 'Elden Ring');
   assert.equal(cleanGameName('FIFA 23'), 'FIFA 23');
   assert.equal(cleanGameName('Left 4 Dead 2'), 'Left 4 Dead 2');
   assert.equal(cleanGameName(''), '');
@@ -370,6 +371,10 @@ test('Steam failure or no matches returns an empty list, not an error', async ()
 
 test('a trailing Latest is dropped for the cover lookup so the real Steam app is found', () => {
   assert.deepEqual(coverQueryNames('Euro Truck Simulator 2 Latest'), ['Euro Truck Simulator 2 Latest', 'Euro Truck Simulator 2']);
+  assert.deepEqual(
+    coverQueryNames('Elden Ring Deluxe Edition'),
+    ['Elden Ring Deluxe Edition', 'Elden Ring Deluxe', 'Elden Ring'],
+  );
   assert.deepEqual(coverQueryNames('Hollow Knight'), ['Hollow Knight']);
   assert.deepEqual(coverQueryNames(''), []);
 });
@@ -423,6 +428,9 @@ test('findCover returns a real cover only for an exact title match', async () =>
       if (term === 'Hades') {
         return [{ type: 'app', id: 1, name: 'Hades II', platforms: { windows: true } }];
       }
+      if (term === 'Cyberpunk 2077') {
+        return [{ type: 'app', id: 1091500, name: 'Cyberpunk 2077', platforms: { windows: true } }];
+      }
       return [];
     },
   });
@@ -439,8 +447,84 @@ test('findCover returns a real cover only for an exact title match', async () =>
   assert.equal(noMatch, null, 'a sequel with a different title is not used');
 
   resetPosterCache();
+  const edition = await findCover('Cyberpunk 2077 Deluxe Edition', STEAM_ENV, fetchImpl);
+  assert.ok(edition);
+  assert.equal(edition.name, 'Cyberpunk 2077');
+  assert.equal(edition.matchedQuery, 'Cyberpunk 2077');
+  assert.equal(edition.posterUrl, 'https://cdn.cloudflare.steamstatic.com/steam/apps/1091500/library_600x900.jpg');
+
+  resetPosterCache();
   const missing = await findCover('No Such Game', STEAM_ENV, fakeFetch([], { steamItems: [] }));
   assert.equal(missing, null);
+});
+
+test('renamed folders, edition suffixes and punctuation match the same cover as the app', async () => {
+  resetPosterCache();
+  const renameCalls = [];
+  const renamed = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'D:\\Renamed Folder\\EldenRing.exe' }),
+    STEAM_ENV,
+    fakeFetch(renameCalls, {
+      steamItems: (term) => (term === 'Elden Ring'
+        ? [{ type: 'app', id: 1245620, name: 'ELDEN RING', platforms: { windows: true } }]
+        : []),
+    }),
+  );
+  const renamedBody = await renamed.json();
+  assert.equal(renamedBody.query, 'Elden Ring');
+  assert.equal(renamedBody.cover.name, 'ELDEN RING');
+  assert.equal(
+    renamedBody.cover.posterUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/library_600x900.jpg',
+  );
+
+  resetPosterCache();
+  const editionCalls = [];
+  const edition = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'Cyberpunk 2077 Deluxe Edition' }),
+    STEAM_ENV,
+    fakeFetch(editionCalls, {
+      steamItems: (term) => (term === 'Cyberpunk 2077'
+        ? [{ type: 'app', id: 1091500, name: 'Cyberpunk 2077', platforms: { windows: true } }]
+        : []),
+    }),
+  );
+  const editionBody = await edition.json();
+  assert.equal(editionBody.matchedQuery, 'Cyberpunk 2077');
+  assert.equal(editionBody.cover.igdbId, 1091500);
+  const editionTerms = editionCalls
+    .filter((call) => call.url.includes('store.steampowered.com/api/storesearch'))
+    .map((call) => new URL(call.url).searchParams.get('term'));
+  assert.deepEqual(editionTerms, [
+    'Cyberpunk 2077 Deluxe Edition',
+    'Cyberpunk 2077 Deluxe',
+    'Cyberpunk 2077',
+  ]);
+
+  resetPosterCache();
+  const punctuationCalls = [];
+  const punctuation = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'The Witcher 3: Wild Hunt — Complete Edition™' }),
+    STEAM_ENV,
+    fakeFetch(punctuationCalls, {
+      steamItems: (term) => (term === 'The Witcher 3: Wild Hunt'
+        ? [{ type: 'app', id: 292030, name: 'The Witcher 3: Wild Hunt', platforms: { windows: true } }]
+        : []),
+    }),
+  );
+  const punctuationBody = await punctuation.json();
+  assert.equal(punctuationBody.matchedQuery, 'The Witcher 3: Wild Hunt');
+  assert.equal(punctuationBody.cover.igdbId, 292030);
+
+  resetPosterCache();
+  const none = await handlePosterRequest(
+    request({ keyHash: KEY_HASH, name: 'No Such Game' }),
+    STEAM_ENV,
+    fakeFetch([], { steamItems: [] }),
+  );
+  const noneBody = await none.json();
+  assert.deepEqual(noneBody.results, []);
+  assert.equal(noneBody.cover, null);
 });
 
 test('quotes in a search cannot break the IGDB query', async () => {

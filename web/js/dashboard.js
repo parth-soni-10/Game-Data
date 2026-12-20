@@ -21,6 +21,18 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
   const POSTER_CACHE_KEY = 'gamehours.poster-cache.v1';
+  const POSTER_CACHE_VERSION = 2;
+  const POSTER_NOISE = new Set([
+    'repack', 'repacks', 'fitgirl', 'dodi', 'codex', 'plaza', 'skidrow',
+    'empress', 'razor1911', 'reloaded', 'prophet', 'cpy', 'goldberg', 'steamemu',
+    'onlinefix', 'crack', 'cracked', 'elamigos', 'tenoke', 'masquerade', 'hoodlum',
+    'rune', 'goggames', 'multi', 'uncut',
+  ]);
+  const POSTER_EDITION = new Set([
+    'definitive', 'deluxe', 'ultimate', 'complete', 'gold', 'premium', 'standard',
+    'enhanced', 'remastered', 'goty', 'game', 'of', 'the', 'year', 'collection',
+    'bundle', 'directors', 'cut', 'special', 'edition', 'latest', 'proper', 'rip',
+  ]);
   const POSTER_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
   const POSTER_MISS_MS = 24 * 60 * 60 * 1000;
   const POSTER_CACHE_LIMIT = 300;
@@ -618,13 +630,35 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   let keyHashCache = '';
   let keyHashPromise = null;
 
+  function posterVersionWord(word) {
+    const body = word.startsWith('v') ? word.slice(1) : word;
+    return /[0-9]/.test(body) && /^[0-9._-]+$/.test(body) && body.includes('.');
+  }
+
   function posterTitleKey(value) {
-    return String(value || '')
-      .normalize('NFKC')
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim()
-      .replace(/\s+/g, ' ');
+    const text = String(value || '').normalize('NFKC')
+      .replace(/\bv?\d+(?:[._]\d+)+\b|\bv\d+\b/gi, ' ');
+    const words = [];
+    let current = '';
+    for (const ch of text) {
+      if (ch === '™' || ch === '®' || ch === '©' || ch === "'" || ch === '’') continue;
+      if (/[\p{L}\p{N}+#]/u.test(ch)) current += ch.toLowerCase();
+      else if (current) {
+        words.push(current);
+        current = '';
+      }
+    }
+    if (current) words.push(current);
+    const cleaned = words
+      .filter((word) => !POSTER_NOISE.has(word) && !posterVersionWord(word))
+      .join(' ');
+    return cleaned.startsWith('the ') ? cleaned.slice(4) : cleaned;
+  }
+
+  function posterStripEdition(normalized) {
+    const words = normalized.split(' ').filter(Boolean);
+    while (words.length > 0 && POSTER_EDITION.has(words[words.length - 1])) words.pop();
+    return words.join(' ');
   }
 
   function loadPosterCache() {
@@ -656,6 +690,13 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (!key) return null;
     const entry = posterCache[key];
     if (!entry || typeof entry !== 'object') return null;
+    // Cache entries from before the app-sent cover matching carry no version.
+    // Drop them, so an old placeholder miss is looked up again.
+    if (Number(entry.v) !== POSTER_CACHE_VERSION) {
+      delete posterCache[key];
+      savePosterCache();
+      return null;
+    }
     const ttl = safeImage(entry.url) ? POSTER_CACHE_MS : POSTER_MISS_MS;
     const at = Number(entry.at) || 0;
     if (!at || Date.now() - at > ttl) {
@@ -668,21 +709,35 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
 
   function posterCacheSet(key, url) {
     if (!key) return;
-    posterCache[key] = { url: safeImage(url), at: Date.now() };
+    posterCache[key] = { url: safeImage(url), at: Date.now(), v: POSTER_CACHE_VERSION };
     savePosterCache();
   }
 
   function pickPosterMatch(results, name, matchedQuery) {
     const wanted = posterTitleKey(name);
+    const wantedShort = posterStripEdition(wanted);
     const alternate = posterTitleKey(matchedQuery);
+    const alternateShort = posterStripEdition(alternate);
     if (!wanted || !Array.isArray(results)) return '';
-    const matches = results.filter((item) => {
-      if (!item || typeof item !== 'object' || !safeImage(item.posterUrl)) return false;
+    let best = null;
+    let bestScore = 0;
+    for (const item of results) {
+      if (!item || typeof item !== 'object' || !safeImage(item.posterUrl)) continue;
       const title = posterTitleKey(item.name);
-      return title === wanted || (Boolean(alternate) && alternate !== wanted && title === alternate);
-    });
-    if (matches.length !== 1) return '';
-    return safeImage(matches[0].posterUrl);
+      const titleShort = posterStripEdition(title);
+      let score = 0;
+      if (title === wanted) score = 2;
+      else if (wantedShort && titleShort === wantedShort) score = 1;
+      if (alternate) {
+        if (title === alternate) score = Math.max(score, 2);
+        else if (alternateShort && titleShort === alternateShort) score = Math.max(score, 1);
+      }
+      if (score > bestScore) {
+        best = item;
+        bestScore = score;
+      }
+    }
+    return best ? safeImage(best.posterUrl) : '';
   }
 
   async function getKeyHash(key) {
@@ -727,7 +782,8 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         let url = '';
         if (res && res.ok) {
           const payload = await res.json();
-          url = pickPosterMatch(payload && payload.results, name, payload && payload.matchedQuery);
+          url = safeImage(payload && payload.cover && payload.cover.posterUrl)
+            || pickPosterMatch(payload && payload.results, name, payload && payload.matchedQuery);
         }
         posterCacheSet(key, url);
         return url;
@@ -1291,7 +1347,15 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         li.style.setProperty('--i', String(index));
         li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
         const storedPoster = safeImage(game.posterUrl);
-        const cachedPoster = storedPoster ? null : posterCacheGet(name);
+        let cachedPoster = null;
+        if (storedPoster) {
+          // The summary cover wins over an old placeholder cached in this
+          // browser. Save it so the next visit starts with the right cover.
+          const cached = posterCacheGet(name);
+          if (!cached || cached.url !== storedPoster) posterCacheSet(posterTitleKey(name), storedPoster);
+        } else {
+          cachedPoster = posterCacheGet(name);
+        }
         const posterUrl = storedPoster || (cachedPoster ? cachedPoster.url : '');
         const art = makePoster(name, posterUrl, formatDuration(game.seconds));
         li.appendChild(art);
