@@ -41,6 +41,28 @@
   --pad: clamp(1rem, 4vw, 2.5rem);
   --max: 75rem;
   --radius: 10px;
+
+  /* Type, spacing and surface scale. Values match the existing design. */
+  --text-2xs: 0.75rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-md: 1rem;
+  --text-body: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: clamp(1.375rem, 1.1rem + 1vw, 1.75rem);
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 2.5rem;
+  --space-8: 3rem;
+  --surface-page: var(--paper);
+  --surface-card: var(--panel);
+  --surface-field: var(--panel);
+  --focus-ring: var(--ink);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -73,10 +95,10 @@ body {
   flex-direction: column;
   min-height: 100vh;
   margin: 0;
-  background: var(--paper);
+  background: var(--surface-page);
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 1.0625rem;
+  font-size: var(--text-body);
   font-weight: 400;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -498,8 +520,8 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 1.25rem;
-  margin-top: 2rem;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-6);
 }
 .hero__actions .btn {
   width: 100%;
@@ -532,7 +554,7 @@ textarea {
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--muted);
 }
@@ -599,7 +621,7 @@ textarea {
 }
 .section-head {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-4);
   margin-bottom: clamp(2rem, 5vw, 3.5rem);
 }
 .section-head h2 {
@@ -626,9 +648,9 @@ textarea {
   border-radius: var(--radius);
 }
 .shot figcaption {
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--muted);
 }
@@ -650,9 +672,9 @@ textarea {
   border-radius: var(--radius);
 }
 .appshot figcaption {
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--muted);
 }
@@ -911,10 +933,10 @@ textarea {
 
 .reveal {
   opacity: 0;
-  translate: 0 1.25rem;
+  translate: 0 0.8rem;
   transition:
-    opacity 0.8s var(--ease),
-    translate 0.8s var(--ease);
+    opacity 0.55s var(--ease),
+    translate 0.55s var(--ease);
 }
 .reveal.is-in {
   opacity: 1;
@@ -1001,7 +1023,7 @@ textarea {
   margin-bottom: 1rem;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--panel);
+  background: var(--surface-card);
   color: var(--ink);
 }
 .prose__badge-icon,
@@ -1017,9 +1039,9 @@ textarea {
   letter-spacing: -0.04em;
 }
 .prose__updated {
-  margin-bottom: 2.5rem;
+  margin-bottom: var(--space-7);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
   color: var(--muted);
 }
@@ -1027,9 +1049,9 @@ textarea {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  margin-top: 2.5rem;
-  margin-bottom: 0.75rem;
-  font-size: clamp(1.375rem, 1.1rem + 1vw, 1.75rem);
+  margin-top: var(--space-7);
+  margin-bottom: var(--space-3);
+  font-size: var(--text-xl);
   font-weight: 500;
   letter-spacing: -0.02em;
 }
@@ -1040,7 +1062,7 @@ textarea {
   color: var(--muted);
 }
 .prose p {
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
   max-width: 38rem;
 }
 .prose a {
@@ -1062,7 +1084,7 @@ textarea {
 
 .auth {
   display: grid;
-  gap: 2.5rem;
+  gap: var(--space-7);
   padding-block: clamp(2.5rem, 7vw, 5rem) clamp(3.5rem, 8vw, 6rem);
 }
 .auth__intro h1 {
@@ -1082,14 +1104,14 @@ textarea {
   align-content: start;
 }
 .field__label {
-  font-size: 1rem;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .field__input {
   width: 100%;
   min-height: 3.25rem;
   padding: 0.75rem 1rem;
-  background: var(--panel);
+  background: var(--surface-field);
   color: var(--ink);
   border: 1px solid var(--line-control);
   border-radius: var(--radius);
@@ -1133,9 +1155,9 @@ textarea {
   outline-offset: 2px;
 }
 .field__error {
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
   color: var(--error);
-  font-size: 0.9375rem;
+  font-size: var(--text-base);
   line-height: 1.4;
 }
 .auth__form .btn {
@@ -1143,9 +1165,9 @@ textarea {
   margin-top: 0.75rem;
 }
 .auth__hint {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 .auth__hint a {
   display: inline-block;
@@ -1741,7 +1763,7 @@ textarea {
   border-radius: var(--radius);
   background: var(--ink);
   color: var(--paper);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   line-height: 1.35;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
@@ -1919,4 +1941,115 @@ body.has-suggest.leaderboard-public > .suggest-widget {
   width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem);
   max-width: none;
   margin: 0 auto 1rem;
+}
+
+/* Reserve the download and release lines so async text never moves the hero. */
+
+.hero__count,
+.hero__release {
+  flex-basis: 100%;
+}
+
+.hero__count {
+  min-height: 1.5em;
+}
+
+.hero__release {
+  min-height: 3em;
+}
+
+@media (min-width: 48rem) and (max-width: 55.999rem) {
+  .hero__release {
+    min-height: 1.5em;
+  }
+}
+
+@media (min-width: 56rem) {
+  .hero__count {
+    flex-basis: auto;
+    min-width: 9.5rem;
+  }
+}
+
+/* Soft card and button hover / press. Transform only, so layout stays still. */
+
+.field__toggle {
+  transition: background-color 0.18s var(--ease), transform 0.18s var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .shot,
+  .appshot {
+    transition: translate 0.2s var(--ease);
+  }
+  .shot:hover,
+  .appshot:hover {
+    translate: 0 -2px;
+  }
+  .btn:hover,
+  .suggest-pill:hover {
+    transform: translateY(-1px);
+  }
+  .suggest-pill:active,
+  .suggest-cancel:active,
+  .suggest-send:active {
+    transform: scale(0.98);
+  }
+  .field__toggle:active {
+    transform: translateY(-50%) scale(0.97);
+  }
+}
+
+/* View Transitions: a short cross-fade between pages where supported.
+   Browsers without support change pages at once, with no motion. */
+
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: vt-out 0.16s var(--ease) both;
+  }
+  ::view-transition-new(root) {
+    animation: vt-in 0.2s var(--ease) both;
+  }
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shot,
+  .appshot,
+  .btn,
+  .suggest-pill,
+  .suggest-cancel,
+  .suggest-send,
+  .field__toggle {
+    transform: none;
+    translate: none;
+    transition: none;
+  }
+  .field__toggle {
+    transform: translateY(-50%);
+  }
+  @view-transition {
+    navigation: none;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
 }

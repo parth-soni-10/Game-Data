@@ -6,6 +6,39 @@
 (() => {
   'use strict';
 
+  // Section fade and slide on scroll for every page that opts in with
+  // data-reveal. Skipped when the visitor asks for reduced motion.
+  function setupReveals() {
+    try {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    } catch (_) {
+      // Without matchMedia, leave sections in their resting state.
+      return;
+    }
+    if (!('IntersectionObserver' in window && 'requestAnimationFrame' in window)) return;
+    const items = document.querySelectorAll('[data-reveal]');
+    if (!items.length) return;
+    const pending = [];
+    for (const el of items) {
+      if (el.classList && el.classList.contains('reveal')) continue;
+      if (el.classList) el.classList.add('reveal');
+      pending.push(el);
+    }
+    if (!pending.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-in');
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px' },
+    );
+    for (const el of pending) observer.observe(el);
+  }
+  setupReveals();
+
   const FORM_KEY = 'gamehours.open-form';
 
   function storage() {
