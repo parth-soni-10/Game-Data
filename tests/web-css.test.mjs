@@ -257,7 +257,7 @@ test('each sidebar page has its own URL, section rule and count wording', () => 
     );
   }
   for (const page of ['recap', 'overview', 'rhythm', 'games', 'leaderboard', 'manage']) {
-    assert.match(readFileSync(new URL('../web/_redirects', import.meta.url), 'utf8'), new RegExp(`^/dashboard/${page} /dashboard\\.html 200$`, 'm'));
+    assert.match(readFileSync(new URL('../web/_redirects', import.meta.url), 'utf8'), new RegExp(`^/dashboard/${page} /dashboard 200$`, 'm'));
   }
   assert.match(html, /Your <span id="game-count">0<\/span> <span id="game-count-word">games<\/span>/);
   assert.match(html, /Sorted by time in this period/);

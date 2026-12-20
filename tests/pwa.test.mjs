@@ -631,8 +631,8 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
     const [from, to, code] = line.trim().split(/\s+/);
     if (from.startsWith('/dashboard/')) {
       assert.equal(code, '200', `${from} serves the dashboard shell`);
-      assert.equal(to, '/dashboard.html', `${from} rewrite target`);
-      assert.ok(existsSync(webUrl(to)), `${from} target ${to} must exist`);
+      assert.equal(to, '/dashboard', `${from} rewrite target uses the clean page URL`);
+      assert.ok(existsSync(webUrl('/dashboard.html')), 'dashboard shell exists');
       continue;
     }
     assert.equal(code, '301', `${from} must use a permanent redirect`);
