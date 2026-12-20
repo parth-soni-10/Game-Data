@@ -77,6 +77,12 @@ pub(super) fn app_icon_texture(
 
 /// Fill a fixed slot without stretching the art: take the middle crop.
 pub(super) fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
+    crop_uv_focus(texture, slot_aspect, 0.5)
+}
+
+/// Cover crop with a vertical focus point: 0.0 keeps the top of the art,
+/// 0.5 the middle and 1.0 the bottom, like CSS `object-position`.
+pub(super) fn crop_uv_focus(texture: &egui::TextureHandle, slot_aspect: f32, focus_y: f32) -> Rect {
     let size = texture.resolution_vec2();
     let full = Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0));
     if size.x <= 0.0 || size.y <= 0.0 || slot_aspect <= 0.0 {
@@ -89,7 +95,7 @@ pub(super) fn crop_uv(texture: &egui::TextureHandle, slot_aspect: f32) -> Rect {
         Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(left + width, 1.0))
     } else {
         let height = (art_aspect / slot_aspect).clamp(0.0, 1.0);
-        let top = (1.0 - height) / 2.0;
+        let top = (1.0 - height) * focus_y.clamp(0.0, 1.0);
         Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + height))
     }
 }
