@@ -168,7 +168,15 @@
   }
 
   const ui = build();
-  document.body.appendChild(ui.root);
+  const leaderboardFooter =
+    typeof document.querySelector === 'function'
+      ? document.querySelector('.leaderboard-public__footbar')
+      : null;
+  if (leaderboardFooter && leaderboardFooter.parentNode) {
+    leaderboardFooter.parentNode.insertBefore(ui.root, leaderboardFooter);
+  } else {
+    document.body.appendChild(ui.root);
+  }
   document.body.classList.add('has-suggest');
 
   let sending = false;
