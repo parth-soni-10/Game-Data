@@ -162,13 +162,26 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   - Optional aggressive fallback records any visible, non-denylisted windowed
     app, catching small 2D and unknown games. False positives are removed from
     the tray and remembered.
+  - Known games come only from Discord's public detectable list
+    (`applications/detectable`). A compact copy (25,804 games, about 1.9 MB)
+    ships in `assets/known_games.json` and is compiled into the app, so checks
+    never use the network. A window title that contains the whole list name as
+    words, ignoring case and punctuation, matches even with extra words before
+    or after it (for example `Euro Truck Simulator 2 Latest Version`). Partial
+    names do not match. A known game never asks.
+  - Unknown apps are tracked in memory while they run with no dialog during
+    play. After the app closes, the app's own window asks whether detection was
+    right. Yes remembers the app; No marks it not a game.
 - **Store/operator switches:** exclude Steam, Epic, GOG, Xbox, etc. Disabled
   stores are not tracked and are omitted from charts and from the web dashboard.
 - **Sessions:** 1-second polling (`poll_seconds` is clamped to 1 second),
-  60-second grace for relaunches, crash recovery via `active_sessions.json`
-  (and `active_manual.json` for manual sessions), and end time taken from the
-  last sighting. Focus-only and idle-pause modes stop counting while a game is
-  in the background or the machine is idle.
+  60-second grace for relaunches, and end time taken from the last sighting.
+  Automatic active sessions stay in memory while the app runs; nothing is
+  written to the data folder on the timer. Sessions save when they end and on a
+  normal exit, and manual sessions still recover through `active_manual.json`.
+  Leftover `active_sessions.json.*` temp files from older versions are removed
+  at startup. Focus-only and idle-pause modes stop counting while a game is in
+  the background or the machine is idle.
 - **Daily goal:** an optional daily playtime goal shows today's progress in the
   sidebar and on the web dashboard. It is off by default.
 - **Library scan:** open **Library** (or Ctrl+L) to scan the PC for installed
@@ -275,7 +288,7 @@ force a folder. Debug builds use `data/` in the project folder.
 | `games.json` | manual process name → display name |
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
-| `active_sessions.json` | open sessions for crash recovery |
+| `active_sessions.json` | legacy open-session recovery file; read once at startup, then removed |
 | `active_manual.json` | open manual session for recovery after a restart |
 | `identity.json` | local device identity for uploads |
 | `upload_queue.json` / `upload_deleted_games.json` | pending uploads for the dashboard |

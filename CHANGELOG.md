@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.10.0
+
+- **No detection dialog mid-game.** Unknown apps are tracked in memory while
+  they run. After one closes, the app's own window asks whether it was a game;
+  Yes remembers it and saves the session, No marks it not a game. The Windows
+  message box that could take focus from a running game is gone.
+- **Known-games list from Discord.** The app ships a local copy of Discord's
+  public detectable list (25,804 games, names, aliases, Windows exe names) and
+  matches window titles by whole words, ignoring case, punctuation and extra
+  version or repack words. Known games never ask, non-games stay excluded, and
+  checks never use the network.
+- **No `active_sessions.json` disk spam.** Automatic active sessions stay in
+  memory while the app runs, so the timer no longer rewrites the file through
+  temp files. Leftover `active_sessions.json.*` temp files are cleaned at
+  startup (only that exact prefix), legacy active files are read once and
+  removed, and sessions still save when they end and on exit.
+
 ## 2.9.0
 
 - **Dashboard covers match the app Library.** Each upload now sends the Steam

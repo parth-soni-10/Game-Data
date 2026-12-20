@@ -949,3 +949,89 @@ fn failed_key_reset_keeps_the_old_key_and_puts_the_identity_file_back() {
     assert_eq!(now_file, old_file, "the old identity file is restored");
     let _ = std::fs::remove_dir_all(root);
 }
+
+fn unknown_session(id: &str, name: &str, exe_path: &str) -> Session {
+    let mut extra = serde_json::Map::new();
+    extra.insert("exe".into(), serde_json::json!(format!("auto:{id}")));
+    extra.insert("exePath".into(), serde_json::json!(exe_path));
+    extra.insert(
+        "installDir".into(),
+        serde_json::json!(crate::confirm::install_dir(exe_path)),
+    );
+    extra.insert("store".into(), serde_json::json!("Other"));
+    Session {
+        id: id.into(),
+        game: name.into(),
+        start: "2026-12-20T10:00:00Z".into(),
+        end: "2026-12-20T11:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra,
+    }
+}
+
+#[test]
+fn unknown_app_session_waits_in_memory_and_yes_saves_it_with_a_remembered_rule() {
+    let root = std::env::temp_dir().join(format!("gh-unknown-yes-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let exe = r"C:\Apps\OpenCode\opencode.exe";
+    let session = unknown_session("unknown-yes", "OpenCode", exe);
+    let key = session_exe_key(&session);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key.clone()]), session);
+    assert!(
+        shared.sessions.records().is_empty(),
+        "an unanswered unknown session must not reach the ledger"
+    );
+    let question = shared.take_unknown_app().expect("queued question");
+    assert_eq!(question.name, "OpenCode");
+    assert_eq!(question.session.duration, 3600);
+    assert!(shared.take_unknown_app().is_none());
+    shared.answer_unknown_app(question.clone(), true);
+    assert_eq!(shared.sessions.records().len(), 1);
+    assert_eq!(shared.sessions.records()[0].game, "OpenCode");
+    let dir = crate::confirm::install_dir(exe);
+    assert!(shared.config().is_app_allowed("OpenCode", exe, &dir));
+    assert!(!shared.config().is_app_ignored("OpenCode", exe, &dir));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn unknown_app_no_marks_it_not_a_game_and_saves_nothing() {
+    let root = std::env::temp_dir().join(format!("gh-unknown-no-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let exe = r"C:\Apps\NotAGame\app.exe";
+    let session = unknown_session("unknown-no", "Not A Game", exe);
+    let key = session_exe_key(&session);
+    let other = unknown_session("unknown-no-2", "Not A Game", exe);
+    shared.queue_unknown_app(session);
+    shared.queue_unknown_app(other);
+    let question = shared.take_unknown_app().expect("queued question");
+    assert!(shared.take_unknown_app().is_some());
+    shared.answer_unknown_app(question, false);
+    assert!(shared.sessions.records().is_empty());
+    let dir = crate::confirm::install_dir(exe);
+    assert!(shared.config().is_app_ignored("Not A Game", exe, &dir));
+    assert!(
+        shared.take_unknown_app().is_none(),
+        "same-app questions are dropped"
+    );
+    assert_eq!(key, "auto:unknown-no");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn known_game_session_skips_the_question_and_saves_at_once() {
+    let root = std::env::temp_dir().join(format!("gh-unknown-known-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let session = unknown_session(
+        "known",
+        "Euro Truck Simulator 2",
+        r"C:\Apps\ETS2\eurotrucks2.exe",
+    );
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), session);
+    assert_eq!(shared.sessions.records().len(), 1);
+    assert!(shared.take_unknown_app().is_none());
+    let _ = std::fs::remove_dir_all(root);
+}

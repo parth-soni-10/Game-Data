@@ -10,6 +10,7 @@ mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
+mod known_games;
 mod leaderboard;
 mod nongames;
 mod notify;
@@ -90,6 +91,10 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         paths.root.display()
     );
+    let cleaned_temp = detector::cleanup_active_temp_files(&paths.root);
+    if cleaned_temp > 0 {
+        info!("removed {cleaned_temp} leftover active session temp file(s)");
+    }
     let config = Config::load(&paths.config_file());
     if autostart::is_enabled() {
         let _ = autostart::ensure_current_exe();

@@ -219,6 +219,8 @@ const RECENT_SECONDS: Duration = Duration::from_secs(900);
 pub struct AutoGame {
     pub key: String,
     pub name: String,
+    /// Raw visible window title, used to match the known-games list.
+    pub window_title: String,
     pub exe_path: String,
     pub score: i32,
     pub reasons: Vec<String>,
@@ -635,6 +637,12 @@ impl AutoDetector {
                 }
             }
         }
+        let window_title = window
+            .map(|window| window.title.clone())
+            .unwrap_or_default();
+        if let Some(known) = crate::known_games::canonical_for_title(&window_title) {
+            display = known.to_string();
+        }
         let reasons = reasons
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>()
@@ -644,6 +652,7 @@ impl AutoDetector {
         let game = AutoGame {
             key: key.clone(),
             name: display,
+            window_title,
             exe_path: path,
             score,
             reasons,
