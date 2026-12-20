@@ -974,6 +974,7 @@ fn unknown_session(id: &str, name: &str, exe_path: &str) -> Session {
 fn unknown_app_session_waits_in_memory_and_yes_saves_it_with_a_remembered_rule() {
     let root = std::env::temp_dir().join(format!("gh-unknown-yes-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
     let exe = r"C:\Apps\OpenCode\opencode.exe";
     let session = unknown_session("unknown-yes", "OpenCode", exe);
     let key = session_exe_key(&session);
@@ -1023,6 +1024,7 @@ fn unknown_app_no_marks_it_not_a_game_and_saves_nothing() {
 fn known_game_session_skips_the_question_and_saves_at_once() {
     let root = std::env::temp_dir().join(format!("gh-unknown-known-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
     let session = unknown_session(
         "known",
         "Euro Truck Simulator 2",
