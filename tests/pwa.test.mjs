@@ -624,11 +624,11 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
     rules.set(from, to);
   }
   const families = [
-    ['/assets/img/headers/01-live-timer', '/assets/img/shots/dashboard-phone-light-2026-12.webp'],
-    ['/assets/img/headers/02-weekly-hours', '/assets/img/shots/dashboard-desktop-light-2026-12.webp'],
-    ['/assets/img/headers/03-game-library', '/assets/img/shots/dashboard-desktop-dark-2026-12.webp'],
-    ['/assets/img/headers/04-not-a-game', '/assets/img/shots/dashboard-phone-dark-2026-12.webp'],
-    ['/assets/img/headers/05-phone-sync', '/assets/img/shots/login-desktop-light-2026-12.webp'],
+    ['/assets/img/headers/01-live-timer', '/assets/img/shots/dashboard-phone-light-2026-12-20.webp'],
+    ['/assets/img/headers/02-weekly-hours', '/assets/img/shots/dashboard-desktop-light-2026-12-20.webp'],
+    ['/assets/img/headers/03-game-library', '/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp'],
+    ['/assets/img/headers/04-not-a-game', '/assets/img/shots/dashboard-phone-dark-2026-12-20.webp'],
+    ['/assets/img/headers/05-phone-sync', '/assets/img/shots/login-desktop-light-2026-12-20.webp'],
   ];
   for (const [prefix, target] of families) {
     for (const suffix of ['', '-480', '-800', '-1200']) {
@@ -640,8 +640,20 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
     assert.ok(rules.get(`/assets/img/app/${name}.webp`)?.startsWith('/assets/img/app/'), `${name}.webp redirect`);
   }
   assert.equal(rules.get('/assets/img/app/dashboard-stats-week.webp'), '/assets/img/app/dashboard-kpis-2026-12.webp');
-  assert.equal(rules.get('/assets/img/pwa/dashboard-narrow.png'), '/assets/img/pwa/dashboard-narrow-2026-12.png');
-  assert.equal(rules.get('/assets/img/pwa/dashboard-wide.png'), '/assets/img/pwa/dashboard-wide-2026-12.png');
+  assert.equal(rules.get('/assets/img/pwa/dashboard-narrow.png'), '/assets/img/pwa/dashboard-narrow-2026-12-20.png');
+  assert.equal(rules.get('/assets/img/pwa/dashboard-wide.png'), '/assets/img/pwa/dashboard-wide-2026-12-20.png');
+  const replacedShots = {
+    '/assets/img/shots/dashboard-desktop-dark-2026-12.webp': '/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp',
+    '/assets/img/shots/dashboard-desktop-light-2026-12.webp': '/assets/img/shots/dashboard-desktop-light-2026-12-20.webp',
+    '/assets/img/shots/dashboard-phone-dark-2026-12.webp': '/assets/img/shots/dashboard-phone-dark-2026-12-20.webp',
+    '/assets/img/shots/dashboard-phone-light-2026-12.webp': '/assets/img/shots/dashboard-phone-light-2026-12-20.webp',
+    '/assets/img/shots/login-desktop-light-2026-12.webp': '/assets/img/shots/login-desktop-light-2026-12-20.webp',
+    '/assets/img/pwa/dashboard-narrow-2026-12.png': '/assets/img/pwa/dashboard-narrow-2026-12-20.png',
+    '/assets/img/pwa/dashboard-wide-2026-12.png': '/assets/img/pwa/dashboard-wide-2026-12-20.png',
+  };
+  for (const [from, to] of Object.entries(replacedShots)) {
+    assert.equal(rules.get(from), to, `${from} replaced screenshot redirect`);
+  }
   for (const name of ['social', 'about', 'contact', 'privacy', 'leaderboard']) {
     assert.equal(rules.get(`/assets/img/${name}-card.jpg`), `/assets/img/${name}-card-2026-12.jpg`, `${name} card redirect`);
     assert.equal(existsSync(webUrl(`/assets/img/${name}-card-2026-12.jpg`)), true, `${name} card replacement exists`);
@@ -650,10 +662,31 @@ test('old screenshot URLs redirect to the versioned replacements', () => {
 
 test('the landing screenshots are labelled as real captures with no mockups', () => {
   const html = readWeb('/index.html');
-  assert.match(html, /Real captures of the live Game Hours site at gamehours\.pages\.dev, taken on 19 December 2026/);
+  assert.match(html, /Real captures of the live Game Hours site at gamehours\.pages\.dev, taken on 20 December 2026/);
+  assert.match(html, /Data shown: 13h 08m 21s this month and 1h 51m 21s this week\./);
   assert.match(html, /No mockups and no edited data\./);
   assert.doesNotMatch(html, /3D phone mockups/);
   assert.doesNotMatch(html, /sketchfab\.com/);
+});
+
+test('the landing page shows the new dashboard screenshots at their real size', () => {
+  const html = readWeb('/index.html');
+  const shots = [
+    ['/assets/img/shots/dashboard-desktop-light-2026-12-20.webp', 1280, 800],
+    ['/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp', 1280, 800],
+    ['/assets/img/shots/dashboard-phone-light-2026-12-20.webp', 780, 488],
+    ['/assets/img/shots/dashboard-phone-dark-2026-12-20.webp', 780, 488],
+    ['/assets/img/shots/login-desktop-light-2026-12-20.webp', 1280, 800],
+    ['/assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp', 1280, 800],
+    ['/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp', 1280, 800],
+  ];
+  for (const [src, width, height] of shots) {
+    assert.ok(html.includes(`src="${src}"`), src);
+    assert.ok(html.includes(`width="${width}" height="${height}"`), `${src} size`);
+    const bytes = readFileSync(webUrl(src));
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', src);
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', src);
+  }
 });
 
 test('the landing page shows the six real app screenshots at their real size', () => {
