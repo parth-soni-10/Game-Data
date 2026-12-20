@@ -322,7 +322,7 @@ test('favicon set, hero image, image alt text and the social card are real and c
 
   const index = readWeb('/index.html');
   const heroFigure = index.match(/<figure class="hero__shot">([\s\S]*?)<\/figure>/)?.[1] || '';
-  assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-640w\.webp 640w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-960w\.webp 960w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20\.webp 1280w" sizes="[^"]+">/);
+  assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-640w\.webp 640w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-720w\.webp 720w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-960w\.webp 960w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20\.webp 1280w" sizes="[^"]+">/);
   assert.match(heroFigure, /<img src="\/assets\/img\/shots\/dashboard-desktop-light-2026-12-20\.webp" srcset="[^"]*dashboard-desktop-light-2026-12-20-640w\.webp 640w[^"]*" sizes="[^"]+"[^>]*fetchpriority="high"/);
   for (const match of index.matchAll(/srcset="([^"]+)"/g)) {
     for (const [url] of match[1].matchAll(/(\/assets\/img\/[^\s,]+)/g)) {

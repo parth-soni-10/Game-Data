@@ -817,15 +817,20 @@ textarea {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: clip;
-  background: var(--panel);
+  background: var(--panel) url('/assets/video/gamehours-film-poster-720.webp') center / cover no-repeat;
 }
 .film__frame video {
   display: block;
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
-  background: var(--panel);
+  background: transparent;
   cursor: pointer;
+}
+@media (min-width: 56rem) {
+  .film__frame {
+    background-image: url('/assets/video/gamehours-film-poster.webp');
+  }
 }
 .film__bar {
   display: flex;
