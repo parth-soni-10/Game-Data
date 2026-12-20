@@ -3099,7 +3099,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-input::placeholder {
-  color: var(--recap-faint);
+  color: var(--recap-muted);
 }
 
 .leaderboard-input:disabled,
@@ -3108,7 +3108,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-hint {
-  color: var(--recap-faint);
+  color: var(--recap-muted);
   font-size: 0.74rem;
   line-height: 1.4;
 }
@@ -3188,7 +3188,7 @@ body.recap-dialog-open {
 .leaderboard-rank {
   flex: none;
   min-width: 1.4rem;
-  color: var(--recap-faint);
+  color: var(--recap-muted);
   font-size: 0.75rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -3272,6 +3272,8 @@ body.recap-dialog-open {
 
 .leaderboard-public__main {
   flex: 1 0 auto;
+  min-height: calc(100vh - 4rem);
+  min-height: calc(100dvh - 4rem);
   padding: 1rem 0 2.5rem;
 }
 

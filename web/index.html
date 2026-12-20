@@ -32,6 +32,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
@@ -167,8 +168,8 @@
       <p class="hero__note">Portable app: no installer or admin rights needed. If Windows shows a warning, compare the SHA-256 with the published file.</p>
       <figure class="hero__shot">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp">
-          <img src="/assets/img/shots/dashboard-desktop-light-2026-12-20.webp" width="1280" height="800" alt="Game Hours web dashboard on a desktop in light theme: 13h 08m 21s played in December 2026, 12 games, a Period at a glance card, and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async" fetchpriority="high">
+          <source media="(prefers-color-scheme: dark)" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-desktop-dark-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 481px, (min-width: 56rem) calc((100vw - 8rem) * 5 / 12), calc(100vw - 2rem)">
+          <img src="/assets/img/shots/dashboard-desktop-light-2026-12-20.webp" srcset="/assets/img/shots/dashboard-desktop-light-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-desktop-light-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-desktop-light-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 481px, (min-width: 56rem) calc((100vw - 8rem) * 5 / 12), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard on a desktop in light theme: 13h 08m 21s played in December 2026, 12 games, a Period at a glance card, and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async" fetchpriority="high">
         </picture>
       </figure>
     </section>
@@ -186,7 +187,7 @@
         </figure>
         <div class="shots__side">
           <figure class="shot">
-            <img src="/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp" width="1280" height="800" alt="Game Hours web dashboard on a desktop in dark theme: 13h 08m 21s played in December 2026, 12 games, a Period at a glance card and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async">
+            <img src="/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-desktop-dark-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard on a desktop in dark theme: 13h 08m 21s played in December 2026, 12 games, a Period at a glance card and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async">
             <figcaption>Dark theme: the whole recap, easy on the eyes.</figcaption>
           </figure>
           <figure class="shot">
@@ -194,15 +195,15 @@
             <figcaption>The same week card in dark theme.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/shots/login-desktop-light-2026-12-20.webp" width="1280" height="800" alt="Game Hours sign-in page on a desktop in light theme, with a key field, a Show button, a Sign in button and a download link for the app." loading="lazy" decoding="async">
+            <img src="/assets/img/shots/login-desktop-light-2026-12-20.webp" srcset="/assets/img/shots/login-desktop-light-2026-12-20-640w.webp 640w, /assets/img/shots/login-desktop-light-2026-12-20-960w.webp 960w, /assets/img/shots/login-desktop-light-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours sign-in page on a desktop in light theme, with a key field, a Show button, a Sign in button and a download link for the app." loading="lazy" decoding="async">
             <figcaption>Sign in with the key from the app.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp" width="1280" height="800" alt="Game Hours web dashboard in light theme showing the Your 12 games poster wall: eleven real game covers with play times, and a letter tile for Euro Truck Simulator 2 Latest." loading="lazy" decoding="async">
+            <img src="/assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp" srcset="/assets/img/shots/dashboard-library-desktop-light-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-library-desktop-light-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard in light theme showing the Your 12 games poster wall: eleven real game covers with play times, and a letter tile for Euro Truck Simulator 2 Latest." loading="lazy" decoding="async">
             <figcaption>Your games: every title in the period, with real box art when a match is found.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp" width="1280" height="800" alt="Game Hours web dashboard in dark theme showing the Play time rhythm chart for December 2026, with Dec 8 as the busiest day at 2h 25m, beside the Top games list and above the games wall." loading="lazy" decoding="async">
+            <img src="/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp" srcset="/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard in dark theme showing the Play time rhythm chart for December 2026, with Dec 8 as the busiest day at 2h 25m, beside the Top games list and above the games wall." loading="lazy" decoding="async">
             <figcaption>Play time rhythm and top games for the month.</figcaption>
           </figure>
         </div>
@@ -218,7 +219,7 @@
       <div class="appshots">
         <div class="appshots__row appshots__row--split">
           <figure class="appshot">
-            <img src="/assets/img/app/settings-2026-12.webp" width="1440" height="900" alt="Game Hours Settings screen in light theme: appearance, stores, hidden titles, alerts, keyboard shortcuts and updates." loading="lazy" decoding="async">
+            <img src="/assets/img/app/settings-2026-12.webp" srcset="/assets/img/app/settings-2026-12-480w.webp 480w, /assets/img/app/settings-2026-12-800w.webp 800w, /assets/img/app/settings-2026-12.webp 1440w" sizes="(min-width: 75rem) 779px, (min-width: 56rem) calc((100vw - 8rem) * 2 / 3), calc(100vw - 2rem)" width="1440" height="900" alt="Game Hours Settings screen in light theme: appearance, stores, hidden titles, alerts, keyboard shortcuts and updates." loading="lazy" decoding="async">
             <figcaption>Settings: stores, hidden titles, detection and updates.</figcaption>
           </figure>
           <figure class="appshot">
@@ -232,16 +233,16 @@
             <figcaption>This week: total time and sessions.</figcaption>
           </figure>
           <figure class="appshot">
-            <img src="/assets/img/app/dashboard-kpis-2026-12.webp" width="1168" height="122" alt="Game Hours dashboard KPI strip: Play time 1h 43m 10s, Games played 1 and Finished 0, with sparklines for Play time and Games played." loading="lazy" decoding="async">
+            <img src="/assets/img/app/dashboard-kpis-2026-12.webp" srcset="/assets/img/app/dashboard-kpis-2026-12-640w.webp 640w, /assets/img/app/dashboard-kpis-2026-12.webp 1168w" sizes="(min-width: 75rem) 876px, (min-width: 56rem) calc((100vw - 8rem) * 3 / 4), calc(100vw - 2rem)" width="1168" height="122" alt="Game Hours dashboard KPI strip: Play time 1h 43m 10s, Games played 1 and Finished 0, with sparklines for Play time and Games played." loading="lazy" decoding="async">
             <figcaption>Week stats: play time, games played and finished.</figcaption>
           </figure>
         </div>
         <figure class="appshot">
-          <img src="/assets/img/app/dashboard-rhythm-2026-12.webp" width="1033" height="352" alt="Game Hours dashboard Play time rhythm chart with Thursday 17 as the busiest day at 58 minutes." loading="lazy" decoding="async">
+          <img src="/assets/img/app/dashboard-rhythm-2026-12.webp" srcset="/assets/img/app/dashboard-rhythm-2026-12-640w.webp 640w, /assets/img/app/dashboard-rhythm-2026-12.webp 1033w" sizes="(min-width: 75rem) 1200px, (min-width: 56rem) calc(100vw - 8rem), calc(100vw - 2rem)" width="1033" height="352" alt="Game Hours dashboard Play time rhythm chart with Thursday 17 as the busiest day at 58 minutes." loading="lazy" decoding="async">
           <figcaption>Play time rhythm: play time for each day, with the busiest day marked.</figcaption>
         </figure>
         <figure class="appshot">
-          <img src="/assets/img/app/manual-session-2026-12.webp" width="1166" height="392" alt="Game Hours Now playing screen with a Start a session by hand card: a game name field, a Start session button and a list of recent games." loading="lazy" decoding="async">
+          <img src="/assets/img/app/manual-session-2026-12.webp" srcset="/assets/img/app/manual-session-2026-12-640w.webp 640w, /assets/img/app/manual-session-2026-12.webp 1166w" sizes="(min-width: 75rem) 1200px, (min-width: 56rem) calc(100vw - 8rem), calc(100vw - 2rem)" width="1166" height="392" alt="Game Hours Now playing screen with a Start a session by hand card: a game name field, a Start session button and a list of recent games." loading="lazy" decoding="async">
         </figure>
       </div>
     </section>
