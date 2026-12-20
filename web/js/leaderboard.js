@@ -16,6 +16,7 @@
     gamesEmpty: document.getElementById('leaderboard-games-empty'),
     playersEmpty: document.getElementById('leaderboard-users-empty'),
     range: document.getElementById('leaderboard-range'),
+    foot: document.getElementById('leaderboard-foot'),
     themeToggle: document.getElementById('theme-toggle'),
   };
 
@@ -167,6 +168,7 @@
     if (els.gamesEmpty) els.gamesEmpty.hidden = gameCount > 0;
     if (els.playersEmpty) els.playersEmpty.hidden = playerCount > 0;
     if (els.content) els.content.hidden = false;
+    if (els.foot) els.foot.hidden = false;
     if (els.status) {
       els.status.hidden = true;
       els.status.textContent = '';
@@ -175,6 +177,7 @@
 
   function showError() {
     if (els.content) els.content.hidden = true;
+    if (els.foot) els.foot.hidden = false;
     if (els.status) {
       els.status.hidden = false;
       els.status.textContent = 'Could not load the leaderboard right now. Try again soon.';
