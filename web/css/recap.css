@@ -2070,6 +2070,9 @@
 }
 
 .poster-tile__art img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2083,6 +2086,7 @@
 .poster-placeholder {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: grid;
   place-items: center;
   padding: 0.5rem;
@@ -2094,8 +2098,13 @@
   text-align: center;
 }
 
+.poster-placeholder[hidden] {
+  display: none;
+}
+
 .poster-tile__time {
   position: absolute;
+  z-index: 2;
   left: 0.4rem;
   bottom: 0.4rem;
   max-width: calc(100% - 0.8rem);

@@ -2,6 +2,7 @@
 // Run with: node --test tests/dashboard.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { clampSeconds, formatDuration, formatFull } from '../web/js/duration.js';
@@ -82,6 +83,8 @@ function runDashboard({
   taken = [],
   boardStatus = 200,
   boardData = null,
+  posterResults = null,
+  posterStatus = 200,
 } = {}) {
   const ids = [
     'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
@@ -177,6 +180,8 @@ function runDashboard({
       calls.confirm.push(message);
       return confirmResult;
     },
+    crypto: crypto.webcrypto,
+    TextEncoder,
   };
   const sandbox = {
     window,
@@ -196,6 +201,19 @@ function runDashboard({
       if (url === '/api/app-rule') {
         if (failRule) return { status: 500, ok: false, json: async () => ({}) };
         return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      }
+      if (url === '/api/posters') {
+        const body = JSON.parse(init.body || '{}');
+        const name = String(body.name || '');
+        const results = typeof posterResults === 'function'
+          ? (posterResults(name) || [])
+          : ((posterResults && posterResults[name]) || []);
+        const posterReplyStatus = typeof posterStatus === 'function' ? posterStatus(name) : posterStatus;
+        return {
+          status: posterReplyStatus,
+          ok: posterReplyStatus >= 200 && posterReplyStatus < 300,
+          json: async () => ({ query: name, results }),
+        };
       }
       if (url === '/api/leaderboard') {
         if (boardStatus !== 200) {
@@ -261,6 +279,14 @@ function runDashboard({
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   return { els, tabs, calls, storage, menuItems, settle, document, accountState, takenNames };
+}
+
+async function waitFor(check, message = 'condition was not met') {
+  for (let i = 0; i < 100; i += 1) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail(message);
 }
 
 const PERIOD = {
@@ -457,6 +483,92 @@ test('a rule action keeps the period the visitor is looking at', async () => {
   await page.settle();
   const second = page.calls.fetch.filter((call) => call.url === '/api/summary').at(-1);
   assert.equal(second.body.anchor, '2026-10-16', 'the next step starts from the kept month');
+});
+
+test('a game with no stored poster gets a matching poster after the lookup', async () => {
+  const poster = 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1r5q.jpg';
+  const page = runDashboard({
+    summary: SUMMARY,
+    posterResults: { 'Hades II': [{ name: 'Hades II', posterUrl: poster }] },
+  });
+  await waitFor(
+    () => page.calls.fetch.some((call) => call.url === '/api/posters'),
+    'poster lookup was not sent',
+  );
+  await waitFor(
+    () => page.storage.has('gamehours.poster-cache.v1'),
+    'poster lookup was not cached',
+  );
+  const posterCall = page.calls.fetch.find((call) => call.url === '/api/posters');
+  assert.equal(posterCall.method, 'POST');
+  assert.equal(posterCall.body.name, 'Hades II');
+  assert.equal(posterCall.body.keyHash, crypto.createHash('sha256').update('test-key', 'utf8').digest('hex'));
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const placeholder = art.children.find((child) => child.className === 'poster-placeholder');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.ok(img, 'lookup result was not added to the tile');
+  assert.equal(img.src, poster);
+  assert.equal(img.hidden, true, 'image stays hidden while it loads');
+  assert.equal(placeholder.hidden, false, 'letter placeholder stays visible while the image loads');
+  assert.equal(art.classList.contains('is-loaded'), false);
+  img.dispatch('load');
+  assert.equal(img.hidden, false);
+  assert.equal(placeholder.hidden, true);
+  assert.equal(art.classList.contains('is-loaded'), true);
+  assert.equal(art.classList.contains('is-placeholder'), false);
+});
+
+test('an unsure poster match keeps the letter placeholder and is not looked up again', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    posterResults: { 'Hades II': [{ name: 'Hades', posterUrl: 'https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1r5q.jpg' }] },
+  });
+  await waitFor(
+    () => page.storage.has('gamehours.poster-cache.v1'),
+    'poster miss was not cached',
+  );
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const placeholder = art.children.find((child) => child.className === 'poster-placeholder');
+  assert.ok(placeholder, 'placeholder is missing');
+  assert.equal(placeholder.hidden, false, 'placeholder must stay visible');
+  assert.equal(placeholder.textContent, 'HI');
+  assert.equal(art.children.some((child) => child.tagName === 'IMG'), false, 'a non-match must not show an image');
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/posters').length, 1);
+
+  page.els['period-prev'].click();
+  await waitFor(
+    () => page.calls.fetch.filter((call) => call.url === '/api/summary').length >= 2,
+    'period reload did not happen',
+  );
+  await page.settle();
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/posters').length, 1, 'cached miss must not be looked up again');
+});
+
+test('a cached poster lookup is not sent again on the next render', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/367520/library_600x900.jpg';
+  const page = runDashboard({
+    summary: SUMMARY,
+    posterResults: { 'Hades II': [{ name: 'Hades II', posterUrl: poster }] },
+  });
+  await waitFor(
+    () => page.storage.has('gamehours.poster-cache.v1'),
+    'poster lookup was not cached',
+  );
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/posters').length, 1);
+  page.els['period-prev'].click();
+  await waitFor(
+    () => page.calls.fetch.filter((call) => call.url === '/api/summary').length >= 2,
+    'period reload did not happen',
+  );
+  await page.settle();
+  assert.equal(page.calls.fetch.filter((call) => call.url === '/api/posters').length, 1, 'cached poster must not be looked up again');
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const img = art.children.find((child) => child.tagName === 'IMG');
+  assert.ok(img, 'cached poster was not drawn');
+  assert.equal(img.src, poster);
 });
 
 test('cancelling the confirm dialog sends no rule request and returns focus', async () => {
