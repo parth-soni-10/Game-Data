@@ -66,12 +66,12 @@ pub(super) fn escape_clears_search(dialog_open: bool, search: &str) -> bool {
 pub(super) const KEY_NOTICE_HELP: &str =
     "Type this key on gamehours.pages.dev to see your hours on your phone. Keep it safe. You can copy it again in Settings → Web sign-in.";
 
-/// Result message after the Copy key button is pressed.
-pub(super) fn copy_key_with(key: &str, copy: impl FnOnce(&str) -> Result<(), String>) -> String {
-    match copy(key) {
-        Ok(()) => "Key copied".into(),
-        Err(_) => "Copy failed — try again".into(),
-    }
+/// Copies the key and returns the error text when the clipboard fails.
+pub(super) fn copy_key_with(
+    key: &str,
+    copy: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    copy(key).map_err(|_| "Copy failed — try again".into())
 }
 
 /// Writes the key to the system clipboard. egui copies text without reporting
@@ -83,7 +83,7 @@ fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-/// The bottom bar's storage label. Optional file/GitHub sync being off does
+/// The tray's storage label. Optional file/GitHub sync being off does
 /// not make the app local-only: hours still upload to the private dashboard.
 pub(crate) fn storage_status_label(status: &str) -> String {
     if status.trim().eq_ignore_ascii_case("Local only") {
@@ -132,14 +132,11 @@ fn suggest_pill_size(text_width: f32) -> Vec2 {
 }
 
 fn suggest_pill_offset() -> [f32; 2] {
-    [-GAP_MD, -(CONTROL_H + GAP_XS + GAP_MD)]
+    [-GAP_MD, -GAP_MD]
 }
 
 fn suggest_toast_offset() -> [f32; 2] {
-    [
-        -GAP_MD,
-        -(CONTROL_H + GAP_XS + GAP_MD + SUGGEST_PILL_H + GAP_SM),
-    ]
+    [-GAP_MD, -(GAP_MD + SUGGEST_PILL_H + GAP_SM)]
 }
 
 struct UndoToast {
@@ -186,7 +183,7 @@ pub struct GameHoursApp {
     dialog: Option<Dialog>,
     tray: Option<TrayState>,
     quit: bool,
-    status_message: String,
+    notice: Option<String>,
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
@@ -266,7 +263,7 @@ impl GameHoursApp {
             dialog: None,
             tray,
             quit: false,
-            status_message: String::new(),
+            notice: None,
             key_hidden: true,
             first_frame: false,
             theme_mode,
@@ -521,7 +518,7 @@ impl GameHoursApp {
         let mut undo = false;
         let mut dismiss = false;
         egui::Area::new(egui::Id::unique("gh-undo-toast"))
-            .anchor(Align2::CENTER_BOTTOM, [0.0, -(CONTROL_H + GAP_LG)])
+            .anchor(Align2::CENTER_BOTTOM, [0.0, -GAP_LG])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 Frame::NONE
@@ -552,10 +549,8 @@ impl GameHoursApp {
                     });
             });
         if undo {
-            if self.shared.undo_delete_session(&id) {
-                self.status_message = format!("Restored {}", truncate(&game, 40));
-            } else {
-                self.status_message = "Could not restore the session".into();
+            if !self.shared.undo_delete_session(&id) {
+                self.notice = Some("Could not restore the session".into());
             }
             self.undo_toast = None;
         } else if dismiss {
@@ -592,7 +587,6 @@ impl GameHoursApp {
             }
             "sync" => {
                 self.shared.sync.request_sync();
-                self.status_message = "Syncing…".into();
             }
             "data" => {
                 self.shared.open_data_folder();
@@ -608,20 +602,10 @@ impl GameHoursApp {
                 self.show_window(ctx);
             }
             "startup" => {
-                let enabled = self.shared.toggle_startup();
-                self.status_message = if enabled {
-                    "Game Hours will start with Windows".into()
-                } else {
-                    "Start with Windows is off".into()
-                };
+                let _ = self.shared.toggle_startup();
             }
             "notifications" => {
-                let enabled = self.shared.toggle_notifications();
-                self.status_message = if enabled {
-                    "Session notifications are on".into()
-                } else {
-                    "Session notifications are off".into()
-                };
+                let _ = self.shared.toggle_notifications();
             }
             "quit" => {
                 self.persist_window_state_now();
@@ -640,98 +624,56 @@ impl GameHoursApp {
     fn shell(&mut self, ui: &mut Ui) {
         // A save that failed stays on screen until the user dismisses it.
         if let Some(message) = crate::shared::take_save_error() {
-            self.status_message = message;
+            self.notice = Some(message);
         }
-        let status_message = self.status_message.clone();
-        let mut dismiss_status = false;
-        let side = egui::Panel::left("sidebar")
-            .exact_size(SIDEBAR_W)
-            .resizable(false)
-            .frame(Frame::NONE.fill(rail_fill()).inner_margin(Margin {
-                left: GAP_LG as i8,
-                right: GAP_LG as i8,
-                top: GAP_LG as i8,
-                bottom: GAP_MD as i8,
-            }))
-            .show(ui, |ui| self.sidebar(ui));
-        // Hairline between the rail and the main canvas.
-        let edge = side.response.rect.right();
-        let full = ui.ctx().content_rect();
-        ui.painter().line_segment(
-            [
-                egui::pos2(edge, full.top()),
-                egui::pos2(edge, full.bottom()),
-            ],
-            Stroke::new(1.0_f32, line()),
-        );
+        sidebar_panel(ui, |ui| self.sidebar(ui));
+        main_panel(ui, |ui| {
+            self.notice_card(ui);
+            self.key_notice_card(ui);
+            match self.screen {
+                Screen::Home => self.home(ui),
+                Screen::Leaderboard => self.leaderboard(ui),
+                Screen::Track => self.track(ui),
+                Screen::Sessions => self.sessions(ui),
+                Screen::Library => self.library(ui),
+                Screen::Settings => self.settings(ui),
+            }
+        });
+    }
 
-        egui::Panel::bottom("status")
-            .exact_size(CONTROL_H + GAP_XS)
-            .frame(
-                Frame::NONE
-                    .fill(bg())
-                    .inner_margin(Margin::symmetric(PAGE_PAD as i8, 0)),
-            )
+    /// Dismissible error note at the top of the page, for failures that have
+    /// no dialog or inline field of their own.
+    fn notice_card(&mut self, ui: &mut Ui) {
+        let Some(message) = self.notice.clone() else {
+            return;
+        };
+        let mut dismiss = false;
+        card_frame()
+            .stroke(Stroke::new(1.0_f32, crate::ui_theme::bad()))
             .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    if status_message.is_empty() {
-                        ui.label(mono_label(
-                            format!(
-                                "{} · {} TRACKED · {}",
-                                count_label(self.cache.all.len(), "SESSION", "SESSIONS"),
-                                self.shared.tracked_games().len(),
-                                storage_status_label(&self.shared.sync_status())
-                            ),
-                            10.0,
-                        ));
-                    } else {
-                        let full_w = ui.available_width();
-                        let dismiss_w = pill_button_width(ui, None, "Dismiss");
-                        let max_text_w = (full_w - GAP_SM - dismiss_w - GAP_SM * 2.0).max(80.0);
-                        let shown = fit_text(ui, &status_message, &mono(10.0), max_text_w);
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(GAP_SM), Sense::hover());
-                        ui.painter().circle_filled(rect.center(), 3.0, accent());
-                        let response =
-                            ui.label(RichText::new(&shown).font(mono(10.0)).color(muted_color()));
-                        if shown != status_message {
-                            response.on_hover_text(&status_message);
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    section_icon(ui, "alert-circle", "Notice");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if quiet_button(ui, "Dismiss").clicked() {
+                            dismiss = true;
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if quiet_button(ui, "Dismiss").clicked() {
-                                dismiss_status = true;
-                            }
-                        });
-                    }
+                    });
                 });
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&message)
+                            .font(FontId::proportional(11.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
             });
-
-        if dismiss_status {
-            self.status_message.clear();
+        ui.add_space(GAP_MD);
+        if dismiss {
+            self.notice = None;
         }
-
-        egui::CentralPanel::default()
-            .frame(
-                Frame::NONE
-                    .fill(bg())
-                    .inner_margin(Margin::symmetric(PAGE_PAD as i8, GAP_LG as i8)),
-            )
-            .show(ui, |ui| {
-                paint_grid(ui);
-                // Scroll areas report the clip rect as their width, which drops
-                // the right margin, so clamp the page here. The width is still
-                // the whole window minus the margins, not a fixed column.
-                let page_width = page_content_width(ui.ctx().content_rect().width());
-                ui.set_max_width(page_width);
-                self.key_notice_card(ui);
-                match self.screen {
-                    Screen::Home => self.home(ui),
-                    Screen::Leaderboard => self.leaderboard(ui),
-                    Screen::Track => self.track(ui),
-                    Screen::Sessions => self.sessions(ui),
-                    Screen::Library => self.library(ui),
-                    Screen::Settings => self.settings(ui),
-                }
-            });
     }
 
     /// Shows the available update on Home and Settings until the user updates
@@ -795,7 +737,7 @@ impl GameHoursApp {
         }
         if notes {
             if let Err(err) = self.shared.open_release_notes() {
-                self.status_message = err;
+                self.notice = Some(err);
             }
         }
         if dismiss {
@@ -818,9 +760,9 @@ impl GameHoursApp {
         let message = toast.message.clone();
         let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 460.0);
         let y_offset = if self.undo_toast.is_some() {
-            -(CONTROL_H + GAP_LG + 56.0)
+            -(GAP_LG + 56.0)
         } else {
-            -(CONTROL_H + GAP_LG)
+            -GAP_LG
         };
         let mut dismiss = false;
         egui::Area::new(egui::Id::unique("gh-update-toast"))
@@ -899,7 +841,9 @@ impl GameHoursApp {
                 });
             });
         if copy {
-            self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+            if let Err(message) = copy_key_with(&key, copy_key_to_clipboard) {
+                self.notice = Some(message);
+            }
         }
         if show_qr {
             self.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
@@ -1149,12 +1093,9 @@ impl GameHoursApp {
                     });
             });
         if open_web {
-            match self.shared.open_web_dashboard() {
-                Ok(()) => self.status_message = "Opened the web dashboard in your browser".into(),
-                Err(err) => {
-                    log::warn!("could not open web dashboard: {err}");
-                    self.status_message = format!("Could not open the web dashboard: {err}");
-                }
+            if let Err(err) = self.shared.open_web_dashboard() {
+                log::warn!("could not open web dashboard: {err}");
+                self.notice = Some(format!("Could not open the web dashboard: {err}"));
             }
         }
         if toggle_theme {
@@ -1166,10 +1107,6 @@ impl GameHoursApp {
             self.shared
                 .update_config(|config| config.theme_mode = next.to_string());
             self.theme_mode = next.to_string();
-            self.status_message = format!(
-                "Theme set to {}",
-                if next == "light" { "light" } else { "dark" }
-            );
         }
         if open_search {
             self.screen = Screen::Sessions;
@@ -1387,7 +1324,6 @@ impl GameHoursApp {
             Screen::Leaderboard => {
                 if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                     self.shared.refresh_leaderboard();
-                    self.status_message = "Refreshing the leaderboard…".into();
                 }
             }
             Screen::Settings => {
@@ -1401,7 +1337,6 @@ impl GameHoursApp {
     fn reload_data(&mut self) {
         self.shared.reload_local();
         self.rebuild();
-        self.status_message = "Reloaded from local data".into();
     }
 
     fn step_period(&mut self, direction: i64) {
@@ -1735,7 +1670,7 @@ impl eframe::App for GameHoursApp {
             self.theme_mode = theme_mode;
         }
         if let Some(message) = self.shared.take_account_message() {
-            self.status_message = message;
+            self.notice = Some(message);
         }
         // Keep the username field in step with the cached account state that
         // arrives from the account endpoint and each upload answer.
@@ -1918,6 +1853,50 @@ impl eframe::App for GameHoursApp {
             1.0,
         ]
     }
+}
+
+/// Draws the left sidebar rail and the hairline between the rail and the
+/// main canvas. There is no bottom panel.
+fn sidebar_panel(ui: &mut Ui, sidebar: impl FnOnce(&mut Ui)) {
+    let side = egui::Panel::left("sidebar")
+        .exact_size(SIDEBAR_W)
+        .resizable(false)
+        .frame(Frame::NONE.fill(rail_fill()).inner_margin(Margin {
+            left: GAP_LG as i8,
+            right: GAP_LG as i8,
+            top: GAP_LG as i8,
+            bottom: GAP_MD as i8,
+        }))
+        .show(ui, sidebar);
+    let edge = side.response.rect.right();
+    let full = ui.ctx().content_rect();
+    ui.painter().line_segment(
+        [
+            egui::pos2(edge, full.top()),
+            egui::pos2(edge, full.bottom()),
+        ],
+        Stroke::new(1.0_f32, line()),
+    );
+}
+
+/// Draws the main canvas. It fills the full window height below the title
+/// bar, with no bottom status strip.
+fn main_panel(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    egui::CentralPanel::default()
+        .frame(
+            Frame::NONE
+                .fill(bg())
+                .inner_margin(Margin::symmetric(PAGE_PAD as i8, GAP_LG as i8)),
+        )
+        .show(ui, |ui| {
+            paint_grid(ui);
+            // Scroll areas report the clip rect as their width, which drops
+            // the right margin, so clamp the page here. The width is still
+            // the whole window minus the margins, not a fixed column.
+            let page_width = page_content_width(ui.ctx().content_rect().width());
+            ui.set_max_width(page_width);
+            content(ui);
+        });
 }
 
 impl GameHoursApp {

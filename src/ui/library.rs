@@ -411,7 +411,6 @@ impl GameHoursApp {
         if rescan {
             self.scan_started = true;
             self.shared.start_scan();
-            self.status_message = "Scanning for games…".into();
         }
         if add_game {
             self.dialog = Some(Dialog::Track(TrackProcess::new(
@@ -423,16 +422,10 @@ impl GameHoursApp {
         }
         if let Some((game, on)) = toggle {
             self.shared.set_game_tracking(&game, on);
-            self.status_message = format!(
-                "{} is now {}",
-                game.name,
-                if on { "tracked" } else { "not tracked" }
-            );
         }
         if let Some(game) = ignore {
             self.shared
                 .mark_not_a_game(&game.name, &game.exe_path, &game.install_dir);
-            self.status_message = format!("{} is marked not a game — undo in Settings", game.name);
         }
         if let Some(game) = delete {
             self.dialog = Some(Dialog::Confirm(ConfirmDialog::new(
@@ -451,9 +444,8 @@ impl GameHoursApp {
             self.dialog = Some(Dialog::RenameLibrary(LibraryRenameDialog::new(game)));
         }
         if let Some((game, name)) = use_suggestion {
-            match self.shared.rename_library_game(&game, &name) {
-                Ok(_) => self.status_message = format!("Renamed to {name}. Looking up its cover."),
-                Err(err) => self.status_message = err,
+            if let Err(err) = self.shared.rename_library_game(&game, &name) {
+                self.notice = Some(err);
             }
         }
     }

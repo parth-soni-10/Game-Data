@@ -206,14 +206,6 @@ impl GameHoursApp {
             ) {
                 self.shared
                     .update_config(|config| config.theme_mode = value.clone());
-                self.status_message = format!(
-                    "Theme set to {}",
-                    match value.as_str() {
-                        "dark" => "dark",
-                        "light" => "light",
-                        _ => "system default",
-                    }
-                );
             }
             ui.add_space(GAP_MD);
             ui.label(
@@ -243,17 +235,13 @@ impl GameHoursApp {
                 &mut startup,
             ) {
                 let changed = crate::autostart::set_enabled(startup);
-                self.status_message = if !changed {
-                    "Start with Windows could not be changed".into()
-                } else if startup {
-                    if crate::autostart::temporary_location() {
-                        "Start with Windows is on — move the exe to a permanent folder".into()
-                    } else {
-                        "Start with Windows is on".into()
-                    }
-                } else {
-                    "Start with Windows is off".into()
-                };
+                if !changed {
+                    self.notice = Some("Start with Windows could not be changed".into());
+                } else if startup && crate::autostart::temporary_location() {
+                    self.notice = Some(
+                        "Start with Windows is on — move the exe to a permanent folder".into(),
+                    );
+                }
             }
             let mut minimized = config.enabled(Setting::StartMinimized);
             if setting_toggle(
@@ -264,11 +252,6 @@ impl GameHoursApp {
             ) {
                 self.shared
                     .update_config(|config| config.set_enabled(Setting::StartMinimized, minimized));
-                self.status_message = if minimized {
-                    "Start minimized is on".into()
-                } else {
-                    "Start minimized is off".into()
-                };
             }
             let mut notifications = config.enabled(Setting::Notifications);
             if setting_toggle(
@@ -280,11 +263,6 @@ impl GameHoursApp {
                 self.shared.update_config(|config| {
                     config.set_enabled(Setting::Notifications, notifications)
                 });
-                self.status_message = if notifications {
-                    "Session notifications are on".into()
-                } else {
-                    "Session notifications are off".into()
-                };
             }
             let saved_goal = config.daily_goal_minutes;
             let mut goal = saved_goal > 0;
@@ -298,11 +276,6 @@ impl GameHoursApp {
                 self.shared
                     .update_config(|config| config.daily_goal_minutes = if goal { 120 } else { 0 });
                 goal_dirty = true;
-                self.status_message = if goal {
-                    "Daily goal is 2 hours".into()
-                } else {
-                    "Daily goal is off".into()
-                };
             }
             if goal {
                 let mut minutes = if saved_goal > 0 {
@@ -328,8 +301,6 @@ impl GameHoursApp {
                         self.shared
                             .update_config(|config| config.daily_goal_minutes = minutes);
                         goal_dirty = true;
-                        self.status_message =
-                            format!("Daily goal is {}", fmt_duration(minutes as i64 * 60, false));
                     }
                 });
             }
@@ -380,11 +351,6 @@ impl GameHoursApp {
             ) {
                 self.shared
                     .update_config(|config| config.set_enabled(Setting::DetectAllGames, all_games));
-                self.status_message = if all_games {
-                    "Universal detection is on".into()
-                } else {
-                    "Universal detection is off".into()
-                };
             }
             let mut steam = config.enabled(Setting::DetectSteam);
             if setting_toggle(
@@ -394,11 +360,6 @@ impl GameHoursApp {
                 &mut steam,
             ) {
                 self.shared.set_detect_steam(steam);
-                self.status_message = if steam {
-                    "Steam detection is on".into()
-                } else {
-                    "Steam detection is off".into()
-                };
             }
         });
     }
@@ -421,11 +382,6 @@ impl GameHoursApp {
                 self.shared.update_config(|config| {
                     config.set_enabled(Setting::AggressiveDetection, aggressive)
                 });
-                self.status_message = if aggressive {
-                    "Aggressive detection is on".into()
-                } else {
-                    "Aggressive detection is off".into()
-                };
             }
             let mut all_disks = config.enabled(Setting::ScanAllDisks);
             if setting_toggle(
@@ -436,11 +392,6 @@ impl GameHoursApp {
             ) {
                 self.shared
                     .update_config(|config| config.set_enabled(Setting::ScanAllDisks, all_disks));
-                self.status_message = if all_disks {
-                    "Disk scan is on — rescan the library".into()
-                } else {
-                    "Disk scan is off — rescan the library".into()
-                };
             }
         });
     }
@@ -462,11 +413,6 @@ impl GameHoursApp {
                 self.shared.update_config(|config| {
                     config.set_enabled(Setting::CountOnlyFocused, focus_only)
                 });
-                self.status_message = if focus_only {
-                    "Focus-only tracking is on".into()
-                } else {
-                    "Focus-only tracking is off".into()
-                };
             }
             let mut idle_pause = config.idle_pause_seconds > 0;
             if setting_toggle(
@@ -478,11 +424,6 @@ impl GameHoursApp {
                 self.shared.update_config(|config| {
                     config.idle_pause_seconds = if idle_pause { 300 } else { 0 }
                 });
-                self.status_message = if idle_pause {
-                    "Idle pause is on".into()
-                } else {
-                    "Idle pause is off".into()
-                };
             }
         });
     }
@@ -520,7 +461,6 @@ impl GameHoursApp {
             self.shared
                 .update_config(|config| config.disabled_stores = disabled);
             self.shared.upload.request_sync();
-            self.status_message = "Store filters updated — charts refresh immediately".into();
         }
     }
 
@@ -590,11 +530,6 @@ impl GameHoursApp {
             self.shared
                 .update_config(|config| config.set_title_hidden(&title, hidden));
             self.shared.upload.request_sync();
-            self.status_message = format!(
-                "{} is now {}",
-                title,
-                if hidden { "hidden" } else { "shown" }
-            );
         }
     }
 
@@ -771,7 +706,6 @@ impl GameHoursApp {
         });
         if let Some(rule) = undo {
             self.shared.undo_app_rule(&rule);
-            self.status_message = format!("{} is back in the library", rule.name);
         }
     }
 
@@ -850,17 +784,15 @@ impl GameHoursApp {
                 let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
                 if secondary_icon_button(ui, "download-01", "Export JSON").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.json"));
-                    self.status_message = match self.shared.sessions.export_json(&path) {
-                        Ok(()) => format!("Exported to {}", path.display()),
-                        Err(err) => format!("Export failed: {err}"),
-                    };
+                    if let Err(err) = self.shared.sessions.export_json(&path) {
+                        self.notice = Some(format!("Export failed: {err}"));
+                    }
                 }
                 if secondary_icon_button(ui, "download-01", "Export CSV").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.csv"));
-                    self.status_message = match self.shared.sessions.export_csv(&path) {
-                        Ok(()) => format!("Exported to {}", path.display()),
-                        Err(err) => format!("Export failed: {err}"),
-                    };
+                    if let Err(err) = self.shared.sessions.export_csv(&path) {
+                        self.notice = Some(format!("Export failed: {err}"));
+                    }
                 }
                 if secondary_icon_button(ui, "database", "Restore backup…").clicked() {
                     self.dialog = Some(Dialog::Restore(RestoreBackupDialog::new(
@@ -873,26 +805,25 @@ impl GameHoursApp {
                 if secondary_icon_button(ui, "upload-01", "Use import.json").clicked() {
                     let source = root.join("import.json");
                     if !source.exists() {
-                        self.status_message =
+                        self.notice = Some(
                             "No import.json in the data folder — use Import JSON… to choose a file"
-                                .into();
+                                .into(),
+                        );
                     } else {
                         match self.shared.sessions.import_json(&source) {
                             Ok(result) => {
                                 let done = root.join(format!("import.done-{stamp}.json"));
                                 let _ = std::fs::rename(&source, &done);
-                                let summary = result.summary("import.json");
                                 self.shared.bump();
                                 self.rebuild();
                                 self.shared.sync.request_push();
-                                self.status_message = summary;
                                 self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(
                                     result,
                                     "import.json",
                                 )));
                             }
                             Err(err) => {
-                                self.status_message = format!("Import failed (import.json): {err}")
+                                self.notice = Some(format!("Import failed (import.json): {err}"))
                             }
                         }
                     }
@@ -906,9 +837,8 @@ impl GameHoursApp {
             );
         });
         if pick_import {
-            match pick_import_file() {
-                Some(path) => self.import_sessions_from(&path),
-                None => self.status_message = "Import cancelled — no file chosen".into(),
+            if let Some(path) = pick_import_file() {
+                self.import_sessions_from(&path);
             }
         }
     }
@@ -921,14 +851,12 @@ impl GameHoursApp {
             .unwrap_or_else(|| path.display().to_string());
         match self.shared.sessions.import_json(path) {
             Ok(result) => {
-                let summary = result.summary(&name);
                 self.shared.bump();
                 self.rebuild();
                 self.shared.sync.request_push();
-                self.status_message = summary;
                 self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(result, name)));
             }
-            Err(err) => self.status_message = format!("Import failed ({name}): {err}"),
+            Err(err) => self.notice = Some(format!("Import failed ({name}): {err}")),
         }
     }
 
@@ -1001,7 +929,9 @@ impl GameHoursApp {
             }
         });
         if copy {
-            self.status_message = copy_key_with(&key, copy_key_to_clipboard);
+            if let Err(message) = copy_key_with(&key, copy_key_to_clipboard) {
+                self.notice = Some(message);
+            }
         }
         if toggle_key {
             self.key_hidden = !self.key_hidden;
@@ -1090,20 +1020,10 @@ impl GameHoursApp {
             });
         });
         if let Some((id, use_remote)) = action {
-            if self.shared.resolve_conflict(&id, use_remote) {
-                self.status_message = if use_remote {
-                    "Kept the other device's version".into()
-                } else {
-                    "Kept this device's version".into()
-                };
-            }
+            self.shared.resolve_conflict(&id, use_remote);
         }
         if let Some(use_remote) = resolve_all {
-            let count = self.shared.resolve_all_conflicts(use_remote);
-            if count > 0 {
-                self.status_message =
-                    format!("Resolved {}", count_label(count, "conflict", "conflicts"));
-            }
+            self.shared.resolve_all_conflicts(use_remote);
         }
     }
 
@@ -1167,7 +1087,7 @@ impl GameHoursApp {
         }
         if notes {
             if let Err(err) = self.shared.open_release_notes() {
-                self.status_message = err;
+                self.notice = Some(err);
             }
         }
     }
