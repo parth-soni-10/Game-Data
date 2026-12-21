@@ -67,17 +67,22 @@ impl Shared {
             });
     }
 
-    /// Cover art for a game that is not in the Steam library: look the title up
-    /// once, keep the app id, then download the largest poster and cache it.
+    /// Cover art for a game that is not in the Steam library: look the title
+    /// up once with trailing edition words stripped, keep the app id, then
+    /// download the largest poster and cache it. A cached empty app id is
+    /// retried once per run, never trusted forever.
     pub fn ensure_cover_for_title(&self, title: &str) {
-        let key = crate::covers::normalize_title(title);
+        let key = crate::covers::cover_title(title);
         if key.is_empty() {
             return;
         }
-        let target = crate::covers::name_cache_path(&self.paths.root, &key);
-        if target.exists() {
+        // The exact existing file, or the stripped title's cover file already
+        // on disk (for example title-734a6230cdd67fcb.jpg for
+        // "Euro Truck Simulator 2 Latest"), is enough. No search is needed.
+        if crate::covers::existing_cover_path(&self.paths.root, title).is_some() {
             return;
         }
+        let target = crate::covers::name_cache_path(&self.paths.root, &key);
         let marker = format!("title:{key}");
         if self
             .cover_failed
@@ -87,19 +92,55 @@ impl Shared {
         {
             return;
         }
-        if let Some(appid) = self
+        let cached = self
             .cover_titles
+            .lock()
+            .map(|map| crate::covers::cached_title(&map, title))
+            .unwrap_or(crate::covers::CachedTitle::Missing);
+        match cached {
+            crate::covers::CachedTitle::Found(appid) => {
+                self.queue_cover(&marker, &target, Some(appid));
+            }
+            // Retry an empty legacy value instead of leaving the placeholder.
+            crate::covers::CachedTitle::Retry | crate::covers::CachedTitle::Missing => {
+                self.queue_cover(&marker, &target, None);
+            }
+        }
+    }
+
+    /// True when the lookup found no certain match, but Steam returned a real
+    /// candidate the Library can offer as "did you mean".
+    pub fn cover_suggestion(&self, title: &str) -> Option<(String, String)> {
+        let key = crate::covers::cover_title(title);
+        if key.is_empty() {
+            return None;
+        }
+        self.cover_suggestions
             .lock()
             .ok()
             .and_then(|map| map.get(&key).cloned())
-        {
-            if appid.is_empty() {
-                return;
-            }
-            self.queue_cover(&marker, &target, Some(appid));
+    }
+
+    /// Forget a failed lookup and its suggestion so the title can be tried
+    /// again right away, for example after a rename.
+    pub fn clear_cover_lookup(&self, title: &str) {
+        let key = crate::covers::cover_title(title);
+        if key.is_empty() {
             return;
         }
-        self.queue_cover(&marker, &target, None);
+        let marker = format!("title:{key}");
+        if let Ok(mut set) = self.cover_failed.lock() {
+            set.remove(&marker);
+        }
+        if let Ok(mut map) = self.cover_suggestions.lock() {
+            map.remove(&key);
+        }
+    }
+
+    /// Clear the old failure state, then look the cover up under this title.
+    pub fn refresh_cover_for_title(&self, title: &str) {
+        self.clear_cover_lookup(title);
+        self.ensure_cover_for_title(title);
     }
 
     fn queue_cover(&self, marker: &str, target: &std::path::Path, appid: Option<String>) {
@@ -116,6 +157,7 @@ impl Shared {
         let failed = self.cover_failed.clone();
         let inflight = self.cover_inflight.clone();
         let titles = self.cover_titles.clone();
+        let suggestions = self.cover_suggestions.clone();
         let marker = marker.to_string();
         let target = target.to_path_buf();
         let _ = thread::Builder::new()
@@ -126,15 +168,34 @@ impl Shared {
                     .user_agent("GameHours-Covers")
                     .build();
                 let resolved = match appid {
-                    Some(appid) => Some(appid),
+                    Some(appid) => {
+                        if let Ok(mut map) = suggestions.lock() {
+                            map.remove(&marker);
+                        }
+                        Some(appid)
+                    }
                     None => {
                         let title = marker.trim_start_matches("title:").to_string();
-                        let found = crate::covers::fetch_appid(&agent, &title);
+                        let lookup = crate::covers::lookup_title(&agent, &title);
                         if let Ok(mut map) = titles.lock() {
-                            map.insert(title, found.clone().unwrap_or_default());
+                            crate::covers::remember_title(
+                                &mut map,
+                                &title,
+                                lookup.appid.as_deref(),
+                            );
                             let _ = crate::covers::save_index(&root, &map);
                         }
-                        found
+                        if let Ok(mut map) = suggestions.lock() {
+                            match &lookup.suggestion {
+                                Some(candidate) => {
+                                    map.insert(title.clone(), candidate.clone());
+                                }
+                                None => {
+                                    map.remove(&title);
+                                }
+                            }
+                        }
+                        lookup.appid
                     }
                 };
                 let Some(appid) = resolved else {

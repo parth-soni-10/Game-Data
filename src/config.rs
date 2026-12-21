@@ -441,6 +441,9 @@ pub struct Config {
     /// Titles the user hid. They stop tracking and leave the charts, but the
     /// sessions stay in the ledger and can be shown again at any time.
     pub hidden_titles: Vec<String>,
+    /// Renamed games: normalised old title -> the name the user chose in the
+    /// Library. Used by the Library scan and tracker so the name sticks.
+    pub game_names: BTreeMap<String, String>,
     /// Per-app "this is not a game" rules, synced through the account key.
     pub ignored_apps: Vec<crate::apprules::AppRule>,
     /// Per-app "yes, track it" answers for unknown apps. Local only.
@@ -478,6 +481,7 @@ impl Default for Config {
             game_folders: Vec::new(),
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
+            game_names: BTreeMap::new(),
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
             removed_apps: Vec::new(),
@@ -706,6 +710,40 @@ impl Config {
         }
     }
 
+    /// Save a Library rename under the normalised old title.
+    pub fn set_game_name(&mut self, old: &str, new: &str) {
+        self.game_names
+            .insert(game_name_key(old), new.trim().to_string());
+    }
+
+    /// Follow saved Library renames for a title. Chains are followed so a
+    /// game renamed twice still lands on the newest name.
+    pub fn renamed_title(&self, name: &str) -> Option<String> {
+        let mut current = name.to_string();
+        for _ in 0..8 {
+            let key = game_name_key(&current);
+            if key.is_empty() {
+                break;
+            }
+            let Some(next) = self.game_names.get(&key) else {
+                break;
+            };
+            if next == &current || next.trim().is_empty() {
+                break;
+            }
+            current = next.clone();
+        }
+        if current != name {
+            Some(current)
+        } else {
+            None
+        }
+    }
+
+    pub fn display_title(&self, name: &str) -> String {
+        self.renamed_title(name).unwrap_or_else(|| name.to_string())
+    }
+
     pub fn sync_enabled(&self) -> bool {
         if self.sync_mode.eq_ignore_ascii_case("cloud") {
             self.cloud.configured()
@@ -716,6 +754,15 @@ impl Config {
         } else {
             false
         }
+    }
+}
+
+fn game_name_key(name: &str) -> String {
+    let key = crate::covers::normalize_title(name);
+    if key.is_empty() {
+        name.trim().to_lowercase()
+    } else {
+        key
     }
 }
 

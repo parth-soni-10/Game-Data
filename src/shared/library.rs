@@ -208,4 +208,54 @@ impl Shared {
         }
         self.bump();
     }
+
+    /// Edit one Library game name: save it so rescans and tracking use it,
+    /// rename its saved sessions, and look the cover up again under the new
+    /// name. Returns how many saved sessions were renamed.
+    pub fn rename_library_game(
+        &self,
+        game: &crate::scan::ScannedGame,
+        new_name: &str,
+    ) -> Result<usize, String> {
+        let old = game.name.trim();
+        let new = new_name.trim();
+        if old.is_empty() {
+            return Err("This game has no name to edit.".into());
+        }
+        if new.is_empty() {
+            return Err("Enter a new game name.".into());
+        }
+        if old == new {
+            return Err("The new name is the same as the old name.".into());
+        }
+        self.update_config(|config| config.set_game_name(old, new));
+        if let Ok(mut state) = self.scan.lock() {
+            for item in &mut state.results {
+                if item.name.eq_ignore_ascii_case(old)
+                    && item.install_dir.eq_ignore_ascii_case(&game.install_dir)
+                    && item.exe_path.eq_ignore_ascii_case(&game.exe_path)
+                {
+                    item.name = new.to_string();
+                }
+            }
+        }
+        if let Ok(mut games) = self.games.lock() {
+            let mut changed = false;
+            for value in games.games.values_mut() {
+                if value.eq_ignore_ascii_case(old) {
+                    *value = new.to_string();
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = games.save();
+            }
+        }
+        let renamed = self.rename_game_everywhere(old, new, true).unwrap_or(0);
+        self.clear_cover_lookup(old);
+        self.refresh_cover_for_title(new);
+        self.steam_dirty.store(true, Ordering::SeqCst);
+        self.bump();
+        Ok(renamed)
+    }
 }

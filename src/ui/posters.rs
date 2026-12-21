@@ -24,7 +24,7 @@ pub(super) fn title_texture(
     root: &std::path::Path,
     title: &str,
 ) -> Option<egui::TextureHandle> {
-    let path = crate::covers::name_cache_path(root, title);
+    let path = crate::covers::existing_cover_path(root, title)?;
     let key = format!("title-{}", crate::covers::title_key(title));
     file_texture(ctx, covers, &key, &path)
 }

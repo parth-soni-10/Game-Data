@@ -137,6 +137,90 @@ pub fn name_cache_path(root: &Path, title: &str) -> PathBuf {
         .join(format!("title-{}.jpg", title_key(title)))
 }
 
+/// The title used for Steam search, title cache keys and cover file names:
+/// normalised, with trailing edition and repack words removed. Falls back to
+/// the full normalised title when every word is an edition word.
+pub fn cover_title(title: &str) -> String {
+    let normalized = normalize_title(title);
+    let stripped = strip_edition(&normalized);
+    if stripped.is_empty() {
+        normalized
+    } else {
+        stripped
+    }
+}
+
+/// An existing cover file for this title, if one is already on disk. The
+/// exact title wins, then its stripped edition title, so covers saved before
+/// edition words were stripped keep working.
+pub fn existing_cover_path(root: &Path, title: &str) -> Option<PathBuf> {
+    let raw = normalize_title(title);
+    let stripped = cover_title(title);
+    let mut keys = vec![raw];
+    if !stripped.is_empty() && !keys.contains(&stripped) {
+        keys.push(stripped);
+    }
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let path = name_cache_path(root, &key);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// What the title cache says about a title. An empty or non-numeric value is
+/// never trusted: the lookup is retried once on the next run instead of
+/// keeping a placeholder forever.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CachedTitle {
+    Found(String),
+    Retry,
+    Missing,
+}
+
+pub fn cached_title(index: &HashMap<String, String>, title: &str) -> CachedTitle {
+    let raw = normalize_title(title);
+    let stripped = cover_title(title);
+    let mut keys = vec![stripped];
+    if !raw.is_empty() && !keys.contains(&raw) {
+        keys.push(raw);
+    }
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(value) = index.get(&key) {
+            return if is_appid(value) {
+                CachedTitle::Found(value.clone())
+            } else {
+                CachedTitle::Retry
+            };
+        }
+    }
+    CachedTitle::Missing
+}
+
+/// Save one title lookup result under the stripped title key. A failed lookup
+/// removes the key instead of storing an empty value.
+pub fn remember_title(index: &mut HashMap<String, String>, title: &str, appid: Option<&str>) {
+    let key = cover_title(title);
+    if key.is_empty() {
+        return;
+    }
+    match appid.filter(|value| is_appid(value)) {
+        Some(appid) => {
+            index.insert(key, appid.to_string());
+        }
+        None => {
+            index.remove(&key);
+        }
+    }
+}
+
 pub fn index_path(root: &Path) -> PathBuf {
     root.join("covers").join("titles.json")
 }
@@ -284,12 +368,56 @@ pub fn parse_search(body: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Ask the store for the game and keep only a certain match.
-pub fn fetch_appid(agent: &ureq::Agent, title: &str) -> Option<String> {
-    let response = agent.get(&search_url(title)).call().ok()?;
+/// A title lookup result: the certain Steam match, or a real store candidate
+/// to offer as "did you mean" when the match is not certain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleLookup {
+    pub appid: Option<String>,
+    pub suggestion: Option<(String, String)>,
+}
+
+/// Match one store-search body against a title. The search term and the match
+/// both use the title with trailing edition words removed.
+pub fn lookup_from_body(title: &str, body: &str) -> TitleLookup {
+    let term = cover_title(title);
+    let candidates = parse_search(body);
+    let appid = if term.is_empty() {
+        None
+    } else {
+        pick_match(&term, &candidates)
+    };
+    let suggestion = if appid.is_none() {
+        candidates.into_iter().next()
+    } else {
+        None
+    };
+    TitleLookup { appid, suggestion }
+}
+
+/// Ask the store for the game with edition words stripped, and return either a
+/// certain match or the first real store candidate as a suggestion.
+pub fn lookup_title(agent: &ureq::Agent, title: &str) -> TitleLookup {
+    let term = cover_title(title);
+    if term.is_empty() {
+        return TitleLookup {
+            appid: None,
+            suggestion: None,
+        };
+    }
+    let Ok(response) = agent.get(&search_url(&term)).call() else {
+        return TitleLookup {
+            appid: None,
+            suggestion: None,
+        };
+    };
     let mut body = String::new();
-    std::io::Read::read_to_string(&mut response.into_reader(), &mut body).ok()?;
-    pick_match(title, &parse_search(&body))
+    if std::io::Read::read_to_string(&mut response.into_reader(), &mut body).is_err() {
+        return TitleLookup {
+            appid: None,
+            suggestion: None,
+        };
+    }
+    lookup_from_body(&term, &body)
 }
 
 /// Download the largest poster the catalogue has for this app id.
@@ -475,5 +603,101 @@ mod tests {
             search_url("Elden Ring"),
             "https://store.steampowered.com/api/storesearch/?term=Elden+Ring&cc=us&l=en"
         );
+    }
+
+    #[test]
+    fn edition_words_are_stripped_before_search_and_cover_keys() {
+        assert_eq!(
+            cover_title("Euro Truck Simulator 2 Latest"),
+            "euro truck simulator 2"
+        );
+        assert_eq!(
+            cover_title("Elden Ring Game of the Year Edition"),
+            "elden ring"
+        );
+        assert_eq!(cover_title("Hades Definitive Edition"), "hades");
+        assert_eq!(cover_title("Latest"), "latest");
+        assert_eq!(
+            name_cache_path(
+                Path::new("data"),
+                &cover_title("Euro Truck Simulator 2 Latest")
+            ),
+            Path::new("data/covers/title-734a6230cdd67fcb.jpg")
+        );
+    }
+
+    #[test]
+    fn lookup_strips_edition_words_and_offers_the_real_store_match() {
+        let truck =
+            r#"{"total":1,"items":[{"type":"app","name":"Euro Truck Simulator 2","id":227300}]}"#;
+        let lookup = lookup_from_body("Euro Truck Simulator 2 Latest", truck);
+        assert_eq!(lookup.appid, Some("227300".to_string()));
+        assert_eq!(lookup.suggestion, None);
+
+        let near = lookup_from_body("Euro Truck Simulator 2 Super Turbo", truck);
+        assert_eq!(near.appid, None);
+        assert_eq!(
+            near.suggestion,
+            Some(("Euro Truck Simulator 2".to_string(), "227300".to_string()))
+        );
+    }
+
+    #[test]
+    fn cached_empty_appid_is_retried_and_never_trusted() {
+        let empty = HashMap::from([("euro truck simulator 2 latest".to_string(), String::new())]);
+        assert_eq!(
+            cached_title(&empty, "Euro Truck Simulator 2 Latest"),
+            CachedTitle::Retry
+        );
+        let legacy = HashMap::from([(
+            "euro truck simulator 2 latest".to_string(),
+            "227300".to_string(),
+        )]);
+        assert_eq!(
+            cached_title(&legacy, "Euro Truck Simulator 2 Latest"),
+            CachedTitle::Found("227300".to_string())
+        );
+        let stripped =
+            HashMap::from([("euro truck simulator 2".to_string(), "227300".to_string())]);
+        assert_eq!(
+            cached_title(&stripped, "Euro Truck Simulator 2 Latest"),
+            CachedTitle::Found("227300".to_string())
+        );
+        assert_eq!(
+            cached_title(&HashMap::new(), "Euro Truck Simulator 2 Latest"),
+            CachedTitle::Missing
+        );
+        let mut index = HashMap::from([("euro truck simulator 2".to_string(), String::new())]);
+        remember_title(&mut index, "Euro Truck Simulator 2 Latest", None);
+        assert!(
+            index.is_empty(),
+            "a failed lookup must not leave an empty cached value"
+        );
+        remember_title(&mut index, "Euro Truck Simulator 2 Latest", Some("227300"));
+        assert_eq!(
+            index.get("euro truck simulator 2").map(String::as_str),
+            Some("227300")
+        );
+    }
+
+    #[test]
+    fn existing_cover_falls_back_to_the_stripped_title_file() {
+        let root = std::env::temp_dir().join(format!("gh-cover-fallback-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("covers")).expect("temp covers");
+        let stripped = name_cache_path(&root, "Euro Truck Simulator 2");
+        fs::write(&stripped, b"cover").expect("write stripped cover");
+        assert_eq!(
+            existing_cover_path(&root, "Euro Truck Simulator 2 Latest"),
+            Some(stripped)
+        );
+        let raw = name_cache_path(&root, "Elden Ring Deluxe Edition");
+        fs::write(&raw, b"cover").expect("write raw cover");
+        assert_eq!(
+            existing_cover_path(&root, "Elden Ring Deluxe Edition"),
+            Some(raw),
+            "a cover saved under the old full title still works"
+        );
+        assert_eq!(existing_cover_path(&root, "Portal 2"), None);
+        let _ = fs::remove_dir_all(root);
     }
 }

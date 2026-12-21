@@ -164,9 +164,12 @@ pub struct Shared {
     pub update_quit: AtomicBool,
     pub cover_failed: Arc<Mutex<HashSet<String>>>,
     pub cover_inflight: Arc<Mutex<HashSet<String>>>,
-    /// Normalised title -> Steam app id. An empty value means "looked up, no
-    /// match", so a missing game is not searched again and again.
+    /// Normalised stripped title -> Steam app id. Empty values from older
+    /// builds are retried, and a failed lookup is kept out of the file.
     pub cover_titles: Arc<Mutex<HashMap<String, String>>>,
+    /// Stripped title -> real Steam search match (name, app id), shown in the
+    /// Library as "did you mean" when a lookup has no certain match.
+    pub cover_suggestions: Arc<Mutex<HashMap<String, (String, String)>>>,
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
     /// Chosen posters, keyed by game name, from `posters.json`.
     pub poster_index: Arc<Mutex<crate::posters::PosterIndex>>,
@@ -449,6 +452,7 @@ impl Shared {
             cover_failed: Arc::new(Mutex::new(HashSet::new())),
             cover_inflight: Arc::new(Mutex::new(HashSet::new())),
             cover_titles,
+            cover_suggestions: Arc::new(Mutex::new(HashMap::new())),
             poster_index,
             poster_inflight: Arc::new(Mutex::new(HashSet::new())),
             manual: Arc::new(Mutex::new(None)),

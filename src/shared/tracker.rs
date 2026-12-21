@@ -103,6 +103,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             .map(|games| games.normalized())
             .unwrap_or_default()
             .into_iter()
+            .map(|(key, name)| (key, config.display_title(&name)))
             .filter(|_| !disabled_stores.contains("Manual"))
             .filter(|(_, name)| !config.is_hidden_title(name))
             .filter(|(key, name)| {
@@ -125,6 +126,9 @@ fn tracker_loop(shared: Arc<Shared>) {
                     && !config.is_app_ignored(&game.name, "", &folder)
                     && !config.is_app_removed(&game.name, "", &folder)
             });
+            for game in &mut games {
+                game.name = config.display_title(&game.name);
+            }
             steam_cache = games;
             steam_loaded = Instant::now();
         }
@@ -157,6 +161,9 @@ fn tracker_loop(shared: Arc<Shared>) {
                         .as_str(),
                 )
         });
+        for game in &mut auto_games {
+            game.name = config.display_title(&game.name);
+        }
         let confirm_plan =
             crate::confirm::screen_auto_games(&config, &mut auto_games, &manual, &steam_cache);
         unknown_keys.clear();

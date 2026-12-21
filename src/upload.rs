@@ -810,14 +810,11 @@ impl Worker {
             } else {
                 String::new()
             };
-            let by_title = crate::covers::normalize_title(name);
             let resolved_appid = crate::covers::appid_for_record(record, &steam_by_name)
                 .or_else(|| steam_by_name.get(&name.to_lowercase()).cloned())
-                .or_else(|| {
-                    title_appids
-                        .get(&by_title)
-                        .filter(|appid| crate::covers::is_appid(appid))
-                        .cloned()
+                .or_else(|| match crate::covers::cached_title(&title_appids, name) {
+                    crate::covers::CachedTitle::Found(appid) => Some(appid),
+                    _ => None,
                 });
             let slot = games
                 .entry(name.to_string())

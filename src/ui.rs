@@ -13,9 +13,9 @@ use crate::aggregate::{
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, PendingDelete,
-    RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SuggestDialog,
-    TrackProcess, UnknownAppDialog, UpdateConfirmDialog,
+    ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, LibraryRenameDialog,
+    PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor,
+    SuggestDialog, TrackProcess, UnknownAppDialog, UpdateConfirmDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -407,8 +407,8 @@ impl GameHoursApp {
             if crate::covers::appid_for_record(session, &steam_by_name).is_some() {
                 continue;
             }
-            let path = crate::covers::name_cache_path(&self.shared.paths.root, &session.game);
-            if !path.exists() {
+            if crate::covers::existing_cover_path(&self.shared.paths.root, &session.game).is_none()
+            {
                 self.shared.ensure_cover_for_title(&session.game);
                 missing += 1;
             }
