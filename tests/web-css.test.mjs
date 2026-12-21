@@ -306,6 +306,12 @@ test('game icons sit inside the placeholder and avatar without changing their si
   const placeholderIcon = rule(recapCss, '.poster-placeholder__icon');
   assert.match(placeholderIcon, /object-fit:\s*contain/);
   assert.match(placeholderIcon, /max-width:\s*64px|width:\s*min\(64px/);
+  const tileIcon = rule(recapCss, '.poster-tile__art .poster-placeholder__icon');
+  assert.match(tileIcon, /position:\s*relative/);
+  assert.match(tileIcon, /opacity:\s*1/);
+  assert.match(tileIcon, /width:\s*min\(64px/);
+  assert.match(tileIcon, /object-fit:\s*contain/);
+  assert.match(rule(recapCss, '.poster-tile:hover .poster-tile__art .poster-placeholder__icon'), /transform:\s*none/);
   assert.match(rule(recapCss, '.poster-placeholder.has-icon'), /font-size:\s*0/);
   assert.match(rule(recapCss, '.poster-placeholder__icon[hidden]'), /display:\s*none/);
   assert.match(rule(recapCss, '.game__avatar'), /width:\s*2\.1rem/);

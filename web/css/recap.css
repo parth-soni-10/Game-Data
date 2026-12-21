@@ -2177,6 +2177,25 @@
   border-radius: 8px;
 }
 
+/* The tile cover rule targets every image, so keep the tiny icon centered
+   and visible on its own instead of the full-bleed hidden cover style. */
+.poster-tile__art .poster-placeholder__icon {
+  position: relative;
+  inset: auto;
+  z-index: 0;
+  width: min(64px, 58%);
+  height: auto;
+  max-height: 60%;
+  object-fit: contain;
+  border-radius: 8px;
+  opacity: 1;
+  transition: none;
+}
+
+.poster-tile:hover .poster-tile__art .poster-placeholder__icon {
+  transform: none;
+}
+
 .poster-placeholder__icon[hidden] {
   display: none;
 }
