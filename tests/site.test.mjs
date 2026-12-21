@@ -128,6 +128,27 @@ function runSite({ getFails = false, releaseFails = false, release = null } = {}
   return { button, counter, releaseInfo, label, fetches, post, click, settle };
 }
 
+test('the home download area explains the unsigned-build warning and links the hash and report pages', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const note = html.match(/<p class="hero__note">([\s\S]*?)<\/p>/)?.[1] || '';
+  assert.match(note, /Portable app/);
+  assert.match(note, /Windows SmartScreen or antivirus software may warn/);
+  assert.match(note, /not code signed/);
+  assert.match(note, /real Game Hours build/);
+  assert.match(note, /compare its hash/);
+  assert.match(note, /false positive/);
+  assert.match(
+    note,
+    /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/releases\/latest\/download\/gamehours-windows-x64\.sha256"[^>]*>SHA-256 file<\/a>/,
+  );
+  assert.match(note, /href="\/contact"[^>]*>contact page<\/a>/);
+  assert.match(note, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"[^>]*>GitHub<\/a>/);
+  const download = html.indexOf('id="download"');
+  const noteAt = html.indexOf('class="hero__note"');
+  const shot = html.indexOf('<figure class="hero__shot">');
+  assert.ok(download !== -1 && download < noteAt && noteAt < shot, 'note sits next to the download button');
+});
+
 test('the content security policy allows IGDB and Steam poster images', () => {
   const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
   const csp = headers.split('\n').find((line) => line.includes('Content-Security-Policy'));

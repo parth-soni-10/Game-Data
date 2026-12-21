@@ -572,6 +572,11 @@ textarea {
   font-size: 0.875rem;
   color: var(--muted);
 }
+.hero__note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .hero__shot picture {
   display: block;
 }
