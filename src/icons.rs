@@ -242,12 +242,12 @@ unsafe fn render_icon_to_rgba(
         return Err("could not read the icon bitmap".into());
     }
     let mut rgba = Vec::with_capacity(byte_len);
-    for pixel in raw.chunks_exact(4) {
+    for pixel in raw.as_chunks::<4>().0 {
         rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
     }
     // Some older icons draw with no alpha channel; keep their shape visible.
     if rgba.iter().skip(3).step_by(4).all(|alpha| *alpha == 0) {
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel[3] = if pixel[0] | pixel[1] | pixel[2] == 0 {
                 0
             } else {
