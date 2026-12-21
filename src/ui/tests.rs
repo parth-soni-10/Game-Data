@@ -208,6 +208,32 @@ fn suggest_pill_keeps_the_website_size_and_sits_bottom_right() {
 }
 
 #[test]
+fn suggest_pill_clears_the_last_scroll_line_at_640x600() {
+    let window = Vec2::new(640.0, 600.0);
+    let pill = Rect::from_min_size(
+        egui::pos2(
+            window.x - GAP_MD - suggest_pill_size(55.0).x,
+            window.y - GAP_MD - SUGGEST_PILL_H,
+        ),
+        suggest_pill_size(55.0),
+    );
+    let viewport_bottom = window.y - GAP_LG;
+    let overlap = viewport_bottom - pill.top();
+    assert!(overlap > 0.0, "the pill reaches into the scroll viewport");
+    let clearance = suggest_scroll_clearance();
+    assert!(
+        clearance >= overlap + GAP_SM,
+        "scroll clearance {clearance} leaves no gap above the pill ({overlap} px overlap)"
+    );
+    let last_line_bottom = viewport_bottom - clearance;
+    assert!(
+        last_line_bottom <= pill.top() - GAP_SM + 0.01,
+        "last line {last_line_bottom} does not clear the pill top {}",
+        pill.top()
+    );
+}
+
+#[test]
 fn suggest_dialog_starts_neither_sent_nor_closed() {
     let dialog = Dialog::Suggest(SuggestDialog::new(false));
     assert!(!dialog.suggest_sent());

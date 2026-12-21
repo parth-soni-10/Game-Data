@@ -1263,6 +1263,7 @@ impl GameHoursApp {
                     }
                 });
                 ui.add_space(GAP_LG);
+                ui.add_space(suggest_scroll_clearance());
             });
         if let Some(pick) = chosen_game {
             self.session_game = pick;
