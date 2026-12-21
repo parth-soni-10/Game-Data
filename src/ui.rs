@@ -224,6 +224,7 @@ pub struct GameHoursApp {
     last_saved_window: Option<crate::window_state::WindowState>,
     geometry_checked: bool,
     geometry_enabled: bool,
+    monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
 }
 
@@ -304,6 +305,7 @@ impl GameHoursApp {
             last_saved_window: None,
             geometry_checked: !geometry_enabled,
             geometry_enabled,
+            monitor_max: None,
             window_dirty_at: None,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
@@ -457,6 +459,19 @@ impl GameHoursApp {
         if !self.geometry_checked && self.window_visible {
             if let Some(current) = current {
                 let monitors = crate::window_state::native_monitors(frame);
+                if !monitors.is_empty() {
+                    let width = monitors
+                        .iter()
+                        .map(egui::Rect::width)
+                        .fold(0.0_f32, f32::max);
+                    let height = monitors
+                        .iter()
+                        .map(egui::Rect::height)
+                        .fold(0.0_f32, f32::max);
+                    if width > 0.0 && height > 0.0 {
+                        self.monitor_max = Some(egui::Vec2::new(width, height));
+                    }
+                }
                 let clamped = crate::window_state::clamp_to_monitors(self.window_saved, &monitors);
                 self.window_saved = clamped;
                 if let Some(position) = clamped.position() {
@@ -476,6 +491,17 @@ impl GameHoursApp {
             }
         }
         if let Some(current) = current {
+            // Another program or the window manager can force the window
+            // larger than the monitor. Ask for the monitor size before the
+            // next frame is drawn at such a large size.
+            if let Some(ceiling) = self.monitor_max {
+                if let Some(size) = crate::window_state::limit_live_size(
+                    egui::Vec2::new(current.width, current.height),
+                    ceiling,
+                ) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                }
+            }
             if self.last_window != Some(current) {
                 self.last_window = Some(current);
                 self.window_dirty_at = Some(Instant::now() + Duration::from_millis(600));
