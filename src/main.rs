@@ -60,13 +60,13 @@ fn main() {
         attach_parent_console();
     }
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
-        println!("Game Hours {}", env!("CARGO_PKG_VERSION"));
+        println!("Game Hours {}", updater::app_version());
         return;
     }
     if args.iter().any(|arg| arg == "--check-update") {
         match updater::check() {
             Ok(Some(info)) => println!("Update {} available: {}", info.version, info.url),
-            Ok(None) => println!("Game Hours {} is up to date", env!("CARGO_PKG_VERSION")),
+            Ok(None) => println!("Game Hours {} is up to date", updater::app_version()),
             Err(err) => eprintln!("{err}"),
         }
         return;

@@ -2394,7 +2394,7 @@ impl SuggestDialog {
                 self.error = suggest::SHORT_NOTE.into();
                 self.focus_text = true;
             } else if self.form_closed {
-                let diagnostics = suggest::diagnostics(env!("CARGO_PKG_VERSION"));
+                let diagnostics = suggest::diagnostics(&crate::updater::app_version());
                 match suggest::open_issue(
                     &suggest::issue_title(&self.text),
                     &self.text,
@@ -2406,7 +2406,7 @@ impl SuggestDialog {
             } else if !self.sending {
                 self.error.clear();
                 let text = self.text.clone();
-                let diagnostics = suggest::diagnostics(env!("CARGO_PKG_VERSION"));
+                let diagnostics = suggest::diagnostics(&crate::updater::app_version());
                 let (tx, rx) = mpsc::channel();
                 match thread::Builder::new()
                     .name("suggest".into())
