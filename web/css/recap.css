@@ -15,7 +15,7 @@
   --recap-field: #ffffff;
   --recap-text: #1b1d24;
   --recap-muted: #626878;
-  --recap-faint: #73798a;
+  --recap-faint: #686e7e;
   --recap-line: #e8e9f0;
   --recap-line-strong: #d7d9e4;
   --recap-radius-frame: 32px;
@@ -41,7 +41,7 @@
   --recap-accent: #4c5fe6;
   --recap-accent-soft: #eef0ff;
   --recap-on-accent: #ffffff;
-  --recap-good: #2f7d5b;
+  --recap-good: #2e7a59;
   --recap-bad: #b84a3e;
   --recap-on-bad: #ffffff;
   --recap-warn: #9a6b1f;
