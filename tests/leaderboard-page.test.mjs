@@ -85,7 +85,12 @@ test('the public page is read only, keyless and linked from the site', () => {
   assert.match(html, /id="leaderboard-users"/);
   assert.match(html, /Only players who turned it on appear here\./);
   assert.match(html, /You can turn it off at any time\./);
+  assert.match(html, /turn on the leaderboard on its Leaderboard page/);
+  assert.doesNotMatch(html, /leaderboard in Settings/);
   assert.doesNotMatch(html, /<input|<form|type="password"/i);
+  const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
+  assert.match(privacy, /turn it on in the Leaderboard page of the app/);
+  assert.doesNotMatch(privacy, /turn it on in the app Settings/);
   assert.doesNotMatch(source, /localStorage\.setItem\([^)]*key|api\/account|keyHash/);
   assert.match(source, /fetch\('\/api\/leaderboard'/);
   assert.doesNotMatch(source, /innerHTML/);

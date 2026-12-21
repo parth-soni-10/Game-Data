@@ -232,10 +232,15 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   verification, an **Update now** button in Settings → Updates with a
   confirmation dialog, and automatic install after 3 days when no game is
   running.
+- **Leaderboard:** a separate Leaderboard page in the sidebar, right below
+  Recap, shows the all-time top games and top players. Its optional public
+  profile (username and opt-in) lives on that page. The leaderboard is off by
+  default, can be turned off at any time, and the server and data stay the
+  same.
 - **Settings:** start with Windows, start minimized, notifications, detection
   switches, focus-only tracking, idle pause, daily goal, store switches, title
-  rules, updates, backups and restore, import/export, account key, leaderboard,
-  sync conflicts, keyboard shortcuts, and Dark/Light/System theme.
+  rules, updates, backups and restore, import/export, account key, sync
+  conflicts, keyboard shortcuts, and Dark/Light/System theme.
 - **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
   search, `Ctrl+L` library scan, `Ctrl+R` reload local data, `Ctrl+Q` quit.
 - **Single instance:** launching the exe again focuses the existing dashboard

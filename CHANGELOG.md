@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.0
+
+- **Leaderboard page.** The public leaderboard moved out of Settings into its
+  own Leaderboard page in the sidebar, right below Recap. It shows the all-time
+  top games and top players and holds the username and opt-in controls. The
+  leaderboard stays optional and off by default, its opt-out stays in place,
+  and the username and playtime rules are unchanged.
+
 ## 2.10.0
 
 - **No detection dialog mid-game.** Unknown apps are tracked in memory while

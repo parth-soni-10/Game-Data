@@ -159,7 +159,7 @@ test('wording and helpers match Herbarium', () => {
   assert.equal(core.REPO_URL, 'https://github.com/parth-soni-10/Game-Data');
   assert.equal(core.FORM_ID, '1FAIpQLSc8Fl2pMr8MU01_jmqrjvhuI89sBXHnmMJLk-sS00uR9ErTiA');
   assert.equal(core.ENTRY_ID, '1932994291');
-  const diagnostics = 'Page /dashboard\nSite 2.10.0\nBrowser TestBrowser/1.0';
+  const diagnostics = 'Page /dashboard\nSite 2.11.0\nBrowser TestBrowser/1.0';
   assert.equal(core.message('  Bigger text.  ', diagnostics), `Bigger text.\n\n---\n${diagnostics}`);
   assert.equal(core.message('Hello ', ''), 'Hello');
   const long = 'a'.repeat(2050);
@@ -174,7 +174,7 @@ test('wording and helpers match Herbarium', () => {
   const url = core.issueUrl('Suggestion: Bigger text', 'Bigger text', diagnostics);
   assert.ok(url.startsWith('https://github.com/parth-soni-10/Game-Data/issues/new?title='));
   assert.ok(url.includes('body='));
-  assert.ok(url.includes('Site+2.10.0'));
+  assert.ok(url.includes('Site+2.11.0'));
   assert.ok(!url.includes(' '));
   assert.ok(url.includes('Page+%2Fdashboard'));
 });
@@ -182,7 +182,7 @@ test('wording and helpers match Herbarium', () => {
 test('diagnostics contain only page path, site version and browser', () => {
   const core = coreOnly({ pathname: '/dashboard', ua: 'Mozilla/5.0 Test' });
   const text = core.diagnostics();
-  assert.equal(text, 'Page /dashboard\nSite 2.10.0\nBrowser Mozilla/5.0 Test');
+  assert.equal(text, 'Page /dashboard\nSite 2.11.0\nBrowser Mozilla/5.0 Test');
   assert.ok(!text.includes('secret'));
   assert.ok(!text.includes('private'));
   const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)[1];
@@ -196,7 +196,7 @@ test('sendNote posts the form body to /api/suggest and reads the answer', async 
     calls.push({ url, init });
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
   };
-  const result = await core.sendNote(' Bigger text. ', 'Page /dashboard\nSite 2.10.0\nBrowser Test', fetchImpl);
+  const result = await core.sendNote(' Bigger text. ', 'Page /dashboard\nSite 2.11.0\nBrowser Test', fetchImpl);
   assert.equal(result.ok, true);
   assert.equal(calls[0].url, '/api/suggest');
   assert.equal(calls[0].init.method, 'POST');
@@ -206,7 +206,7 @@ test('sendNote posts the form body to /api/suggest and reads the answer', async 
   );
   assert.equal(
     calls[0].init.body,
-    'entry.1932994291=Bigger+text.%0A%0A---%0APage+%2Fdashboard%0ASite+2.10.0%0ABrowser+Test',
+    'entry.1932994291=Bigger+text.%0A%0A---%0APage+%2Fdashboard%0ASite+2.11.0%0ABrowser+Test',
   );
   for (const [status, data, expected] of [
     [401, { ok: false, formClosed: true }, { ok: false, formClosed: true }],
@@ -282,7 +282,7 @@ test('a good note sends, closes, clears and shows the success message', async ()
   await ui.confirm.click();
   assert.equal(calls.length, 1);
   assert.ok(calls[0].init.body.startsWith('entry.1932994291=Bigger+text+please%0A%0A---%0APage+%2Fdashboard'));
-  assert.ok(calls[0].init.body.includes('Site+2.10.0'));
+  assert.ok(calls[0].init.body.includes('Site+2.11.0'));
   assert.ok(calls[0].init.body.includes('Browser+TestBrowser%2F1.0'));
   assert.ok(!calls[0].init.body.includes('secret'));
   assert.equal(ui.dialog.hidden, true);
@@ -310,7 +310,7 @@ test('401 or 403 closes the form and the next click opens a pre-filled GitHub is
   assert.ok(ui.opened[0].url.startsWith('https://github.com/parth-soni-10/Game-Data/issues/new?title='));
   assert.ok(ui.opened[0].url.includes('Suggestion%3A+Bigger+text'));
   assert.ok(ui.opened[0].url.includes('second+line'));
-  assert.ok(ui.opened[0].url.includes('Site+2.10.0'));
+  assert.ok(ui.opened[0].url.includes('Site+2.11.0'));
   assert.ok(!ui.opened[0].url.includes('secret'));
   assert.equal(ui.dialog.hidden, true);
 });

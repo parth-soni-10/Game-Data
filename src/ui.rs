@@ -35,6 +35,7 @@ use crate::ui_theme::{
 };
 
 mod home;
+mod leaderboard;
 mod library;
 mod posters;
 mod sessions;
@@ -92,14 +93,28 @@ pub(crate) fn storage_status_label(status: &str) -> String {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Home,
+    Leaderboard,
     Track,
     Sessions,
     Library,
     Settings,
 }
+
+/// Sidebar rows in display order. Leaderboard sits right below Recap.
+const RECAP_NAV: [(Screen, &str, &str); 4] = [
+    (Screen::Home, "Recap", "dashboard-square-02"),
+    (Screen::Leaderboard, "Leaderboard", "chart-02"),
+    (Screen::Track, "Track", "play-circle"),
+    (Screen::Sessions, "Sessions", "list-view"),
+];
+
+const LIBRARY_NAV: [(Screen, &str, &str); 2] = [
+    (Screen::Library, "Library", "library"),
+    (Screen::Settings, "Settings", "settings-02"),
+];
 
 const UNDO_TOAST_SECONDS: u64 = 6;
 const UPDATE_TOAST_SECONDS: u64 = 12;
@@ -200,6 +215,7 @@ impl GameHoursApp {
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
         let initial_screen = match std::env::var("GAMEHOURS_START_SCREEN").as_deref() {
+            Ok("leaderboard") => Screen::Leaderboard,
             Ok("track") => Screen::Track,
             Ok("sessions") => Screen::Sessions,
             Ok("library") => Screen::Library,
@@ -559,7 +575,6 @@ impl GameHoursApp {
                 self.shared.reload_local();
                 self.rebuild();
                 self.screen = Screen::Settings;
-                self.shared.refresh_leaderboard();
                 self.show_window(ctx);
             }
             "remove" => {
@@ -684,6 +699,7 @@ impl GameHoursApp {
                 self.key_notice_card(ui);
                 match self.screen {
                     Screen::Home => self.home(ui),
+                    Screen::Leaderboard => self.leaderboard(ui),
                     Screen::Track => self.track(ui),
                     Screen::Sessions => self.sessions(ui),
                     Screen::Library => self.library(ui),
@@ -1000,16 +1016,12 @@ impl GameHoursApp {
                 section(ui, "Recap");
                 ui.add_space(GAP_XS + 2.0);
                 let session_count = count_label(self.cache.all.len(), "", "").trim().to_string();
-                for (screen, label, icon_name, count) in [
-                    (Screen::Home, "Recap", "dashboard-square-02", None),
-                    (Screen::Track, "Track", "play-circle", None),
-                    (
-                        Screen::Sessions,
-                        "Sessions",
-                        "list-view",
-                        Some(session_count),
-                    ),
-                ] {
+                for (screen, label, icon_name) in RECAP_NAV {
+                    let count = if screen == Screen::Sessions {
+                        Some(session_count.clone())
+                    } else {
+                        None
+                    };
                     if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
                         next_screen = Some(screen);
                     }
@@ -1019,15 +1031,12 @@ impl GameHoursApp {
                 ui.add_space(GAP_MD);
                 section(ui, "Library");
                 ui.add_space(GAP_XS + 2.0);
-                for (screen, label, icon_name, count) in [
-                    (
-                        Screen::Library,
-                        "Library",
-                        "library",
-                        Some(self.shared.tracked_games().len().to_string()),
-                    ),
-                    (Screen::Settings, "Settings", "settings-02", None),
-                ] {
+                for (screen, label, icon_name) in LIBRARY_NAV {
+                    let count = if screen == Screen::Library {
+                        Some(self.shared.tracked_games().len().to_string())
+                    } else {
+                        None
+                    };
                     if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
                         next_screen = Some(screen);
                     }
@@ -1170,7 +1179,7 @@ impl GameHoursApp {
             if screen == Screen::Sessions {
                 self.focus_search = false;
             }
-            if screen == Screen::Settings {
+            if screen == Screen::Leaderboard {
                 self.shared.refresh_leaderboard();
             }
         }
@@ -1213,7 +1222,7 @@ impl GameHoursApp {
                 Screen::Home => home_header_stacked(width),
                 Screen::Track => width < 560.0,
                 Screen::Sessions | Screen::Library => width < 900.0,
-                Screen::Settings => width < 360.0,
+                Screen::Settings | Screen::Leaderboard => width < 360.0,
             };
             if stacked {
                 title_block(ui, eyebrow, title, subtitle);
@@ -1359,6 +1368,12 @@ impl GameHoursApp {
                     self.dialog = Some(Dialog::Track(TrackProcess::new(
                         self.shared.config().game_folders,
                     )));
+                }
+            }
+            Screen::Leaderboard => {
+                if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
+                    self.shared.refresh_leaderboard();
+                    self.status_message = "Refreshing the leaderboard…".into();
                 }
             }
             Screen::Settings => {
@@ -1735,7 +1750,6 @@ impl eframe::App for GameHoursApp {
             }
             if shortcuts.5 {
                 self.screen = Screen::Settings;
-                self.shared.refresh_leaderboard();
             }
             if shortcuts.6 {
                 self.screen = Screen::Library;

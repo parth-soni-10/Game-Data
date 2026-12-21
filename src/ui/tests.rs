@@ -1,4 +1,5 @@
 use self::home::*;
+use self::leaderboard::*;
 use self::library::*;
 use self::posters::*;
 use self::sessions::*;
@@ -147,6 +148,38 @@ fn settings_shortcuts_match_the_real_key_handlers() {
             ("Ctrl+R", "Reload local data"),
             ("Ctrl+Q", "Quit"),
         ]
+    );
+}
+
+#[test]
+fn sidebar_lists_leaderboard_right_below_recap() {
+    let recap_labels: Vec<&str> = RECAP_NAV.iter().map(|(_, label, _)| *label).collect();
+    assert_eq!(recap_labels, ["Recap", "Leaderboard", "Track", "Sessions"]);
+    assert_eq!(RECAP_NAV[0].0, Screen::Home);
+    assert_eq!(RECAP_NAV[1].0, Screen::Leaderboard);
+    let library_labels: Vec<&str> = LIBRARY_NAV.iter().map(|(_, label, _)| *label).collect();
+    assert_eq!(library_labels, ["Library", "Settings"]);
+    let mut screens: Vec<Screen> = RECAP_NAV
+        .iter()
+        .chain(LIBRARY_NAV.iter())
+        .map(|(screen, _, _)| *screen)
+        .collect();
+    screens.sort_by_key(|screen| *screen as u8);
+    screens.dedup();
+    assert_eq!(screens.len(), 6, "every sidebar page is listed once");
+}
+
+#[test]
+fn leaderboard_lists_fit_side_by_side_at_1280_and_stack_at_640() {
+    let wide = page_content_width(1280.0);
+    assert!(wide >= LEADERBOARD_COLUMNS_MIN);
+    let column = ((wide - GAP_LG) / 2.0).floor();
+    assert!(column >= 340.0, "leaderboard column too narrow: {column}");
+    assert!(column * 2.0 + GAP_LG <= wide);
+    let narrow = page_content_width(640.0);
+    assert!(
+        narrow < LEADERBOARD_COLUMNS_MIN,
+        "640 window stacks the leaderboard lists"
     );
 }
 
