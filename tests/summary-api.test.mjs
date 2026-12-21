@@ -476,3 +476,36 @@ test('the summary response reads devices.last_seen and still loads when devices 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('game icons use the stored icon or a Steam capsule and reach the recap', () => {
+  const steamPoster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg';
+  const games = [
+    { id: 'g1', name: 'Euro Truck Simulator 2 Latest', source: 'Steam', poster_url: steamPoster },
+    {
+      id: 'g2',
+      name: 'Hades II',
+      source: 'Steam',
+      poster_url: 'data:image/png;base64,AAAA',
+      icon_url: 'data:image/png;base64,BBBB',
+    },
+    { id: 'g3', name: 'Local Game', source: 'Other', poster_url: '', icon_url: 'javascript:alert(1)' },
+  ];
+  const sessions = [
+    { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', ended_at: '2026-12-16T10:00:00Z', seconds: 3600 },
+    { game_id: 'g2', started_at: '2026-12-16T10:00:00Z', ended_at: '2026-12-16T10:30:00Z', seconds: 1800 },
+    { game_id: 'g3', started_at: '2026-12-16T10:30:00Z', ended_at: '2026-12-16T10:45:00Z', seconds: 900 },
+  ];
+  const summary = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW);
+  const byName = Object.fromEntries(summary.games.map((game) => [game.name, game]));
+  assert.equal(
+    byName['Euro Truck Simulator 2 Latest'].iconUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/capsule_231x87.jpg',
+  );
+  assert.equal(byName['Hades II'].iconUrl, 'data:image/png;base64,BBBB');
+  assert.equal(byName['Local Game'].iconUrl, '');
+  const recapGame = summary.recap.month.games.find((game) => game.name === 'Euro Truck Simulator 2 Latest');
+  assert.equal(
+    recapGame.iconUrl,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/capsule_231x87.jpg',
+  );
+});

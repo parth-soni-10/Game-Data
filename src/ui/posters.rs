@@ -113,12 +113,59 @@ pub(super) fn initials(name: &str) -> String {
     }
 }
 
-/// A poster with no art: a plain card with the game's initials, so a missing
-/// poster still looks deliberate.
-pub(super) fn placeholder(ui: &Ui, rect: Rect, game: &str, height: f32) {
+/// Draw a small icon inside a box without stretching it.
+pub(super) fn draw_icon_fit(ui: &Ui, rect: Rect, texture: &egui::TextureHandle) {
+    let size = texture.resolution_vec2();
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return;
+    }
+    let scale = (rect.width() / size.x).min(rect.height() / size.y);
+    let target = Rect::from_center_size(rect.center(), size * scale);
+    ui.painter().image(
+        texture.id(),
+        target,
+        Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+}
+
+pub(super) fn icon_key(game: &str) -> String {
+    format!("icon-{}", crate::covers::title_key(game))
+}
+
+/// Load a cached game icon PNG from the app data folder, if it exists.
+pub(super) fn cached_icon_texture(
+    ctx: &egui::Context,
+    covers: &mut CoverCache,
+    root: &std::path::Path,
+    game: &str,
+) -> Option<egui::TextureHandle> {
+    let path = crate::icons::cache_path(root, game);
+    if !path.exists() {
+        return None;
+    }
+    file_texture(ctx, covers, &icon_key(game), &path)
+}
+
+/// A poster with no art: a plain card with the real tiny game icon when one
+/// is cached, else the game's initials, so a missing poster still looks
+/// deliberate.
+pub(super) fn placeholder_with_icon(
+    ui: &Ui,
+    rect: Rect,
+    game: &str,
+    height: f32,
+    icon: Option<&egui::TextureHandle>,
+) {
     let painter = ui.painter();
     painter.rect_filled(rect, 10.0, panel_soft());
     painter.rect_stroke(rect, 10.0, Stroke::new(1.0_f32, line()), StrokeKind::Inside);
+    if let Some(texture) = icon {
+        let side = (rect.width().min(rect.height()) * 0.62).clamp(18.0, 64.0);
+        let box_rect = Rect::from_center_size(rect.center(), Vec2::splat(side));
+        draw_icon_fit(ui, box_rect, texture);
+        return;
+    }
     let font_size = (height * 0.17).clamp(8.0, 22.0);
     painter.text(
         rect.center() - Vec2::new(0.0, GAP_SM),
@@ -137,6 +184,64 @@ pub(super) fn placeholder(ui: &Ui, rect: Rect, game: &str, height: f32) {
 }
 
 impl GameHoursApp {
+    pub(super) fn exe_for_game(&self, game: &str) -> String {
+        self.cache
+            .all
+            .iter()
+            .filter(|session| !session.deleted && session.game.eq_ignore_ascii_case(game))
+            .map(crate::shared::session_exe_path)
+            .find(|path| !path.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Tiny real icon for a game: cached exe icon or Steam capsule, else
+    /// initials when the texture is still missing.
+    pub(super) fn icon_texture_for(
+        &mut self,
+        ctx: &egui::Context,
+        game: &str,
+        exe: Option<&str>,
+        appid: Option<&str>,
+    ) -> Option<egui::TextureHandle> {
+        let root = self.shared.paths.root.clone();
+        if let Some(texture) = cached_icon_texture(ctx, &mut self.covers, &root, game) {
+            return Some(texture);
+        }
+        let appid = appid
+            .map(str::to_string)
+            .filter(|value| !value.is_empty())
+            .or_else(|| self.covers.by_name.get(&game.to_lowercase()).cloned());
+        let exe = exe
+            .map(str::to_string)
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| {
+                let path = self.exe_for_game(game);
+                (!path.is_empty()).then_some(path)
+            });
+        self.shared
+            .ensure_icon(game, exe.as_deref(), appid.as_deref());
+        ctx.request_repaint_after(Duration::from_millis(600));
+        None
+    }
+
+    pub(super) fn icon_for_game(
+        &mut self,
+        ctx: &egui::Context,
+        game: &str,
+        exe: Option<&str>,
+        appid: Option<&str>,
+    ) -> Option<egui::TextureHandle> {
+        self.icon_texture_for(ctx, game, exe, appid)
+    }
+
+    pub(super) fn library_icon(
+        &mut self,
+        ctx: &egui::Context,
+        game: &crate::scan::ScannedGame,
+    ) -> Option<egui::TextureHandle> {
+        self.icon_texture_for(ctx, &game.name, Some(&game.exe_path), game.appid.as_deref())
+    }
+
     pub(super) fn poster(
         &mut self,
         ctx: &egui::Context,

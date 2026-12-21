@@ -559,6 +559,61 @@ test('the cover app id and poster URL the app resolved are stored per game', asy
   assert.equal(row('Bad App Id').igdb_id ?? null, null);
 });
 
+test('one game icon is stored per game, invalid icons are refused and an old database still updates other fields', async () => {
+  const key = 'lime-otter-42';
+  const icon = 'data:image/png;base64,iVBORw0KGgo=';
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_600x900.jpg';
+  const first = payloadFor(key, {
+    sessions: [],
+    games: [{ name: 'Counter-Strike 2', source: 'Steam', posterUrl: poster, iconUrl: icon }],
+  });
+  assert.equal((await upload(first)).status, 200);
+  let row = db.games.find((game) => game.name === 'Counter-Strike 2');
+  assert.equal(row.icon_url, icon);
+  assert.equal(row.poster_url, poster);
+  const sessionRows = db.sessions.length;
+
+  // An older app sends no icon key: the stored icon stays.
+  assert.equal((await upload(payloadFor(key, { sessions: [] }))).status, 200);
+  assert.equal(row.icon_url, icon);
+  assert.equal(db.sessions.length, sessionRows);
+
+  const bad = payloadFor(key, {
+    sessions: [],
+    games: [{ name: 'Bad Icon', source: 'Other', iconUrl: 'javascript:alert(1)' }],
+  });
+  assert.equal((await upload(bad)).status, 200);
+  row = db.games.find((game) => game.name === 'Bad Icon');
+  assert.equal(row.icon_url ?? null, null);
+
+  // Simulate an older database that lacks icon_url. Uploads must still save
+  // the other fields and must not fail on the PATCH retry.
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const method = (init.method || 'GET').toUpperCase();
+    const body = typeof init.body === 'string' ? init.body : '';
+    const target = new URL(url);
+    if ((method === 'POST' || method === 'PATCH') && body.includes('icon_url')) {
+      calls.push({ method, path: target.pathname + target.search });
+      return reply(400, { code: '42703', message: 'column icon_url does not exist' });
+    }
+    return baseFetch(url, init);
+  };
+  const legacy = payloadFor('legacy-key-7', {
+    sessions: [],
+    games: [{ name: 'Legacy Game', source: 'Steam', posterUrl: poster, iconUrl: icon }],
+  });
+  try {
+    const res = await upload(legacy);
+    assert.equal(res.status, 200);
+    const legacyRow = db.games.find((game) => game.name === 'Legacy Game');
+    assert.equal(legacyRow.poster_url, poster, 'poster is saved without icon_url');
+    assert.equal(legacyRow.icon_url ?? null, null);
+  } finally {
+    globalThis.fetch = baseFetch;
+  }
+});
+
 test('an uploaded poster data URL is stored but a script URL is refused', async () => {
   const key = 'lime-otter-42';
   const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EH//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EH//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EH//2Q==';  

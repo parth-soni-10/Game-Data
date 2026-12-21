@@ -9,6 +9,7 @@ const MONTH_NAMES = [
 ];
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const STEAM_ICON_BASE = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
 
 function pad2(n) {
   return String(n).padStart(2, '0');
@@ -137,13 +138,23 @@ function safeImageUrl(value, allowData) {
   return '';
 }
 
+// A Steam cover already names the numeric app id; its small capsule works as
+// an icon even for old rows saved before the icon column existed.
+export function steamIconFromPoster(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const match = text.match(/^https:\/\/cdn(?:\.cloudflare|\.akamai)\.steamstatic\.com\/steam\/apps\/(\d+)\//i);
+  return match ? `${STEAM_ICON_BASE}/${match[1]}/capsule_231x87.jpg` : '';
+}
+
 function gameFromRow(row) {
+  const posterUrl = safeImageUrl(row.poster_url ?? row.posterUrl, true);
   return {
     id: row.id === null || row.id === undefined ? '' : String(row.id),
     name: String(row.name || 'Unnamed game'),
     source: String(row.source || ''),
-    posterUrl: safeImageUrl(row.poster_url ?? row.posterUrl, true),
+    posterUrl,
     artworkUrl: safeImageUrl(row.artwork_url ?? row.artworkUrl, false),
+    iconUrl: safeImageUrl(row.icon_url ?? row.iconUrl, true) || steamIconFromPoster(posterUrl),
     igdbId: Number.isFinite(Number(row.igdb_id ?? row.igdbId)) ? Number(row.igdb_id ?? row.igdbId) : null,
   };
 }
@@ -328,6 +339,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
             source: '',
             posterUrl: '',
             artworkUrl: '',
+            iconUrl: '',
             igdbId: null,
             seconds: 0,
           };
@@ -388,6 +400,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
       seconds: game.seconds,
       posterUrl: game.posterUrl,
       artworkUrl: game.artworkUrl,
+      iconUrl: game.iconUrl,
       igdbId: game.igdbId,
     })),
     heroArtUrl: top ? top.artworkUrl || top.posterUrl : '',

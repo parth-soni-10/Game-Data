@@ -300,3 +300,18 @@ test('the dashboard shell uses 44px targets and reduced motion', () => {
   assert.match(blockAfter(recapCss, reduceStart), /\.recap-page \*[^}]*animation:\s*none !important/);
   assert.match(recapCss, /\.reduce-motion \*[^}]*transition:\s*none !important/);
 });
+
+test('game icons sit inside the placeholder and avatar without changing their size', () => {
+  assert.match(rule(recapCss, '.poster-tile__art'), /aspect-ratio:\s*3\s*\/\s*4/);
+  const placeholderIcon = rule(recapCss, '.poster-placeholder__icon');
+  assert.match(placeholderIcon, /object-fit:\s*contain/);
+  assert.match(placeholderIcon, /max-width:\s*64px|width:\s*min\(64px/);
+  assert.match(rule(recapCss, '.poster-placeholder.has-icon'), /font-size:\s*0/);
+  assert.match(rule(recapCss, '.poster-placeholder__icon[hidden]'), /display:\s*none/);
+  assert.match(rule(recapCss, '.game__avatar'), /width:\s*2\.1rem/);
+  assert.match(rule(recapCss, '.game__avatar'), /height:\s*2\.1rem/);
+  assert.match(rule(recapCss, '.game__avatar.has-icon'), /font-size:\s*0/);
+  const avatarIcon = rule(recapCss, '.game__avatar__icon');
+  assert.match(avatarIcon, /object-fit:\s*contain/);
+  assert.match(rule(recapCss, '.game__avatar__icon[hidden]'), /display:\s*none/);
+});

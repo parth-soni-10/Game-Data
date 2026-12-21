@@ -316,6 +316,7 @@ fn game_summary_card(
     ui: &mut Ui,
     summary: &GameSummary,
     poster: Option<&egui::TextureHandle>,
+    icon: Option<&egui::TextureHandle>,
 ) -> bool {
     let mut back = false;
     card_frame().show(ui, |ui| {
@@ -327,7 +328,7 @@ fn game_summary_card(
                     let uv = crop_uv(texture, rect.width() / rect.height());
                     ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
                 }
-                None => placeholder(ui, rect, &summary.game, 76.0),
+                None => placeholder_with_icon(ui, rect, &summary.game, 76.0, icon),
             }
             ui.add_space(GAP_SM);
             ui.vertical(|ui| {
@@ -677,7 +678,16 @@ pub(super) fn session_row(
                     StrokeKind::Inside,
                 );
             }
-            None => placeholder(ui, poster_rect, &session.game, poster_rect.height()),
+            None => {
+                let icon = cached_icon_texture(ui.ctx(), covers, root, &session.game);
+                placeholder_with_icon(
+                    ui,
+                    poster_rect,
+                    &session.game,
+                    poster_rect.height(),
+                    icon.as_ref(),
+                )
+            }
         }
     }
     let name_rect = Rect::from_min_max(
@@ -767,7 +777,16 @@ pub(super) fn session_row_compact(
                     StrokeKind::Inside,
                 );
             }
-            None => placeholder(ui, poster_rect, &session.game, poster_rect.height()),
+            None => {
+                let icon = cached_icon_texture(ui.ctx(), covers, root, &session.game);
+                placeholder_with_icon(
+                    ui,
+                    poster_rect,
+                    &session.game,
+                    poster_rect.height(),
+                    icon.as_ref(),
+                )
+            }
         }
     }
     let text_rect = Rect::from_min_size(
@@ -1024,6 +1043,13 @@ impl GameHoursApp {
         let poster = focus
             .as_deref()
             .and_then(|game| self.poster(ui.ctx(), game));
+        let focus_exe = focus
+            .as_deref()
+            .map(|game| self.exe_for_game(game))
+            .unwrap_or_default();
+        let icon = focus
+            .as_deref()
+            .and_then(|game| self.icon_for_game(ui.ctx(), game, Some(&focus_exe), None));
         let sort = self.session_sort;
         let mut filtered = self
             .cache
@@ -1067,7 +1093,7 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 if let Some(summary) = &summary {
-                    if game_summary_card(ui, summary, poster.as_ref()) {
+                    if game_summary_card(ui, summary, poster.as_ref(), icon.as_ref()) {
                         back_home = true;
                     }
                     ui.add_space(GAP_MD);
@@ -1198,6 +1224,21 @@ impl GameHoursApp {
                         table_header(ui);
                         let shown = filtered.len().min(limit);
                         for session in filtered.iter().take(shown) {
+                            let exe = crate::shared::session_exe_path(session);
+                            let appid = crate::covers::appid_for_record(
+                                session,
+                                &self.covers.by_name,
+                            );
+                            self.shared.ensure_icon(
+                                &session.game,
+                                Some(&exe),
+                                appid.as_deref(),
+                            );
+                            if !crate::icons::cache_path(&self.shared.paths.root, &session.game)
+                                .exists()
+                            {
+                                ui.ctx().request_repaint_after(Duration::from_millis(600));
+                            }
                             if let Some(next) =
                                 session_row(ui, session, &mut self.covers, &self.shared.paths.root)
                             {

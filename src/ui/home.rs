@@ -1047,7 +1047,10 @@ impl GameHoursApp {
                             let uv = crop_uv(&texture, rect.width() / rect.height());
                             ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
                         }
-                        None => placeholder(ui, rect, game, poster_h),
+                        None => {
+                            let icon = self.icon_for_game(ui.ctx(), game, None, None);
+                            placeholder_with_icon(ui, rect, game, poster_h, icon.as_ref());
+                        }
                     }
                     let active = response.hovered() || response.has_focus();
                     ui.painter().rect_stroke(

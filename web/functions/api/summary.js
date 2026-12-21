@@ -8,7 +8,7 @@
 // The key goes in the body, never in the URL, and is never logged or echoed.
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY from the environment.
 
-import { buildRecap } from '../lib/recap.js';
+import { buildRecap, steamIconFromPoster } from '../lib/recap.js';
 import { findCover } from './posters.js';
 
 const SCHEMA = 'gamehours';
@@ -427,12 +427,14 @@ export function buildSummary(
   for (const g of games) {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
     if (ignoredIds.has(id)) continue;
+    const posterUrl = safeUrl(g.poster_url ?? g.posterUrl, true);
     byGame.set(id, {
       id: g.id ?? null,
       name: String(g.name || 'Unnamed game'),
       source: String(g.source || ''),
-      posterUrl: safeUrl(g.poster_url ?? g.posterUrl, true),
+      posterUrl,
       artworkUrl: safeUrl(g.artwork_url ?? g.artworkUrl, false),
+      iconUrl: safeUrl(g.icon_url ?? g.iconUrl, true) || steamIconFromPoster(posterUrl),
       igdbId: numberOrNull(g.igdb_id ?? g.igdbId),
       seconds: 0,
       days: [0, 0, 0, 0, 0, 0, 0],
@@ -456,6 +458,7 @@ export function buildSummary(
         source: '',
         posterUrl: '',
         artworkUrl: '',
+        iconUrl: '',
         igdbId: null,
         seconds: 0,
         days: [0, 0, 0, 0, 0, 0, 0],

@@ -1414,3 +1414,78 @@ test('chart zones are buttons with roving tabindex and arrow key navigation', as
   assert.equal(zones[0].getAttribute('tabindex'), '0');
   assert.equal(zones[0].focused, true);
 });
+
+test('a game icon shows instead of initials and falls back cleanly when the image fails', async () => {
+  const icon = 'data:image/png;base64,iVBORw0KGgo=';
+  const period = {
+    ...PERIOD,
+    games: [{ name: 'Counter-Strike 2', seconds: 3600, posterUrl: '', iconUrl: icon }],
+  };
+  const summary = {
+    ...SUMMARY,
+    games: [{ name: 'Counter-Strike 2', source: 'Steam', seconds: 3600, days: [], iconUrl: icon }],
+    recap: { ...SUMMARY.recap, month: period },
+  };
+  const page = runDashboard({ summary });
+  await page.settle();
+  const tile = page.els['recap-games'].children[0];
+  const art = tile.children.find((child) => child.className === 'poster-tile__art');
+  const placeholder = art.children.find((child) => child.className === 'poster-placeholder');
+  assert.equal(placeholder.textContent, 'C2');
+  const iconImg = placeholder.children.find((child) => child.className === 'poster-placeholder__icon');
+  assert.ok(iconImg, 'missing poster icon');
+  assert.equal(iconImg.src, icon);
+  assert.equal(iconImg.loading, 'lazy');
+  assert.equal(iconImg.decoding, 'async');
+  assert.equal(iconImg.alt, '', 'decorative icon has empty alt');
+  assert.equal(iconImg.hidden, true, 'icon waits for load');
+  assert.equal(placeholder.classList.contains('has-icon'), false);
+  iconImg.dispatch('load');
+  assert.equal(iconImg.hidden, false);
+  assert.equal(placeholder.classList.contains('has-icon'), true, 'initials hide after the icon loads');
+  iconImg.dispatch('error');
+  assert.equal(iconImg.hidden, true, 'broken image is hidden');
+  assert.equal(placeholder.classList.contains('has-icon'), false, 'initials return after an error');
+
+  const row = page.els.games.children[0];
+  const main = row.children.find((child) => child.className === 'game__main');
+  const avatar = main.children.find((child) => child.className === 'game__avatar');
+  assert.equal(avatar.textContent, 'C2');
+  const avatarImg = avatar.children.find((child) => child.className === 'game__avatar__icon');
+  assert.ok(avatarImg, 'missing manage list icon');
+  assert.equal(avatarImg.src, icon);
+  avatarImg.dispatch('load');
+  assert.equal(avatar.classList.contains('has-icon'), true);
+  avatarImg.dispatch('error');
+  assert.equal(avatar.classList.contains('has-icon'), false);
+});
+
+test('an old Steam row gets a capsule icon and an unsafe icon value is ignored', async () => {
+  const poster = 'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg';
+  const period = {
+    ...PERIOD,
+    games: [
+      { name: 'Euro Truck Simulator 2 Latest', seconds: 491, posterUrl: poster, days: [] },
+      { name: 'Unsafe Game', seconds: 17, posterUrl: '', iconUrl: 'javascript:alert(1)', days: [] },
+    ],
+  };
+  const summary = { ...SUMMARY, recap: { ...SUMMARY.recap, month: period } };
+  const page = runDashboard({ summary });
+  await page.settle();
+  const art = (tile) => tile.children.find((child) => child.className === 'poster-tile__art');
+  const placeholderIcon = (tile) => {
+    const placeholder = art(tile).children.find((child) => child.className === 'poster-placeholder');
+    return placeholder.children.find((child) => child.className === 'poster-placeholder__icon');
+  };
+  const steamTile = page.els['recap-games'].children[0];
+  const steamIcon = placeholderIcon(steamTile);
+  assert.ok(steamIcon, 'Steam capsule icon was not drawn');
+  assert.equal(
+    steamIcon.src,
+    'https://cdn.cloudflare.steamstatic.com/steam/apps/227300/capsule_231x87.jpg',
+  );
+  const unsafeTile = page.els['recap-games'].children[1];
+  assert.equal(placeholderIcon(unsafeTile), undefined, 'unsafe icon URL must not make an image');
+  const unsafePlaceholder = art(unsafeTile).children.find((child) => child.className === 'poster-placeholder');
+  assert.equal(unsafePlaceholder.textContent, 'UG');
+});

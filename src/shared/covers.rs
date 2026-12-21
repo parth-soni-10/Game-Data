@@ -5,6 +5,84 @@ impl Shared {
         crate::covers::cache_path(&self.paths.root, appid)
     }
 
+    /// Resolve and cache one small game icon in the app data folder: the
+    /// executable's own icon first, then a Steam capsule when an app id is
+    /// known. The UI falls back to initials when no icon can be produced.
+    pub fn ensure_icon(&self, game: &str, exe: Option<&str>, appid: Option<&str>) {
+        let game = game.trim();
+        if game.is_empty() {
+            return;
+        }
+        let target = crate::icons::cache_path(&self.paths.root, game);
+        if target.exists() {
+            return;
+        }
+        let source = crate::icons::pick_icon_source(exe, appid);
+        if matches!(source, crate::icons::IconSource::Initials) {
+            return;
+        }
+        let marker = format!("icon:{}", crate::covers::title_key(game));
+        if self
+            .cover_failed
+            .lock()
+            .map(|set| set.contains(&marker))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        {
+            let mut inflight = match self.cover_inflight.lock() {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+            if !inflight.insert(marker.clone()) {
+                return;
+            }
+        }
+        let failed = self.cover_failed.clone();
+        let inflight = self.cover_inflight.clone();
+        let _ = thread::Builder::new()
+            .name("icon-fetch".into())
+            .spawn(move || {
+                let result = (|| -> Result<(), String> {
+                    match source {
+                        crate::icons::IconSource::Exe(path) => {
+                            let image = crate::icons::extract_exe_icon(&path)?;
+                            crate::icons::save_icon_png(&target, &image)
+                        }
+                        crate::icons::IconSource::Steam(appid) => {
+                            let agent = ureq::AgentBuilder::new()
+                                .timeout(Duration::from_secs(15))
+                                .user_agent("GameHours-Icons")
+                                .build();
+                            let response = agent
+                                .get(&crate::icons::steam_icon_url(&appid))
+                                .call()
+                                .map_err(|err| format!("icon download failed: {err}"))?;
+                            let mut bytes = Vec::new();
+                            std::io::Read::read_to_end(&mut response.into_reader(), &mut bytes)
+                                .map_err(|err| err.to_string())?;
+                            if bytes.is_empty() {
+                                return Err("empty icon download".into());
+                            }
+                            let image = crate::icons::decode_icon_bytes(&bytes)?;
+                            crate::icons::save_icon_png(&target, &image)
+                        }
+                        crate::icons::IconSource::Initials => Ok(()),
+                    }
+                })();
+                if let Err(err) = result {
+                    log::debug!("icon {marker}: {err}");
+                    if let Ok(mut set) = failed.lock() {
+                        set.insert(marker.clone());
+                    }
+                }
+                if let Ok(mut set) = inflight.lock() {
+                    set.remove(&marker);
+                }
+            });
+    }
+
     pub fn ensure_cover(&self, appid: &str) {
         let appid = appid.to_string();
         if self.cover_path(&appid).exists() {

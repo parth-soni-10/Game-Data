@@ -18,5 +18,8 @@ test('the Library row takes the running state as a parameter, not the old scan f
 test('the Library asks the live snapshot for each row', () => {
   assert.match(scan, /pub fn is_running_now\(\r?\n    game: &ScannedGame,\r?\n    live: &\[crate::detector::LiveSession\],\r?\n    detected: &\[crate::gamedetect::AutoGame\],\r?\n\) -> bool/);
   assert.match(library, /let running =\s*crate::scan::is_running_now\(game, &live, &detected\);/);
-  assert.match(library, /library_row\(ui, game, running, &mut tracked, poster\.as_ref\(\)\)/);
+  assert.match(
+    library,
+    /library_row\(\s*ui,\s*game,\s*running,\s*&mut tracked,\s*poster\.as_ref\(\),\s*icon\.as_ref\(\),?\s*\)/,
+  );
 });

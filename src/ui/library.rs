@@ -71,6 +71,7 @@ pub(super) fn library_row(
     running: bool,
     tracked: &mut bool,
     poster: Option<&egui::TextureHandle>,
+    icon: Option<&egui::TextureHandle>,
 ) -> LibraryAction {
     let game = entry.game;
     let mut action = LibraryAction::None;
@@ -93,7 +94,13 @@ pub(super) fn library_row(
                     StrokeKind::Inside,
                 );
             }
-            None => placeholder(ui, metrics.poster, &game.name, metrics.poster.height()),
+            None => placeholder_with_icon(
+                ui,
+                metrics.poster,
+                &game.name,
+                metrics.poster.height(),
+                icon,
+            ),
         }
     }
     let text_left = metrics.text_left;
@@ -373,10 +380,18 @@ impl GameHoursApp {
                             let running =
                                 crate::scan::is_running_now(game, &live, &detected);
                             let poster = self.library_poster(ui.ctx(), game);
+                            let icon = self.library_icon(ui.ctx(), game);
                             let suggestion = self.shared.cover_suggestion(&game.name);
                             let entry = LibraryEntry { game, suggestion };
                             let game = &entry;
-                            match library_row(ui, game, running, &mut tracked, poster.as_ref()) {
+                            match library_row(
+                                ui,
+                                game,
+                                running,
+                                &mut tracked,
+                                poster.as_ref(),
+                                icon.as_ref(),
+                            ) {
                                 LibraryAction::Toggle(on) => {
                                     toggle = Some((scan_game.clone(), on))
                                 }
