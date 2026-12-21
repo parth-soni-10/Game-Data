@@ -587,6 +587,108 @@ fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
 }
 
 #[test]
+fn sidebar_footer_fits_at_640x600() {
+    for (version, expect_stacked) in [("2.12.0-build.192", true), ("2.12.0", false)] {
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark");
+        let screen = Vec2::new(640.0, 600.0);
+        let mut texts = Vec::new();
+        let mut footer_rect = Rect::NOTHING;
+        let mut footer_h = 0.0;
+        for frame in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                sidebar_panel(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let stacked = sidebar_data_row_stacked(ui, version);
+                    assert_eq!(stacked, expect_stacked, "row fit for {version}");
+                    footer_h = sidebar_footer_height(ui, version);
+                    let mut open_data = false;
+                    let mut toggle_theme = false;
+                    let mut open_web = false;
+                    footer_rect = sidebar_footer(
+                        ui,
+                        true,
+                        false,
+                        version,
+                        &mut open_data,
+                        &mut toggle_theme,
+                        &mut open_web,
+                    );
+                });
+            });
+            if frame == 1 {
+                let mut rects = Vec::new();
+                texts.clear();
+                for clipped in &output.shapes {
+                    collect_rendered_shapes(
+                        &clipped.shape,
+                        clipped.clip_rect,
+                        &mut rects,
+                        &mut texts,
+                    );
+                }
+            }
+            output.drop_without_applying_deltas();
+        }
+        let sidebar = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(SIDEBAR_W, screen.y));
+        let version_text = format!("V{version}");
+        for label in [
+            "Account key",
+            "Linked to web dashboard",
+            "Open data folder",
+            version_text.as_str(),
+            "Switch to light theme",
+            "Open Web Dashboard",
+        ] {
+            let (_, rect, clip) = texts
+                .iter()
+                .find(|(text, _, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} label not drawn at 640"));
+            assert!(
+                rect_inside(*rect, sidebar, 0.5),
+                "{label} leaves the sidebar at 640: {rect:?}"
+            );
+            assert!(
+                rect_inside(*rect, *clip, 0.5),
+                "{label} is clipped at 640: clip {clip:?}"
+            );
+        }
+        let open = texts
+            .iter()
+            .find(|(text, _, _)| text == "Open data folder")
+            .expect("Open data folder label drawn");
+        let shown = texts
+            .iter()
+            .find(|(text, _, _)| text == &version_text)
+            .expect("full version label drawn");
+        let (_, open_rect, _) = open;
+        let (_, version_rect, _) = shown;
+        assert!(
+            !rects_overlap(*open_rect, *version_rect),
+            "Open data folder label overlaps {version_text} at 640"
+        );
+        let same_row = (open_rect.center().y - version_rect.center().y).abs() < 2.0;
+        assert_eq!(
+            same_row, !expect_stacked,
+            "unexpected row layout for {version_text} at 640"
+        );
+        assert!(
+            footer_rect.height() <= footer_h + 0.5,
+            "footer needs {} px but only {footer_h} px is reserved",
+            footer_rect.height()
+        );
+        assert!(
+            rect_inside(footer_rect, sidebar, 0.5),
+            "footer leaves the sidebar at 640: {footer_rect:?}"
+        );
+    }
+}
+
+#[test]
 fn bottom_status_panel_is_not_drawn() {
     let ctx = egui::Context::default();
     crate::ui_theme::apply_theme(&ctx, "dark");

@@ -123,6 +123,8 @@ const SUGGEST_TOAST_SECONDS: u64 = 6;
 /// 1 px border, and fully rounded ends.
 const SUGGEST_PILL_H: f32 = 36.0;
 const SUGGEST_PILL_PAD: f32 = 14.4;
+const SIDEBAR_FOOTER_H: f32 = 196.0;
+const SIDEBAR_FOOTER_STACKED_H: f32 = 232.0;
 
 fn suggest_pill_size(text_width: f32) -> Vec2 {
     Vec2::new(
@@ -856,7 +858,8 @@ impl GameHoursApp {
 
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
-        let footer_h = 172.0;
+        let version = crate::updater::app_version();
+        let footer_h = sidebar_footer_height(ui, &version);
         let scroll_h = (ui.available_height() - footer_h).max(120.0);
         let mut open_search = false;
         let mut next_screen = None;
@@ -1122,41 +1125,21 @@ impl GameHoursApp {
             }
         }
 
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.set_width(ui.available_width());
-            let has_key = self.shared.web_dashboard_url().is_some();
-            let has_live = !self.shared.snapshot().live.is_empty();
-            sidebar_profile_row(ui, has_key, has_live);
-            ui.add_space(GAP_SM);
-            ui.horizontal(|ui| {
-                if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
-                    self.shared.open_data_folder();
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(concat!("V", env!("CARGO_PKG_VERSION")))
-                            .font(mono(10.0))
-                            .color(faint_color()),
-                    );
-                });
-            });
-            ui.add_space(GAP_SM);
-            let light_now = crate::ui_theme::is_light();
-            let label = if light_now {
-                "Switch to dark theme"
-            } else {
-                "Switch to light theme"
-            };
-            let response = theme_toggle_button(ui, light_now, label);
-            if response.clicked() || crate::ui_theme::activated(ui, &response) {
-                toggle_theme = true;
-            }
-            ui.add_space(GAP_XS);
-            let response = web_dashboard_button(ui, has_key, "Open Web Dashboard");
-            if has_key && (response.clicked() || crate::ui_theme::activated(ui, &response)) {
-                open_web = true;
-            }
-        });
+        let has_key = self.shared.web_dashboard_url().is_some();
+        let has_live = !self.shared.snapshot().live.is_empty();
+        let mut open_data = false;
+        sidebar_footer(
+            ui,
+            has_key,
+            has_live,
+            &version,
+            &mut open_data,
+            &mut toggle_theme,
+            &mut open_web,
+        );
+        if open_data {
+            self.shared.open_data_folder();
+        }
     }
 
     /// Screen title on the left, controls on the right. When the two do not
@@ -1329,7 +1312,7 @@ impl GameHoursApp {
             Screen::Settings => {
                 badge(ui, "Local data");
                 ui.add_space(GAP_SM);
-                badge(ui, concat!("v", env!("CARGO_PKG_VERSION")));
+                badge(ui, &format!("v{}", crate::updater::app_version()));
             }
         }
     }
@@ -1464,6 +1447,104 @@ fn sidebar_key_state(has_key: bool) -> (&'static str, &'static str) {
     } else {
         ("Account key", "No key yet — check Settings")
     }
+}
+
+/// True when the Open data folder button and the full version label cannot
+/// share one sidebar row.
+fn sidebar_data_row_stacked(ui: &Ui, version: &str) -> bool {
+    let label = format!("V{version}");
+    let button_w = pill_button_width(ui, Some("folder-01"), "Open data folder");
+    let version_w = ui
+        .painter()
+        .layout_no_wrap(label, mono(10.0), faint_color())
+        .size()
+        .x;
+    button_w + GAP_SM + version_w > ui.available_width()
+}
+
+/// Space the sidebar footer needs, including the extra line when the version
+/// label moves below the Open data folder button.
+fn sidebar_footer_height(ui: &Ui, version: &str) -> f32 {
+    if sidebar_data_row_stacked(ui, version) {
+        SIDEBAR_FOOTER_STACKED_H
+    } else {
+        SIDEBAR_FOOTER_H
+    }
+}
+
+/// Open data folder button and the full build label. If both do not fit on
+/// one line, the version gets its own line.
+fn sidebar_data_row(ui: &mut Ui, version: &str) -> bool {
+    let label = format!("V{version}");
+    let mut open_data = false;
+    if sidebar_data_row_stacked(ui, version) {
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), 68.0),
+            Layout::bottom_up(Align::Min),
+            |ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), 18.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(&label).font(mono(10.0)).color(faint_color()));
+                    },
+                );
+                ui.add_space(GAP_XS);
+                if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
+                    open_data = true;
+                }
+            },
+        );
+    } else {
+        ui.horizontal(|ui| {
+            if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
+                open_data = true;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(&label).font(mono(10.0)).color(faint_color()));
+            });
+        });
+    }
+    open_data
+}
+
+/// Bottom sidebar footer: profile row, Open data folder, full build label,
+/// theme switch and Open Web Dashboard. Returns the painted footer rect.
+fn sidebar_footer(
+    ui: &mut Ui,
+    has_key: bool,
+    has_live: bool,
+    version: &str,
+    open_data: &mut bool,
+    toggle_theme: &mut bool,
+    open_web: &mut bool,
+) -> Rect {
+    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        ui.set_width(ui.available_width());
+        sidebar_profile_row(ui, has_key, has_live);
+        ui.add_space(GAP_SM);
+        if sidebar_data_row(ui, version) {
+            *open_data = true;
+        }
+        ui.add_space(GAP_SM);
+        let light_now = crate::ui_theme::is_light();
+        let label = if light_now {
+            "Switch to dark theme"
+        } else {
+            "Switch to light theme"
+        };
+        let response = theme_toggle_button(ui, light_now, label);
+        if response.clicked() || crate::ui_theme::activated(ui, &response) {
+            *toggle_theme = true;
+        }
+        ui.add_space(GAP_XS);
+        let response = web_dashboard_button(ui, has_key, "Open Web Dashboard");
+        if has_key && (response.clicked() || crate::ui_theme::activated(ui, &response)) {
+            *open_web = true;
+        }
+    })
+    .response
+    .rect
 }
 
 /// Bottom sidebar row: round brand avatar, account key state and live status.

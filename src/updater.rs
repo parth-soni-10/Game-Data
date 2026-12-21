@@ -60,6 +60,22 @@ fn parse_release(text: &str) -> Option<(u64, u64, u64, u64)> {
     Some((major, minor, patch, build))
 }
 
+fn format_app_version(version: &str, build: Option<&str>) -> String {
+    match build.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(number) => format!("{version}-build.{number}"),
+        None => version.to_string(),
+    }
+}
+
+/// Full app version for display: `2.12.0-build.N` when the release build
+/// number is set at compile time, or plain `2.12.0` for a local build.
+pub fn app_version() -> String {
+    format_app_version(
+        env!("CARGO_PKG_VERSION"),
+        option_env!("GAMEHOURS_BUILD_NUMBER"),
+    )
+}
+
 fn current_release() -> (u64, u64, u64, u64) {
     let (major, minor, patch) = parse_version(env!("CARGO_PKG_VERSION")).unwrap_or((0, 0, 0));
     let build = option_env!("GAMEHOURS_BUILD_NUMBER")
@@ -362,6 +378,21 @@ mod tests {
         assert_eq!(parse_release("v2.1.0"), Some((2, 1, 0, 0)));
         assert_eq!(parse_release("junk"), None);
         assert!(repo_slug().contains("Game-Data"));
+    }
+
+    #[test]
+    fn app_version_shows_the_release_build_number_when_present() {
+        assert_eq!(
+            format_app_version("2.12.0", Some("192")),
+            "2.12.0-build.192"
+        );
+        assert_eq!(format_app_version("2.12.0", None), "2.12.0");
+        assert_eq!(format_app_version("2.12.0", Some("  ")), "2.12.0");
+        assert_eq!(
+            format_app_version("2.12.0", Some(" 192 ")),
+            "2.12.0-build.192"
+        );
+        assert!(app_version().starts_with(env!("CARGO_PKG_VERSION")));
     }
 
     #[test]
