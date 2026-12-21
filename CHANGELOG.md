@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.12.0
+
+- **Suggest pill in the desktop app.** A small Suggest pill sits at the
+  bottom-right of the app window. It opens a suggestion dialog that sends the
+  note to the same Game Hours suggestion endpoint as the website, with the same
+  field, 2000 character limit, wording and GitHub issue fallback when the
+  suggestion form is closed. No new page or setting is added.
+
 ## 2.11.0
 
 - **Leaderboard page.** The public leaderboard moved out of Settings into its

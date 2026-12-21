@@ -237,6 +237,9 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   profile (username and opt-in) lives on that page. The leaderboard is off by
   default, can be turned off at any time, and the server and data stay the
   same.
+- **Suggest:** a small Suggest pill at the bottom-right of the app opens a
+  dialog that sends a note to the same suggestion service as the website. If
+  the form is closed, it offers a pre-filled GitHub issue instead.
 - **Settings:** start with Windows, start minimized, notifications, detection
   switches, focus-only tracking, idle pause, daily goal, store switches, title
   rules, updates, backups and restore, import/export, account key, sync

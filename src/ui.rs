@@ -14,8 +14,8 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, PendingDelete,
-    RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, TrackProcess,
-    UnknownAppDialog, UpdateConfirmDialog,
+    RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SuggestDialog,
+    TrackProcess, UnknownAppDialog, UpdateConfirmDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -25,13 +25,13 @@ use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::{
-    accent, accent_fill, badge, bg, card_frame, display_font, faint_color, hero_panel, hover_bg,
-    line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted, muted_color, on_accent,
-    panel, panel_soft, pill_button_width, primary_button, primary_icon_button, quiet_button,
-    quiet_icon_button, rail_fill, search_field, secondary_button, secondary_icon_button, section,
-    section_icon, soft_frame, status_chip, store_chip, switch, text_color, text_field,
-    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
-    PILL, RADIUS,
+    accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, faint_color,
+    hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted,
+    muted_color, on_accent, panel, panel_soft, pill_button_width, primary_button,
+    primary_icon_button, quiet_button, quiet_icon_button, rail_fill, search_field,
+    secondary_button, secondary_icon_button, section, section_icon, soft_frame, status_chip,
+    store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
+    GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
 };
 
 mod home;
@@ -118,6 +118,29 @@ const LIBRARY_NAV: [(Screen, &str, &str); 2] = [
 
 const UNDO_TOAST_SECONDS: u64 = 6;
 const UPDATE_TOAST_SECONDS: u64 = 12;
+const SUGGEST_TOAST_SECONDS: u64 = 6;
+/// Suggest pill size, matching the website pill: 36 px high, 0.9rem side pad,
+/// 1 px border, and fully rounded ends.
+const SUGGEST_PILL_H: f32 = 36.0;
+const SUGGEST_PILL_PAD: f32 = 14.4;
+
+fn suggest_pill_size(text_width: f32) -> Vec2 {
+    Vec2::new(
+        (text_width + SUGGEST_PILL_PAD * 2.0 + 2.0).ceil(),
+        SUGGEST_PILL_H,
+    )
+}
+
+fn suggest_pill_offset() -> [f32; 2] {
+    [-GAP_MD, -(CONTROL_H + GAP_XS + GAP_MD)]
+}
+
+fn suggest_toast_offset() -> [f32; 2] {
+    [
+        -GAP_MD,
+        -(CONTROL_H + GAP_XS + GAP_MD + SUGGEST_PILL_H + GAP_SM),
+    ]
+}
 
 struct UndoToast {
     id: String,
@@ -194,6 +217,8 @@ pub struct GameHoursApp {
     undo_toast: Option<UndoToast>,
     dismissed_update: Option<String>,
     update_toast: Option<UpdateToast>,
+    suggest_toast_until: Option<Instant>,
+    suggest_form_closed: bool,
     window_path: std::path::PathBuf,
     window_saved: crate::window_state::WindowState,
     last_window: Option<crate::window_state::WindowState>,
@@ -273,6 +298,8 @@ impl GameHoursApp {
             undo_toast: None,
             dismissed_update: None,
             update_toast: None,
+            suggest_toast_until: None,
+            suggest_form_closed: false,
             window_path,
             window_saved,
             last_window: None,
@@ -1793,6 +1820,14 @@ impl eframe::App for GameHoursApp {
             let keep = dialog.show(&ctx, &self.shared);
             if keep {
                 self.dialog = Some(dialog);
+            } else {
+                if dialog.suggest_form_closed() {
+                    self.suggest_form_closed = true;
+                }
+                if dialog.suggest_sent() {
+                    self.suggest_toast_until =
+                        Some(Instant::now() + Duration::from_secs(SUGGEST_TOAST_SECONDS));
+                }
             }
         }
         if let Some(session) = self.shared.take_deleted_session() {
@@ -1804,6 +1839,8 @@ impl eframe::App for GameHoursApp {
         }
         self.show_undo_toast(&ctx);
         self.show_update_toast(&ctx);
+        self.show_suggest_pill(&ctx);
+        self.show_suggest_toast(&ctx);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -1813,6 +1850,124 @@ impl eframe::App for GameHoursApp {
             bg().b() as f32 / 255.0,
             1.0,
         ]
+    }
+}
+
+impl GameHoursApp {
+    /// Small bottom-right Suggest pill, like the website's. It is painted by
+    /// hand so it keeps the pill shape, dark fill, white label and focus ring.
+    fn show_suggest_pill(&mut self, ctx: &egui::Context) {
+        // The website pill sits behind the dialog backdrop; hide it here while
+        // any dialog is open so it can never cover or replace another dialog.
+        if self.dialog.is_some() {
+            return;
+        }
+        let font = display_font(13.0);
+        let text_w = ctx.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap("Suggest".to_owned(), font.clone(), on_accent())
+                .size()
+                .x
+        });
+        let size = suggest_pill_size(text_w);
+        let mut clicked = false;
+        egui::Area::new(egui::Id::unique("gh-suggest-pill"))
+            .anchor(Align2::RIGHT_BOTTOM, suggest_pill_offset())
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Suggest")
+                });
+                if response.clicked() || activated(ui, &response) {
+                    clicked = true;
+                }
+                if ui.is_rect_visible(rect) {
+                    let painter = ui.painter();
+                    let active = response.hovered() || response.has_focus();
+                    let base = accent_fill();
+                    let fill = if active {
+                        blend(base, on_accent(), 0.12)
+                    } else {
+                        base
+                    };
+                    // Soft drop shadow: 0 2px 10px rgba(0, 0, 0, 0.12).
+                    for (grow, alpha) in [(5.0_f32, 10_u8), (3.0, 14), (1.0, 18)] {
+                        painter.rect_filled(
+                            rect.translate(Vec2::new(0.0, 2.0)).expand(grow),
+                            PILL + grow,
+                            Color32::from_black_alpha(alpha),
+                        );
+                    }
+                    painter.rect(
+                        rect,
+                        PILL,
+                        fill,
+                        Stroke::new(1.0_f32, blend(base, on_accent(), 0.16)),
+                        StrokeKind::Inside,
+                    );
+                    if response.has_focus() {
+                        let ring = rect.expand(3.0);
+                        painter.rect_stroke(
+                            ring,
+                            ring.height() * 0.5,
+                            Stroke::new(2.0_f32, accent()),
+                            StrokeKind::Middle,
+                        );
+                    }
+                    painter.text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        "Suggest",
+                        font.clone(),
+                        on_accent(),
+                    );
+                }
+            });
+        if clicked {
+            self.dialog = Some(Dialog::Suggest(SuggestDialog::new(
+                self.suggest_form_closed,
+            )));
+        }
+    }
+
+    /// Success note after the Suggest dialog sends a note. It sits above the
+    /// pill at the bottom-right and fades after six seconds, like the website.
+    fn show_suggest_toast(&mut self, ctx: &egui::Context) {
+        let Some(until) = self.suggest_toast_until else {
+            return;
+        };
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            self.suggest_toast_until = None;
+            return;
+        }
+        ctx.request_repaint_after(remaining.min(Duration::from_millis(200)));
+        egui::Area::new(egui::Id::unique("gh-suggest-toast"))
+            .anchor(Align2::RIGHT_BOTTOM, suggest_toast_offset())
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                Frame::NONE
+                    .fill(accent_fill())
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        blend(accent_fill(), on_accent(), 0.16),
+                    ))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_max_width(320.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(crate::suggest::SUCCESS)
+                                    .font(FontId::proportional(12.0))
+                                    .color(on_accent()),
+                            )
+                            .wrap(),
+                        );
+                    });
+            });
     }
 }
 

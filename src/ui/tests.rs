@@ -184,6 +184,26 @@ fn leaderboard_lists_fit_side_by_side_at_1280_and_stack_at_640() {
 }
 
 #[test]
+fn suggest_pill_keeps_the_website_size_and_sits_bottom_right() {
+    let size = suggest_pill_size(55.0);
+    assert_eq!(size.y, SUGGEST_PILL_H);
+    assert_eq!(size.y, 36.0);
+    assert_eq!(size.x, (55.0 + SUGGEST_PILL_PAD * 2.0 + 2.0).ceil());
+    let offset = suggest_pill_offset();
+    assert_eq!(offset[0], -GAP_MD);
+    assert!(offset[1] <= -(CONTROL_H + GAP_XS + GAP_MD));
+    let toast = suggest_toast_offset();
+    assert!(toast[1] < offset[1], "toast sits above the pill");
+}
+
+#[test]
+fn suggest_dialog_starts_neither_sent_nor_closed() {
+    let dialog = Dialog::Suggest(SuggestDialog::new(false));
+    assert!(!dialog.suggest_sent());
+    assert!(!dialog.suggest_form_closed());
+}
+
+#[test]
 fn settings_columns_fit_the_page_at_1280() {
     let page = page_content_width(1280.0);
     assert!(page >= 720.0, "1280 window uses the two-column layout");

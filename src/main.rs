@@ -25,6 +25,7 @@ mod shortcut;
 mod steam;
 mod store;
 mod stores;
+mod suggest;
 mod sync;
 mod timeutil;
 mod tray;
