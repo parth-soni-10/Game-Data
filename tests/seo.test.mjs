@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { SITEMAP_PAGES, commitDate, sitemapDates, stampSitemap } from '../scripts/stamp-sitemap.mjs';
 
 const BASE = 'https://gamehours.pages.dev';
 const webUrl = (path) => new URL(`../web${path}`, import.meta.url);
@@ -253,6 +254,25 @@ test('heading order never skips a level and each page has exactly one h1', () =>
   }
 });
 
+test('sitemap stamper writes real dates and rejects any other URL list', () => {
+  const sitemap = readWeb('/sitemap.xml');
+  const dates = new Map(SITEMAP_PAGES.map((page, index) => [page.file, `2026-12-${21 + index}`]));
+  const stamped = stampSitemap(sitemap, (file) => dates.get(file));
+  assert.deepEqual(sitemapDates(stamped), [...dates.values()]);
+  assert.deepEqual(
+    [...stamped.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]),
+    SITEMAP_PAGES.map((page) => page.loc),
+  );
+  assert.throws(
+    () => stampSitemap(sitemap.replace(`${BASE}/about`, `${BASE}/login`), (file) => dates.get(file)),
+    /sitemap URLs must be exactly/,
+  );
+  assert.throws(
+    () => stampSitemap(sitemap, () => '21 December 2026'),
+    /bad sitemap date/,
+  );
+});
+
 test('robots.txt, sitemap.xml and llms.txt are real text files with only the right public URLs', () => {
   const robots = readWeb('/robots.txt');
   assert.doesNotMatch(robots, /<!doctype|<html/i, 'robots.txt must not be HTML');
@@ -266,9 +286,11 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
   assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`]);
-  const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
+  const lastmods = sitemapDates(sitemap);
   assert.equal(lastmods.length, locs.length);
-  assert.deepEqual(lastmods, ['2026-12-20', '2026-12-20', '2026-12-20', '2026-12-20', '2026-12-20']);
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const realDates = SITEMAP_PAGES.map((page) => commitDate(repoRoot, page.file));
+  assert.deepEqual(lastmods, realDates, 'sitemap lastmod must match each page last commit date');
   for (const date of lastmods) {
     assert.equal(Number.isNaN(Date.parse(date)), false);
   }

@@ -71,6 +71,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          # The sitemap test reads the real commit date of each page file.
+          fetch-depth: 0
 
       - name: Install Node
         uses: actions/setup-node@v7
