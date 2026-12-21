@@ -938,6 +938,48 @@ pub(super) fn text_action(
     response.clicked() || crate::ui_theme::activated(ui, &response)
 }
 
+/// A square icon-only action button with the same look as `text_action`.
+pub(super) fn icon_action(
+    ui: &mut Ui,
+    icon_name: &str,
+    accessible_label: &str,
+    color: Color32,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ACTION_H), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), accessible_label)
+    });
+    let active = response.hovered() || response.has_focus();
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            ACTION_H * 0.5,
+            if active { hover_bg() } else { panel() },
+            Stroke::new(
+                1.0_f32,
+                if response.has_focus() {
+                    accent()
+                } else if active {
+                    with_alpha(line(), 255)
+                } else {
+                    line()
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        paint_icon(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(12.0)),
+            icon_name,
+            if active { text_color() } else { color },
+        );
+    }
+    let clicked = response.clicked() || crate::ui_theme::activated(ui, &response);
+    response.on_hover_text(accessible_label);
+    clicked
+}
+
 pub(super) fn session_range(session: &Session) -> String {
     let start = parse_iso(&session.start)
         .map(|moment| local_naive(moment).format("%b %d %H:%M").to_string())

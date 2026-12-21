@@ -1,10 +1,10 @@
 use super::posters::*;
-use super::sessions::text_action;
+use super::sessions::{icon_action, text_action};
 use super::widgets::*;
 use super::*;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
-const LIB_ACTION_W: f32 = 252.0;
+const LIB_ACTION_W: f32 = 288.0;
 const LIB_POSTER_W: f32 = 32.0;
 const LIB_POSTER_H: f32 = 48.0;
 const LIB_POSTER_TOP: f32 = 8.0;
@@ -52,17 +52,27 @@ pub(super) fn library_row_metrics(rect: Rect, wide: bool) -> LibraryRowMetrics {
 pub(super) enum LibraryAction {
     None,
     Toggle(bool),
+    Rename,
+    UseSuggestion(String),
     Ignore,
     Delete,
 }
 
+/// One Library row view: the scanned game plus the real Steam match to offer
+/// as "did you mean" when its cover lookup found nothing.
+pub(super) struct LibraryEntry<'a> {
+    pub game: &'a crate::scan::ScannedGame,
+    pub suggestion: Option<(String, String)>,
+}
+
 pub(super) fn library_row(
     ui: &mut Ui,
-    game: &crate::scan::ScannedGame,
+    entry: &LibraryEntry,
     running: bool,
     tracked: &mut bool,
     poster: Option<&egui::TextureHandle>,
 ) -> LibraryAction {
+    let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
     let row_h = if wide { LIB_ROW_H } else { LIB_ROW_H + 34.0 };
@@ -116,13 +126,60 @@ pub(super) fn library_row(
         rect.right() - 56.0 - GAP_MD
     };
     let note = fit_text(ui, &note, &note_font, note_right - text_left);
-    ui.painter().text(
-        egui::pos2(text_left, rect.top() + 46.0),
-        Align2::LEFT_CENTER,
-        note,
-        note_font,
-        faint_color(),
-    );
+    let mut suggestion_shown = false;
+    if poster.is_none() {
+        if let Some((suggested, appid)) = &entry.suggestion {
+            let label = format!("Did you mean {suggested}?");
+            let max_w = (note_right - text_left).max(40.0);
+            let shown = fit_text(ui, &label, &note_font, max_w);
+            let text_w = ui
+                .painter()
+                .layout_no_wrap(shown.clone(), note_font.clone(), accent())
+                .size()
+                .x;
+            let hit = Rect::from_min_size(
+                egui::pos2(text_left, rect.top() + 38.0),
+                Vec2::new(text_w.max(16.0), 16.0),
+            );
+            let response = ui.interact(
+                hit,
+                ui.make_persistent_id(("did-you-mean", &game.name, &game.install_dir)),
+                Sense::click(),
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    format!("Use suggested name {suggested} (Steam app {appid})"),
+                )
+            });
+            let active = response.hovered() || response.has_focus();
+            ui.painter().text(
+                egui::pos2(text_left, hit.center().y),
+                Align2::LEFT_CENTER,
+                shown,
+                note_font.clone(),
+                if active { text_color() } else { accent() },
+            );
+            if active {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() || crate::ui_theme::activated(ui, &response) {
+                action = LibraryAction::UseSuggestion(suggested.clone());
+            }
+            response.on_hover_text(format!("Steam app {appid}"));
+            suggestion_shown = true;
+        }
+    }
+    if !suggestion_shown {
+        ui.painter().text(
+            egui::pos2(text_left, rect.top() + 46.0),
+            Align2::LEFT_CENTER,
+            note,
+            note_font,
+            faint_color(),
+        );
+    }
     let mut switch_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(metrics.switch)
@@ -172,6 +229,14 @@ pub(super) fn library_row(
         muted_color(),
     ) {
         action = LibraryAction::Ignore;
+    }
+    if icon_action(
+        &mut actions_ui,
+        "edit-02",
+        &format!("RENAME GAME: {}", game.name),
+        muted_color(),
+    ) {
+        action = LibraryAction::Rename;
     }
     ui.painter().line_segment(
         [
@@ -237,6 +302,8 @@ impl GameHoursApp {
         let mut toggle: Option<(crate::scan::ScannedGame, bool)> = None;
         let mut ignore: Option<crate::scan::ScannedGame> = None;
         let mut delete: Option<crate::scan::ScannedGame> = None;
+        let mut rename: Option<crate::scan::ScannedGame> = None;
+        let mut use_suggestion: Option<(crate::scan::ScannedGame, String)> = None;
         let mut rescan = false;
         let mut add_game = false;
         let mut clear_search = false;
@@ -299,16 +366,26 @@ impl GameHoursApp {
                             });
                         });
                     } else {
-                        for game in filtered {
+                        for scan_game in filtered {
                             let mut tracked =
-                                crate::scan::is_tracked(game, &config, &manual, &detected);
+                                crate::scan::is_tracked(scan_game, &config, &manual, &detected);
+                            let game = scan_game;
                             let running =
                                 crate::scan::is_running_now(game, &live, &detected);
                             let poster = self.library_poster(ui.ctx(), game);
+                            let suggestion = self.shared.cover_suggestion(&game.name);
+                            let entry = LibraryEntry { game, suggestion };
+                            let game = &entry;
                             match library_row(ui, game, running, &mut tracked, poster.as_ref()) {
-                                LibraryAction::Toggle(on) => toggle = Some((game.clone(), on)),
-                                LibraryAction::Ignore => ignore = Some(game.clone()),
-                                LibraryAction::Delete => delete = Some(game.clone()),
+                                LibraryAction::Toggle(on) => {
+                                    toggle = Some((scan_game.clone(), on))
+                                }
+                                LibraryAction::Rename => rename = Some(scan_game.clone()),
+                                LibraryAction::UseSuggestion(name) => {
+                                    use_suggestion = Some((scan_game.clone(), name))
+                                }
+                                LibraryAction::Ignore => ignore = Some(scan_game.clone()),
+                                LibraryAction::Delete => delete = Some(scan_game.clone()),
                                 LibraryAction::None => {}
                             }
                         }
@@ -354,6 +431,15 @@ impl GameHoursApp {
                     install_dir: game.install_dir.clone(),
                 },
             )));
+        }
+        if let Some(game) = rename {
+            self.dialog = Some(Dialog::RenameLibrary(LibraryRenameDialog::new(game)));
+        }
+        if let Some((game, name)) = use_suggestion {
+            match self.shared.rename_library_game(&game, &name) {
+                Ok(_) => self.status_message = format!("Renamed to {name}. Looking up its cover."),
+                Err(err) => self.status_message = err,
+            }
         }
     }
 }

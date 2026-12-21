@@ -248,6 +248,84 @@ fn rename_game_everywhere_validates_and_marks_changed_sessions_for_sync() {
 }
 
 #[test]
+fn rename_library_game_saves_the_name_renames_sessions_and_clears_suggestions() {
+    let root = std::env::temp_dir().join(format!("gh-rename-library-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    std::fs::create_dir_all(root.join("covers")).expect("covers dir");
+    std::fs::write(
+        crate::covers::name_cache_path(&root, "Euro Truck Simulator 2"),
+        b"cover",
+    )
+    .expect("seed stripped cover");
+    let game = crate::scan::ScannedGame {
+        name: "Euro Truck Simulator 2 Latest".into(),
+        store: "Steam".into(),
+        source: "Disk folder",
+        install_dir: r"C:\Games\Euro Truck Simulator 2".into(),
+        exe_path: r"C:\Games\Euro Truck Simulator 2\bin\eurotrucks2.exe".into(),
+        appid: None,
+        kind: crate::scan::ScanKind::Folder,
+        running: false,
+    };
+    if let Ok(mut state) = shared.scan.lock() {
+        state.results.push(game.clone());
+    }
+    shared.sessions.add_session(crate::store::Session {
+        id: "ets2".into(),
+        game: game.name.clone(),
+        start: "2026-01-01T00:00:00Z".into(),
+        end: "2026-01-01T01:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    });
+    if let Ok(mut map) = shared.cover_suggestions.lock() {
+        map.insert(
+            "euro truck simulator 2".into(),
+            ("Euro Truck Simulator 2".into(), "227300".into()),
+        );
+    }
+    assert_eq!(
+        shared.cover_suggestion(&game.name),
+        Some(("Euro Truck Simulator 2".into(), "227300".into()))
+    );
+    assert!(shared.rename_library_game(&game, "  ").is_err());
+    assert!(shared
+        .rename_library_game(&game, "Euro Truck Simulator 2 Latest")
+        .is_err());
+
+    let changed = shared
+        .rename_library_game(&game, "Euro Truck Simulator 2")
+        .expect("rename works");
+    assert_eq!(changed, 1);
+    assert_eq!(shared.cover_suggestion(&game.name), None);
+    assert_eq!(
+        shared.config().renamed_title(&game.name).as_deref(),
+        Some("Euro Truck Simulator 2")
+    );
+    let loaded = crate::config::Config::load(&shared.paths.config_file());
+    assert_eq!(loaded.display_title(&game.name), "Euro Truck Simulator 2");
+    let results = shared.scan_snapshot().results;
+    assert_eq!(results[0].name, "Euro Truck Simulator 2");
+    assert_eq!(shared.sessions.records()[0].game, "Euro Truck Simulator 2");
+
+    // A second edit follows the chain to the newest name.
+    std::fs::write(crate::covers::name_cache_path(&root, "ETS2"), b"cover").expect("seed");
+    let renamed_game = results[0].clone();
+    assert_eq!(
+        shared
+            .rename_library_game(&renamed_game, "ETS2")
+            .expect("second rename works"),
+        1
+    );
+    assert_eq!(shared.config().display_title(&game.name), "ETS2");
+    assert_eq!(shared.sessions.records()[0].game, "ETS2");
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn manual_session_saves_reloads_and_recovers_with_last_known_end() {
     use crate::timeutil::parse_iso;
 

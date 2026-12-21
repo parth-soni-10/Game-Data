@@ -1174,6 +1174,13 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         found.push(game);
     }
 
+    // Names saved in the Library override the detected title, so a corrected
+    // name sticks across rescans and drives the cover lookup.
+    for game in found.iter_mut() {
+        if let Some(name) = config.renamed_title(&game.name) {
+            game.name = name;
+        }
+    }
     for game in found.iter_mut() {
         game.running = is_running(&snapshot, &game.install_dir, &game.exe_path);
     }

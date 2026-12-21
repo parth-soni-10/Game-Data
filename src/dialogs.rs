@@ -54,6 +54,7 @@ pub enum Dialog {
     Restore(RestoreBackupDialog),
     KeyReset(KeyResetDialog),
     Rename(RenameGameDialog),
+    RenameLibrary(LibraryRenameDialog),
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
     Suggest(SuggestDialog),
@@ -122,6 +123,7 @@ impl Dialog {
                 Self::Restore(dialog) => dialog.open = false,
                 Self::KeyReset(dialog) => dialog.open = false,
                 Self::Rename(dialog) => dialog.open = false,
+                Self::RenameLibrary(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
@@ -140,6 +142,7 @@ impl Dialog {
             Self::Restore(dialog) => dialog.show(ctx, shared),
             Self::KeyReset(dialog) => dialog.show(ctx, shared),
             Self::Rename(dialog) => dialog.show(ctx, shared),
+            Self::RenameLibrary(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
             Self::Suggest(dialog) => dialog.show(ctx),
@@ -2058,6 +2061,68 @@ impl RenameGameDialog {
                 Ok(_) => {
                     self.error = "No sessions matched that name.".into();
                 }
+                Err(err) => self.error = err,
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------ library rename
+pub struct LibraryRenameDialog {
+    game: crate::scan::ScannedGame,
+    new_name: String,
+    error: String,
+    pub open: bool,
+}
+
+impl LibraryRenameDialog {
+    pub fn new(game: crate::scan::ScannedGame) -> Self {
+        Self {
+            new_name: game.name.clone(),
+            game,
+            error: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut save = false;
+        modal("Edit game name", 460.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "edit-02",
+                "Library",
+                "Edit game name",
+                "Use the game's real name. Saved sessions are renamed too, and the cover is looked up again under the new name.",
+                &mut keep,
+            );
+            field(
+                ui,
+                "library-game-name",
+                "Game name",
+                &mut self.new_name,
+                "e.g. Euro Truck Simulator 2",
+            );
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "checkmark-circle-02", "Save name").clicked() {
+                    save = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if save {
+            match shared.rename_library_game(&self.game, &self.new_name) {
+                Ok(_) => keep = false,
                 Err(err) => self.error = err,
             }
         }
