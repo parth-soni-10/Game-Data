@@ -2208,6 +2208,10 @@ impl UpdateConfirmDialog {
 }
 
 // -------------------------------------------------------------------- suggest
+/// The Suggest box keeps about five lines of height and scrolls inside once
+/// the note is longer, so typing never stretches the dialog.
+const SUGGEST_TEXT_ROWS: usize = 5;
+
 pub struct SuggestDialog {
     text: String,
     sending: bool,
@@ -2217,6 +2221,8 @@ pub struct SuggestDialog {
     focus_text: bool,
     sent: bool,
     pub open: bool,
+    #[cfg(test)]
+    field_rect: Option<Rect>,
 }
 
 impl SuggestDialog {
@@ -2230,6 +2236,8 @@ impl SuggestDialog {
             focus_text: true,
             sent: false,
             open: true,
+            #[cfg(test)]
+            field_rect: None,
         }
     }
 
@@ -2285,27 +2293,45 @@ impl SuggestDialog {
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    let response = ui.add(
-                        egui::TextEdit::multiline(&mut self.text)
-                            .id(egui::Id::unique("gh-suggest-text"))
-                            .desired_rows(5)
-                            .desired_width(f32::INFINITY)
-                            .char_limit(suggest::MAX_CHARS)
-                            .hint_text(
-                                RichText::new("What should be better? Plain words are fine.")
-                                    .color(faint_color()),
+                    let text_height = ui.fonts_mut(|fonts| {
+                        let row = fonts.row_height(&FontId::proportional(13.0));
+                        (row + ui.spacing().extra_text_line_spacing) * SUGGEST_TEXT_ROWS as f32
+                    });
+                    let response = ScrollArea::vertical()
+                        .id_salt("gh-suggest-text-scroll")
+                        .max_height(text_height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let width = ui.available_width();
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.text)
+                                    .id(egui::Id::unique("gh-suggest-text"))
+                                    .desired_rows(SUGGEST_TEXT_ROWS)
+                                    .desired_width(width)
+                                    .char_limit(suggest::MAX_CHARS)
+                                    .hint_text(
+                                        RichText::new(
+                                            "What should be better? Plain words are fine.",
+                                        )
+                                        .color(faint_color()),
+                                    )
+                                    .font(FontId::proportional(13.0))
+                                    .text_color(text_color())
+                                    .frame(Frame::NONE)
+                                    .margin(Margin::ZERO),
                             )
-                            .font(FontId::proportional(13.0))
-                            .text_color(text_color())
-                            .frame(Frame::NONE)
-                            .margin(Margin::ZERO),
-                    );
+                        })
+                        .inner;
                     if self.focus_text {
                         response.request_focus();
                         self.focus_text = false;
                     }
                     text_focused = response.has_focus();
                 });
+            #[cfg(test)]
+            {
+                self.field_rect = Some(field.response.rect);
+            }
             if text_focused {
                 ui.painter().rect_stroke(
                     field.response.rect,
@@ -2317,7 +2343,9 @@ impl SuggestDialog {
             let count = self.text.chars().count();
             if count > 0 {
                 ui.add_space(GAP_XS);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Align::TOP keeps this middle row from taking the modal's
+                // spare height; Align::Center stretched the dialog every frame.
+                ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
                     ui.label(
                         RichText::new(format!("{count} of {}", suggest::MAX_CHARS))
                             .font(mono(10.0))
@@ -2652,6 +2680,77 @@ mod tests {
             assert!(
                 crate::nongames::reason_for_install(name, "", exe).is_some(),
                 "{name} must stay out of the picker"
+            );
+        }
+    }
+
+    #[test]
+    fn suggest_dialog_stays_compact_while_typing() {
+        use super::{SuggestDialog, SUGGEST_TEXT_ROWS};
+        use eframe::egui::{self, pos2, vec2, Rect};
+
+        for screen in [vec2(900.0, 700.0), vec2(640.0, 600.0)] {
+            let ctx = egui::Context::default();
+            crate::ui_theme::apply_theme(&ctx, "dark");
+            let mut dialog = SuggestDialog::new(false);
+            let texts = [
+                String::new(),
+                "hello world".to_string(),
+                "word ".repeat(100),
+                "line\n".repeat(30),
+            ];
+            let mut sizes = Vec::new();
+            for text in texts {
+                dialog.text = text;
+                for _ in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), screen)),
+                        ..Default::default()
+                    };
+                    let out = ctx.run_ui(input, |ui| {
+                        dialog.show(ui.ctx());
+                    });
+                    out.drop_without_applying_deltas();
+                }
+                let area = ctx
+                    .memory(|memory| {
+                        memory.area_rect(egui::Id::unique(("gh-modal", "Send a suggestion")))
+                    })
+                    .expect("suggest dialog area");
+                let field = dialog.field_rect.expect("text field rect");
+                assert!(
+                    area.top() <= field.top() && area.bottom() >= field.bottom(),
+                    "text field must stay inside the dialog: area {area:?}, field {field:?}"
+                );
+                assert!(
+                    area.height() <= 400.0,
+                    "dialog grew to {:.1} px at {screen:?}",
+                    area.height()
+                );
+                sizes.push(field.height());
+            }
+            let first = sizes[0];
+            for height in &sizes {
+                assert!(
+                    (height - first).abs() <= 1.0,
+                    "text box height changed with text: {sizes:?}"
+                );
+            }
+            let mut row = 0.0;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), screen)),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                let font = eframe::egui::FontId::proportional(13.0);
+                row = ui.fonts_mut(|fonts| fonts.row_height(&font))
+                    + ui.spacing().extra_text_line_spacing;
+            });
+            out.drop_without_applying_deltas();
+            let expected = row * SUGGEST_TEXT_ROWS as f32 + 20.0;
+            assert!(
+                (first - expected).abs() <= 4.0,
+                "text box is {first:.1} px, expected about {expected:.1} px for five rows"
             );
         }
     }
