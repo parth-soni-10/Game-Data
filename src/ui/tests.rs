@@ -29,11 +29,11 @@ fn web_sign_in_key_is_masked_by_default_and_copy_keeps_the_real_key() {
         "{masked}"
     );
     let mut copied = String::new();
-    let message = copy_key_with("8wn5-q9e2-rtx9-x53k", |text| {
+    let result = copy_key_with("8wn5-q9e2-rtx9-x53k", |text| {
         copied = text.to_string();
         Ok(())
     });
-    assert_eq!(message, "Key copied");
+    assert_eq!(result, Ok(()));
     assert_eq!(copied, "8wn5-q9e2-rtx9-x53k");
 }
 
@@ -100,13 +100,13 @@ fn track_review_details_use_local_session_range() {
 #[test]
 fn copy_key_reports_failure_and_asks_to_try_again() {
     let failed = copy_key_with("key-123", |_| Err("clipboard busy".into()));
-    assert_eq!(failed, "Copy failed — try again");
+    assert_eq!(failed.unwrap_err(), "Copy failed — try again");
     let mut copied = String::new();
     let ok = copy_key_with("key-123", |text| {
         copied = text.to_string();
         Ok(())
     });
-    assert_eq!(ok, "Key copied");
+    assert_eq!(ok, Ok(()));
     assert_eq!(copied, "key-123");
 }
 
@@ -202,7 +202,7 @@ fn suggest_pill_keeps_the_website_size_and_sits_bottom_right() {
     assert_eq!(size.x, (55.0 + SUGGEST_PILL_PAD * 2.0 + 2.0).ceil());
     let offset = suggest_pill_offset();
     assert_eq!(offset[0], -GAP_MD);
-    assert!(offset[1] <= -(CONTROL_H + GAP_XS + GAP_MD));
+    assert_eq!(offset[1], -GAP_MD, "pill sits near the bottom edge");
     let toast = suggest_toast_offset();
     assert!(toast[1] < offset[1], "toast sits above the pill");
 }
@@ -584,6 +584,52 @@ fn session_rows_and_actions_name_the_game_and_date_for_screen_readers() {
 fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
     assert_eq!(storage_status_label("Local only"), "LOCAL + DASHBOARD");
     assert_eq!(storage_status_label("Synced 17:30"), "SYNC SYNCED 17:30");
+}
+
+#[test]
+fn bottom_status_panel_is_not_drawn() {
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark");
+    let screen = Vec2::new(900.0, 600.0);
+    let mut content_bottom = 0.0;
+    let mut texts = Vec::new();
+    for frame in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            sidebar_panel(ui, |_| {});
+            main_panel(ui, |ui| {
+                content_bottom = ui.available_rect_before_wrap().bottom();
+                ui.label("CONTENT_MARKER");
+            });
+        });
+        if frame == 1 {
+            let mut rects = Vec::new();
+            for clipped in &output.shapes {
+                collect_rendered_shapes(&clipped.shape, clipped.clip_rect, &mut rects, &mut texts);
+            }
+        }
+        output.drop_without_applying_deltas();
+    }
+    let bottom_gap = screen.y - content_bottom;
+    assert!(
+        bottom_gap <= GAP_LG + 0.5,
+        "main content stops {bottom_gap} px above the window bottom; a bottom panel is still drawn"
+    );
+    assert!(
+        texts.iter().any(|(text, _, _)| text == "CONTENT_MARKER"),
+        "main content was not drawn"
+    );
+    for (text, _, _) in &texts {
+        assert!(!text.contains("TRACKED"), "status bar text drawn: {text}");
+        assert!(
+            !text.contains("Theme set to"),
+            "status message drawn: {text}"
+        );
+        assert!(text != "Dismiss", "status bar Dismiss button drawn");
+    }
 }
 
 #[test]

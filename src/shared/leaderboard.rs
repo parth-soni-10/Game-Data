@@ -28,22 +28,7 @@ impl Shared {
                 match crate::leaderboard::send_account_change(&url, &hash, &change) {
                     Ok(state) => {
                         shared.apply_account_state(&state);
-                        let message = match &change {
-                            AccountChange::SetUsername(_) => {
-                                format!("Username saved as {}", state.display_name)
-                            }
-                            AccountChange::SetOptIn(true) => format!(
-                                "You are on the public leaderboard as {}",
-                                state.display_name
-                            ),
-                            AccountChange::SetOptIn(false) => {
-                                "You are off the public leaderboard".into()
-                            }
-                        };
-                        info!("{message}");
-                        if let Ok(mut slot) = shared.account_message.lock() {
-                            *slot = Some(message);
-                        }
+                        info!("account change saved");
                         shared.refresh_leaderboard();
                     }
                     Err(err) => {
@@ -72,19 +57,17 @@ impl Shared {
         if self.account_busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        if let Ok(mut slot) = self.account_message.lock() {
-            *slot = Some("Resetting the web key…".into());
-        }
         let shared = Arc::clone(self);
         let spawned = thread::Builder::new()
             .name("key-reset".into())
             .spawn(move || {
-                let result = shared.perform_key_reset();
-                if let Ok(mut slot) = shared.account_message.lock() {
-                    *slot = Some(match result {
-                        Ok(message) => message,
-                        Err(err) => err,
-                    });
+                match shared.perform_key_reset() {
+                    Ok(message) => info!("{message}"),
+                    Err(err) => {
+                        if let Ok(mut slot) = shared.account_message.lock() {
+                            *slot = Some(err);
+                        }
+                    }
                 }
                 shared.account_busy.store(false, Ordering::SeqCst);
             });

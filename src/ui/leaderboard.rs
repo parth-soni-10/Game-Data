@@ -240,11 +240,9 @@ impl GameHoursApp {
             match crate::leaderboard::validate_username(&self.username_input) {
                 Err(err) => {
                     self.username_error = err.message().into();
-                    self.status_message.clear();
                 }
                 Ok(name) => {
                     self.username_error.clear();
-                    self.status_message = "Checking the username…".into();
                     self.shared.request_account_change(
                         crate::leaderboard::AccountChange::SetUsername(name),
                     );
@@ -252,11 +250,6 @@ impl GameHoursApp {
             }
         }
         if let Some(on) = toggle_opt_in {
-            self.status_message = if on {
-                "Turning on the public leaderboard…".into()
-            } else {
-                "Turning off the public leaderboard…".into()
-            };
             self.shared
                 .request_account_change(crate::leaderboard::AccountChange::SetOptIn(on));
         }
