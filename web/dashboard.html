@@ -51,12 +51,15 @@
           </span>
           <span class="recap-brand__text">
             <span class="recap-brand__name">Game Hours</span>
-            <span class="recap-brand__sub">Play recap</span>
           </span>
         </a>
 
         <nav class="recap-nav" aria-label="Sections">
-          <a class="recap-nav__label recap-nav__label--link" href="/dashboard/recap" data-nav="recap">Recap</a>
+          <p class="recap-nav__label">Recap</p>
+          <a class="recap-nav__row" href="/dashboard/recap" data-nav="recap">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#game-controller-02"></use></svg>
+            <span class="recap-nav__text">Recap</span>
+          </a>
           <a class="recap-nav__row" href="/dashboard/overview" data-nav="overview">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#dashboard-square-02"></use></svg>
             <span class="recap-nav__text">Overview</span>
@@ -72,11 +75,17 @@
             <span class="recap-nav__count" id="nav-games-count" aria-hidden="true">0</span>
           </a>
 
-          <a class="recap-nav__label recap-nav__label--link" href="/dashboard/insights" data-nav="insights">Insights</a>
+          <p class="recap-nav__label">Insights</p>
+          <a class="recap-nav__row" href="/dashboard/insights" data-nav="insights">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
+            <span class="recap-nav__text">Insights</span>
+          </a>
           <a class="recap-nav__row" href="/dashboard/leaderboard" data-nav="leaderboard">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Leaderboard</span>
           </a>
+
+          <p class="recap-nav__label">Library</p>
           <a class="recap-nav__row" href="/dashboard/manage" data-nav="manage">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
             <span class="recap-nav__text">Manage games</span>
@@ -108,7 +117,7 @@
           <span class="recap-user__avatar" id="side-avatar" aria-hidden="true">GH</span>
           <span class="recap-user__text">
             <strong id="side-name">Played on Game Hours</strong>
-            <span>Local play ledger</span>
+            <span>Private key</span>
           </span>
         </div>
       </aside>
@@ -122,10 +131,9 @@
             </span>
             <span class="recap-brand__text">
               <span class="recap-brand__name">Game Hours</span>
-              <span class="recap-brand__sub">Play recap</span>
             </span>
           </a>
-          <span class="recap-mobilebar__chip">Recap</span>
+          <span class="recap-mobilebar__chip" id="mobilebar-page">Recap</span>
         </div>
 
         <nav class="recap-mobilenav" aria-label="Recap sections">

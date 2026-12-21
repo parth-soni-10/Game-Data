@@ -226,7 +226,7 @@ test('the dashboard uses a compact section nav, slim top bar and sparkline KPI',
   const mobile = blockAfter(recapCss, mobileStart);
   assert.match(mobile, /\.recap-mobilenav\s*\{[^}]*display:\s*flex/);
   assert.match(rule(recapCss, '.recap-mobilenav__row'), /min-height:\s*2\.75rem/);
-  assert.match(rule(recapCss, '.recap-mobilenav__row.is-active'), /background:\s*var\(--recap-panel\)/);
+  assert.match(rule(recapCss, '.recap-mobilenav__row.is-active'), /background:\s*var\(--recap-accent\)/);
   assert.match(rule(recapCss, '.spark__svg'), /display:\s*block/);
   assert.match(rule(recapCss, '.spark__line'), /stroke:\s*var\(--recap-accent\)/);
   assert.match(rule(recapCss, '.recap-frame'), /border-radius:\s*var\(--recap-radius-frame\)/);
@@ -237,19 +237,11 @@ test('the dashboard uses a compact section nav, slim top bar and sparkline KPI',
 test('each sidebar page has its own URL, section rule and count wording', () => {
   const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
   for (const page of ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage']) {
-    if (page === 'recap' || page === 'insights') {
-      assert.match(
-        html,
-        new RegExp(`class="recap-nav__label recap-nav__label--link" href="/dashboard/${page}" data-nav="${page}"`),
-        `sidebar label link is missing ${page}`,
-      );
-    } else {
-      assert.match(
-        html,
-        new RegExp(`class="recap-nav__row[^"]*" href="/dashboard/${page}" data-nav="${page}"`),
-        `sidebar row is missing ${page}`,
-      );
-    }
+    assert.match(
+      html,
+      new RegExp(`class="recap-nav__row[^"]*" href="/dashboard/${page}" data-nav="${page}"`),
+      `sidebar row is missing ${page}`,
+    );
     assert.match(
       recapCss,
       new RegExp(`\\.recap-main\\[data-page="${page}"\\] \\[data-page-section\\]:not\\(\\[data-page-section~="${page}"\\]\\)`),
@@ -262,7 +254,15 @@ test('each sidebar page has its own URL, section rule and count wording', () => 
   assert.match(html, /Your <span id="game-count">0<\/span> <span id="game-count-word">games<\/span>/);
   assert.match(html, /Sorted by time in this period/);
   assert.match(html, /id="leaderboard-lock-note"/);
-  assert.match(rule(recapCss, '.recap-nav__label--link'), /text-decoration:\s*none/);
+  assert.match(html, /<p class="recap-nav__label">Recap<\/p>/);
+  assert.match(html, /<p class="recap-nav__label">Insights<\/p>/);
+  assert.match(html, /<p class="recap-nav__label">Library<\/p>/);
+  assert.doesNotMatch(html, /recap-nav__label--link/);
+  const active = rule(recapCss, '.recap-nav__row.is-active');
+  assert.match(active, /background:\s*var\(--recap-accent\)/);
+  assert.match(active, /color:\s*var\(--recap-on-accent\)/);
+  assert.match(rule(recapCss, '.recap-nav__row'), /border-radius:\s*999px/);
+  assert.match(rule(recapCss, '.recap-user__avatar'), /background:\s*var\(--recap-accent\)/);
   assert.match(rule(recapCss, '.leaderboard-lock'), /border-radius:\s*12px/);
 });
 

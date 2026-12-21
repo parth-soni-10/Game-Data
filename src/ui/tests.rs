@@ -152,6 +152,17 @@ fn settings_shortcuts_match_the_real_key_handlers() {
 }
 
 #[test]
+fn sidebar_key_state_shows_the_real_key_state() {
+    let (title, linked) = sidebar_key_state(true);
+    let (title_off, missing) = sidebar_key_state(false);
+    assert_eq!(title, "Account key");
+    assert_eq!(title_off, "Account key");
+    assert_eq!(linked, "Linked to web dashboard");
+    assert_eq!(missing, "No key yet — check Settings");
+    assert_ne!(linked, missing);
+}
+
+#[test]
 fn sidebar_lists_leaderboard_right_below_recap() {
     let recap_labels: Vec<&str> = RECAP_NAV.iter().map(|(_, label, _)| *label).collect();
     assert_eq!(recap_labels, ["Recap", "Leaderboard", "Track", "Sessions"]);
