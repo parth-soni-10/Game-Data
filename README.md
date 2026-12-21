@@ -397,7 +397,10 @@ Windows release, then publishes a GitHub Release with:
 - `uninstall.ps1`
 
 The release tag is based on the `Cargo.toml` version and the workflow run
-number, so every update to `main` gets its own downloadable release.
+number, so every update to `main` gets its own downloadable release. After a
+release is published, the workflow runs `scripts/prune-releases.mjs` to delete
+older releases and their assets. Only the newest release and the two before it
+stay, and the release just made is never deleted.
 
 ## Web deploy
 
