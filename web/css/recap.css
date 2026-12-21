@@ -72,23 +72,24 @@
 }
 
 :root[data-theme="dark"] body.recap-page {
-  --recap-canvas: #090908;
+  /* GitHub Primer dark greys with the Game Hours amber accent. */
+  --recap-canvas: #0d1117;
   --recap-dots: rgba(255, 255, 255, 0.055);
-  --recap-frame: #101110;
-  --recap-side: #0d0d0c;
-  --recap-bg: #121211;
-  --recap-panel: #171716;
-  --recap-panel-2: #1d1d1b;
-  --recap-soft: #20201e;
-  --recap-field: #1b1b19;
-  --recap-text: #f1efe8;
-  --recap-muted: #a09e95;
-  --recap-faint: #91908a;
-  --recap-line: #292926;
-  --recap-line-strong: #3b3a35;
-  --recap-hover: #222220;
-  --recap-ink: #f3f1e8;
-  --recap-on-ink: #14140f;
+  --recap-frame: #0d1117;
+  --recap-side: #0d1117;
+  --recap-bg: #0d1117;
+  --recap-panel: #161b22;
+  --recap-panel-2: #1f242c;
+  --recap-soft: #1f242c;
+  --recap-field: #0d1117;
+  --recap-text: #e6edf3;
+  --recap-muted: #8b949e;
+  --recap-faint: #b1bac4;
+  --recap-line: #30363d;
+  --recap-line-strong: #484f58;
+  --recap-hover: #1f242c;
+  --recap-ink: #e6edf3;
+  --recap-on-ink: #0d1117;
   --recap-accent: #e9b25d;
   --recap-accent-soft: rgba(233, 178, 93, 0.13);
   --recap-on-accent: #1b1305;
@@ -96,14 +97,14 @@
   --recap-bad: #f08a7a;
   --recap-on-bad: #1f0a06;
   --recap-warn: #e9b25d;
-  --recap-card-rgb: 23, 23, 22;
+  --recap-card-rgb: 22, 27, 34;
   --recap-hero-bg:
     radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
-    linear-gradient(125deg, #1b1915 0%, #211d17 45%, #151513 100%);
+    linear-gradient(125deg, #161b22 0%, #1f242c 45%, #0d1117 100%);
   --recap-chart-bg:
     radial-gradient(80% 120% at 88% 0%, rgba(233, 178, 93, 0.14) 0%, rgba(233, 178, 93, 0) 62%),
-    linear-gradient(150deg, #1a1916 0%, #171715 60%, #141412 100%);
-  --recap-sidecard-bg: linear-gradient(160deg, #1e1c17 0%, #191815 55%, #151513 100%);
+    linear-gradient(150deg, #161b22 0%, #0d1117 60%, #0d1117 100%);
+  --recap-sidecard-bg: linear-gradient(160deg, #1f242c 0%, #161b22 55%, #0d1117 100%);
   --recap-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --recap-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4);
   --recap-shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -116,23 +117,23 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) body.recap-page {
-    --recap-canvas: #090908;
+    --recap-canvas: #0d1117;
     --recap-dots: rgba(255, 255, 255, 0.055);
-    --recap-frame: #101110;
-    --recap-side: #0d0d0c;
-    --recap-bg: #121211;
-    --recap-panel: #171716;
-    --recap-panel-2: #1d1d1b;
-    --recap-soft: #20201e;
-    --recap-field: #1b1b19;
-    --recap-text: #f1efe8;
-    --recap-muted: #a09e95;
-    --recap-faint: #91908a;
-    --recap-line: #292926;
-    --recap-line-strong: #3b3a35;
-    --recap-hover: #222220;
-    --recap-ink: #f3f1e8;
-    --recap-on-ink: #14140f;
+    --recap-frame: #0d1117;
+    --recap-side: #0d1117;
+    --recap-bg: #0d1117;
+    --recap-panel: #161b22;
+    --recap-panel-2: #1f242c;
+    --recap-soft: #1f242c;
+    --recap-field: #0d1117;
+    --recap-text: #e6edf3;
+    --recap-muted: #8b949e;
+    --recap-faint: #b1bac4;
+    --recap-line: #30363d;
+    --recap-line-strong: #484f58;
+    --recap-hover: #1f242c;
+    --recap-ink: #e6edf3;
+    --recap-on-ink: #0d1117;
     --recap-accent: #e9b25d;
     --recap-accent-soft: rgba(233, 178, 93, 0.13);
     --recap-on-accent: #1b1305;
@@ -140,17 +141,19 @@
     --recap-bad: #f08a7a;
     --recap-on-bad: #1f0a06;
     --recap-warn: #e9b25d;
-    --recap-card-rgb: 23, 23, 22;
+    --recap-card-rgb: 22, 27, 34;
     --recap-hero-bg:
       radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
-      linear-gradient(125deg, #1b1915 0%, #211d17 45%, #151513 100%);
+      linear-gradient(125deg, #161b22 0%, #1f242c 45%, #0d1117 100%);
     --recap-chart-bg:
       radial-gradient(80% 120% at 88% 0%, rgba(233, 178, 93, 0.14) 0%, rgba(233, 178, 93, 0) 62%),
-      linear-gradient(150deg, #1a1916 0%, #171715 60%, #141412 100%);
-    --recap-sidecard-bg: linear-gradient(160deg, #1e1c17 0%, #191815 55%, #151513 100%);
+      linear-gradient(150deg, #161b22 0%, #0d1117 60%, #0d1117 100%);
+    --recap-sidecard-bg: linear-gradient(160deg, #1f242c 0%, #161b22 55%, #0d1117 100%);
     --recap-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     --recap-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4);
     --recap-shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --recap-glow-a: rgba(233, 178, 93, 0.1);
+    --recap-glow-b: rgba(233, 178, 93, 0.08);
     --recap-hatch-opacity: 1;
     --recap-grid-line: rgba(255, 255, 255, 0.055);
     color-scheme: dark;
@@ -2452,6 +2455,10 @@
 
 .recap-footer p {
   margin: 0;
+}
+
+.recap-footer .site-footer__note {
+  color: var(--recap-muted);
 }
 
 .recap-footer strong {

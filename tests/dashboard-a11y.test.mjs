@@ -16,9 +16,24 @@ function lightTokens() {
   const block = css.slice(start, end);
   const tokens = {};
   for (const match of block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
-    tokens[match[1]] = match[2].trim();
+    tokens[match[1]] = match[2].replace(/\s+/g, ' ').trim();
   }
   return tokens;
+}
+
+function tokensIn(block) {
+  const tokens = {};
+  for (const match of block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
+    tokens[match[1]] = match[2].replace(/\s+/g, ' ').trim();
+  }
+  return tokens;
+}
+
+function darkTokens(selector = ':root[data-theme="dark"] body.recap-page') {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, `dark theme token block exists: ${selector}`);
+  const end = css.indexOf('\n}', start);
+  return tokensIn(css.slice(start, end));
 }
 
 function rgb(hex) {
@@ -81,6 +96,88 @@ test('light-theme faint and muted text passes WCAG AA on every light surface', (
     assert.ok(contrast(muted, surface) >= 4.5, `muted ${muted} on ${surface}: ${contrast(muted, surface).toFixed(2)}`);
   }
   assert.ok(luminance(faint) > luminance(muted), 'faint stays lighter than muted to keep the hierarchy');
+});
+
+test('dark-theme greys use GitHub Primer values with the amber accent', () => {
+  const tokens = darkTokens();
+  assert.equal(tokens['recap-canvas'], '#0d1117');
+  assert.equal(tokens['recap-panel'], '#161b22');
+  assert.equal(tokens['recap-panel-2'], '#1f242c');
+  assert.equal(tokens['recap-soft'], '#1f242c');
+  assert.equal(tokens['recap-hover'], '#1f242c');
+  assert.equal(tokens['recap-line'], '#30363d');
+  assert.equal(tokens['recap-line-strong'], '#484f58');
+  assert.equal(tokens['recap-text'], '#e6edf3');
+  assert.equal(tokens['recap-muted'], '#8b949e');
+  assert.equal(tokens['recap-faint'], '#b1bac4');
+  assert.equal(tokens['recap-accent'], '#e9b25d');
+  assert.equal(tokens['recap-warn'], '#e9b25d');
+  assert.equal(tokens['recap-good'], '#b9d38a');
+  assert.equal(tokens['recap-bad'], '#f08a7a');
+  const mediaStart = css.indexOf('@media (prefers-color-scheme: dark)');
+  const mediaBlock = css.slice(mediaStart, css.indexOf('\n  }\n}', mediaStart));
+  const mediaTokens = tokensIn(mediaBlock);
+  assert.deepEqual(mediaTokens, tokens, 'the explicit and system dark blocks must match');
+});
+
+test('dark-theme text, chips and button labels pass WCAG AA on their real surfaces', () => {
+  const tokens = darkTokens();
+  const textColor = (name) => {
+    const value = tokens[name];
+    assert.match(value, /^#[0-9a-fA-F]{6}$/, `--${name} is a hex colour`);
+    return value;
+  };
+  const surfaces = [
+    textColor('recap-canvas'),
+    textColor('recap-frame'),
+    textColor('recap-side'),
+    textColor('recap-bg'),
+    textColor('recap-panel'),
+    textColor('recap-panel-2'),
+    textColor('recap-soft'),
+    textColor('recap-field'),
+    textColor('recap-hover'),
+    ...hexStops(tokens['recap-sidecard-bg']),
+    ...hexStops(tokens['recap-hero-bg']),
+    ...hexStops(tokens['recap-chart-bg']),
+  ];
+  for (const name of ['recap-text', 'recap-muted', 'recap-faint']) {
+    const fg = textColor(name);
+    for (const surface of surfaces) {
+      assert.ok(
+        contrast(fg, surface) >= 4.5,
+        `dark ${name} ${fg} on ${surface}: ${contrast(fg, surface).toFixed(2)}`,
+      );
+    }
+  }
+  assert.ok(luminance(textColor('recap-faint')) > luminance(textColor('recap-muted')), 'faint is a step above muted');
+  const accent = textColor('recap-accent');
+  for (const surface of surfaces) {
+    assert.ok(
+      contrast(accent, surface) >= 3,
+      `dark accent ${accent} on ${surface}: ${contrast(accent, surface).toFixed(2)}`,
+    );
+  }
+  const panel = textColor('recap-panel');
+  const accentSoft = mix(accent, panel, 0.13);
+  const goodChip = mix(textColor('recap-good'), panel, 0.10);
+  const badChip = mix(textColor('recap-bad'), panel, 0.10);
+  const warnChip = mix(textColor('recap-warn'), panel, 0.12);
+  const pairs = [
+    ['text on accent-soft', textColor('recap-text'), accentSoft],
+    ['accent on accent-soft', accent, accentSoft],
+    ['on-accent on accent', textColor('recap-on-accent'), accent],
+    ['on-ink on ink', textColor('recap-on-ink'), textColor('recap-ink')],
+    ['good chip', textColor('recap-good'), goodChip],
+    ['bad chip', textColor('recap-bad'), badChip],
+    ['warn chip', textColor('recap-warn'), warnChip],
+    ['good on panel', textColor('recap-good'), panel],
+    ['bad on panel', textColor('recap-bad'), panel],
+    ['warn on panel', textColor('recap-warn'), panel],
+  ];
+  for (const [label, fg, bg] of pairs) {
+    assert.ok(contrast(fg, bg) >= 4.5, `dark ${label} ${fg} on ${bg}: ${contrast(fg, bg).toFixed(2)}`);
+  }
 });
 
 test('the light-theme good chip text passes WCAG AA on its tinted background', () => {

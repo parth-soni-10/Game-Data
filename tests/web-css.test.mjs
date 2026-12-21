@@ -295,6 +295,7 @@ test('the dashboard shell uses 44px targets and reduced motion', () => {
   assert.match(recapCss, /\.recap-mobile-week\s*\{[^}]*display:\s*block/);
   assert.match(recapCss, /\.recap-page \.game__hours::before\s*\{[^}]*Played/);
   assert.match(recapCss, /\.leaderboard-public \.site-footer__note\s*\{[^}]*color:\s*var\(--recap-muted\)/);
+  assert.match(recapCss, /\.recap-footer \.site-footer__note\s*\{[^}]*color:\s*var\(--recap-muted\)/);
   const reduceStart = recapCss.indexOf('@media (prefers-reduced-motion: reduce) {');
   assert.match(blockAfter(recapCss, reduceStart), /\.recap-page \*[^}]*animation:\s*none !important/);
   assert.match(recapCss, /\.reduce-motion \*[^}]*transition:\s*none !important/);

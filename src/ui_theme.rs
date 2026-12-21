@@ -31,24 +31,25 @@ pub struct Palette {
 }
 
 const DARK: Palette = Palette {
-    bg: Color32::from_rgb(11, 11, 10),
-    sidebar: Color32::from_rgb(14, 14, 13),
-    panel: Color32::from_rgb(21, 21, 20),
-    panel_soft: Color32::from_rgb(30, 29, 27),
-    text: Color32::from_rgb(242, 240, 233),
-    muted: Color32::from_rgb(158, 155, 145),
-    faint: Color32::from_rgb(146, 143, 134),
-    line: Color32::from_rgb(42, 41, 38),
-    accent: Color32::from_rgb(233, 177, 88),
-    accent_fill: Color32::from_rgb(242, 239, 230),
-    on_accent: Color32::from_rgb(19, 19, 16),
+    // GitHub Primer dark greys, with the Game Hours amber accent.
+    bg: Color32::from_rgb(13, 17, 23),
+    sidebar: Color32::from_rgb(13, 17, 23),
+    panel: Color32::from_rgb(22, 27, 34),
+    panel_soft: Color32::from_rgb(31, 36, 44),
+    text: Color32::from_rgb(230, 237, 243),
+    muted: Color32::from_rgb(139, 148, 158),
+    faint: Color32::from_rgb(177, 186, 196),
+    line: Color32::from_rgb(48, 54, 61),
+    accent: Color32::from_rgb(233, 178, 93),
+    accent_fill: Color32::from_rgb(230, 237, 243),
+    on_accent: Color32::from_rgb(13, 17, 23),
     warn: Color32::from_rgb(226, 165, 90),
     bad: Color32::from_rgb(232, 122, 104),
-    field: Color32::from_rgb(16, 16, 15),
-    hover: Color32::from_rgb(35, 34, 32),
+    field: Color32::from_rgb(13, 17, 23),
+    hover: Color32::from_rgb(31, 36, 44),
     good: Color32::from_rgb(127, 211, 154),
-    hero_a: Color32::from_rgb(31, 25, 16),
-    hero_b: Color32::from_rgb(19, 18, 16),
+    hero_a: Color32::from_rgb(31, 36, 44),
+    hero_b: Color32::from_rgb(22, 27, 34),
 };
 
 const LIGHT: Palette = Palette {
@@ -340,7 +341,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     visuals.extreme_bg_color = if light {
         Color32::from_rgb(255, 255, 252)
     } else {
-        Color32::from_rgb(14, 16, 12)
+        Color32::from_rgb(13, 17, 23)
     };
     visuals.override_text_color = Some(palette.text);
     visuals.hyperlink_color = palette.accent;
@@ -1262,14 +1263,85 @@ mod tests {
         assert_eq!(LIGHT.panel, Color32::from_rgb(255, 255, 255));
         assert_eq!(LIGHT.accent, Color32::from_rgb(76, 95, 230));
         assert_ne!(LIGHT.hero_a, LIGHT.hero_b);
-        // Dark: charcoal surfaces with the amber accent from the dark reference.
-        assert_eq!(DARK.bg, Color32::from_rgb(11, 11, 10));
-        assert_eq!(DARK.panel, Color32::from_rgb(21, 21, 20));
-        assert_eq!(DARK.accent, Color32::from_rgb(233, 177, 88));
+        // Dark: GitHub Primer greys with the amber accent from the dark reference.
+        assert_eq!(DARK.bg, Color32::from_rgb(13, 17, 23));
+        assert_eq!(DARK.panel, Color32::from_rgb(22, 27, 34));
+        assert_eq!(DARK.panel_soft, Color32::from_rgb(31, 36, 44));
+        assert_eq!(DARK.hover, Color32::from_rgb(31, 36, 44));
+        assert_eq!(DARK.line, Color32::from_rgb(48, 54, 61));
+        assert_eq!(DARK.text, Color32::from_rgb(230, 237, 243));
+        assert_eq!(DARK.muted, Color32::from_rgb(139, 148, 158));
+        assert_eq!(DARK.faint, Color32::from_rgb(177, 186, 196));
+        assert_eq!(DARK.accent, Color32::from_rgb(233, 178, 93));
         assert_eq!(
             LIGHT.hero_b,
             Color32::from_rgb(252, 241, 232),
             "light hero keeps the soft peach tint"
         );
+    }
+
+    fn channel_luminance(value: u8) -> f32 {
+        let c = value as f32 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let la = 0.2126 * channel_luminance(a.r())
+            + 0.7152 * channel_luminance(a.g())
+            + 0.0722 * channel_luminance(a.b());
+        let lb = 0.2126 * channel_luminance(b.r())
+            + 0.7152 * channel_luminance(b.g())
+            + 0.0722 * channel_luminance(b.b());
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    #[test]
+    fn dark_palette_text_meets_wcag_aa_on_its_real_surfaces() {
+        let hero = blend(DARK.hero_b, DARK.hero_a, 0.35);
+        let accent_soft = blend(DARK.panel, DARK.accent, 24.0 / 255.0);
+        let surfaces = [
+            DARK.bg,
+            DARK.sidebar,
+            DARK.panel,
+            DARK.panel_soft,
+            DARK.field,
+            DARK.hover,
+            DARK.hero_a,
+            DARK.hero_b,
+            hero,
+            accent_soft,
+        ];
+        for (name, fg) in [
+            ("text", DARK.text),
+            ("muted", DARK.muted),
+            ("faint", DARK.faint),
+        ] {
+            for bg in surfaces {
+                let ratio = contrast(fg, bg);
+                assert!(ratio >= 4.5, "dark {name} on {:?}: {ratio:.2}", bg);
+            }
+        }
+        // Amber is used for large accent text and focused highlights.
+        for bg in surfaces {
+            let ratio = contrast(DARK.accent, bg);
+            assert!(ratio >= 3.0, "dark accent on {:?}: {ratio:.2}", bg);
+        }
+        for (name, fg, bg) in [
+            ("on_accent", DARK.on_accent, DARK.accent_fill),
+            ("good", DARK.good, DARK.panel),
+            ("good", DARK.good, DARK.bg),
+            ("bad", DARK.bad, DARK.panel),
+            ("bad", DARK.bad, DARK.bg),
+            ("warn", DARK.warn, DARK.panel),
+            ("warn", DARK.warn, DARK.panel_soft),
+            ("warn", DARK.warn, DARK.bg),
+        ] {
+            let ratio = contrast(fg, bg);
+            assert!(ratio >= 4.5, "dark {name} on {:?}: {ratio:.2}", bg);
+        }
     }
 }

@@ -78,7 +78,7 @@
       : [];
     for (const meta of metas) {
       if (meta && typeof meta.setAttribute === 'function') {
-        meta.setAttribute('content', next === 'dark' ? '#0a0a09' : '#f1f1ee');
+        meta.setAttribute('content', next === 'dark' ? '#0d1117' : '#f1f1ee');
       }
     }
   }
