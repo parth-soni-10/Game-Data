@@ -413,6 +413,10 @@ mod tests {
         assert!(body.contains("if not errorlevel 1 goto moved"));
         assert!(body.contains(":moved"));
         assert!(body.contains("start \"\" \"C:\\App\\gamehours.exe\""));
+        assert!(
+            !body.contains("--minimized"),
+            "an update restart must open the dashboard window"
+        );
         assert!(body.contains("%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul"));
         assert!(!body.contains("timeout /t"));
         // The script must not delete itself in the cmd process that reads it.

@@ -1,3 +1,12 @@
+/// The autostart command passes this flag. A manual launch does not.
+pub const MINIMIZED_FLAG: &str = "--minimized";
+
+/// Only an autostart launch with `--minimized` may hide in the tray. A double
+/// click, a shortcut or an update restart opens the dashboard window.
+pub fn starts_minimized(args: &[String], setting_enabled: bool, show_key: bool) -> bool {
+    args.iter().any(|arg| arg == MINIMIZED_FLAG) && setting_enabled && !show_key
+}
+
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub fn supported() -> bool {
     true
@@ -77,14 +86,14 @@ fn autostart_content(exe: &std::path::Path) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n<key>Label</key><string>com.gamehours.app</string>\n<key>ProgramArguments</key>\n<array><string>{escaped}</string></array>\n<key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n<key>Label</key><string>com.gamehours.app</string>\n<key>ProgramArguments</key>\n<array><string>{escaped}</string><string>{MINIMIZED_FLAG}</string></array>\n<key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
     )
 }
 
 #[cfg(target_os = "linux")]
 fn autostart_content(exe: &std::path::Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Game Hours\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\nTerminal=false\n",
+        "[Desktop Entry]\nType=Application\nName=Game Hours\nExec=\"{}\" {MINIMIZED_FLAG}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n",
         exe.display()
     )
 }
@@ -104,7 +113,7 @@ pub fn ensure_current_exe() -> bool {
     }
     let current = std::env::current_exe().unwrap_or_default();
     let content = std::fs::read_to_string(&file).unwrap_or_default();
-    if content.contains(&current.display().to_string()) {
+    if content == autostart_content(&current) {
         true
     } else {
         set_enabled(true)
@@ -144,15 +153,17 @@ pub fn set_enabled(_enabled: bool) -> bool {
     false
 }
 
+#[cfg(any(windows, test))]
+pub fn windows_launch_command(exe: &std::path::Path) -> String {
+    format!("\"{}\" {MINIMIZED_FLAG}", exe.display())
+}
+
 #[cfg(windows)]
 pub fn ensure_current_exe() -> bool {
     let Some(registered) = registered_value() else {
         return false;
     };
-    let current = format!(
-        "\"{}\"",
-        std::env::current_exe().unwrap_or_default().display()
-    );
+    let current = windows_launch_command(&std::env::current_exe().unwrap_or_default());
     if registered.trim() == current {
         true
     } else {
@@ -196,7 +207,7 @@ pub fn set_enabled(enabled: bool) -> bool {
     };
     if enabled {
         let exe = std::env::current_exe().unwrap_or_default();
-        let command = format!("\"{}\"", exe.display());
+        let command = windows_launch_command(&exe);
         let result = key.set_value("GameHours", &command).is_ok();
         if let Ok(mut cache) = ENABLED_CACHE.lock() {
             *cache = None;
@@ -252,7 +263,62 @@ mod tests {
         let _restore = Restore(previous);
         assert!(set_enabled(true));
         assert!(is_enabled());
+        let value = registered_value().expect("run value");
+        assert!(value.ends_with(" --minimized"), "{value}");
         assert!(set_enabled(false));
         assert!(!is_enabled());
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    fn args(flag: bool) -> Vec<String> {
+        let mut items = vec!["gamehours.exe".to_string()];
+        if flag {
+            items.push(MINIMIZED_FLAG.to_string());
+        }
+        items
+    }
+
+    #[test]
+    fn a_manual_launch_always_shows_the_dashboard() {
+        assert!(!starts_minimized(&args(false), true, false));
+        assert!(!starts_minimized(&args(false), false, false));
+        assert!(!starts_minimized(&args(false), true, true));
+    }
+
+    #[test]
+    fn only_the_autostart_flag_starts_in_the_tray_when_the_setting_is_on() {
+        assert!(starts_minimized(&args(true), true, false));
+        assert!(!starts_minimized(&args(true), false, false));
+        assert!(!starts_minimized(&args(true), true, true));
+    }
+
+    #[test]
+    fn windows_autostart_command_requests_a_minimized_start() {
+        let command = windows_launch_command(std::path::Path::new(
+            r"C:\Users\Example\AppData\Local\GameHours\gamehours.exe",
+        ));
+        assert_eq!(
+            command,
+            r#""C:\Users\Example\AppData\Local\GameHours\gamehours.exe" --minimized"#
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_autostart_command_requests_a_minimized_start() {
+        let content = autostart_content(std::path::Path::new("/opt/Game Hours/gamehours"));
+        assert!(content.contains("Exec=\"/opt/Game Hours/gamehours\" --minimized"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_autostart_command_requests_a_minimized_start() {
+        let content = autostart_content(std::path::Path::new("/Applications/Game Hours.app"));
+        assert!(content
+            .contains("<string>/Applications/Game Hours.app</string><string>--minimized</string>"));
     }
 }
