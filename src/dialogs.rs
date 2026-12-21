@@ -1,5 +1,6 @@
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use chrono::NaiveDateTime;
@@ -55,6 +56,7 @@ pub enum Dialog {
     Rename(RenameGameDialog),
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
+    Suggest(SuggestDialog),
 }
 
 #[derive(Clone, Default)]
@@ -122,6 +124,7 @@ impl Dialog {
                 Self::Rename(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
+                Self::Suggest(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -139,11 +142,22 @@ impl Dialog {
             Self::Rename(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
+            Self::Suggest(dialog) => dialog.show(ctx),
         };
         if !keep {
             finish_dialog(ctx);
         }
         keep
+    }
+
+    /// True after the Suggest dialog sent its note and closed.
+    pub fn suggest_sent(&self) -> bool {
+        matches!(self, Self::Suggest(dialog) if dialog.sent)
+    }
+
+    /// True after the suggestion form answered that it is closed.
+    pub fn suggest_form_closed(&self) -> bool {
+        matches!(self, Self::Suggest(dialog) if dialog.form_closed)
     }
 }
 
@@ -2121,6 +2135,197 @@ impl UpdateConfirmDialog {
             match shared.install_update() {
                 Ok(()) => keep = false,
                 Err(err) => self.error = err,
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// -------------------------------------------------------------------- suggest
+pub struct SuggestDialog {
+    text: String,
+    sending: bool,
+    form_closed: bool,
+    error: String,
+    pending: Option<Receiver<crate::suggest::SuggestOutcome>>,
+    focus_text: bool,
+    sent: bool,
+    pub open: bool,
+}
+
+impl SuggestDialog {
+    pub fn new(form_closed: bool) -> Self {
+        Self {
+            text: String::new(),
+            sending: false,
+            form_closed,
+            error: String::new(),
+            pending: None,
+            focus_text: true,
+            sent: false,
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        use crate::suggest;
+
+        let mut keep = self.open;
+        if self.sending {
+            if let Some(pending) = &self.pending {
+                match pending.try_recv() {
+                    Ok(suggest::SuggestOutcome::Sent) => {
+                        self.sending = false;
+                        self.pending = None;
+                        self.text.clear();
+                        self.sent = true;
+                        keep = false;
+                    }
+                    Ok(suggest::SuggestOutcome::FormClosed) => {
+                        self.sending = false;
+                        self.pending = None;
+                        self.form_closed = true;
+                        self.error = suggest::CLOSED_NOTE.into();
+                    }
+                    Ok(suggest::SuggestOutcome::Failed) | Err(TryRecvError::Disconnected) => {
+                        self.sending = false;
+                        self.pending = None;
+                        self.error = suggest::FAILED_NOTE.into();
+                    }
+                    Err(TryRecvError::Empty) => {
+                        ctx.request_repaint_after(Duration::from_millis(50));
+                    }
+                }
+            } else {
+                self.sending = false;
+                self.error = suggest::FAILED_NOTE.into();
+            }
+        }
+
+        let help = if self.form_closed {
+            suggest::HELP_FALLBACK
+        } else {
+            suggest::HELP_FORM
+        };
+        let mut send = false;
+        let mut cancel = false;
+        modal("Send a suggestion", 460.0).show(ctx, |ui| {
+            modal_header(ui, "edit-02", "Suggest", "Send a suggestion", "", &mut keep);
+            let mut text_focused = false;
+            let field = Frame::NONE
+                .fill(field_bg())
+                .stroke(Stroke::new(1.0_f32, line()))
+                .corner_radius(10.0)
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let response = ui.add(
+                        egui::TextEdit::multiline(&mut self.text)
+                            .id(egui::Id::unique("gh-suggest-text"))
+                            .desired_rows(5)
+                            .desired_width(f32::INFINITY)
+                            .char_limit(suggest::MAX_CHARS)
+                            .hint_text(
+                                RichText::new("What should be better? Plain words are fine.")
+                                    .color(faint_color()),
+                            )
+                            .font(FontId::proportional(13.0))
+                            .text_color(text_color())
+                            .frame(Frame::NONE)
+                            .margin(Margin::ZERO),
+                    );
+                    if self.focus_text {
+                        response.request_focus();
+                        self.focus_text = false;
+                    }
+                    text_focused = response.has_focus();
+                });
+            if text_focused {
+                ui.painter().rect_stroke(
+                    field.response.rect,
+                    10.0,
+                    Stroke::new(1.4_f32, accent()),
+                    StrokeKind::Inside,
+                );
+            }
+            let count = self.text.chars().count();
+            if count > 0 {
+                ui.add_space(GAP_XS);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{count} of {}", suggest::MAX_CHARS))
+                            .font(mono(10.0))
+                            .color(muted_color()),
+                    );
+                });
+            }
+            ui.add_space(GAP_SM);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(help)
+                        .font(FontId::proportional(11.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            if !self.error.is_empty() {
+                ui.add_space(GAP_SM);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if self.sending {
+                    "Sending…"
+                } else if self.form_closed {
+                    "Open GitHub"
+                } else {
+                    "Send"
+                };
+                ui.add_enabled_ui(!self.sending, |ui| {
+                    if primary_button(ui, label).clicked() {
+                        send = true;
+                    }
+                });
+                if secondary_button(ui, "Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+
+        if cancel {
+            keep = false;
+        }
+        if send {
+            if self.text.trim().chars().count() < 3 {
+                self.error = suggest::SHORT_NOTE.into();
+                self.focus_text = true;
+            } else if self.form_closed {
+                let diagnostics = suggest::diagnostics(env!("CARGO_PKG_VERSION"));
+                match suggest::open_issue(
+                    &suggest::issue_title(&self.text),
+                    &self.text,
+                    &diagnostics,
+                ) {
+                    Ok(()) => keep = false,
+                    Err(err) => self.error = err,
+                }
+            } else if !self.sending {
+                self.error.clear();
+                let text = self.text.clone();
+                let diagnostics = suggest::diagnostics(env!("CARGO_PKG_VERSION"));
+                let (tx, rx) = mpsc::channel();
+                match thread::Builder::new()
+                    .name("suggest".into())
+                    .spawn(move || {
+                        let _ = tx.send(suggest::send_note(&text, &diagnostics));
+                    }) {
+                    Ok(_) => {
+                        self.pending = Some(rx);
+                        self.sending = true;
+                    }
+                    Err(_) => self.error = suggest::FAILED_NOTE.into(),
+                }
             }
         }
         self.open = keep;
