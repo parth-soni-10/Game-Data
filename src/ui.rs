@@ -1167,6 +1167,7 @@ impl GameHoursApp {
             self.shared
                 .update_config(|config| config.theme_mode = next.to_string());
             self.theme_mode = next.to_string();
+            crate::ui_theme::apply_theme(ui.ctx(), &next);
             self.status_message = format!(
                 "Theme set to {}",
                 if next == "light" { "light" } else { "dark" }
