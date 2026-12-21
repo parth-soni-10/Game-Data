@@ -152,7 +152,13 @@ fn main() {
     shared.refresh_leaderboard();
     let tracker = shared.spawn_tracker();
     let app_shared = shared.clone();
-    let start_minimized = shared.config().enabled(Setting::StartMinimized) && !show_key;
+    // Only the autostart entry passes --minimized. A manual launch, a shortcut
+    // or an update restart opens the dashboard window.
+    let start_minimized = autostart::starts_minimized(
+        &args,
+        shared.config().enabled(Setting::StartMinimized),
+        show_key,
+    );
     info!("start_minimized={start_minimized}");
     // Debug-only screenshot hook: GAMEHOURS_SIZE=1280x720
     #[cfg(debug_assertions)]
@@ -190,7 +196,7 @@ fn main() {
             } else {
                 log::warn!("tray icon could not be created; dashboard still works");
             }
-            if app_shared.config().enabled(Setting::StartMinimized) && !show_key && tray.is_some() {
+            if start_minimized && tray.is_some() {
                 crate::notify::notify(
                     "Game Hours",
                     "Running in the tray — click the icon to open the dashboard.",
@@ -201,6 +207,7 @@ fn main() {
                 cc,
                 app_shared.clone(),
                 tray,
+                start_minimized,
             )))
         }),
     );

@@ -259,7 +259,7 @@ impl GameHoursApp {
             if setting_toggle(
                 ui,
                 "Start minimized",
-                "Boot straight to the tray instead of the window.",
+                "Open in the tray at Windows sign-in. A normal launch still opens the dashboard.",
                 &mut minimized,
             ) {
                 self.shared

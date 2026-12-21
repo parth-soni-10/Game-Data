@@ -48,7 +48,7 @@ $desktopShortcut.Save()
 
 if ($StartWithWindows) {
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' `
-        -Name 'GameHours' -Value "`"$exe`""
+        -Name 'GameHours' -Value "`"$exe`" --minimized"
 }
 
 Write-Host "Installed Game Hours to $dest"

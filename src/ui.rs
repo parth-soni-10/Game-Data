@@ -233,6 +233,7 @@ impl GameHoursApp {
         cc: &eframe::CreationContext<'_>,
         shared: std::sync::Arc<Shared>,
         tray: Option<TrayState>,
+        start_minimized: bool,
     ) -> Self {
         let theme_mode = shared.config().theme_mode;
         let cached_username = shared.config().leaderboard_username;
@@ -250,9 +251,7 @@ impl GameHoursApp {
         #[cfg(not(debug_assertions))]
         let initial_screen = Screen::Home;
         let key_notice = shared.upload.take_new_key();
-        let window_visible = tray_missing
-            || !shared.config().enabled(Setting::StartMinimized)
-            || key_notice.is_some();
+        let window_visible = tray_missing || !start_minimized || key_notice.is_some();
         let window_path = shared.paths.window_file();
         let window_saved = crate::window_state::load(&window_path);
         #[cfg(debug_assertions)]
@@ -360,7 +359,7 @@ impl GameHoursApp {
         app.shared.sync.request_sync();
         if tray_missing {
             app.show_window(&cc.egui_ctx);
-        } else if app.shared.config().enabled(Setting::StartMinimized) && app.key_notice.is_none() {
+        } else if start_minimized && app.key_notice.is_none() {
             // eframe/winit may still realize the native window on Windows;
             // explicitly hide it so startup is genuinely tray-first.
             app.window_visible = false;

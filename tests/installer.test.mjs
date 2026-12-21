@@ -12,6 +12,14 @@ test('install.ps1 points the shortcuts at the installed copy', () => {
   assert.match(install, /\$desktopShortcut\.TargetPath = \$exe/);
 });
 
+test('install.ps1 registers autostart with the minimized flag and leaves shortcuts normal', () => {
+  const runLine = install.split(/\r?\n/).find((line) => line.includes("-Name 'GameHours'"));
+  assert.ok(runLine, 'the Run value must exist');
+  assert.ok(runLine.includes('--minimized'), `Run value lacks --minimized: ${runLine}`);
+  assert.doesNotMatch(install, /\$shortcut\.Arguments\s*=/);
+  assert.doesNotMatch(install, /\$desktopShortcut\.Arguments\s*=/);
+});
+
 test('install.ps1 finds the release executable name and stops a running copy first', () => {
   assert.match(install, /gamehours-windows-x64\.exe/);
   assert.match(install, /target\\release\\gamehours\.exe/);
