@@ -178,6 +178,7 @@ fn main() {
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_min_inner_size(crate::window_state::MIN_SIZE)
+        .with_max_inner_size(crate::window_state::MAX_SIZE)
         .with_title("Game Hours")
         .with_visible(!start_minimized);
     if let Some(position) = saved_window.position() {
@@ -191,6 +192,7 @@ fn main() {
         "Game Hours",
         options,
         Box::new(move |cc| {
+            crate::window_state::install_size_guard();
             let tray = tray::create(&app_shared, cc.egui_ctx.clone());
             if tray.is_some() {
                 log::info!("tray icon created");

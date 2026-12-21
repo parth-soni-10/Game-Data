@@ -4,7 +4,9 @@
 //! `window.json` under the data folder. On the next launch the saved values
 //! are clamped to a visible monitor before they are used. A missing, corrupt
 //! or impossible value falls back to the default 1320x900 size, centered by
-//! the window manager.
+//! the window manager. A saved size below the minimum is raised to the
+//! minimum and a saved size above the maximum is lowered to the maximum, so
+//! an extreme value can never reach the window or the graphics driver.
 
 use std::fs;
 use std::path::Path;
@@ -14,6 +16,12 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_SIZE: Vec2 = Vec2::new(1320.0, 900.0);
 pub const MIN_SIZE: Vec2 = Vec2::new(640.0, 600.0);
+/// Largest window size the app allows, in egui points. It matches an 8K
+/// display (7680x4320). Windows can resize a window to 32767 px or more, and
+/// the OpenGL driver on the test PC crashed when the window reached such a
+/// height. The limit is given to the window manager and applied to every
+/// saved value, so an extreme size is refused before the window gets it.
+pub const MAX_SIZE: Vec2 = Vec2::new(7680.0, 4320.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -48,9 +56,10 @@ impl WindowState {
     }
 
     /// Keep only values that can describe a real window. A saved size below
-    /// the minimum is raised to the minimum; a position needs both numbers
-    /// and they must be finite, otherwise the window manager places the
-    /// window as on a first run.
+    /// the minimum is raised to the minimum and one above the maximum is
+    /// lowered to the maximum; a position needs both numbers and they must
+    /// be finite, otherwise the window manager places the window as on a
+    /// first run.
     pub fn sanitized(self) -> Option<Self> {
         if !self.width.is_finite()
             || !self.height.is_finite()
@@ -59,8 +68,8 @@ impl WindowState {
         {
             return None;
         }
-        let width = self.width.max(MIN_SIZE.x);
-        let height = self.height.max(MIN_SIZE.y);
+        let width = self.width.clamp(MIN_SIZE.x, MAX_SIZE.x);
+        let height = self.height.clamp(MIN_SIZE.y, MAX_SIZE.y);
         let (x, y) = match (self.x, self.y) {
             (Some(x), Some(y)) if x.is_finite() && y.is_finite() => (Some(x), Some(y)),
             _ => (None, None),
@@ -196,6 +205,103 @@ pub fn clamp_to_monitors(state: WindowState, monitors: &[Rect]) -> WindowState {
     state
 }
 
+/// Size to request when a live window is larger than the largest monitor in
+/// one or both directions. A window that already fits returns `None`.
+///
+/// Windows can resize a window past the monitor size, for example with a
+/// direct `SetWindowPos` or `MoveWindow` call. Drawing such a frame is what
+/// crashed the OpenGL driver, so the window is pulled back to the monitor.
+pub fn limit_live_size(current: Vec2, ceiling: Vec2) -> Option<Vec2> {
+    if !current.x.is_finite()
+        || !current.y.is_finite()
+        || !ceiling.x.is_finite()
+        || !ceiling.y.is_finite()
+        || ceiling.x <= 0.0
+        || ceiling.y <= 0.0
+    {
+        return None;
+    }
+    if current.x > ceiling.x + 1.0 || current.y > ceiling.y + 1.0 {
+        Some(vec2(current.x.min(ceiling.x), current.y.min(ceiling.y)))
+    } else {
+        None
+    }
+}
+
+/// Stop Windows before it applies a window size above `MAX_SIZE`.
+///
+/// `ViewportBuilder::with_max_inner_size` sets the maximum track size, but a
+/// direct `SetWindowPos` or `MoveWindow` call from another program can still
+/// make the window 32767 px tall. The OpenGL driver on the test PC crashed on
+/// such a window. This subclass hook lowers the proposed size in
+/// `WM_WINDOWPOSCHANGING`, so the window never becomes that large.
+#[cfg(windows)]
+pub fn install_size_guard() {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SWP_NOSIZE, WINDOWPOS, WM_WINDOWPOSCHANGING,
+    };
+
+    const SUBCLASS_ID: usize = 0x4748_5753;
+
+    unsafe extern "system" fn clamp_window_pos(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_WINDOWPOSCHANGING && lparam != 0 {
+            let pos = lparam as *mut WINDOWPOS;
+            if ((*pos).flags & SWP_NOSIZE) == 0 {
+                let (max_width, max_height) = max_outer_size(hwnd);
+                if (*pos).cx > max_width {
+                    (*pos).cx = max_width;
+                }
+                if (*pos).cy > max_height {
+                    (*pos).cy = max_height;
+                }
+            }
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    unsafe fn max_outer_size(hwnd: HWND) -> (i32, i32) {
+        use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            AdjustWindowRectEx, GetWindowLongPtrW, GWL_EXSTYLE, GWL_STYLE,
+        };
+        let dpi = GetDpiForWindow(hwnd);
+        let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: (MAX_SIZE.x * scale).round() as i32,
+            bottom: (MAX_SIZE.y * scale).round() as i32,
+        };
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        AdjustWindowRectEx(&mut rect, style, 0, ex_style);
+        (
+            (rect.right - rect.left).max(1),
+            (rect.bottom - rect.top).max(1),
+        )
+    }
+
+    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            SetWindowSubclass(hwnd, Some(clamp_window_pos), SUBCLASS_ID, 0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn install_size_guard() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +379,63 @@ mod tests {
         .sanitized()
         .expect("size is fine");
         assert_eq!(bad_pos.position(), None);
+    }
+
+    #[test]
+    fn extreme_sizes_are_capped_to_the_maximum() {
+        let tall = WindowState {
+            width: 640.0,
+            height: 65496.0,
+            x: Some(100.0),
+            y: Some(60.0),
+        }
+        .sanitized()
+        .expect("finite size");
+        assert_eq!(tall.width, 640.0);
+        assert_eq!(tall.height, MAX_SIZE.y);
+        assert_eq!(tall.x, Some(100.0));
+        assert_eq!(tall.y, Some(60.0));
+
+        let both = WindowState {
+            width: 32767.0,
+            height: 32767.0,
+            x: None,
+            y: None,
+        }
+        .sanitized()
+        .expect("finite size");
+        assert_eq!(both.width, MAX_SIZE.x);
+        assert_eq!(both.height, MAX_SIZE.y);
+
+        // A file saved by a crash at an extreme size loads as the capped size.
+        let dir = std::env::temp_dir().join(format!("gh-window-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("window.json");
+        fs::write(
+            &path,
+            r#"{"width":640.0,"height":65496.0,"x":100.0,"y":60.0}"#,
+        )
+        .expect("extreme file");
+        let loaded = load(&path);
+        assert_eq!(loaded.width, 640.0);
+        assert_eq!(loaded.height, MAX_SIZE.y);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn oversized_live_window_is_pulled_back_to_the_monitor() {
+        let monitor = Vec2::new(1920.0, 1080.0);
+        assert_eq!(
+            limit_live_size(Vec2::new(640.0, 4320.0), monitor),
+            Some(Vec2::new(640.0, 1080.0))
+        );
+        assert_eq!(
+            limit_live_size(Vec2::new(7680.0, 4320.0), monitor),
+            Some(monitor)
+        );
+        assert_eq!(limit_live_size(Vec2::new(640.0, 600.0), monitor), None);
+        assert_eq!(limit_live_size(monitor, monitor), None);
+        assert_eq!(limit_live_size(Vec2::new(f32::NAN, 600.0), monitor), None);
     }
 
     #[test]
