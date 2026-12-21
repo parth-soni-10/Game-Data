@@ -94,7 +94,7 @@ test('every page has a focusable main, list roles and the login status region', 
     assert.match(html, /<main id="main"[^>]*tabindex="-1"/, page);
   }
   const dashboard = readFileSync(repoUrl('web/dashboard.html'), 'utf8');
-  assert.match(dashboard, /<div class="recap-bars__chart" id="recap-bars" role="img">/);
+  assert.match(dashboard, /<div class="recap-bars__chart" id="recap-bars" role="group">/);
   assert.match(dashboard, /<ul class="games__list" id="games" role="list">/);
   const login = readFileSync(repoUrl('web/login.html'), 'utf8');
   assert.match(login, /<p class="sr-only" id="login-status" role="status" aria-live="polite"><\/p>/);
