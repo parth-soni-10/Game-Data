@@ -407,6 +407,7 @@ impl GameHoursApp {
                     }
                 });
                 ui.add_space(GAP_LG);
+                ui.add_space(suggest_scroll_clearance());
             });
         if rescan {
             self.scan_started = true;

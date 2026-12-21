@@ -104,6 +104,7 @@ impl GameHoursApp {
                     self.recap_hero(ui, content_w);
                     ui.add_space(GAP_LG);
                     self.recap_empty(ui);
+                    ui.add_space(suggest_scroll_clearance());
                     return;
                 }
                 self.recap_top(ui, content_w);
@@ -122,6 +123,7 @@ impl GameHoursApp {
                     .color(faint_color()),
                 );
                 ui.add_space(GAP_XL);
+                ui.add_space(suggest_scroll_clearance());
             });
     }
 

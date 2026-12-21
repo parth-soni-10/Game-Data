@@ -137,6 +137,14 @@ fn suggest_pill_offset() -> [f32; 2] {
     [-GAP_MD, -GAP_MD]
 }
 
+/// Extra bottom space inside a main scroll area so the last line of text can
+/// scroll above the fixed Suggest pill. The pill sits GAP_MD above the window
+/// bottom and is SUGGEST_PILL_H tall. A main scroll viewport ends GAP_LG above
+/// the window bottom, so keep GAP_SM between the text and the pill.
+fn suggest_scroll_clearance() -> f32 {
+    (SUGGEST_PILL_H + GAP_MD - GAP_LG + GAP_SM).max(0.0)
+}
+
 fn suggest_toast_offset() -> [f32; 2] {
     [-GAP_MD, -(GAP_MD + SUGGEST_PILL_H + GAP_SM)]
 }
