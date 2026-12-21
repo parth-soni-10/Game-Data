@@ -778,7 +778,8 @@ impl Worker {
         deleted_games: &[String],
         keep_session_ids: Option<&[String]>,
     ) -> Value {
-        let mut games: BTreeMap<String, (String, String, String, Option<String>)> = BTreeMap::new();
+        let mut games: BTreeMap<String, (String, String, String, Option<String>, String)> =
+            BTreeMap::new();
         let mut rows = Vec::with_capacity(sessions.len());
         let posters = crate::posters::PosterIndex::load(self.root.join("posters.json"));
         // The cover the app already resolved: a Steam app id from the library
@@ -816,9 +817,15 @@ impl Worker {
                     crate::covers::CachedTitle::Found(appid) => Some(appid),
                     _ => None,
                 });
-            let slot = games
-                .entry(name.to_string())
-                .or_insert_with(|| (source.clone(), String::new(), String::new(), None));
+            let slot = games.entry(name.to_string()).or_insert_with(|| {
+                (
+                    source.clone(),
+                    String::new(),
+                    String::new(),
+                    None,
+                    String::new(),
+                )
+            });
             if slot.1.is_empty() && !exe.is_empty() {
                 slot.1 = exe;
             }
@@ -827,6 +834,9 @@ impl Worker {
             }
             if slot.3.is_none() {
                 slot.3 = resolved_appid.filter(|appid| crate::covers::is_appid(appid));
+            }
+            if slot.4.is_empty() && is_exe {
+                slot.4 = exe_path.clone();
             }
             let mut row = Map::new();
             row.insert("id".into(), json!(record.id));
@@ -844,10 +854,18 @@ impl Worker {
         }
         let game_rows = games
             .iter()
-            .map(|(name, (source, exe, pattern, appid))| {
+            .map(|(name, (source, exe, pattern, appid, exe_path))| {
                 let mut row = Map::new();
                 row.insert("name".into(), json!(name));
                 row.insert("source".into(), json!(source));
+                if let Some(icon_url) = crate::icons::icon_url_for_upload(
+                    &self.root,
+                    name,
+                    Some(exe_path),
+                    appid.as_deref(),
+                ) {
+                    row.insert("iconUrl".into(), json!(icon_url));
+                }
                 if !exe.is_empty() {
                     row.insert("exe".into(), json!(exe));
                 }
@@ -1714,6 +1732,10 @@ mod tests {
             ets["posterUrl"],
             json!("https://cdn.cloudflare.steamstatic.com/steam/apps/227300/library_600x900.jpg")
         );
+        assert_eq!(
+            ets["iconUrl"],
+            json!("https://cdn.cloudflare.steamstatic.com/steam/apps/227300/capsule_231x87.jpg")
+        );
 
         let elden = game("Elden Ring");
         assert_eq!(elden["steamAppId"], json!(1245620));
@@ -1728,6 +1750,10 @@ mod tests {
             cs["posterUrl"],
             json!("https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_600x900.jpg")
         );
+        assert_eq!(
+            cs["iconUrl"],
+            json!("https://cdn.cloudflare.steamstatic.com/steam/apps/730/capsule_231x87.jpg")
+        );
 
         let hades = game("Hades II");
         assert_eq!(hades["posterUrl"], json!("data:image/jpeg;base64,AAAA"));
@@ -1738,6 +1764,7 @@ mod tests {
             let row = game(name);
             assert!(row.get("posterUrl").is_none(), "{name} has no cover");
             assert!(row.get("steamAppId").is_none(), "{name} has no app id");
+            assert!(row.get("iconUrl").is_none(), "{name} has no icon");
         }
         let _ = fs::remove_dir_all(dir);
     }

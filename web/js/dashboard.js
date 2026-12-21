@@ -700,6 +700,46 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return '';
   }
 
+  const STEAM_ICON_BASE = 'https://cdn.cloudflare.steamstatic.com/steam/apps';
+
+  function steamIconFromPoster(value) {
+    const text = safeImage(value);
+    const match = text.match(/^https:\/\/cdn(?:\.cloudflare|\.akamai)\.steamstatic\.com\/steam\/apps\/(\d+)\//i);
+    return match ? `${STEAM_ICON_BASE}/${match[1]}/capsule_231x87.jpg` : '';
+  }
+
+  function gameIconUrl(game) {
+    return safeImage(game && game.iconUrl) || steamIconFromPoster(game && game.posterUrl);
+  }
+
+  function attachFallbackIcon(node, iconUrl, iconClass, hideClass) {
+    const src = safeImage(iconUrl);
+    if (!src || !node) return;
+    const img = document.createElement('img');
+    img.className = iconClass;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.hidden = true;
+    img.addEventListener('load', () => {
+      img.hidden = false;
+      node.classList.add(hideClass);
+    });
+    img.addEventListener('error', () => {
+      img.hidden = true;
+      node.classList.remove(hideClass);
+    });
+    img.src = src;
+    node.appendChild(img);
+  }
+
+  function makeGameAvatar(name, iconUrl) {
+    const avatar = span('game__avatar', initials(name));
+    avatar.setAttribute('aria-hidden', 'true');
+    attachFallbackIcon(avatar, iconUrl, 'game__avatar__icon', 'has-icon');
+    return avatar;
+  }
+
   let posterCache = loadPosterCache();
   const posterInflight = new Map();
   let keyHashCache = '';
@@ -927,12 +967,13 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     return true;
   }
 
-  function makePoster(name, posterUrl, label) {
+  function makePoster(name, posterUrl, label, iconUrl) {
     const box = document.createElement('div');
     box.className = 'poster-tile__art';
     const fallback = document.createElement('span');
     fallback.className = 'poster-placeholder';
     fallback.textContent = initials(name);
+    attachFallbackIcon(fallback, iconUrl, 'poster-placeholder__icon', 'has-icon');
     const time = document.createElement('span');
     time.className = 'poster-tile__time';
     time.textContent = label;
@@ -1432,7 +1473,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
           cachedPoster = posterCacheGet(name);
         }
         const posterUrl = storedPoster || (cachedPoster ? cachedPoster.url : '');
-        const art = makePoster(name, posterUrl, formatDuration(game.seconds));
+        const art = makePoster(name, posterUrl, formatDuration(game.seconds), gameIconUrl(game));
         li.appendChild(art);
         if (!storedPoster && !cachedPoster) hydratePoster(art, name);
         const caption = document.createElement('p');
@@ -1471,8 +1512,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
 
       const main = document.createElement('div');
       main.className = 'game__main';
-      const avatar = span('game__avatar', initials(name));
-      avatar.setAttribute('aria-hidden', 'true');
+      const avatar = makeGameAvatar(name, gameIconUrl(game));
       const text = span('game__text');
       const nameEl = document.createElement('span');
       nameEl.className = 'game__name';

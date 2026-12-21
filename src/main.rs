@@ -10,6 +10,7 @@ mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
+mod icons;
 mod known_games;
 mod leaderboard;
 mod nongames;

@@ -4,7 +4,7 @@
 //   "games": [{ "name": "...", "source": "...",
 //               "exe": "vlc.exe", "pathPattern": "*\\...\\vlc.exe",
 //               "posterUrl": "https://images.igdb.com/...", "artworkUrl": "...", "igdbId": 123,
-//               "steamAppId": 730 }],
+//               "steamAppId": 730, "iconUrl": "data:image/png;base64,..." }],
 //   "sessions": [{ "id": "<local id>", "game": "...", "source": "...",
 //                 "startedAt": "<ISO time>", "endedAt": "<ISO time>", "seconds": 3600,
 //                 "rating": 4, "finished": true }],
@@ -167,6 +167,9 @@ function posterFields(item) {
   }
   if (has('artworkUrl') || has('artwork_url')) {
     fields.artwork_url = safePosterUrl(item.artworkUrl ?? item.artwork_url, false);
+  }
+  if (has('iconUrl') || has('icon_url')) {
+    fields.icon_url = safePosterUrl(item.iconUrl ?? item.icon_url, true);
   }
   const hasIgdb = has('igdbId') || has('igdb_id');
   const hasSteam = has('steamAppId') || has('steam_app_id');
@@ -340,7 +343,9 @@ async function ensureGames(env, profileId, games) {
   }
   for (let index = 0; index < games.length; index += 500) {
     const fullChunk = [];
+    const noIconMetaChunk = [];
     const posterChunk = [];
+    const noIconPosterChunk = [];
     const plainChunk = [];
     for (const game of games.slice(index, index + 500)) {
       const name = cleanText(game.name, 200);
@@ -351,27 +356,38 @@ async function ensureGames(env, profileId, games) {
         source: cleanText(game.source, 40) || null,
       };
       const poster = posterFields(game);
+      const posterNoIcon = { ...poster };
+      delete posterNoIcon.icon_url;
       const exe = cleanText(game.exe, 200).toLowerCase();
       const pattern = cleanText(
         game.pathPattern !== undefined ? game.pathPattern : game.path,
         400,
       ).toLowerCase();
-      const withPoster = { ...base, ...poster };
-      fullChunk.push({
-        ...withPoster,
+      const meta = {
         ...(exe ? { exe } : {}),
         ...(pattern ? { path_pattern: pattern } : {}),
-      });
+      };
+      const withPoster = { ...base, ...poster };
+      const withPosterNoIcon = { ...base, ...posterNoIcon };
+      fullChunk.push({ ...withPoster, ...meta });
+      noIconMetaChunk.push({ ...withPosterNoIcon, ...meta });
       posterChunk.push(withPoster);
+      noIconPosterChunk.push(withPosterNoIcon);
       plainChunk.push(base);
     }
     const hasMeta = fullChunk.some((row) => 'exe' in row || 'path_pattern' in row);
     const hasPoster = posterChunk.some(
-      (row) => 'poster_url' in row || 'artwork_url' in row || 'igdb_id' in row,
+      (row) => 'poster_url' in row || 'artwork_url' in row || 'igdb_id' in row || 'icon_url' in row,
     );
+    const hasIcon = posterChunk.some((row) => 'icon_url' in row);
     let ok = false;
     if (hasMeta) {
       ok = await push(fullChunk, 'resolution=merge-duplicates,return=minimal');
+    }
+    if (!ok && hasMeta && hasIcon) {
+      // Older database without icon_url yet: keep saving app metadata and
+      // the other poster fields.
+      ok = await push(noIconMetaChunk, 'resolution=merge-duplicates,return=minimal');
     }
     if (!ok && (hasMeta || hasPoster)) {
       // Older database without the app metadata or poster columns: keep
@@ -383,8 +399,19 @@ async function ensureGames(env, profileId, games) {
           : 'resolution=merge-duplicates,return=minimal',
       );
     }
+    if (!ok && hasMeta && hasIcon) {
+      ok = await push(noIconPosterChunk, 'resolution=ignore-duplicates,return=minimal');
+    }
+    if (!ok && !hasMeta && hasIcon) {
+      ok = await push(noIconPosterChunk, 'resolution=merge-duplicates,return=minimal');
+    }
     if (!ok && hasPoster) {
-      ok = await push(plainChunk, 'resolution=ignore-duplicates,return=minimal');
+      ok = await push(
+        plainChunk,
+        hasMeta
+          ? 'resolution=ignore-duplicates,return=minimal'
+          : 'resolution=merge-duplicates,return=minimal',
+      );
     }
     if (!ok) {
       ok = await push(plainChunk, 'resolution=merge-duplicates,return=minimal');
@@ -402,16 +429,24 @@ async function ensureGames(env, profileId, games) {
       if ((row[key] ?? null) !== value) patch[key] = value;
     }
     if (Object.keys(patch).length === 0) continue;
-    const res = await rest(
-      env,
-      `games?id=eq.${encodeURIComponent(String(row.id))}&profile_id=eq.${encodeURIComponent(profileId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
-        body: JSON.stringify(patch),
-      },
-    );
-    if (!res.ok) throw new HttpError(502);
+    const patchUrl = `games?id=eq.${encodeURIComponent(String(row.id))}&profile_id=eq.${encodeURIComponent(profileId)}`;
+    const patchRow = (body) => rest(env, patchUrl, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+      body: JSON.stringify(body),
+    });
+    const res = await patchRow(patch);
+    if (!res.ok && 'icon_url' in patch) {
+      // Older database without icon_url: still save every other changed field.
+      const legacy = { ...patch };
+      delete legacy.icon_url;
+      if (Object.keys(legacy).length > 0) {
+        const retry = await patchRow(legacy);
+        if (!retry.ok) throw new HttpError(502);
+      }
+    } else if (!res.ok) {
+      throw new HttpError(502);
+    }
   }
   return new Map(rows.map((row) => [String(row.name), row.id]));
 }

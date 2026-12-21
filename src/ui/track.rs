@@ -9,6 +9,7 @@ fn recent_game_card(
     name: &str,
     meta: &str,
     selected: bool,
+    icon_texture: Option<&egui::TextureHandle>,
 ) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::click());
     let keyboard = activated(ui, &response);
@@ -52,13 +53,18 @@ fn recent_game_card(
                 panel_soft()
             },
         );
-        painter.text(
-            icon.center(),
-            Align2::CENTER_CENTER,
-            initials(name),
-            mono_semibold(10.0),
-            if selected { accent() } else { muted_color() },
-        );
+        match icon_texture {
+            Some(texture) => draw_icon_fit(ui, icon.shrink(2.0), texture),
+            None => {
+                painter.text(
+                    icon.center(),
+                    Align2::CENTER_CENTER,
+                    initials(name),
+                    mono_semibold(10.0),
+                    if selected { accent() } else { muted_color() },
+                );
+            }
+        }
         let text_left = icon.right() + 10.0;
         let text_w = (rect.right() - text_left - 8.0).max(24.0);
         let title_font = display_font(11.5);
@@ -458,17 +464,21 @@ impl GameHoursApp {
                 );
             }
 
-            let mut recent: Vec<(String, i64, usize)> = Vec::new();
+            let mut recent: Vec<(String, i64, usize, String)> = Vec::new();
             for session in &self.cache.all {
                 let name = session.game.trim();
                 if name.is_empty() {
                     continue;
                 }
-                if let Some(entry) = recent.iter_mut().find(|(game, _, _)| game == name) {
+                let exe_path = crate::shared::session_exe_path(session);
+                if let Some(entry) = recent.iter_mut().find(|(game, _, _, _)| game == name) {
                     entry.1 += session.duration.max(0);
                     entry.2 += 1;
+                    if entry.3.is_empty() && !exe_path.is_empty() {
+                        entry.3 = exe_path;
+                    }
                 } else {
-                    recent.push((name.to_string(), session.duration.max(0), 1));
+                    recent.push((name.to_string(), session.duration.max(0), 1, exe_path));
                 }
             }
             ui.add_space(GAP_LG);
@@ -516,7 +526,7 @@ impl GameHoursApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         for _ in 0..cols {
-                            let Some((name, seconds, count)) = recent.get(index) else {
+                            let Some((name, seconds, count, exe_path)) = recent.get(index) else {
                                 break;
                             };
                             let meta = format!(
@@ -524,12 +534,19 @@ impl GameHoursApp {
                                 fmt_duration(*seconds, false),
                                 count_label(*count, "session", "sessions")
                             );
+                            let icon = self.icon_for_game(
+                                ui.ctx(),
+                                name,
+                                Some(exe_path),
+                                None,
+                            );
                             if recent_game_card(
                                 ui,
                                 tile_w,
                                 name,
                                 &meta,
                                 self.track_game == *name,
+                                icon.as_ref(),
                             )
                             .changed()
                             {
@@ -567,7 +584,10 @@ impl GameHoursApp {
                     StrokeKind::Inside,
                 );
             }
-            None => placeholder(ui, rect, game, rect.height()),
+            None => {
+                let icon = self.icon_for_game(ui.ctx(), game, None, None);
+                placeholder_with_icon(ui, rect, game, rect.height(), icon.as_ref());
+            }
         }
     }
 

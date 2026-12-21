@@ -2164,6 +2164,23 @@
   text-align: center;
 }
 
+.poster-placeholder.has-icon {
+  font-size: 0;
+  color: transparent;
+}
+
+.poster-placeholder__icon {
+  width: min(64px, 58%);
+  height: auto;
+  max-height: 60%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.poster-placeholder__icon[hidden] {
+  display: none;
+}
+
 .poster-placeholder[hidden] {
   display: none;
 }
@@ -2309,6 +2326,7 @@
   width: 2.1rem;
   height: 2.1rem;
   flex: none;
+  overflow: hidden;
   border: 1px solid var(--recap-line);
   border-radius: 12px;
   background: var(--recap-soft);
@@ -2316,6 +2334,22 @@
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.game__avatar.has-icon {
+  font-size: 0;
+  color: transparent;
+}
+
+.game__avatar__icon {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  object-fit: contain;
+}
+
+.game__avatar__icon[hidden] {
+  display: none;
 }
 
 .game__text {
