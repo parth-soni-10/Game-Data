@@ -913,7 +913,7 @@ impl GameHoursApp {
 
     fn sidebar(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
-        let footer_h = 96.0;
+        let footer_h = 172.0;
         let scroll_h = (ui.available_height() - footer_h).max(120.0);
         let mut open_search = false;
         let mut next_screen = None;
@@ -1148,31 +1148,6 @@ impl GameHoursApp {
                         ui.add_space(GAP_MD);
                         mini_bars(ui, &self.cache.week.buckets);
                     });
-                ui.add_space(GAP_MD);
-                let light_now = crate::ui_theme::is_light();
-                let label = if light_now {
-                    "Switch to dark theme"
-                } else {
-                    "Switch to light theme"
-                };
-                let response = theme_toggle_button(ui, light_now, label);
-                if response.clicked() || crate::ui_theme::activated(ui, &response) {
-                    toggle_theme = true;
-                }
-                ui.add_space(GAP_SM);
-                let has_key = self.shared.web_dashboard_url().is_some();
-                let response = web_dashboard_button(ui, has_key, "Open Web Dashboard");
-                if has_key && (response.clicked() || crate::ui_theme::activated(ui, &response)) {
-                    open_web = true;
-                }
-                if !has_key {
-                    ui.add_space(GAP_XS);
-                    ui.label(
-                        RichText::new("No account key yet — check Settings.")
-                            .font(FontId::proportional(10.0))
-                            .color(muted_color()),
-                    );
-                }
             });
         if open_web {
             match self.shared.open_web_dashboard() {
@@ -1213,17 +1188,14 @@ impl GameHoursApp {
 
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.set_width(ui.available_width());
-            if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
-                self.shared.open_data_folder();
-            }
-            ui.add_space(GAP_SM);
+            let has_key = self.shared.web_dashboard_url().is_some();
             let has_live = !self.shared.snapshot().live.is_empty();
+            sidebar_profile_row(ui, has_key, has_live);
+            ui.add_space(GAP_SM);
             ui.horizontal(|ui| {
-                live_dot(ui, has_live);
-                ui.label(mono_label(
-                    if has_live { "PLAYING NOW" } else { "IDLE" },
-                    8.0,
-                ));
+                if quiet_icon_button(ui, "folder-01", "Open data folder").clicked() {
+                    self.shared.open_data_folder();
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(concat!("V", env!("CARGO_PKG_VERSION")))
@@ -1232,6 +1204,22 @@ impl GameHoursApp {
                     );
                 });
             });
+            ui.add_space(GAP_SM);
+            let light_now = crate::ui_theme::is_light();
+            let label = if light_now {
+                "Switch to dark theme"
+            } else {
+                "Switch to light theme"
+            };
+            let response = theme_toggle_button(ui, light_now, label);
+            if response.clicked() || crate::ui_theme::activated(ui, &response) {
+                toggle_theme = true;
+            }
+            ui.add_space(GAP_XS);
+            let response = web_dashboard_button(ui, has_key, "Open Web Dashboard");
+            if has_key && (response.clicked() || crate::ui_theme::activated(ui, &response)) {
+                open_web = true;
+            }
         });
     }
 
@@ -1534,9 +1522,89 @@ fn period_button_rects(outer: Rect) -> [Rect; 3] {
     rects
 }
 
+/// Real key state shown in the bottom sidebar profile row. A linked key
+/// opens the web dashboard; with no key the row points to Settings.
+fn sidebar_key_state(has_key: bool) -> (&'static str, &'static str) {
+    if has_key {
+        ("Account key", "Linked to web dashboard")
+    } else {
+        ("Account key", "No key yet — check Settings")
+    }
+}
+
+/// Bottom sidebar row: round brand avatar, account key state and live status.
+fn sidebar_profile_row(ui: &mut Ui, has_key: bool, has_live: bool) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter();
+    painter.line_segment(
+        [
+            egui::pos2(rect.left(), rect.top()),
+            egui::pos2(rect.right(), rect.top()),
+        ],
+        Stroke::new(1.0_f32, line()),
+    );
+    let avatar = Rect::from_center_size(
+        egui::pos2(rect.left() + 15.0, rect.center().y + 2.0),
+        Vec2::splat(30.0),
+    );
+    painter.circle_filled(avatar.center(), 15.0, accent());
+    painter.text(
+        avatar.center(),
+        Align2::CENTER_CENTER,
+        "GH",
+        mono_semibold(9.5),
+        on_accent(),
+    );
+    let status_text = if has_live { "PLAYING NOW" } else { "IDLE" };
+    let status_font = mono_medium(8.0);
+    let status_w = painter
+        .layout_no_wrap(status_text.to_string(), status_font.clone(), faint_color())
+        .size()
+        .x;
+    painter.text(
+        egui::pos2(rect.right() - 2.0, rect.center().y),
+        Align2::RIGHT_CENTER,
+        status_text,
+        status_font,
+        if has_live { accent() } else { faint_color() },
+    );
+    let dot = egui::pos2(rect.right() - 2.0 - status_w - 8.0, rect.center().y);
+    if has_live {
+        painter.circle_filled(dot, 4.0, with_alpha(accent(), 48));
+        painter.circle_filled(dot, 2.2, accent());
+    } else {
+        painter.circle_stroke(dot, 2.2, Stroke::new(1.0_f32, muted_color()));
+    }
+    let (title, state) = sidebar_key_state(has_key);
+    let text_left = rect.left() + 38.0;
+    let max_w = (dot.x - 10.0 - text_left).max(40.0);
+    let title_font = FontId::proportional(12.0);
+    let title_text = fit_text(ui, title, &title_font, max_w);
+    painter.text(
+        egui::pos2(text_left, rect.center().y - 6.0),
+        Align2::LEFT_CENTER,
+        title_text,
+        title_font,
+        text_color(),
+    );
+    let state_font = FontId::proportional(10.0);
+    let state_text = fit_text(ui, state, &state_font, max_w);
+    painter.text(
+        egui::pos2(text_left, rect.center().y + 9.0),
+        Align2::LEFT_CENTER,
+        state_text,
+        state_font,
+        muted_color(),
+    );
+}
+
 /// Sidebar button that opens the web dashboard already signed in with this
 /// account's key. It matches the theme switch row and keeps a keyboard focus
-/// label. With no key it is shown disabled next to a short hint.
+/// label. With no key it is shown disabled.
 fn web_dashboard_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(

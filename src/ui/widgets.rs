@@ -192,7 +192,7 @@ pub(super) fn poster_height(width: f32) -> f32 {
 }
 
 /// One sidebar row: icon, label and an optional right-aligned count. The
-/// active row sits on a raised rounded card with a hairline border.
+/// active row is a filled rounded pill in the accent colour.
 pub(super) fn nav_item_count(
     ui: &mut Ui,
     label: &str,
@@ -209,48 +209,44 @@ pub(super) fn nav_item_count(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if active {
-            painter.rect(
-                rect,
-                crate::ui_theme::RADIUS,
-                panel(),
-                Stroke::new(1.0_f32, line()),
-                StrokeKind::Inside,
-            );
+            painter.rect_filled(rect, crate::ui_theme::PILL, accent());
         } else if response.hovered() {
-            painter.rect_filled(rect, crate::ui_theme::RADIUS, with_alpha(panel_soft(), 200));
+            painter.rect_filled(rect, crate::ui_theme::PILL, hover_bg());
         }
         if response.has_focus() {
             painter.rect_stroke(
                 rect,
-                crate::ui_theme::RADIUS,
-                Stroke::new(1.4_f32, accent()),
+                crate::ui_theme::PILL,
+                Stroke::new(1.4_f32, if active { on_accent() } else { accent() }),
                 StrokeKind::Inside,
             );
         }
+        let ink = if active {
+            on_accent()
+        } else if response.hovered() {
+            text_color()
+        } else {
+            muted_color()
+        };
         let icon_rect = Rect::from_center_size(
             egui::pos2(rect.left() + 20.0, rect.center().y),
             Vec2::splat(16.0),
         );
-        paint_icon(
-            ui,
-            icon_rect,
-            icon_name,
-            if active { accent() } else { muted_color() },
-        );
+        paint_icon(ui, icon_rect, icon_name, ink);
         painter.text(
             egui::pos2(rect.left() + 37.0, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             FontId::new(12.0, egui::FontFamily::Proportional),
-            if active { text_color() } else { muted_color() },
+            ink,
         );
         if let Some(count) = count {
             painter.text(
-                egui::pos2(rect.right() - 10.0, rect.center().y),
+                egui::pos2(rect.right() - 12.0, rect.center().y),
                 Align2::RIGHT_CENTER,
                 count,
                 mono_medium(10.0),
-                faint_color(),
+                if active { on_accent() } else { faint_color() },
             );
         }
     }

@@ -2,6 +2,13 @@
 
 ## 2.12.0
 
+- **Clean sidebars on the web and desktop.** Both sidebars now share one clean
+  pattern: a logo row at the top, grouped links with small uppercase grey
+  section labels, one line icon per link, a filled rounded pill for the active
+  page, small counts only where real data exists, and a bottom profile or
+  status row with the real account name or account key state. No page or
+  setting is added, the leaderboard stays optional and off by default, and the
+  phone menu stays on narrow web widths.
 - **Suggest pill in the desktop app.** A small Suggest pill sits at the
   bottom-right of the app window. It opens a suggestion dialog that sends the
   note to the same Game Hours suggestion endpoint as the website, with the same

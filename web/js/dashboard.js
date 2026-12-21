@@ -141,6 +141,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     goalNote: document.getElementById('goal-note'),
     sideAvatar: document.getElementById('side-avatar'),
     sideName: document.getElementById('side-name'),
+    mobilebarChip: document.getElementById('mobilebar-page'),
     navRhythmCount: document.getElementById('nav-rhythm-count'),
     navGamesCount: document.getElementById('nav-games-count'),
     navManageCount: document.getElementById('nav-manage-count'),
@@ -429,6 +430,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (els.main && els.main.dataset) els.main.dataset.page = next;
     const heading = PAGE_TITLES[next];
     setText(els.pageTitle, heading);
+    setText(els.mobilebarChip, heading);
     try {
       document.title = `${heading}: Game Hours`;
     } catch (_) {
