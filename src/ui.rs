@@ -1146,22 +1146,6 @@ impl GameHoursApp {
                         mini_bars(ui, &self.cache.week.buckets);
                     });
             });
-        if open_web {
-            if let Err(err) = self.shared.open_web_dashboard() {
-                log::warn!("could not open web dashboard: {err}");
-                self.notice = Some(format!("Could not open the web dashboard: {err}"));
-            }
-        }
-        if toggle_theme {
-            let next = if crate::ui_theme::is_light() {
-                "dark"
-            } else {
-                "light"
-            };
-            self.shared
-                .update_config(|config| config.theme_mode = next.to_string());
-            self.theme_mode = next.to_string();
-        }
         if open_search {
             self.screen = Screen::Sessions;
             self.focus_search = true;
@@ -1190,6 +1174,22 @@ impl GameHoursApp {
         );
         if open_data {
             self.shared.open_data_folder();
+        }
+        if open_web {
+            if let Err(err) = self.shared.open_web_dashboard() {
+                log::warn!("could not open web dashboard: {err}");
+                self.notice = Some(format!("Could not open the web dashboard: {err}"));
+            }
+        }
+        if toggle_theme {
+            let next = if crate::ui_theme::is_light() {
+                "dark"
+            } else {
+                "light"
+            };
+            self.shared
+                .update_config(|config| config.theme_mode = next.to_string());
+            self.theme_mode = next.to_string();
         }
     }
 
