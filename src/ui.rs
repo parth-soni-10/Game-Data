@@ -454,6 +454,7 @@ impl GameHoursApp {
             return;
         }
         if let Some(state) = self.last_window {
+            self.window_saved = state;
             if self.last_saved_window != Some(state) {
                 crate::window_state::save(&self.window_path, &state);
                 self.last_saved_window = Some(state);
@@ -482,18 +483,25 @@ impl GameHoursApp {
                 }
                 let clamped = crate::window_state::clamp_to_monitors(self.window_saved, &monitors);
                 self.window_saved = clamped;
-                if let Some(position) = clamped.position() {
-                    let moved = current
-                        .position()
-                        .map(|old| (old - position).length())
-                        .unwrap_or(0.0);
-                    if moved > 1.0 {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+                if clamped.maximized {
+                    if !current.maximized {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
                     }
-                }
-                let size = clamped.size();
-                if (current.width - size.x).abs() > 1.0 || (current.height - size.y).abs() > 1.0 {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                } else {
+                    if let Some(position) = clamped.position() {
+                        let moved = current
+                            .position()
+                            .map(|old| (old - position).length())
+                            .unwrap_or(0.0);
+                        if moved > 1.0 {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+                        }
+                    }
+                    let size = clamped.size();
+                    if (current.width - size.x).abs() > 1.0 || (current.height - size.y).abs() > 1.0
+                    {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                    }
                 }
                 self.geometry_checked = true;
             }
@@ -510,8 +518,9 @@ impl GameHoursApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
                 }
             }
-            if self.last_window != Some(current) {
-                self.last_window = Some(current);
+            let merged = crate::window_state::merge_live(current, self.window_saved);
+            if self.last_window != Some(merged) {
+                self.last_window = Some(merged);
                 self.window_dirty_at = Some(Instant::now() + Duration::from_millis(600));
             }
             if let Some(due) = self.window_dirty_at {
@@ -596,9 +605,17 @@ impl GameHoursApp {
 
     fn show_window(&mut self, ctx: &egui::Context) {
         self.window_visible = true;
+        let saved = self.window_saved;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(saved.maximized));
+        if !saved.maximized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(saved.size()));
+            if let Some(position) = saved.position() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     fn open_dashboard(&mut self, ctx: &egui::Context) {
@@ -2153,6 +2170,7 @@ fn current_window_state(ctx: &egui::Context) -> Option<crate::window_state::Wind
             height: inner.height(),
             x: Some(outer.min.x),
             y: Some(outer.min.y),
+            maximized: viewport.maximized == Some(true),
         }
         .sanitized()
     })
