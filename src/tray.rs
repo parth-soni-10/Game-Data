@@ -291,26 +291,9 @@ impl TrayState {
     }
 }
 
-#[cfg(windows)]
 fn show_dashboard_window() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
-    };
-
-    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            ShowWindow(hwnd, SW_RESTORE);
-            ShowWindow(hwnd, SW_SHOW);
-            BringWindowToTop(hwnd);
-            SetForegroundWindow(hwnd);
-        }
-    }
+    let _ = crate::window_state::reveal_existing_window();
 }
-
-#[cfg(not(windows))]
-fn show_dashboard_window() {}
 
 fn make_icon(tracking: bool) -> Option<Icon> {
     let size = 32u32;

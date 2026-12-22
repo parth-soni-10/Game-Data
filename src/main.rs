@@ -180,6 +180,7 @@ fn main() {
         .with_min_inner_size(crate::window_state::MIN_SIZE)
         .with_max_inner_size(crate::window_state::MAX_SIZE)
         .with_title("Game Hours")
+        .with_maximized(saved_window.maximized)
         .with_visible(!start_minimized);
     if let Some(position) = saved_window.position() {
         viewport = viewport.with_position(position);
@@ -319,22 +320,10 @@ fn already_running(_root: &Path) -> bool {
 
 #[cfg(windows)]
 fn focus_running_instance() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
-    };
-
-    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
     // The running instance may still be creating its window; retry briefly.
     for _ in 0..15 {
-        unsafe {
-            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-            if !hwnd.is_null() {
-                ShowWindow(hwnd, SW_RESTORE);
-                ShowWindow(hwnd, SW_SHOW);
-                BringWindowToTop(hwnd);
-                SetForegroundWindow(hwnd);
-                return;
-            }
+        if crate::window_state::reveal_existing_window() {
+            return;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }

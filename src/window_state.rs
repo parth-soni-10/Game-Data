@@ -1,8 +1,8 @@
-//! Window size and position saved between runs.
+//! Window size, position and maximized state saved between runs.
 //!
-//! The desktop window writes its last inner size and outer position to
-//! `window.json` under the data folder. On the next launch the saved values
-//! are clamped to a visible monitor before they are used. A missing, corrupt
+//! The desktop window writes its last inner size, outer position and
+//! maximized flag to `window.json` under the data folder. On the next launch
+//! the saved values are clamped to a visible monitor before they are used. A missing, corrupt
 //! or impossible value falls back to the default 1320x900 size, centered by
 //! the window manager. A saved size below the minimum is raised to the
 //! minimum and a saved size above the maximum is lowered to the maximum, so
@@ -30,6 +30,8 @@ pub struct WindowState {
     pub height: f32,
     pub x: Option<f32>,
     pub y: Option<f32>,
+    #[serde(default)]
+    pub maximized: bool,
 }
 
 impl Default for WindowState {
@@ -39,6 +41,7 @@ impl Default for WindowState {
             height: DEFAULT_SIZE.y,
             x: None,
             y: None,
+            maximized: false,
         }
     }
 }
@@ -79,6 +82,7 @@ impl WindowState {
             height,
             x,
             y,
+            maximized: self.maximized,
         })
     }
 }
@@ -125,6 +129,96 @@ pub fn save(path: &Path, state: &WindowState) {
         let _ = fs::remove_file(&tmp);
         log::warn!("could not save window state: {err}");
     }
+}
+
+/// Combine the live window rect with the saved state. While the window is
+/// maximized its rect covers the whole monitor, so the last normal size and
+/// position are kept. The maximized flag always comes from the live window,
+/// so a tray restore can bring the window back the same way.
+pub fn merge_live(live: WindowState, saved: WindowState) -> WindowState {
+    if live.maximized {
+        WindowState {
+            maximized: true,
+            ..saved.sanitized().unwrap_or_default()
+        }
+    } else {
+        WindowState {
+            maximized: false,
+            ..live
+        }
+    }
+}
+
+/// Show and focus the existing Game Hours window. On Windows this restores a
+/// minimized window, keeps a maximized window maximized, and raises it above
+/// other programs. Returns false when no window exists yet.
+#[cfg(windows)]
+pub fn reveal_existing_window() -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
+    };
+
+    unsafe fn raise(hwnd: HWND) {
+        let foreground = GetForegroundWindow();
+        let foreground_thread = if foreground.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, std::ptr::null_mut())
+        };
+        let current_thread = GetCurrentThreadId();
+        let attached = foreground_thread != 0
+            && foreground_thread != current_thread
+            && AttachThreadInput(current_thread, foreground_thread, 1) != 0;
+        // A topmost/not-topmost pass lifts the window above other programs.
+        // SetForegroundWindow alone is often refused by Windows.
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        SetWindowPos(
+            hwnd,
+            HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        if attached {
+            AttachThreadInput(current_thread, foreground_thread, 0);
+        }
+    }
+
+    let title = "Game Hours\0".encode_utf16().collect::<Vec<_>>();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        raise(hwnd);
+        true
+    }
+}
+
+#[cfg(not(windows))]
+pub fn reveal_existing_window() -> bool {
+    false
 }
 
 /// Monitor rectangles in egui points, read from the native window. The
@@ -326,6 +420,7 @@ mod tests {
                 height: 800.0,
                 x: None,
                 y: None,
+                maximized: false,
             }
             .sanitized(),
             None
@@ -336,6 +431,7 @@ mod tests {
                 height: 800.0,
                 x: None,
                 y: None,
+                maximized: false,
             }
             .sanitized(),
             None
@@ -346,6 +442,7 @@ mod tests {
                 height: 800.0,
                 x: None,
                 y: None,
+                maximized: false,
             }
             .sanitized(),
             None
@@ -355,6 +452,7 @@ mod tests {
             height: 100.0,
             x: Some(10.0),
             y: Some(20.0),
+            maximized: false,
         }
         .sanitized()
         .expect("small but valid size");
@@ -366,6 +464,7 @@ mod tests {
             height: 700.0,
             x: Some(50.0),
             y: None,
+            maximized: false,
         }
         .sanitized()
         .expect("size is fine");
@@ -375,6 +474,7 @@ mod tests {
             height: 700.0,
             x: Some(f32::INFINITY),
             y: Some(0.0),
+            maximized: false,
         }
         .sanitized()
         .expect("size is fine");
@@ -388,6 +488,7 @@ mod tests {
             height: 65496.0,
             x: Some(100.0),
             y: Some(60.0),
+            maximized: false,
         }
         .sanitized()
         .expect("finite size");
@@ -401,6 +502,7 @@ mod tests {
             height: 32767.0,
             x: None,
             y: None,
+            maximized: false,
         }
         .sanitized()
         .expect("finite size");
@@ -452,6 +554,63 @@ mod tests {
     }
 
     #[test]
+    fn maximized_state_round_trips_and_old_files_default_to_normal() {
+        let dir = std::env::temp_dir().join(format!("gh-window-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("window.json");
+        let state = WindowState {
+            width: 1100.0,
+            height: 720.0,
+            x: Some(120.0),
+            y: Some(80.0),
+            maximized: true,
+        };
+        save(&path, &state);
+        assert_eq!(load(&path), state);
+        fs::write(&path, r#"{"width":900.0,"height":700.0,"x":10.0,"y":20.0}"#)
+            .expect("old file without maximized");
+        let old = load(&path);
+        assert!(!old.maximized);
+        assert_eq!(old.width, 900.0);
+        assert_eq!(old.height, 700.0);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn maximized_live_rect_keeps_the_last_normal_size_and_position() {
+        let saved = WindowState {
+            width: 1100.0,
+            height: 720.0,
+            x: Some(120.0),
+            y: Some(80.0),
+            maximized: false,
+        };
+        let live_max = WindowState {
+            width: 1920.0,
+            height: 1040.0,
+            x: Some(0.0),
+            y: Some(0.0),
+            maximized: true,
+        };
+        let merged = merge_live(live_max, saved);
+        assert!(merged.maximized);
+        assert_eq!(merged.width, 1100.0);
+        assert_eq!(merged.height, 720.0);
+        assert_eq!(merged.position(), saved.position());
+        let live_normal = WindowState {
+            width: 1000.0,
+            height: 700.0,
+            x: Some(50.0),
+            y: Some(60.0),
+            maximized: false,
+        };
+        let merged = merge_live(live_normal, merged);
+        assert!(!merged.maximized);
+        assert_eq!(merged.width, 1000.0);
+        assert_eq!(merged.position(), live_normal.position());
+    }
+
+    #[test]
     fn saved_state_round_trips() {
         let dir = std::env::temp_dir().join(format!("gh-window-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
@@ -461,6 +620,7 @@ mod tests {
             height: 720.0,
             x: Some(120.0),
             y: Some(80.0),
+            maximized: false,
         };
         save(&path, &state);
         assert_eq!(load(&path), state);
@@ -475,6 +635,7 @@ mod tests {
             height: 700.0,
             x: Some(5000.0),
             y: Some(-400.0),
+            maximized: false,
         };
         let clamped = clamp_to_monitors(state, &monitors);
         assert_eq!(clamped.x, Some(820.0), "right edge sits on the monitor");
@@ -493,6 +654,7 @@ mod tests {
             height: 700.0,
             x: Some(-1500.0),
             y: Some(100.0),
+            maximized: false,
         };
         let clamped = clamp_to_monitors(state, &monitors);
         assert_eq!(clamped.x, Some(-1500.0));
@@ -508,6 +670,7 @@ mod tests {
                 height: 3000.0,
                 x: Some(100.0),
                 y: Some(100.0),
+                maximized: false,
             },
             &monitors,
         );
@@ -523,6 +686,7 @@ mod tests {
                 height: 700.0,
                 x: Some(40.0),
                 y: Some(40.0),
+                maximized: false,
             },
             &tiny,
         );
@@ -541,6 +705,7 @@ mod tests {
                 height: 800.0,
                 x: None,
                 y: None,
+                maximized: false,
             },
             &monitors,
         );
@@ -554,6 +719,7 @@ mod tests {
                 height: 700.0,
                 x: Some(100.0),
                 y: Some(100.0),
+                maximized: false,
             },
             &[],
         );
