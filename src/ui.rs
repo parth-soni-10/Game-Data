@@ -604,39 +604,47 @@ impl GameHoursApp {
     }
 
     fn show_window(&mut self, ctx: &egui::Context) {
-        self.window_visible = true;
         let saved = self.window_saved;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(saved.maximized));
-        if !saved.maximized {
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(saved.size()));
-            if let Some(position) = saved.position() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
-            }
-        }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        self.show_window_with(ctx, saved);
     }
 
-    fn open_dashboard(&mut self, ctx: &egui::Context) {
+    /// Open from the tray. The tray always shows the dashboard maximized,
+    /// like the maximize button, and keeps the last normal size and position
+    /// so Restore and the saved-size guard still use the real values.
+    fn show_window_from_tray(&mut self, ctx: &egui::Context) {
+        let saved = crate::window_state::tray_open(self.window_saved);
+        self.window_saved = saved;
+        self.show_window_with(ctx, saved);
+    }
+
+    fn show_window_with(&mut self, ctx: &egui::Context, saved: crate::window_state::WindowState) {
+        self.window_visible = true;
+        send_show_window_commands(ctx, saved);
+    }
+
+    fn open_dashboard(&mut self, ctx: &egui::Context, from_tray: bool) {
         self.shared.reload_local();
         self.shared.upload.request_rules();
         self.rebuild();
         self.screen = Screen::Home;
-        self.show_window(ctx);
+        if from_tray {
+            self.show_window_from_tray(ctx);
+        } else {
+            self.show_window(ctx);
+        }
         log::info!("dashboard opened from local data");
     }
 
     fn handle_tray(&mut self, id: &str, ctx: &egui::Context) {
         match id {
             "open" => {
-                self.open_dashboard(ctx);
+                self.open_dashboard(ctx, true);
             }
             "track" => {
                 self.dialog = Some(Dialog::Track(TrackProcess::new(
                     self.shared.config().game_folders,
                 )));
-                self.show_window(ctx);
+                self.show_window_from_tray(ctx);
             }
             "sync" => {
                 self.shared.sync.request_sync();
@@ -648,11 +656,11 @@ impl GameHoursApp {
                 self.shared.reload_local();
                 self.rebuild();
                 self.screen = Screen::Settings;
-                self.show_window(ctx);
+                self.show_window_from_tray(ctx);
             }
             "remove" => {
                 self.dialog = Some(Dialog::Remove(RemoveGames::new()));
-                self.show_window(ctx);
+                self.show_window_from_tray(ctx);
             }
             "startup" => {
                 let _ = self.shared.toggle_startup();
@@ -1840,7 +1848,7 @@ impl eframe::App for GameHoursApp {
         let show_request = self.shared.paths.root.join("show.request");
         if show_request.exists() {
             let _ = std::fs::remove_file(&show_request);
-            self.open_dashboard(ctx);
+            self.open_dashboard(ctx, false);
         }
         if ctx.input(|input| input.viewport().close_requested()) {
             self.persist_window_state_now();
@@ -1874,7 +1882,7 @@ impl eframe::App for GameHoursApp {
             self.handle_tray(&id, ctx);
         }
         if tray_clicked {
-            self.open_dashboard(ctx);
+            self.open_dashboard(ctx, true);
         }
         let shortcuts = ctx.input(|input| {
             (
@@ -2157,6 +2165,22 @@ impl Drop for GameHoursApp {
 
 /// The window's inner size and outer position in egui points. Minimized
 /// windows are ignored so their odd rect never replaces the saved one.
+/// Send the commands that show and focus the window. A maximized state
+/// asks only for maximize, so the tray open never restores a saved small
+/// size; the normal state brings back the saved size and position.
+fn send_show_window_commands(ctx: &egui::Context, saved: crate::window_state::WindowState) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(saved.maximized));
+    if !saved.maximized {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(saved.size()));
+        if let Some(position) = saved.position() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+        }
+    }
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
 fn current_window_state(ctx: &egui::Context) -> Option<crate::window_state::WindowState> {
     ctx.input(|input| {
         let viewport = input.viewport();
