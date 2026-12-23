@@ -30,12 +30,15 @@ test('a private profile returns zero rows and a public profile returns only real
   assert.match(profileFn, /where p\.leaderboard_opt_in = true/);
   assert.match(
     profileFn,
-    /returns table \(\s*display_name text,\s*total_seconds bigint,\s*session_count bigint,\s*top_games jsonb,\s*recent_activity jsonb\s*\)/,
+    /returns table \(\s*display_name text,\s*total_seconds bigint,\s*session_count bigint,\s*top_games jsonb,\s*recent_activity jsonb,\s*play_days jsonb\s*\)/,
   );
   assert.equal((profileFn.match(/limit 5/g) || []).length, 2, 'top games and recent activity are both small lists');
   assert.match(profileFn, /coalesce\(sum\(s\.seconds\), 0\)::bigint/);
   assert.match(profileFn, /count\(s\.id\)::bigint/);
   assert.doesNotMatch(profileFn, /key_hash|username_locked|select \*|insert |update |delete /i);
+  assert.match(profileFn, /to_char\(s\.started_at at time zone 'utc', 'yyyy-mm-dd'\) as date/);
+  assert.match(profileFn, /interval '371 days'/);
+  assert.match(profileFn, /as play_days/);
 });
 
 test('player search ranks public players and matches names as text, not wildcards', () => {

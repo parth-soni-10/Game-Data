@@ -28,6 +28,11 @@ function reset() {
         { game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600, id: 'leak' },
         { game: '', startedAt: '2026-12-20T10:00:00Z', seconds: 60 },
       ],
+      play_days: [
+        { date: '2026-12-20', seconds: 600, key_hash: 'leak' },
+        { date: 'not-a-date', seconds: 60 },
+        { date: '2026-12-19', seconds: 0 },
+      ],
       key_hash: 'leak',
       id: 'p1',
     },
@@ -90,6 +95,7 @@ test('a public profile returns that player real metrics and leaks nothing extra'
     sessionCount: 12,
     topGames: [{ name: 'Hades II', seconds: 7200 }],
     recentActivity: [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600 }],
+    playDays: [{ date: '2026-12-20', seconds: 600 }],
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'POST');
@@ -111,7 +117,7 @@ test('a private or unknown profile returns no stats, even on a direct request', 
 });
 
 test('a malformed database row is treated as private and never shown as stats', async () => {
-  rows = [{ display_name: '   ', total_seconds: 500, session_count: 1, top_games: [], recent_activity: [] }];
+  rows = [{ display_name: '   ', total_seconds: 500, session_count: 1, top_games: [], recent_activity: [], play_days: [] }];
   const data = await (await get('Parth_7')).json();
   assert.deepEqual(data, { ok: true, public: false });
 });

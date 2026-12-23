@@ -873,3 +873,278 @@ mod tests {
         tx
     }
 }
+
+/// The public profile endpoint is on the same site as the upload endpoint.
+pub fn profile_endpoint_for(upload_endpoint: &str) -> String {
+    let trimmed = upload_endpoint.trim().trim_end_matches('/');
+    if let Some(base) = trimmed.strip_suffix("/upload") {
+        return format!("{base}/profile");
+    }
+    if let Some((base, _)) = trimmed.rsplit_once('/') {
+        if !base.is_empty() {
+            return format!("{base}/profile");
+        }
+    }
+    "https://gamehours.pages.dev/api/profile".into()
+}
+
+pub fn profile_endpoint() -> String {
+    profile_endpoint_for(&crate::upload::endpoint())
+}
+
+/// One game row in a public player profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerGame {
+    pub name: String,
+    pub seconds: i64,
+}
+
+/// One recent play row in a public player profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecentPlay {
+    pub game: String,
+    pub started_at: String,
+    pub seconds: i64,
+}
+
+/// One day of playtime for the profile heatmap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayDay {
+    pub date: String,
+    pub seconds: i64,
+}
+
+/// Public details of one opted-in player, shown in the leaderboard popup.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerProfile {
+    pub display_name: String,
+    pub total_seconds: i64,
+    pub session_count: u64,
+    pub top_games: Vec<PlayerGame>,
+    pub recent: Vec<RecentPlay>,
+    pub play_days: Vec<PlayDay>,
+}
+
+/// Reply of `/api/profile`: either private (no stats) or public with details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProfileReply {
+    Private,
+    Public(PlayerProfile),
+}
+
+fn profile_seconds(value: Option<&Value>) -> i64 {
+    value
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)))
+        .unwrap_or(0)
+        .max(0)
+}
+
+/// Read the profile reply. The server returns `{ok, public, profile}` where
+/// `profile` holds `displayName, totalSeconds, sessionCount, topGames,
+/// recentActivity, playDays`. Missing lists are treated as empty.
+pub fn parse_profile(value: &Value) -> Result<ProfileReply, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "profile reply is not an object".to_string())?;
+    if object.get("public").and_then(Value::as_bool) != Some(true) {
+        return Ok(ProfileReply::Private);
+    }
+    let raw = object
+        .get("profile")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "profile reply has no profile".to_string())?;
+    let display_name = raw
+        .get("displayName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Player")
+        .to_string();
+    let top_games = raw
+        .get("topGames")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let name = row.get("name").and_then(Value::as_str)?.trim();
+                    let seconds = profile_seconds(row.get("seconds"));
+                    if name.is_empty() || seconds <= 0 {
+                        return None;
+                    }
+                    Some(PlayerGame {
+                        name: name.to_string(),
+                        seconds,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let recent = raw
+        .get("recentActivity")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let game = row.get("game").and_then(Value::as_str)?.trim();
+                    let started_at = row.get("startedAt").and_then(Value::as_str)?.trim();
+                    let seconds = profile_seconds(row.get("seconds"));
+                    if game.is_empty() || started_at.is_empty() || seconds <= 0 {
+                        return None;
+                    }
+                    Some(RecentPlay {
+                        game: game.to_string(),
+                        started_at: started_at.to_string(),
+                        seconds,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let play_days = raw
+        .get("playDays")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    let date = row.get("date").and_then(Value::as_str)?.trim();
+                    let seconds = profile_seconds(row.get("seconds"));
+                    if date.len() != 10 || seconds <= 0 {
+                        return None;
+                    }
+                    Some(PlayDay {
+                        date: date.to_string(),
+                        seconds,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(ProfileReply::Public(PlayerProfile {
+        display_name,
+        total_seconds: profile_seconds(raw.get("totalSeconds")),
+        session_count: profile_seconds(raw.get("sessionCount")) as u64,
+        top_games,
+        recent,
+        play_days,
+    }))
+}
+
+fn encode_query(name: &str) -> String {
+    let mut out = String::new();
+    for byte in name.trim().bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Full URL for one player's public profile.
+pub fn profile_url(base: &str, name: &str) -> String {
+    format!("{}?name={}", base.trim_end_matches('/'), encode_query(name))
+}
+
+/// Fetch one player's public profile. Private or unknown names come back as
+/// `ProfileReply::Private`, never as an error.
+pub fn fetch_profile(url: &str, name: &str) -> Result<ProfileReply, String> {
+    let agent = agent();
+    match agent
+        .get(&profile_url(url, name))
+        .set("Accept", "application/json")
+        .call()
+    {
+        Ok(response) => {
+            let value = response
+                .into_json::<Value>()
+                .map_err(|err| format!("profile reply is not JSON: {err}"))?;
+            parse_profile(&value)
+        }
+        Err(ureq::Error::Status(code, _)) => Err(format!("Profile request failed ({code}).")),
+        Err(err) => {
+            warn!("profile request failed: {err}");
+            Err(
+                "Could not reach the leaderboard service. Check your connection and try again."
+                    .into(),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_public_profile_reply_parses_every_section() {
+        let reply = parse_profile(&json!({
+            "ok": true,
+            "public": true,
+            "profile": {
+                "displayName": "Parth",
+                "totalSeconds": 7200,
+                "sessionCount": 3,
+                "topGames": [
+                    { "name": "Hades II", "seconds": 3600 },
+                    { "name": "Bad", "seconds": 0 },
+                    { "name": "", "seconds": 10 }
+                ],
+                "recentActivity": [
+                    { "game": "Hades II", "startedAt": "2026-12-20T10:00:00Z", "seconds": 1800 },
+                    { "game": "Old", "startedAt": "", "seconds": 60 }
+                ],
+                "playDays": [
+                    { "date": "2026-12-20", "seconds": 1800 },
+                    { "date": "bad", "seconds": 3600 },
+                    { "date": "2026-12-19", "seconds": 0 }
+                ]
+            }
+        }))
+        .expect("profile");
+        let ProfileReply::Public(profile) = reply else {
+            panic!("must be public");
+        };
+        assert_eq!(profile.display_name, "Parth");
+        assert_eq!(profile.total_seconds, 7200);
+        assert_eq!(profile.session_count, 3);
+        assert_eq!(profile.top_games.len(), 1);
+        assert_eq!(profile.top_games[0].name, "Hades II");
+        assert_eq!(profile.recent.len(), 1);
+        assert_eq!(profile.recent[0].started_at, "2026-12-20T10:00:00Z");
+        assert_eq!(profile.play_days.len(), 1);
+        assert_eq!(profile.play_days[0].date, "2026-12-20");
+        assert_eq!(profile.play_days[0].seconds, 1800);
+    }
+
+    #[test]
+    fn a_private_profile_returns_no_stats_and_missing_lists_are_empty() {
+        assert_eq!(
+            parse_profile(&json!({"ok": true, "public": false})).unwrap(),
+            ProfileReply::Private
+        );
+        let ProfileReply::Public(profile) = parse_profile(&json!({
+            "public": true,
+            "profile": { "displayName": "Ana", "totalSeconds": 60, "sessionCount": 1 }
+        }))
+        .unwrap() else {
+            panic!("must be public");
+        };
+        assert_eq!(profile.display_name, "Ana");
+        assert!(profile.top_games.is_empty());
+        assert!(profile.recent.is_empty());
+        assert!(profile.play_days.is_empty());
+    }
+
+    #[test]
+    fn profile_url_encodes_the_name_and_endpoint_matches_the_upload_site() {
+        assert_eq!(
+            profile_endpoint_for("https://example.test/api/upload"),
+            "https://example.test/api/profile"
+        );
+        assert_eq!(
+            profile_url("https://example.test/api/profile", "Parth 7"),
+            "https://example.test/api/profile?name=Parth%207"
+        );
+    }
+}

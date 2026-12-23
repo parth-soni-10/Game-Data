@@ -50,6 +50,8 @@ pub enum Dialog {
     Review(ReviewDialog),
     Siblings(SiblingDialog),
     TrackedApps(TrackedAppsDialog),
+    AddGame(AddGameDialog),
+    StartPlaying(StartPlayingDialog),
     Confirm(ConfirmDialog),
     KeyQr(KeyQrDialog),
     Restore(RestoreBackupDialog),
@@ -120,6 +122,8 @@ impl Dialog {
                 Self::Review(dialog) => dialog.on_escape(shared),
                 Self::Siblings(dialog) => dialog.open = false,
                 Self::TrackedApps(dialog) => dialog.open = false,
+                Self::AddGame(dialog) => dialog.open = false,
+                Self::StartPlaying(dialog) => dialog.open = false,
                 Self::Confirm(dialog) => dialog.open = false,
                 Self::KeyQr(dialog) => dialog.open = false,
                 Self::Restore(dialog) => dialog.open = false,
@@ -141,6 +145,8 @@ impl Dialog {
             Self::Review(dialog) => dialog.show(ctx, shared),
             Self::Siblings(dialog) => dialog.show(ctx, shared),
             Self::TrackedApps(dialog) => dialog.show(ctx, shared),
+            Self::AddGame(dialog) => dialog.show(ctx, shared),
+            Self::StartPlaying(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
             Self::KeyQr(dialog) => dialog.show(ctx),
             Self::Restore(dialog) => dialog.show(ctx, shared),
@@ -1314,6 +1320,9 @@ pub struct ReviewDialog {
     pub exe_key: String,
     pub rating: Option<u8>,
     pub finished: bool,
+    /// Local wall-clock start and end text, editable on saved sessions.
+    pub start: String,
+    pub end: String,
     pub error: String,
     pub open: bool,
     /// Present when the app was unknown and closed. The same dialog carries
@@ -1336,6 +1345,10 @@ impl ReviewDialog {
             exe_key: crate::shared::session_exe_key(session),
             rating: session.rating(),
             finished: session.is_finished(),
+            start: parse_iso(&session.start)
+                .map(local_text)
+                .unwrap_or_default(),
+            end: parse_iso(&session.end).map(local_text).unwrap_or_default(),
             error: String::new(),
             open: true,
             pending: None,
@@ -1343,6 +1356,12 @@ impl ReviewDialog {
             confirm_delete: false,
             notice: String::new(),
         }
+    }
+
+    /// The same review dialog for any saved past session from the Sessions or
+    /// game page.
+    pub fn for_session(session: &Session) -> Self {
+        Self::new(session)
     }
 
     pub fn for_unknown(question: UnknownAppQuestion) -> Self {
@@ -1355,6 +1374,8 @@ impl ReviewDialog {
             exe_key: crate::shared::session_exe_key(session),
             rating: session.rating(),
             finished: session.is_finished(),
+            start: String::new(),
+            end: String::new(),
             error: String::new(),
             open: true,
             pending: Some(question),
@@ -1379,6 +1400,7 @@ impl ReviewDialog {
         let mut skip = false;
         let mut not_a_game = false;
         let mut confirm_delete_now = false;
+        let mut remind_later = false;
         let session_count = shared.count_app_sessions(&self.game, &self.exe_path, &self.exe_key);
         let has_pending = self.pending.is_some();
         modal("How did it feel?", 480.0).show(ctx, |ui| {
@@ -1399,6 +1421,50 @@ impl ReviewDialog {
                     .font(display_font(16.0))
                     .color(text_color()),
             );
+            if !has_pending {
+                ui.add_space(GAP_SM);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    let col_w = ((ui.available_width() - GAP_SM) / 2.0).max(100.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        ui.label(
+                            RichText::new("Start")
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        );
+                        text_field(
+                            ui,
+                            "review-start",
+                            &mut self.start,
+                            "YYYY-MM-DD HH:MM",
+                            col_w,
+                            CONTROL_H,
+                        );
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        ui.label(
+                            RichText::new("End")
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        );
+                        text_field(
+                            ui,
+                            "review-end",
+                            &mut self.end,
+                            "YYYY-MM-DD HH:MM",
+                            col_w,
+                            CONTROL_H,
+                        );
+                    });
+                });
+                ui.label(
+                    RichText::new("Local time. Edit it here to fix the start or end.")
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                );
+            }
             if has_pending {
                 ui.add_space(GAP_XS);
                 ui.add(
@@ -1588,6 +1654,9 @@ impl ReviewDialog {
                 if secondary_button(ui, "Skip").clicked() {
                     skip = true;
                 }
+                if !has_pending && secondary_button(ui, "Remind me later").clicked() {
+                    remind_later = true;
+                }
             });
         });
         if not_a_game {
@@ -1624,11 +1693,31 @@ impl ReviewDialog {
                         keep = false;
                     }
                 }
-            } else if shared.update_review(&self.id, self.rating, self.finished) {
-                keep = false;
             } else {
-                self.error = "Could not save this entry. Try again.".into();
+                // Edit start and end together with the rating. A bad time or
+                // a reversed order keeps the dialog open with a clear message.
+                match validate_session_edit(&self.game, &self.start, &self.end, utcnow()) {
+                    Ok((start, end)) => {
+                        let times_ok = shared.edit_session(
+                            &self.id,
+                            self.game.trim(),
+                            &format_iso(start),
+                            &format_iso(end),
+                        );
+                        let review_ok = shared.update_review(&self.id, self.rating, self.finished);
+                        if times_ok && review_ok {
+                            keep = false;
+                        } else {
+                            self.error = "Could not save this entry. Try again.".into();
+                        }
+                    }
+                    Err(issue) => self.error = issue.message().into(),
+                }
             }
+        }
+        if remind_later {
+            shared.snooze_review(&self.id, Shared::REVIEW_SNOOZE_MINUTES);
+            keep = false;
         }
         if skip {
             keep = false;
@@ -1720,10 +1809,113 @@ impl SiblingDialog {
 
 // ------------------------------------------------------------ tracked apps
 
-/// Every app Game Hours has a saved session for. Each row carries the same
-/// three actions: Not a game, Delete all sessions, Remove from list.
+/// How rows inside each Tracked apps group are ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TrackedSort {
+    Time,
+    Name,
+    LastPlayed,
+}
+
+impl TrackedSort {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Time => "Time",
+            Self::Name => "Name",
+            Self::LastPlayed => "Last played",
+        }
+    }
+}
+
+/// The three Tracked apps groups. Games are tracked as games, Not a game are
+/// ignored, Never answered have neither an allowed nor an ignored rule.
+#[derive(Debug, Default)]
+pub(crate) struct TrackedGroups {
+    pub games: Vec<TrackedApp>,
+    pub not_a_game: Vec<TrackedApp>,
+    pub never_answered: Vec<TrackedApp>,
+}
+
+impl TrackedGroups {
+    pub(crate) fn total(&self) -> usize {
+        self.games.len() + self.not_a_game.len() + self.never_answered.len()
+    }
+}
+
+/// Last played date as plain local text, or "Never".
+pub(crate) fn format_last_played(value: Option<&str>) -> String {
+    match value.and_then(parse_iso) {
+        Some(moment) => moment
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string(),
+        None => "Never".into(),
+    }
+}
+
+fn sort_tracked(list: &mut [TrackedApp], sort: TrackedSort) {
+    match sort {
+        TrackedSort::Time => list.sort_by(|a, b| {
+            b.total_seconds
+                .cmp(&a.total_seconds)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.exe_path.cmp(&b.exe_path))
+        }),
+        TrackedSort::Name => list.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| b.total_seconds.cmp(&a.total_seconds))
+                .then_with(|| a.exe_path.cmp(&b.exe_path))
+        }),
+        TrackedSort::LastPlayed => list.sort_by(|a, b| {
+            let left = a.last_played.as_deref().and_then(parse_iso);
+            let right = b.last_played.as_deref().and_then(parse_iso);
+            right
+                .cmp(&left)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.exe_path.cmp(&b.exe_path))
+        }),
+    }
+}
+
+/// Filter by app name or exe path, split into the three groups, and order
+/// each group by the chosen sort.
+pub(crate) fn group_tracked_apps(
+    apps: &[TrackedApp],
+    query: &str,
+    sort: TrackedSort,
+) -> TrackedGroups {
+    let needle = query.trim().to_lowercase();
+    let mut groups = TrackedGroups::default();
+    for app in apps {
+        if !needle.is_empty()
+            && !app.name.to_lowercase().contains(&needle)
+            && !app.exe_path.to_lowercase().contains(&needle)
+        {
+            continue;
+        }
+        if app.ignored {
+            groups.not_a_game.push(app.clone());
+        } else if app.allowed {
+            groups.games.push(app.clone());
+        } else {
+            groups.never_answered.push(app.clone());
+        }
+    }
+    sort_tracked(&mut groups.games, sort);
+    sort_tracked(&mut groups.not_a_game, sort);
+    sort_tracked(&mut groups.never_answered, sort);
+    groups
+}
+
+/// Every app Game Hours has a saved session for. Each row carries one on/off
+/// switch and the three explicit actions: Not a game, Delete all sessions,
+/// Remove from list.
 pub struct TrackedAppsDialog {
     pub open: bool,
+    pub search: String,
+    pub sort: TrackedSort,
     pub confirm_delete: Option<String>,
     pub notice: Option<String>,
 }
@@ -1732,6 +1924,8 @@ impl TrackedAppsDialog {
     pub fn new() -> Self {
         Self {
             open: true,
+            search: String::new(),
+            sort: TrackedSort::Time,
             confirm_delete: None,
             notice: None,
         }
@@ -1740,6 +1934,7 @@ impl TrackedAppsDialog {
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
         let mut keep = self.open;
         let apps = shared.tracked_apps();
+        let mut toggle: Option<(TrackedApp, bool)> = None;
         let mut mark: Option<TrackedApp> = None;
         let mut delete: Option<TrackedApp> = None;
         let mut remove: Option<String> = None;
@@ -1749,7 +1944,7 @@ impl TrackedAppsDialog {
                 "list-view",
                 "Tracked apps",
                 "Tracked apps",
-                "Every app Game Hours has recorded. Mark one as not a game, delete all its sessions, or remove it from this list only.",
+                "Every app Game Hours has recorded. Switch one off to mark it not a game, delete all its sessions, or remove it from this list only.",
                 &mut keep,
             );
             if let Some(note) = &self.notice {
@@ -1763,112 +1958,222 @@ impl TrackedAppsDialog {
                 );
                 ui.add_space(GAP_SM);
             }
+            let width = ui.available_width();
+            text_field(
+                ui,
+                "tracked-apps-search",
+                &mut self.search,
+                "Search by app name or exe path…",
+                width,
+                CONTROL_H,
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_XS;
+                ui.label(
+                    RichText::new("Sort")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                for key in [TrackedSort::Time, TrackedSort::Name, TrackedSort::LastPlayed] {
+                    let selected = self.sort == key;
+                    let clicked = if selected {
+                        primary_button(ui, key.label()).clicked()
+                    } else {
+                        secondary_button(ui, key.label()).clicked()
+                    };
+                    if clicked && !selected {
+                        self.sort = key;
+                    }
+                }
+            });
+            ui.add_space(GAP_MD);
+            let groups = group_tracked_apps(&apps, &self.search, self.sort);
             if apps.is_empty() {
                 ui.label(mono_label("NO TRACKED APPS YET", 10.0));
+            } else if groups.total() == 0 {
+                ui.label(mono_label("NO APP MATCHES THIS SEARCH", 10.0));
             } else {
-                let max_h = (ctx.content_rect().height() - 250.0).max(120.0);
+                let max_h = (ctx.content_rect().height() - 320.0).max(110.0);
                 egui::ScrollArea::vertical()
                     .id_salt("tracked-apps-scroll")
                     .max_height(max_h)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        for app in &apps {
-                            Frame::NONE
-                                .fill(panel_soft())
-                                .stroke(Stroke::new(1.0_f32, line()))
-                                .corner_radius(RADIUS)
-                                .inner_margin(Margin::symmetric(12, 10))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        ui.vertical(|ui| {
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(&app.name)
-                                                        .font(display_font(14.0))
-                                                        .color(text_color()),
-                                                )
-                                                .truncate(),
-                                            );
-                                            if !app.exe_path.is_empty() {
+                        for (heading, group) in [
+                            ("GAMES", &groups.games),
+                            ("NOT A GAME", &groups.not_a_game),
+                            ("NEVER ANSWERED", &groups.never_answered),
+                        ] {
+                            if group.is_empty() {
+                                continue;
+                            }
+                            ui.label(mono_label(format!("{heading} · {}", group.len()), 9.5));
+                            ui.add_space(GAP_XS);
+                            for app in group.iter() {
+                                Frame::NONE
+                                    .fill(panel_soft())
+                                    .stroke(Stroke::new(1.0_f32, line()))
+                                    .corner_radius(RADIUS)
+                                    .inner_margin(Margin::symmetric(12, 10))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
                                                 ui.add(
                                                     egui::Label::new(
-                                                        RichText::new(truncate(&app.exe_path, 72))
-                                                            .font(mono(10.0))
-                                                            .color(faint_color()),
+                                                        RichText::new(&app.name)
+                                                            .font(display_font(14.0))
+                                                            .color(text_color()),
                                                     )
                                                     .truncate(),
                                                 );
-                                            }
-                                        });
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if app.ignored {
-                                                badge(ui, "Not a game");
-                                            } else if app.allowed {
-                                                badge(ui, "Yes, a game");
-                                            }
-                                        });
-                                    });
-                                    ui.add_space(2.0);
-                                    ui.label(
-                                        RichText::new(tracked_app_subtitle(
-                                            app.sessions,
-                                            app.total_seconds,
-                                        ))
-                                        .font(mono(10.5))
-                                        .color(muted_color()),
-                                    );
-                                    if self.confirm_delete.as_deref() == Some(app.key.as_str()) {
-                                        ui.add_space(GAP_SM);
-                                        Frame::NONE
-                                            .fill(with_alpha(bad(), 20))
-                                            .stroke(Stroke::new(1.0_f32, with_alpha(bad(), 110)))
-                                            .corner_radius(RADIUS)
-                                            .inner_margin(Margin::symmetric(10, 8))
-                                            .show(ui, |ui| {
-                                                ui.set_width(ui.available_width());
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(delete_all_sessions_confirm(
-                                                            &app.name,
-                                                            app.sessions,
-                                                        ))
-                                                        .font(FontId::proportional(11.0))
-                                                        .color(text_color()),
-                                                    )
-                                                    .wrap(),
-                                                );
-                                                ui.add_space(GAP_SM);
-                                                ui.horizontal_wrapped(|ui| {
-                                                    let label = format!("Delete all {}", app.sessions);
-                                                    if danger_icon_button(ui, "trash", &label).clicked() {
-                                                        delete = Some(app.clone());
-                                                    }
-                                                    if secondary_button(ui, "Cancel").clicked() {
-                                                        self.confirm_delete = None;
-                                                    }
-                                                });
+                                                if !app.exe_path.is_empty() {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(truncate(
+                                                                &app.exe_path,
+                                                                72,
+                                                            ))
+                                                            .font(mono(10.0))
+                                                            .color(faint_color()),
+                                                        )
+                                                        .truncate(),
+                                                    );
+                                                }
                                             });
-                                    } else {
-                                        ui.add_space(GAP_SM);
-                                        ui.horizontal_wrapped(|ui| {
-                                            let not_game = secondary_icon_button(ui, "eye-off", "Not a game");
-                                            if not_game.clicked() || activated(ui, &not_game) {
-                                                mark = Some(app.clone());
-                                            }
-                                            let clear = secondary_icon_button(ui, "trash", "Delete all sessions");
-                                            if clear.clicked() || activated(ui, &clear) {
-                                                self.confirm_delete = Some(app.key.clone());
-                                                self.notice = None;
-                                            }
-                                            if quiet_button(ui, "Remove from list").clicked() {
-                                                remove = Some(app.key.clone());
-                                            }
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    let mut on = !app.ignored;
+                                                    let switch_label = format!(
+                                                        "Track {} as a game",
+                                                        app.name
+                                                    );
+                                                    if switch(ui, &switch_label, &mut on)
+                                                        .changed()
+                                                    {
+                                                        toggle = Some((app.clone(), on));
+                                                    }
+                                                    if app.ignored {
+                                                        badge(ui, "Not a game");
+                                                    } else if app.allowed {
+                                                        badge(ui, "Yes, a game");
+                                                    }
+                                                },
+                                            );
                                         });
-                                    }
-                                });
-                            ui.add_space(GAP_SM);
+                                        ui.add_space(2.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing.x = GAP_SM;
+                                            ui.label(
+                                                RichText::new(tracked_app_subtitle(
+                                                    app.sessions,
+                                                    app.total_seconds,
+                                                ))
+                                                .font(mono(10.5))
+                                                .color(muted_color()),
+                                            );
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Last played: {}",
+                                                    format_last_played(
+                                                        app.last_played.as_deref()
+                                                    )
+                                                ))
+                                                .font(mono(10.0))
+                                                .color(muted_color()),
+                                            );
+                                        });
+                                        if let Some(rule) = &app.matched_rule {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(truncate(rule, 84))
+                                                        .font(mono(10.0))
+                                                        .color(faint_color()),
+                                                )
+                                                .truncate(),
+                                            );
+                                        }
+                                        if self.confirm_delete.as_deref()
+                                            == Some(app.key.as_str())
+                                        {
+                                            ui.add_space(GAP_SM);
+                                            Frame::NONE
+                                                .fill(with_alpha(bad(), 20))
+                                                .stroke(Stroke::new(
+                                                    1.0_f32,
+                                                    with_alpha(bad(), 110),
+                                                ))
+                                                .corner_radius(RADIUS)
+                                                .inner_margin(Margin::symmetric(10, 8))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(
+                                                                delete_all_sessions_confirm(
+                                                                    &app.name,
+                                                                    app.sessions,
+                                                                ),
+                                                            )
+                                                            .font(FontId::proportional(11.0))
+                                                            .color(text_color()),
+                                                        )
+                                                        .wrap(),
+                                                    );
+                                                    ui.add_space(GAP_SM);
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        let label =
+                                                            format!("Delete all {}", app.sessions);
+                                                        if danger_icon_button(ui, "trash", &label)
+                                                            .clicked()
+                                                        {
+                                                            delete = Some(app.clone());
+                                                        }
+                                                        if secondary_button(ui, "Cancel")
+                                                            .clicked()
+                                                        {
+                                                            self.confirm_delete = None;
+                                                        }
+                                                    });
+                                                });
+                                        } else {
+                                            ui.add_space(GAP_SM);
+                                            ui.horizontal_wrapped(|ui| {
+                                                let not_game = secondary_icon_button(
+                                                    ui,
+                                                    "eye-off",
+                                                    "Not a game",
+                                                );
+                                                if not_game.clicked()
+                                                    || activated(ui, &not_game)
+                                                {
+                                                    mark = Some(app.clone());
+                                                }
+                                                let clear = secondary_icon_button(
+                                                    ui,
+                                                    "trash",
+                                                    "Delete all sessions",
+                                                );
+                                                if clear.clicked()
+                                                    || activated(ui, &clear)
+                                                {
+                                                    self.confirm_delete =
+                                                        Some(app.key.clone());
+                                                    self.notice = None;
+                                                }
+                                                if quiet_button(ui, "Remove from list").clicked()
+                                                {
+                                                    remove = Some(app.key.clone());
+                                                }
+                                            });
+                                        }
+                                    });
+                                ui.add_space(GAP_SM);
+                            }
+                            ui.add_space(GAP_XS);
                         }
                     });
             }
@@ -1879,6 +2184,18 @@ impl TrackedAppsDialog {
                 }
             });
         });
+        if let Some((app, on)) = toggle {
+            shared.set_app_as_game(&app.name, &app.exe_path, &app.exe_key, &app.install_dir, on);
+            self.confirm_delete = None;
+            self.notice = Some(if on {
+                format!("{} is tracked as a game again.", app.name)
+            } else {
+                format!(
+                    "{} is not a game now. Its sessions stay out of totals, charts and streaks.",
+                    app.name
+                )
+            });
+        }
         if let Some(app) = mark {
             shared.mark_not_a_game(&app.name, &app.exe_path, &app.install_dir);
             keep = false;
@@ -1897,6 +2214,366 @@ impl TrackedAppsDialog {
             shared.hide_tracked_app_from_list(&key);
             self.notice = Some("Removed from this list only. The app is still tracked.".into());
             self.confirm_delete = None;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------- add a game yourself
+
+/// Filter the short recent-app list by name or exe path and sort by name.
+pub(crate) fn filter_recent_apps(
+    apps: &[crate::shared::RecentApp],
+    query: &str,
+) -> Vec<crate::shared::RecentApp> {
+    let needle = query.trim().to_lowercase();
+    let mut list: Vec<crate::shared::RecentApp> = apps
+        .iter()
+        .filter(|app| {
+            needle.is_empty()
+                || app.name.to_lowercase().contains(&needle)
+                || app.exe_path.to_lowercase().contains(&needle)
+        })
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.exe_path.cmp(&b.exe_path))
+    });
+    list
+}
+
+/// Display name for a pasted exe path: the file stem without `.exe`.
+pub(crate) fn display_name_from_path(path: &str) -> String {
+    let trimmed = path.trim().trim_matches('"').trim();
+    let file = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed).trim();
+    let stem = match file.rsplit_once('.') {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case("exe") => stem,
+        _ => file,
+    }
+    .trim();
+    if stem.is_empty() {
+        return String::new();
+    }
+    let has_upper = stem.chars().any(|ch| ch.is_uppercase());
+    if has_upper {
+        stem.to_string()
+    } else {
+        let mut chars = stem.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
+    }
+}
+
+/// Add a game Game Hours missed and never asked about: pick its exe from a
+/// short list, or paste the path, and say "This is a game".
+pub struct AddGameDialog {
+    pub search: String,
+    pub exe_path: String,
+    pub error: String,
+    pub open: bool,
+}
+
+impl AddGameDialog {
+    pub fn new() -> Self {
+        Self {
+            search: String::new(),
+            exe_path: String::new(),
+            error: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut pick: Option<crate::shared::RecentApp> = None;
+        let mut submit_path = false;
+        let candidates = filter_recent_apps(&shared.recent_apps(), &self.search);
+        modal("Add a game yourself", 560.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "add-01",
+                "Library",
+                "Add a game yourself",
+                "For a game Game Hours missed and never asked about. Pick its .exe and say this is a game. It will be tracked and never asked about again.",
+                &mut keep,
+            );
+            section(ui, "Seen recently");
+            ui.add_space(GAP_SM);
+            let width = ui.available_width();
+            text_field(
+                ui,
+                "add-game-search",
+                &mut self.search,
+                "Filter by app name or exe path…",
+                width,
+                CONTROL_H,
+            );
+            ui.add_space(GAP_SM);
+            let list_h = (ctx.content_rect().height() - 420.0).clamp(70.0, 170.0);
+            ScrollArea::vertical()
+                .id_salt("add-game-list")
+                .max_height(list_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if candidates.is_empty() {
+                        ui.label(
+                            RichText::new("No app matches. Paste the .exe path below.")
+                                .font(FontId::proportional(11.0))
+                                .color(muted_color()),
+                        );
+                    }
+                    for app in &candidates {
+                        Frame::NONE
+                            .fill(panel_soft())
+                            .stroke(Stroke::new(1.0_f32, line()))
+                            .corner_radius(RADIUS)
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&app.name)
+                                                    .font(FontId::proportional(12.0))
+                                                    .color(text_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(truncate(&app.exe_path, 64))
+                                                    .font(mono(9.5))
+                                                    .color(muted_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            if secondary_icon_button(
+                                                ui,
+                                                "checkmark-circle-02",
+                                                "This is a game",
+                                            )
+                                            .clicked()
+                                            {
+                                                pick = Some(app.clone());
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(GAP_XS);
+                    }
+                });
+            ui.add_space(GAP_MD);
+            section_divider(ui);
+            section(ui, "Or paste the .exe path");
+            ui.add_space(GAP_SM);
+            text_field(
+                ui,
+                "add-game-path",
+                &mut self.exe_path,
+                r"e.g. C:\Games\My Game\MyGame.exe",
+                width,
+                CONTROL_H,
+            );
+            let name = display_name_from_path(&self.exe_path);
+            ui.label(
+                RichText::new(if name.is_empty() {
+                    "The game name comes from the file name.".into()
+                } else {
+                    format!("Game name: {name}")
+                })
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "checkmark-circle-02", "This is a game").clicked() {
+                    submit_path = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if let Some(app) = pick {
+            shared.allow_exe_as_game(&app.name, &app.exe_path, &app.install_dir);
+            keep = false;
+        }
+        if submit_path {
+            let path = self.exe_path.trim().trim_matches('"').trim().to_string();
+            let name = display_name_from_path(&path);
+            if path.is_empty() || name.is_empty() {
+                self.error = "Paste the .exe path or pick one from the list.".into();
+            } else {
+                let dir = crate::confirm::install_dir(&path);
+                shared.allow_exe_as_game(&name, &path, &dir);
+                keep = false;
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+/// Manual "Start playing now" from the tray for a game whose window is not
+/// detected.
+pub struct StartPlayingDialog {
+    pub search: String,
+    pub name: String,
+    pub error: String,
+    pub open: bool,
+}
+
+impl StartPlayingDialog {
+    pub fn new() -> Self {
+        Self {
+            search: String::new(),
+            name: String::new(),
+            error: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut pick: Option<crate::shared::RecentApp> = None;
+        let mut start_typed = false;
+        let candidates = filter_recent_apps(&shared.recent_apps(), &self.search);
+        modal("Start playing", 540.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "play-circle",
+                "Tracking",
+                "Start playing now",
+                "Use this for a game whose window is not detected. Pick a game or type its name. Stop it from the tray or the Track page.",
+                &mut keep,
+            );
+            section(ui, "Pick a game");
+            ui.add_space(GAP_SM);
+            let width = ui.available_width();
+            text_field(
+                ui,
+                "start-playing-search",
+                &mut self.search,
+                "Filter by app name or exe path…",
+                width,
+                CONTROL_H,
+            );
+            ui.add_space(GAP_SM);
+            let list_h = (ctx.content_rect().height() - 420.0).clamp(70.0, 160.0);
+            ScrollArea::vertical()
+                .id_salt("start-playing-list")
+                .max_height(list_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if candidates.is_empty() {
+                        ui.label(
+                            RichText::new("No app matches. Type the game name below.")
+                                .font(FontId::proportional(11.0))
+                                .color(muted_color()),
+                        );
+                    }
+                    for app in &candidates {
+                        Frame::NONE
+                            .fill(panel_soft())
+                            .stroke(Stroke::new(1.0_f32, line()))
+                            .corner_radius(RADIUS)
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&app.name)
+                                                    .font(FontId::proportional(12.0))
+                                                    .color(text_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(truncate(&app.exe_path, 64))
+                                                    .font(mono(9.5))
+                                                    .color(muted_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            if secondary_icon_button(ui, "play", "Start now")
+                                                .clicked()
+                                            {
+                                                pick = Some(app.clone());
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(GAP_XS);
+                    }
+                });
+            ui.add_space(GAP_MD);
+            section_divider(ui);
+            section(ui, "Or type a game name");
+            ui.add_space(GAP_SM);
+            text_field(
+                ui,
+                "start-playing-name",
+                &mut self.name,
+                "e.g. Elden Ring",
+                width,
+                CONTROL_H,
+            );
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "play", "Start playing").clicked() {
+                    start_typed = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if let Some(app) = pick {
+            match shared.start_game_now_exe(&app.name, &app.exe_path, &app.install_dir) {
+                Ok(()) => keep = false,
+                Err(err) => self.error = err,
+            }
+        }
+        if start_typed {
+            let name = self.name.trim();
+            if name.is_empty() {
+                self.error = "Pick a game or type a name.".into();
+            } else {
+                match shared.start_game_now(name) {
+                    Ok(()) => keep = false,
+                    Err(err) => self.error = err,
+                }
+            }
         }
         self.open = keep;
         keep
@@ -3104,9 +3781,10 @@ impl ConfirmDialog {
 #[cfg(test)]
 mod tests {
     use super::{
-        delete_all_sessions_confirm, hidden_apps_note, modal_body_width, parse_local,
+        delete_all_sessions_confirm, display_name_from_path, filter_recent_apps,
+        format_last_played, group_tracked_apps, hidden_apps_note, modal_body_width, parse_local,
         remove_confirm_prompt, session_count, tracked_app_subtitle, update_confirm_message,
-        validate_session_edit, SessionEditIssue,
+        validate_session_edit, SessionEditIssue, TrackedSort,
     };
 
     #[test]
@@ -3422,5 +4100,244 @@ mod tests {
         assert_eq!(tracked_app_subtitle(1, 90), "1 session · 1m total");
         assert_eq!(tracked_app_subtitle(3, 4800), "3 sessions · 1h 20m total");
         assert_eq!(tracked_app_subtitle(2, 0), "2 sessions · 0s total");
+    }
+
+    fn tracked(
+        key: &str,
+        name: &str,
+        path: &str,
+        seconds: i64,
+        ignored: bool,
+        allowed: bool,
+        last: Option<&str>,
+    ) -> crate::shared::TrackedApp {
+        crate::shared::TrackedApp {
+            key: key.into(),
+            name: name.into(),
+            exe_path: path.into(),
+            install_dir: String::new(),
+            exe_key: String::new(),
+            sessions: 1,
+            total_seconds: seconds,
+            ignored,
+            allowed,
+            last_played: last.map(str::to_string),
+            matched_rule: None,
+        }
+    }
+
+    #[test]
+    fn tracked_apps_split_into_three_groups_and_filter_by_name_or_path() {
+        let apps = vec![
+            tracked(
+                "g1",
+                "Elden Ring",
+                r"D:\Games\Elden Ring\eldenring.exe",
+                9000,
+                false,
+                true,
+                Some("2026-12-21T20:00:00Z"),
+            ),
+            tracked(
+                "g2",
+                "Hades II",
+                r"D:\Games\Hades II\hades2.exe",
+                7200,
+                false,
+                true,
+                Some("2026-12-22T10:00:00Z"),
+            ),
+            tracked(
+                "n1",
+                "BatteryHub",
+                r"C:\Apps\BatteryHub\BatteryHub.exe",
+                3600,
+                true,
+                false,
+                Some("2026-12-20T10:00:00Z"),
+            ),
+            tracked(
+                "u1",
+                "OpenCode",
+                r"C:\Apps\OpenCode\opencode.exe",
+                5000,
+                false,
+                false,
+                None,
+            ),
+            tracked(
+                "u2",
+                "SomeTool",
+                r"C:\Apps\SomeTool\tool.exe",
+                100,
+                false,
+                false,
+                Some("2026-12-19T10:00:00Z"),
+            ),
+        ];
+        let groups = group_tracked_apps(&apps, "", TrackedSort::Time);
+        assert_eq!(groups.total(), 5);
+        assert_eq!(
+            groups
+                .games
+                .iter()
+                .map(|a| a.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["g1", "g2"]
+        );
+        assert_eq!(
+            groups
+                .not_a_game
+                .iter()
+                .map(|a| a.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["n1"]
+        );
+        assert_eq!(
+            groups
+                .never_answered
+                .iter()
+                .map(|a| a.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["u1", "u2"]
+        );
+
+        // Search reaches both the app name and the exe path, case-insensitively.
+        let by_name = group_tracked_apps(&apps, "battery", TrackedSort::Time);
+        assert_eq!(by_name.total(), 1);
+        assert_eq!(by_name.not_a_game[0].key, "n1");
+        let by_path = group_tracked_apps(&apps, r"D:\GAMES\hades", TrackedSort::Time);
+        assert_eq!(by_path.total(), 1);
+        assert_eq!(by_path.games[0].key, "g2");
+        assert_eq!(
+            group_tracked_apps(&apps, "nothing-here", TrackedSort::Time).total(),
+            0
+        );
+
+        // Name sort is A to Z inside each group.
+        let by_name_sort = group_tracked_apps(&apps, "", TrackedSort::Name);
+        assert_eq!(
+            by_name_sort
+                .games
+                .iter()
+                .map(|a| a.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["g1", "g2"]
+        );
+        assert_eq!(
+            by_name_sort
+                .never_answered
+                .iter()
+                .map(|a| a.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["u1", "u2"]
+        );
+
+        // Last played sort is newest first, and Never comes last.
+        let by_last = group_tracked_apps(&apps, "", TrackedSort::LastPlayed);
+        assert_eq!(by_last.games[0].key, "g2");
+        assert_eq!(by_last.games[1].key, "g1");
+        assert_eq!(by_last.never_answered[0].key, "u2");
+        assert_eq!(by_last.never_answered[1].key, "u1");
+    }
+
+    #[test]
+    fn last_played_date_is_plain_or_never() {
+        assert_eq!(format_last_played(None), "Never");
+        let shown = format_last_played(Some("2026-12-20T10:00:00Z"));
+        assert!(shown.starts_with("2026-12-2"), "{shown}");
+        assert_eq!(shown.len(), 10, "{shown}");
+        assert_eq!(format_last_played(Some("not a date")), "Never");
+    }
+
+    #[test]
+    fn recent_apps_filter_by_name_and_path_and_sort_by_name() {
+        let apps = vec![
+            crate::shared::RecentApp {
+                name: "Zed".into(),
+                exe_path: r"C:\Apps\Zed\zed.exe".into(),
+                install_dir: r"C:\Apps\Zed".into(),
+            },
+            crate::shared::RecentApp {
+                name: "BatteryHub".into(),
+                exe_path: r"C:\Apps\BatteryHub\BatteryHub.exe".into(),
+                install_dir: r"C:\Apps\BatteryHub".into(),
+            },
+            crate::shared::RecentApp {
+                name: "Alpha".into(),
+                exe_path: r"D:\Games\Alpha\alpha.exe".into(),
+                install_dir: r"D:\Games\Alpha".into(),
+            },
+        ];
+        let all = filter_recent_apps(&apps, "");
+        assert_eq!(
+            all.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec!["Alpha", "BatteryHub", "Zed"]
+        );
+        let found = filter_recent_apps(&apps, "zed.exe");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Zed");
+        assert!(filter_recent_apps(&apps, "missing").is_empty());
+    }
+
+    #[test]
+    fn pasted_exe_path_gives_a_clear_game_name() {
+        assert_eq!(
+            display_name_from_path(r"C:\Games\Elden Ring\eldenring.exe"),
+            "Eldenring"
+        );
+        assert_eq!(
+            display_name_from_path(r"C:\Apps\BatteryHub\BatteryHub.exe"),
+            "BatteryHub"
+        );
+        assert_eq!(
+            display_name_from_path(r"D:\Games\MyGame\MyGame.EXE"),
+            "MyGame"
+        );
+        assert_eq!(display_name_from_path(r"C:\Games\Plain Name"), "Plain Name");
+        assert_eq!(display_name_from_path("   "), "");
+    }
+
+    #[test]
+    fn review_dialog_starts_with_the_saved_local_times_but_pending_has_none() {
+        let mut session = crate::store::Session {
+            id: "s1".into(),
+            game: "Elden Ring".into(),
+            start: "2026-12-20T10:00:00Z".into(),
+            end: "2026-12-20T11:30:00Z".into(),
+            duration: 5400,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        };
+        session.extra.insert(
+            "exePath".into(),
+            serde_json::json!(r"D:\Games\Elden Ring\eldenring.exe"),
+        );
+        let dialog = super::ReviewDialog::for_session(&session);
+        assert!(dialog.pending.is_none());
+        assert_eq!(
+            super::parse_local(&dialog.start),
+            crate::timeutil::parse_iso(&session.start)
+        );
+        assert_eq!(
+            super::parse_local(&dialog.end),
+            crate::timeutil::parse_iso(&session.end)
+        );
+        assert!(
+            dialog.start.len() == 16,
+            "YYYY-MM-DD HH:MM, got {:?}",
+            dialog.start
+        );
+
+        let question = crate::shared::UnknownAppQuestion {
+            key: "auto:q".into(),
+            name: "BatteryHub".into(),
+            exe_path: r"C:\Apps\BatteryHub\BatteryHub.exe".into(),
+            install_dir: r"C:\Apps\BatteryHub".into(),
+            session,
+        };
+        let pending = super::ReviewDialog::for_unknown(question);
+        assert!(pending.start.is_empty());
+        assert!(pending.end.is_empty());
     }
 }

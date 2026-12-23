@@ -242,9 +242,12 @@ impl Shared {
         self.bump();
         if let Some(saved) = &saved {
             self.note_tracked_app_visible(saved);
+            self.record_last_tracked(saved);
             self.sync.request_push();
             self.upload.request_session(&saved.id);
-            self.queue_review(&saved.id);
+            if saved.duration >= super::tracker::REVIEW_MIN_SECONDS {
+                self.queue_review(&saved.id);
+            }
         }
         saved
     }
@@ -304,15 +307,28 @@ impl Shared {
         }
     }
 
-    /// Return the next session that needs a review, or nothing.
+    /// Minutes a review waits after "Remind me later".
+    pub const REVIEW_SNOOZE_MINUTES: i64 = 30;
+
+    /// Put one review off for a short time. The session stays saved and the
+    /// prompt comes back after the wait.
+    pub fn snooze_review(&self, session_id: &str, minutes: i64) {
+        let until = format_iso(utcnow() + chrono::Duration::minutes(minutes.max(1)));
+        if let Ok(mut snoozed) = self.snoozed_reviews.lock() {
+            snoozed.insert(session_id.to_string(), until);
+        }
+        self.queue_review(session_id);
+    }
+
+    /// Return the next session that needs a review, or nothing. A snoozed
+    /// review waits until its time and lets other queued reviews go first.
     pub fn take_pending_review(&self) -> Option<String> {
-        self.pending_review.lock().ok().and_then(|mut queue| {
-            if queue.is_empty() {
-                None
-            } else {
-                Some(queue.remove(0))
-            }
-        })
+        let now = utcnow();
+        let mut queue = self.pending_review.lock().ok()?;
+        let mut snoozed = self.snoozed_reviews.lock().ok()?;
+        snoozed.retain(|_, until| parse_iso(until).map(|when| when > now).unwrap_or(false));
+        let position = queue.iter().position(|id| !snoozed.contains_key(id))?;
+        Some(queue.remove(position))
     }
 
     /// Hold a closed unknown-app session in memory until the user answers the
@@ -381,7 +397,7 @@ impl Shared {
     /// No marks it not a game and drops those waiting sessions.
     pub fn answer_unknown_app(&self, question: super::UnknownAppQuestion, yes: bool) {
         if yes {
-            let rule = crate::apprules::AppRule::new(
+            let rule = crate::apprules::rule_for_app(
                 &question.name,
                 &question.exe_path,
                 &question.install_dir,

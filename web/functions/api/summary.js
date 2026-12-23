@@ -8,7 +8,7 @@
 // The key goes in the body, never in the URL, and is never logged or echoed.
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY from the environment.
 
-import { buildRecap, steamIconFromPoster } from '../lib/recap.js';
+import { buildRecap, gameStoreInfo, steamIconFromPoster } from '../lib/recap.js';
 import { findCover } from './posters.js';
 
 const SCHEMA = 'gamehours';
@@ -428,14 +428,18 @@ export function buildSummary(
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
     if (ignoredIds.has(id)) continue;
     const posterUrl = safeUrl(g.poster_url ?? g.posterUrl, true);
+    const iconUrl = safeUrl(g.icon_url ?? g.iconUrl, true) || steamIconFromPoster(posterUrl);
+    const store = gameStoreInfo(g, posterUrl, iconUrl);
     byGame.set(id, {
       id: g.id ?? null,
       name: String(g.name || 'Unnamed game'),
       source: String(g.source || ''),
       posterUrl,
       artworkUrl: safeUrl(g.artwork_url ?? g.artworkUrl, false),
-      iconUrl: safeUrl(g.icon_url ?? g.iconUrl, true) || steamIconFromPoster(posterUrl),
+      iconUrl,
       igdbId: numberOrNull(g.igdb_id ?? g.igdbId),
+      storeUrl: store.storeUrl,
+      steamAppId: store.steamAppId,
       seconds: 0,
       days: [0, 0, 0, 0, 0, 0, 0],
     });
@@ -460,6 +464,8 @@ export function buildSummary(
         artworkUrl: '',
         iconUrl: '',
         igdbId: null,
+        storeUrl: '',
+        steamAppId: null,
         seconds: 0,
         days: [0, 0, 0, 0, 0, 0, 0],
       };

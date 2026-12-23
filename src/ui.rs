@@ -13,10 +13,10 @@ use crate::aggregate::{
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, LibraryRenameDialog,
-    PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor,
-    SiblingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog,
-    WhatsNewDialog,
+    AddGameDialog, ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog,
+    LibraryRenameDialog, PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog,
+    ReviewDialog, SessionEditor, SiblingDialog, StartPlayingDialog, SuggestDialog, TrackProcess,
+    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -204,6 +204,7 @@ pub struct GameHoursApp {
     tray: Option<TrayState>,
     quit: bool,
     notice: Option<String>,
+    break_note: Option<String>,
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
@@ -288,6 +289,7 @@ impl GameHoursApp {
             tray,
             quit: false,
             notice: None,
+            break_note: None,
             key_hidden: true,
             first_frame: false,
             theme_mode,
@@ -369,6 +371,10 @@ impl GameHoursApp {
                 }
                 Ok("tracked") => {
                     app.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
+                }
+                Ok("addgame") => app.dialog = Some(Dialog::AddGame(AddGameDialog::new())),
+                Ok("startplaying") => {
+                    app.dialog = Some(Dialog::StartPlaying(StartPlayingDialog::new()))
                 }
                 Ok("qr") => {
                     let key = app.shared.upload.key().to_string();
@@ -559,7 +565,10 @@ impl GameHoursApp {
     fn tracking_now_line(&self) -> Option<String> {
         let live = self.shared.snapshot().live;
         if live.is_empty() {
-            return None;
+            return self
+                .shared
+                .is_tracking_paused()
+                .then(|| "Tracking paused".to_string());
         }
         let now = utcnow();
         let today = local_date(now);
@@ -582,9 +591,10 @@ impl GameHoursApp {
         }
         ctx.request_repaint_after(remaining.min(Duration::from_millis(200)));
         let message = toast.message.clone();
-        let width = (ctx.content_rect().width() - 32.0).clamp(220.0, 420.0);
+        let width = (ctx.content_rect().width() - 32.0).clamp(220.0, 480.0);
         let mut undo = false;
         let mut dismiss = false;
+        let mut open_tracked = false;
         egui::Area::new(egui::Id::unique("gh-undo-toast"))
             .anchor(Align2::CENTER_BOTTOM, [0.0, -GAP_LG])
             .order(egui::Order::Foreground)
@@ -612,6 +622,9 @@ impl GameHoursApp {
                                 if quiet_button(ui, "Dismiss").clicked() {
                                     dismiss = true;
                                 }
+                                if quiet_button(ui, TRACKED_APPS_LABEL).clicked() {
+                                    open_tracked = true;
+                                }
                             });
                         });
                     });
@@ -632,6 +645,12 @@ impl GameHoursApp {
             self.undo_toast = None;
         } else if dismiss {
             self.undo_toast = None;
+        } else if open_tracked {
+            self.undo_toast = None;
+            self.shared.reload_local();
+            self.rebuild();
+            self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
+            self.show_window(ctx);
         }
     }
 
@@ -719,6 +738,10 @@ impl GameHoursApp {
                 self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
                 self.show_window_from_tray(ctx);
             }
+            "start_playing" => {
+                self.dialog = Some(Dialog::StartPlaying(StartPlayingDialog::new()));
+                self.show_window_from_tray(ctx);
+            }
             "startup" => {
                 let _ = self.shared.toggle_startup();
             }
@@ -747,6 +770,8 @@ impl GameHoursApp {
         sidebar_panel(ui, |ui| self.sidebar(ui));
         main_panel(ui, |ui| {
             self.notice_card(ui);
+            self.break_note_card(ui);
+            self.first_run_tip_card(ui);
             self.key_notice_card(ui);
             match self.screen {
                 Screen::Home => self.home(ui),
@@ -791,6 +816,70 @@ impl GameHoursApp {
         ui.add_space(GAP_MD);
         if dismiss {
             self.notice = None;
+        }
+    }
+
+    /// Gentle note after a long session, when that setting is on.
+    fn break_note_card(&mut self, ui: &mut Ui) {
+        let Some(message) = self.break_note.clone() else {
+            return;
+        };
+        let mut dismiss = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                section_icon(ui, "coffee-01", "Short break");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if quiet_button(ui, "Dismiss").clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&message)
+                        .font(FontId::proportional(11.5))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+        });
+        ui.add_space(GAP_MD);
+        if dismiss {
+            self.break_note = None;
+        }
+    }
+
+    /// One-time first-run tip: the tray, the pause switch and the privacy note.
+    fn first_run_tip_card(&mut self, ui: &mut Ui) {
+        if self.shared.config().first_run_tip_seen {
+            return;
+        }
+        let mut seen = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                section_icon(ui, "information-circle", "First run");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if quiet_button(ui, "Got it").clicked() {
+                        seen = true;
+                    }
+                });
+            });
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new(
+                    "Game Hours lives in the system tray. Pause tracking from the tray or with Ctrl+Alt+P, and your data stays on this PC; see Privacy in the app and on the website.",
+                )
+                .font(FontId::proportional(11.5))
+                .color(text_color()),
+            );
+        });
+        ui.add_space(GAP_MD);
+        if seen {
+            self.shared
+                .update_config(|config| config.first_run_tip_seen = true);
         }
     }
 
@@ -1881,6 +1970,13 @@ impl eframe::App for GameHoursApp {
         }
         if let Some(message) = self.shared.take_account_message() {
             self.notice = Some(message);
+        }
+        if let Some(note) = self.shared.take_break_note() {
+            self.break_note = Some(note);
+        }
+        let scale = app_config.ui_scale.clamp(0.8, 1.5);
+        if (ctx.zoom_factor() - scale).abs() > 0.001 {
+            ctx.set_zoom_factor(scale);
         }
         // Keep the username field in step with the cached account state that
         // arrives from the account endpoint and each upload answer.

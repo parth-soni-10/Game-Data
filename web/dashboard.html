@@ -236,6 +236,10 @@
                   </button>
                 </div>
               </div>
+              <button class="recap-button recap-share-btn" type="button" id="share-recap" aria-label="Share recap image" title="Share recap image" hidden>
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#share-08"></use></svg>
+                <span class="btn__text">Share</span>
+              </button>
               <button class="recap-button recap-button--primary recap-export-btn" type="button" id="export-week" aria-label="Export this week" title="Export this week">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
                 <span class="btn__text">Export</span>
@@ -527,6 +531,17 @@
                   </label>
                   <p class="leaderboard-note">On: your name, total play time, top games and recent activity show on the public leaderboard and your profile. Off: your profile is private and its stats are hidden.</p>
                   <p class="leaderboard-current" id="leaderboard-current"></p>
+                </div>
+                <div class="leaderboard-data" aria-labelledby="leaderboard-data-title">
+                  <h3 id="leaderboard-data-title">Your data</h3>
+                  <p class="leaderboard-note">Export your profile, games and sessions as one JSON file, or delete your play data from the web account. Delete removes sessions, games, ignored-app rules and devices, turns the public profile off and clears the username. Your access key stays so the desktop app keeps working.</p>
+                  <div class="leaderboard-form__row">
+                    <button class="recap-button" type="button" id="export-account">Export my data</button>
+                    <button class="recap-button recap-button--danger" type="button" id="delete-account" aria-describedby="delete-account-note">Delete account data</button>
+                    <button class="recap-button" type="button" id="cancel-delete-account" hidden>Cancel</button>
+                  </div>
+                  <p class="leaderboard-note" id="delete-account-note" hidden>This deletes your play data from the web account and cannot be undone. Click again to delete.</p>
+                  <p class="leaderboard-note" id="account-data-note" role="status" aria-live="polite"></p>
                 </div>
               </article>
               <div class="leaderboard-lists">

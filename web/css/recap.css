@@ -3867,3 +3867,128 @@ body.recap-dialog-open {
   padding: 0 0.75rem;
   font-size: 0.78rem;
 }
+
+
+/* Leaderboard period filters */
+.leaderboard-ranges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.9rem;
+}
+
+.leaderboard-range {
+  padding: 0.42rem 0.85rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 999px;
+  background: var(--recap-panel);
+  color: var(--recap-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.leaderboard-range:hover,
+.leaderboard-range:focus-visible {
+  color: var(--recap-text);
+  border-color: var(--recap-line-strong);
+}
+
+.leaderboard-range.is-active {
+  background: var(--recap-accent);
+  border-color: var(--recap-accent);
+  color: var(--recap-on-accent);
+}
+
+/* Player profile popup and play-day heatmap */
+.leaderboard-profile-dialog .leaderboard-profile__panel {
+  width: min(100%, 34rem);
+  max-height: min(86vh, 46rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.leaderboard-profile__body {
+  margin-top: 0.6rem;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.leaderboard-heatmap {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 0.75rem);
+  grid-auto-columns: 0.75rem;
+  gap: 3px;
+  margin-top: 0.55rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+}
+
+.leaderboard-heatmap__cell {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  background: var(--recap-panel-2);
+  border: 1px solid var(--recap-line);
+}
+
+.leaderboard-heatmap__cell.is-level-1 { background: color-mix(in srgb, var(--recap-accent) 22%, var(--recap-panel-2)); }
+.leaderboard-heatmap__cell.is-level-2 { background: color-mix(in srgb, var(--recap-accent) 45%, var(--recap-panel-2)); }
+.leaderboard-heatmap__cell.is-level-3 { background: color-mix(in srgb, var(--recap-accent) 70%, var(--recap-panel-2)); }
+.leaderboard-heatmap__cell.is-level-4 { background: var(--recap-accent); }
+
+
+/* Store link overlays: the tile or row stays the same, only real links get one */
+.poster-tile {
+  position: relative;
+}
+
+.poster-tile__link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.poster-tile__link:focus-visible {
+  outline: 2px solid var(--recap-accent);
+  outline-offset: 3px;
+}
+
+.game {
+  position: relative;
+}
+
+.game__link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.game__link:focus-visible {
+  outline: 2px solid var(--recap-accent);
+  outline-offset: 2px;
+}
+
+.game__actions {
+  position: relative;
+  z-index: 2;
+}
+
+.leaderboard-data {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--recap-line);
+}
+
+.leaderboard-data h3 {
+  color: var(--recap-text);
+  font-size: 0.92rem;
+  font-weight: 600;
+}

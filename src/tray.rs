@@ -14,6 +14,32 @@ use crate::shared::Shared;
 /// Tray item that opens the tracked-apps list in the dashboard.
 pub const TRACKED_MENU_ID: &str = "tracked";
 pub const TRACKED_MENU_LABEL: &str = "Tracked apps";
+/// Tray pause and quick-action items.
+pub const PAUSE_HOUR_MENU_ID: &str = "pause_hour";
+pub const PAUSE_TOGGLE_MENU_ID: &str = "pause_toggle";
+pub const LAST_NOT_GAME_MENU_ID: &str = "last_not_game";
+pub const START_PLAYING_MENU_ID: &str = "start_playing";
+pub const PAUSE_HOUR_LABEL: &str = "Pause tracking for 1 hour";
+pub const PAUSE_LABEL: &str = "Pause tracking";
+pub const RESUME_LABEL: &str = "Resume tracking";
+pub const START_PLAYING_LABEL: &str = "Start playing a game…";
+
+/// Label of the tray item that marks the last tracked app as not a game.
+pub fn last_not_game_label(last: Option<&str>) -> String {
+    match last.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => format!("Not a game: {name}"),
+        None => "Not a game: last app".into(),
+    }
+}
+
+/// Tray tooltip when tracking is paused.
+pub fn tray_tooltip_paused(base: String, paused: bool) -> String {
+    if paused {
+        "Game Hours — paused".into()
+    } else {
+        base
+    }
+}
 use crate::timeutil::{local_midnight, next_local_midnight, parse_iso};
 
 /// Seconds a live session has run so far. A bad start time counts as zero.
@@ -104,8 +130,12 @@ pub struct TrayState {
     pub startup: CheckMenuItem,
     pub notifications: CheckMenuItem,
     pub status: MenuItem,
+    pub pause_toggle: MenuItem,
+    pub last_not_game: MenuItem,
     pub last_tracking: Option<bool>,
     pub last_title: String,
+    pub last_pause_label: String,
+    pub last_not_game_text: String,
     pub menu_rx: Receiver<MenuEvent>,
     pub click_rx: Receiver<TrayIconEvent>,
 }
@@ -127,11 +157,25 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
             // These need the dashboard. eframe stops repainting a hidden window
             // when idle, so a queued viewport command alone would never run:
             // show the native window first to wake the UI, then queue the open.
-            "open" | "track" | "settings" | "remove" | TRACKED_MENU_ID => {
+            "open" | "track" | "settings" | "remove" | TRACKED_MENU_ID | START_PLAYING_MENU_ID => {
                 show_dashboard_window();
                 repaint.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 repaint.request_repaint();
                 let _ = menu_tx.send(event);
+            }
+            PAUSE_HOUR_MENU_ID => {
+                menu_shared.pause_tracking_for_minutes(crate::shared::PAUSE_MINUTES);
+                repaint.request_repaint();
+            }
+            PAUSE_TOGGLE_MENU_ID => {
+                menu_shared.toggle_pause_tracking();
+                repaint.request_repaint();
+            }
+            LAST_NOT_GAME_MENU_ID => {
+                if let Some(app) = menu_shared.last_tracked_app() {
+                    menu_shared.mark_not_a_game(&app.name, &app.exe_path, &app.install_dir);
+                    repaint.request_repaint();
+                }
             }
             "quit" => {
                 menu_shared.shutdown(std::time::Duration::from_millis(800));
@@ -179,6 +223,15 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let settings = MenuItem::with_id("settings", "Settings…", true, None);
     let remove = MenuItem::with_id("remove", "Remove a game…", true, None);
     let tracked = MenuItem::with_id(TRACKED_MENU_ID, TRACKED_MENU_LABEL, true, None);
+    let start_playing = MenuItem::with_id(START_PLAYING_MENU_ID, START_PLAYING_LABEL, true, None);
+    let pause_hour = MenuItem::with_id(PAUSE_HOUR_MENU_ID, PAUSE_HOUR_LABEL, true, None);
+    let pause_toggle = MenuItem::with_id(PAUSE_TOGGLE_MENU_ID, PAUSE_LABEL, true, None);
+    let last_not_game = MenuItem::with_id(
+        LAST_NOT_GAME_MENU_ID,
+        last_not_game_label(shared.last_tracked_app().map(|app| app.name).as_deref()),
+        true,
+        None,
+    );
     let startup = CheckMenuItem::with_id(
         "startup",
         "Start with Windows",
@@ -198,7 +251,11 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let sep2 = PredefinedMenuItem::separator();
     let _ = menu.append(&open);
     let _ = menu.append(&track);
+    let _ = menu.append(&start_playing);
     let _ = menu.append(&sep1);
+    let _ = menu.append(&pause_hour);
+    let _ = menu.append(&pause_toggle);
+    let _ = menu.append(&last_not_game);
     let _ = menu.append(&sync);
     let _ = menu.append(&status);
     let _ = menu.append(&sep2);
@@ -227,8 +284,12 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
         startup,
         notifications,
         status,
+        pause_toggle,
+        last_not_game,
         last_tracking: None,
         last_title: String::new(),
+        last_pause_label: PAUSE_LABEL.into(),
+        last_not_game_text: last_not_game_label(None),
         menu_rx,
         click_rx,
     })
@@ -277,7 +338,10 @@ impl TrayState {
             .iter()
             .map(|session| live_seconds_today(&session.start, today, now))
             .sum::<i64>();
-        let base = tray_tooltip_text(&snapshot.live, saved_today + live_today, now);
+        let base = tray_tooltip_paused(
+            tray_tooltip_text(&snapshot.live, saved_today + live_today, now),
+            snapshot.paused,
+        );
         let version = shared.update_info().map(|info| info.version);
         let title = tray_tooltip_with_update(base, version.as_deref());
         if title != self.last_title {
@@ -299,6 +363,18 @@ impl TrayState {
         let notifications = shared.config().enabled(Setting::Notifications);
         if self.notifications.is_checked() != notifications {
             self.notifications.set_checked(notifications);
+        }
+        let paused = shared.is_tracking_paused();
+        let pause_label = if paused { RESUME_LABEL } else { PAUSE_LABEL };
+        if self.last_pause_label != pause_label {
+            self.last_pause_label = pause_label.into();
+            self.pause_toggle.set_text(pause_label);
+        }
+        let last_text =
+            last_not_game_label(shared.last_tracked_app().map(|app| app.name).as_deref());
+        if self.last_not_game_text != last_text {
+            self.last_not_game_text = last_text.clone();
+            self.last_not_game.set_text(last_text);
         }
     }
 }
@@ -436,5 +512,26 @@ mod tests {
     fn tracked_apps_menu_item_uses_the_sidebar_label() {
         assert_eq!(TRACKED_MENU_ID, "tracked");
         assert_eq!(TRACKED_MENU_LABEL, crate::ui::TRACKED_APPS_LABEL);
+    }
+
+    #[test]
+    fn pause_and_last_app_tray_labels_are_plain() {
+        assert_eq!(PAUSE_HOUR_LABEL, "Pause tracking for 1 hour");
+        assert_eq!(PAUSE_LABEL, "Pause tracking");
+        assert_eq!(RESUME_LABEL, "Resume tracking");
+        assert_eq!(START_PLAYING_LABEL, "Start playing a game…");
+        assert_eq!(
+            last_not_game_label(Some("BatteryHub")),
+            "Not a game: BatteryHub"
+        );
+        assert_eq!(last_not_game_label(None), "Not a game: last app");
+        assert_eq!(
+            tray_tooltip_paused("Game Hours — idle".into(), true),
+            "Game Hours — paused"
+        );
+        assert_eq!(
+            tray_tooltip_paused("Game Hours — idle".into(), false),
+            "Game Hours — idle"
+        );
     }
 }

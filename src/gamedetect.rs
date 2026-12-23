@@ -1300,6 +1300,32 @@ fn try_file_version(_path: &str) -> HashMap<String, String> {
     HashMap::new()
 }
 
+/// Publisher (CompanyName) of an executable, lower case, cached per path.
+/// Returns None when the file has no version info or on other platforms.
+pub fn publisher_for_exe(path: &str) -> Option<String> {
+    use std::collections::HashMap as Map;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Map<String, Option<String>>>> = OnceLock::new();
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let cache = CACHE.get_or_init(|| Mutex::new(Map::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(found) = guard.get(path) {
+            return found.clone();
+        }
+    }
+    let found = try_file_version(path)
+        .get("CompanyName")
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty());
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(path.to_string(), found.clone());
+    }
+    found
+}
+
 #[cfg(windows)]
 fn wide_string(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()

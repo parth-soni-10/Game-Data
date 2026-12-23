@@ -16,6 +16,9 @@ use crate::timeutil::{format_iso, parse_iso, utcnow};
 /// A tick gap longer than this means the PC was asleep or the tracker stalled.
 /// Close the segment at the last sighting so the gap is not counted as play.
 const MAX_CREDIT_GAP_SECONDS: i64 = 60;
+/// A running game left idle this long (30 minutes) is closed as a forgotten
+/// session. The stop is flagged so the window can offer Undo.
+pub const AUTO_CLOSE_IDLE_SECONDS: i64 = 1800;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveSegment {
@@ -48,6 +51,9 @@ pub struct ActiveSession {
     pub segments: Vec<ActiveSegment>,
     /// True after an inactive tick while the session waits in its grace window.
     pub paused: bool,
+    /// True when the session was closed because the PC stayed idle for a long
+    /// time while the game kept running.
+    pub auto_closed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -119,6 +125,7 @@ impl ActiveRecord {
             last_seen,
             segments,
             paused: self.paused,
+            auto_closed: false,
         })
     }
 }
@@ -420,6 +427,7 @@ impl DetectionEngine {
                                 end: now,
                             }],
                             paused: false,
+                            auto_closed: false,
                         };
                         self.active.insert(key.clone(), session.clone());
                         started.push(session);
@@ -483,9 +491,17 @@ impl DetectionEngine {
                     }
                 } else {
                     session.paused = true;
-                    let expired = now - session.last_seen > inactive_grace;
+                    let idle_now =
+                        self.idle_pause > 0 && snapshot.idle_seconds >= self.idle_pause as u64;
+                    let limit = if idle_now {
+                        Duration::seconds(AUTO_CLOSE_IDLE_SECONDS)
+                    } else {
+                        inactive_grace
+                    };
+                    let expired = now - session.last_seen > limit;
                     if expired {
-                        if let Some(session) = self.active.remove(key) {
+                        if let Some(mut session) = self.active.remove(key) {
+                            session.auto_closed = idle_now;
                             finished.push(self.finish_record(&session));
                         }
                     }
@@ -591,6 +607,9 @@ impl DetectionEngine {
                 "installDir".into(),
                 serde_json::Value::String(session.install_dir.clone()),
             );
+        }
+        if session.auto_closed {
+            extra.insert("autoClosed".into(), serde_json::Value::Bool(true));
         }
         if let Some(appid) = session.exe.strip_prefix("steam:") {
             if !appid.is_empty() && appid.chars().all(|ch| ch.is_ascii_digit()) {
@@ -1432,5 +1451,74 @@ mod tests {
         assert_eq!(fs::read_to_string(&backup).unwrap(), "{not valid json");
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(backup);
+    }
+
+    #[test]
+    fn a_long_idle_closes_a_forgotten_session_with_the_auto_closed_flag() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-autoclose-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 300);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let focused = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            entries: Vec::new(),
+        };
+        engine.tick(&focused, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        let idle = Snapshot {
+            foreground: None,
+            idle_seconds: 300,
+            ..focused.clone()
+        };
+        // After 20 minutes idle it is still open (not yet the long limit).
+        let early = engine.tick(
+            &idle,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10 + 1200),
+        );
+        assert!(
+            early.finished.is_empty(),
+            "20 minutes idle is not closed yet"
+        );
+        // After 30 minutes idle the forgotten session closes at the last sighting.
+        let late = engine.tick(
+            &idle,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10 + 1801),
+        );
+        assert_eq!(late.finished.len(), 1);
+        assert_eq!(late.finished[0].duration, 10);
+        assert_eq!(
+            late.finished[0]
+                .extra
+                .get("autoClosed")
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        let _ = std::fs::remove_file(path);
     }
 }

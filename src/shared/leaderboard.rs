@@ -172,4 +172,93 @@ impl Shared {
             .unwrap_or_else(|_| "Leaderboard unavailable".into());
         (data, status)
     }
+
+    /// Fetch one player's public profile in the background for the leaderboard
+    /// popup. A name already loaded (public or private) is not fetched again
+    /// until the app restarts; an error can be retried.
+    pub fn request_profile(self: &Arc<Self>, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let key = name.to_lowercase();
+        {
+            let Ok(mut cache) = profile_cache().lock() else {
+                return;
+            };
+            if let Some(entry) = cache.get(&key) {
+                if entry.busy || entry.reply.is_some() {
+                    return;
+                }
+            }
+            cache.insert(
+                key.clone(),
+                ProfileCacheEntry {
+                    reply: None,
+                    status: "Loading the profile…".into(),
+                    busy: true,
+                },
+            );
+        }
+        let shared = Arc::clone(self);
+        let requested = name.to_string();
+        let spawned = thread::Builder::new()
+            .name("profile".into())
+            .spawn(move || {
+                let result = crate::leaderboard::fetch_profile(
+                    &crate::leaderboard::profile_endpoint(),
+                    &requested,
+                );
+                if let Ok(mut cache) = profile_cache().lock() {
+                    let entry = cache.entry(key).or_insert_with(ProfileCacheEntry::default);
+                    match result {
+                        Ok(reply) => {
+                            entry.reply = Some(reply);
+                            entry.status = String::new();
+                        }
+                        Err(err) => {
+                            entry.reply = None;
+                            entry.status = err;
+                        }
+                    }
+                    entry.busy = false;
+                }
+                shared.bump();
+            });
+        if spawned.is_err() {
+            if let Ok(mut cache) = profile_cache().lock() {
+                if let Some(entry) = cache.get_mut(&name.to_lowercase()) {
+                    entry.busy = false;
+                    entry.reply = None;
+                    entry.status = "Could not load this profile. Try again.".into();
+                }
+            }
+        }
+    }
+
+    /// Last known reply and short status for one player's popup. Returns
+    /// `(reply, status)`; while loading, `reply` is None and status says so.
+    pub fn profile_snapshot(name: &str) -> (Option<crate::leaderboard::ProfileReply>, String) {
+        let key = name.trim().to_lowercase();
+        let Ok(cache) = profile_cache().lock() else {
+            return (None, "Could not load this profile.".into());
+        };
+        match cache.get(&key) {
+            Some(entry) => (entry.reply.clone(), entry.status.clone()),
+            None => (None, "Loading the profile…".into()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct ProfileCacheEntry {
+    reply: Option<crate::leaderboard::ProfileReply>,
+    status: String,
+    busy: bool,
+}
+
+fn profile_cache() -> &'static Mutex<HashMap<String, ProfileCacheEntry>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<String, ProfileCacheEntry>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }

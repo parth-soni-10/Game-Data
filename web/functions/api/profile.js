@@ -10,7 +10,8 @@
 //        or { ok: true, public: true,
 //             profile: { displayName, totalSeconds, sessionCount,
 //                        topGames: [{ name, seconds }],
-//                        recentActivity: [{ game, startedAt, seconds }] } }
+//                        recentActivity: [{ game, startedAt, seconds }],
+//                        playDays: [{ date, seconds }] } }
 //
 // Uses SUPABASE_URL and SUPABASE_SERVICE_KEY. Needs
 // web/supabase/public-profile.sql.
@@ -81,6 +82,18 @@ function cleanRecent(value) {
   return out;
 }
 
+function cleanDays(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const row of value.slice(0, 371)) {
+    const date = typeof (row && row.date) === 'string' ? row.date.trim() : '';
+    const secs = seconds(row && row.seconds);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || secs <= 0) continue;
+    out.push({ date, seconds: secs });
+  }
+  return out;
+}
+
 function cleanProfile(row) {
   if (!row || typeof row !== 'object') return null;
   const displayName = String(row.display_name || '').trim().slice(0, NAME_MAX);
@@ -91,6 +104,7 @@ function cleanProfile(row) {
     sessionCount: count(row.session_count),
     topGames: cleanGames(row.top_games),
     recentActivity: cleanRecent(row.recent_activity),
+    playDays: cleanDays(row.play_days),
   };
 }
 

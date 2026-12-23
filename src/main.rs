@@ -10,6 +10,7 @@ mod detector;
 mod dialogs;
 mod format;
 mod gamedetect;
+mod hotkey;
 mod icons;
 mod known_games;
 mod leaderboard;
@@ -153,6 +154,7 @@ fn main() {
     let _ = shared.spawn_update_watcher();
     shared.refresh_leaderboard();
     let tracker = shared.spawn_tracker();
+    hotkey::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut
     // or an update restart opens the dashboard window.

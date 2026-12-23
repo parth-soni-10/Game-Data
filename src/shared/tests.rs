@@ -1156,7 +1156,7 @@ fn tracked_apps_groups_counts_totals_and_removes_only_from_the_list() {
     shared.sessions.add_session(app_session(
         "bhcopy",
         "BatteryHub",
-        r"D:\Copy\BatteryHub.exe",
+        r"D:\Copy\BatteryHubCopy.exe",
         7200,
     ));
     shared.sessions.add_session(app_session(
@@ -1168,7 +1168,7 @@ fn tracked_apps_groups_counts_totals_and_removes_only_from_the_list() {
 
     let rows = shared.tracked_apps();
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].exe_path, r"D:\Copy\BatteryHub.exe");
+    assert_eq!(rows[0].exe_path, r"D:\Copy\BatteryHubCopy.exe");
     assert_eq!(rows[0].sessions, 1);
     assert_eq!(rows[0].total_seconds, 7200);
     let original = rows
@@ -1199,14 +1199,16 @@ fn tracked_apps_groups_counts_totals_and_removes_only_from_the_list() {
     // Remove from list hides only that row. Nothing is ignored, removed or
     // deleted.
     let copy_key =
-        super::apps::tracked_app_key("BatteryHub", r"D:\Copy\BatteryHub.exe", "auto:bhcopy");
+        super::apps::tracked_app_key("BatteryHub", r"D:\Copy\BatteryHubCopy.exe", "auto:bhcopy");
     shared.hide_tracked_app_from_list(&copy_key);
     let rows = shared.tracked_apps();
     assert_eq!(rows.len(), 2);
     assert!(!rows.iter().any(|row| row.key == copy_key));
-    assert!(!shared
-        .config()
-        .is_app_removed("BatteryHub", r"D:\Copy\BatteryHub.exe", r"D:\Copy"));
+    assert!(!shared.config().is_app_removed(
+        "BatteryHub",
+        r"D:\Copy\BatteryHubCopy.exe",
+        r"D:\Copy"
+    ));
     assert_eq!(shared.sessions.records().len(), 4);
     assert!(shared.included_sessions().iter().any(|s| s.id == "bhcopy"));
     assert!(Config::load(&root.join("config.json")).is_tracked_app_hidden(&copy_key));
@@ -1215,13 +1217,13 @@ fn tracked_apps_groups_counts_totals_and_removes_only_from_the_list() {
     shared.sessions.add_session(app_session(
         "bhcopy2",
         "BatteryHub",
-        r"D:\Copy\BatteryHub.exe",
+        r"D:\Copy\BatteryHubCopy.exe",
         600,
     ));
     shared.note_tracked_app_visible(&app_session(
         "bhcopy2",
         "BatteryHub",
-        r"D:\Copy\BatteryHub.exe",
+        r"D:\Copy\BatteryHubCopy.exe",
         600,
     ));
     let rows = shared.tracked_apps();
@@ -1486,5 +1488,389 @@ fn answering_not_a_game_drops_the_unconfirmed_entry_and_records_undo() {
         other => panic!("unexpected undo: {other:?}"),
     }
     assert!(shared.config().active_ignored_apps().is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn one_switch_per_app_turns_tracking_off_and_on_and_syncs() {
+    let root = std::env::temp_dir().join(format!("gh-app-switch-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let path = r"C:\Apps\BatteryHub\BatteryHub.exe";
+    shared
+        .sessions
+        .add_session(app_session("s1", "BatteryHub", path, 3600));
+    // Off does the same as Not a game.
+    shared.set_app_as_game("BatteryHub", path, "auto:s1", r"C:\Apps\BatteryHub", false);
+    assert!(shared
+        .config()
+        .is_app_ignored("BatteryHub", path, r"C:\Apps\BatteryHub"));
+    assert!(shared.included_sessions().is_empty());
+    assert!(shared.take_app_undo().is_some());
+    assert!(Config::load(&root.join("config.json")).is_app_ignored(
+        "BatteryHub",
+        path,
+        r"C:\Apps\BatteryHub"
+    ));
+    // Delete the sessions by hand; turning the app back on must not restore them.
+    let removed = shared.delete_app_sessions("BatteryHub", path, "auto:s1");
+    assert_eq!(removed.len(), 1);
+    shared.set_app_as_game("BatteryHub", path, "auto:s1", r"C:\Apps\BatteryHub", true);
+    assert!(!shared
+        .config()
+        .is_app_ignored("BatteryHub", path, r"C:\Apps\BatteryHub"));
+    assert!(shared
+        .config()
+        .is_app_allowed("BatteryHub", path, r"C:\Apps\BatteryHub"));
+    assert!(shared.included_sessions().is_empty());
+    assert!(Config::load(&root.join("config.json"))
+        .active_ignored_apps()
+        .is_empty());
+    // Only the delete Undo brings the session back.
+    assert_eq!(shared.restore_app_sessions(&removed), 1);
+    assert_eq!(shared.included_sessions().len(), 1);
+    // A same-titled app with a different exe stays unaffected by the rule.
+    shared.set_app_as_game("BatteryHub", path, "auto:s1", r"C:\Apps\BatteryHub", false);
+    let other = r"D:\Copy\BatteryHubCopy.exe";
+    assert!(!shared
+        .config()
+        .is_app_ignored("BatteryHub", other, r"D:\Copy"));
+    shared.set_app_as_game("BatteryHub", other, "auto:s2", r"D:\Copy", true);
+    assert!(shared
+        .config()
+        .is_app_ignored("BatteryHub", path, r"C:\Apps\BatteryHub"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn tracked_app_rows_carry_last_played_and_the_matched_rule_label() {
+    let root = std::env::temp_dir().join(format!("gh-app-last-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let path = r"C:\Apps\BatteryHub\BatteryHub.exe";
+    shared
+        .sessions
+        .add_session(app_session("old", "BatteryHub", path, 600));
+    shared
+        .sessions
+        .add_session(app_session("new", "BatteryHub", path, 900));
+    let row = &shared.tracked_apps()[0];
+    let expected = {
+        let record = shared
+            .sessions
+            .records()
+            .into_iter()
+            .find(|record| record.id == "new")
+            .expect("new session");
+        record.end
+    };
+    assert_eq!(row.last_played.as_deref(), Some(expected.as_str()));
+    assert!(row.matched_rule.is_none());
+    shared.mark_not_a_game("BatteryHub", path, r"C:\Apps\BatteryHub");
+    let row = &shared.tracked_apps()[0];
+    assert!(row.ignored);
+    assert_eq!(row.matched_rule.as_deref(), Some("batteryhub.exe"));
+    assert_eq!(
+        crate::apprules::matching_rule_label(
+            &shared.config().ignored_apps,
+            "BatteryHub",
+            path,
+            r"C:\Apps\BatteryHub"
+        )
+        .as_deref(),
+        Some("batteryhub.exe")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn pause_tracking_switch_sets_status_and_toggles_back() {
+    let root = std::env::temp_dir().join(format!("gh-pause-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    assert!(!shared.is_tracking_paused());
+    assert_eq!(shared.pause_status_label(), "Tracking");
+    shared.pause_tracking_for_minutes(60);
+    assert!(shared.is_tracking_paused());
+    assert!(shared.pause_status_label().starts_with("Paused until "));
+    // Config persists the timed pause.
+    assert!(Config::load(&root.join("config.json")).paused);
+    assert!(!shared.toggle_pause_tracking());
+    assert!(!shared.is_tracking_paused());
+    assert!(shared.toggle_pause_tracking());
+    assert!(shared.is_tracking_paused());
+    assert_eq!(shared.pause_status_label(), "Paused");
+    shared.resume_tracking();
+    assert!(!shared.is_tracking_paused());
+    // An old timed pause that already ended counts as tracking on.
+    shared.update_config(|config| {
+        config.paused = true;
+        config.pause_until = Some("2020-01-01T00:00:00Z".into());
+    });
+    assert!(!shared.is_tracking_paused());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_answered_unknown_app_is_never_asked_again() {
+    let root = std::env::temp_dir().join(format!("gh-ask-once-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let path = r"C:\Apps\OpenCode\opencode.exe";
+    let first = app_session("q1", "OpenCode", path, 3600);
+    let key = session_exe_key(&first);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key.clone()]), first);
+    let question = shared.take_unknown_app().expect("first question");
+    shared.answer_unknown_app(question, true);
+    assert_eq!(shared.sessions.records().len(), 1);
+    // A later session from the same exe saves at once, with no prompt.
+    let later = app_session("q2", "OpenCode", path, 3600);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key.clone()]), later);
+    assert!(shared.take_unknown_app().is_none());
+    assert_eq!(shared.sessions.records().len(), 2);
+    // No is remembered too: the same exe is dropped without a prompt.
+    let other_path = r"C:\Apps\BatteryHub\BatteryHub.exe";
+    let first_no = app_session("n1", "BatteryHub", other_path, 600);
+    let key_no = session_exe_key(&first_no);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key_no.clone()]), first_no);
+    let question = shared.take_unknown_app().expect("question before no");
+    shared.answer_unknown_app(question, false);
+    let later_no = app_session("n2", "BatteryHub", other_path, 600);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key_no]), later_no);
+    assert!(shared.take_unknown_app().is_none());
+    assert_eq!(shared.sessions.records().len(), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn review_is_queued_only_for_sessions_of_ten_minutes_or_more() {
+    let root = std::env::temp_dir().join(format!("gh-review-min-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let path = r"D:\Games\Elden Ring\eldenring.exe";
+    let short = app_session("short", "Elden Ring", path, 599);
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), short);
+    assert!(
+        shared.take_pending_review().is_none(),
+        "short session asks nothing"
+    );
+    let long = app_session("long", "Elden Ring", path, 600);
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), long);
+    assert_eq!(
+        shared.sessions.records().len(),
+        2,
+        "the short session is still saved"
+    );
+    assert_eq!(shared.take_pending_review().as_deref(), Some("long"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn add_a_game_yourself_allows_the_exe_and_lists_recent_apps() {
+    let root = std::env::temp_dir().join(format!("gh-add-game-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let path = r"C:\My Games\MyGame\mygame.exe";
+    let rule = shared.allow_exe_as_game("My Game", path, r"C:\My Games\MyGame");
+    assert_eq!(rule.exe, "mygame.exe");
+    assert!(shared
+        .config()
+        .is_app_allowed("My Game", path, r"C:\My Games\MyGame"));
+    assert!(!shared
+        .config()
+        .is_app_ignored("My Game", path, r"C:\My Games\MyGame"));
+    // If it was ignored before, adding it as a game undoes the ignore rule.
+    shared.mark_not_a_game("My Game", path, r"C:\My Games\MyGame");
+    assert!(shared
+        .config()
+        .is_app_ignored("My Game", path, r"C:\My Games\MyGame"));
+    shared.allow_exe_as_game("My Game", path, r"C:\My Games\MyGame");
+    assert!(!shared
+        .config()
+        .is_app_ignored("My Game", path, r"C:\My Games\MyGame"));
+    assert!(shared
+        .config()
+        .is_app_allowed("My Game", path, r"C:\My Games\MyGame"));
+    shared
+        .sessions
+        .add_session(app_session("m1", "My Game", path, 300));
+    assert!(shared
+        .recent_apps()
+        .iter()
+        .any(|app| app.name == "My Game" && app.exe_path == path));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn manual_start_from_tray_starts_and_stops_a_real_session() {
+    let root = std::env::temp_dir().join(format!("gh-start-now-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    shared
+        .start_game_now_exe("My Game", r"C:\Games\My Game\game.exe", r"C:\Games\My Game")
+        .expect("start");
+    assert_eq!(
+        shared.manual_active().expect("manual active").game,
+        "My Game"
+    );
+    let saved = shared.stop_manual().expect("saved manual session");
+    assert_eq!(saved.game, "My Game");
+    assert_eq!(shared.last_tracked_app().expect("last app").name, "My Game");
+    assert!(shared
+        .snapshot()
+        .detected
+        .iter()
+        .all(|game| game.name != "never"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn data_folder_size_sums_real_files() {
+    let root = std::env::temp_dir().join(format!("gh-folder-size-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    std::fs::write(root.join("a.bin"), vec![0u8; 100]).expect("write");
+    std::fs::create_dir_all(root.join("sub")).expect("dir");
+    std::fs::write(root.join("sub").join("b.bin"), vec![0u8; 50]).expect("write");
+    let size = shared.data_folder_bytes();
+    assert!(size >= 150, "size was {size}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn break_note_only_for_long_sessions_and_only_when_enabled() {
+    let root = std::env::temp_dir().join(format!("gh-break-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let path = r"D:\Games\Long\long.exe";
+    // Off by default: no note after a long session.
+    let session = app_session("l1", "Long Game", path, 7200);
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), session);
+    assert!(shared.take_break_note().is_none());
+    // On: a short session leaves no note, a 2 hour session leaves one.
+    shared.update_config(|config| config.set_enabled(Setting::LongSessionNote, true));
+    let short = app_session("l2", "Long Game", path, 3600);
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), short);
+    assert!(shared.take_break_note().is_none());
+    // Use the helper directly at exact threshold for the long note.
+    shared.note_long_session("Long Game", 7200);
+    let note = shared.take_break_note().expect("break note");
+    assert!(note.contains("Long Game"));
+    assert!(note.to_lowercase().contains("break"));
+    assert!(shared.take_break_note().is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn game_note_price_and_session_note_round_trip() {
+    let root = std::env::temp_dir().join(format!("gh-notes-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "n1",
+        "Elden Ring",
+        r"D:\Games\Elden Ring\eldenring.exe",
+        3600,
+    ));
+    assert_eq!(shared.config().game_note("Elden Ring"), None);
+    shared.update_config(|config| {
+        assert!(config.set_game_note("Elden Ring", "  Finish the DLC  "));
+        config.set_game_price("Elden Ring", Some(39.99));
+    });
+    let config = Config::load(&root.join("config.json"));
+    assert_eq!(
+        config.game_note("Elden Ring").as_deref(),
+        Some("Finish the DLC")
+    );
+    assert_eq!(config.game_price("Elden Ring"), Some(39.99));
+    shared.update_config(|config| config.set_game_price("Elden Ring", None));
+    assert_eq!(shared.config().game_price("Elden Ring"), None);
+    // Session note saves and reloads from disk.
+    assert!(shared.set_session_note("n1", "  Great boss fight  "));
+    assert_eq!(
+        shared.session_note("n1").as_deref(),
+        Some("Great boss fight")
+    );
+    let saved = SessionStore::load(root.join("sessions.json"));
+    let record = saved
+        .records()
+        .into_iter()
+        .find(|r| r.id == "n1")
+        .expect("record");
+    assert_eq!(
+        record.extra.get("note").and_then(|value| value.as_str()),
+        Some("Great boss fight")
+    );
+    assert!(shared.set_session_note("n1", ""));
+    assert_eq!(shared.session_note("n1"), None);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn split_at_idle_gap_and_merge_same_game_sessions_keep_play_time() {
+    let root = std::env::temp_dir().join(format!("gh-split-merge-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let mut record = app_session("gap", "Elden Ring", r"D:\Games\ER\eldenring.exe", 0);
+    record.start = "2026-12-20T10:00:00Z".into();
+    record.end = "2026-12-20T12:20:00Z".into();
+    record.extra.insert(
+        "segments".into(),
+        serde_json::json!([
+            {"start": "2026-12-20T10:00:00Z", "end": "2026-12-20T10:30:00Z"},
+            {"start": "2026-12-20T12:00:00Z", "end": "2026-12-20T12:20:00Z"}
+        ]),
+    );
+    shared.sessions.add_session(record);
+    let (first, _second) = shared.split_session_at_gap("gap").expect("split");
+    let live: Vec<Session> = shared
+        .sessions
+        .records()
+        .into_iter()
+        .filter(|record| !record.deleted)
+        .collect();
+    assert_eq!(live.len(), 2);
+    let mut durations: Vec<i64> = live.iter().map(|record| record.duration).collect();
+    durations.sort();
+    assert_eq!(durations, vec![1200, 1800]);
+    // Undo restores the single original session.
+    let removed = match shared.take_app_undo().expect("undo") {
+        AppUndo::DeletedSessions { ids, .. } => ids,
+        other => panic!("unexpected undo: {other:?}"),
+    };
+    assert_eq!(removed, vec!["gap".to_string()]);
+    assert_eq!(shared.restore_app_sessions(&removed), 1);
+    // Merge two sessions of the same game: play time is the sum of parts.
+    shared.sessions.add_session(app_session(
+        "m1",
+        "Elden Ring",
+        r"D:\Games\ER\eldenring.exe",
+        1800,
+    ));
+    shared.sessions.add_session(app_session(
+        "m2",
+        "Elden Ring",
+        r"D:\Games\ER\eldenring.exe",
+        1200,
+    ));
+    let merged_id = shared
+        .merge_sessions(&["m1".to_string(), "m2".to_string()])
+        .expect("merge");
+    let merged = shared
+        .sessions
+        .records()
+        .into_iter()
+        .find(|record| record.id == merged_id)
+        .expect("merged record");
+    assert_eq!(merged.duration, 3000);
+    shared.sessions.add_session(app_session(
+        "other",
+        "Celeste",
+        r"D:\Games\Celeste\celeste.exe",
+        900,
+    ));
+    assert_eq!(
+        shared.merge_sessions(&[merged_id.clone(), "other".to_string()]),
+        None,
+        "sessions of different games cannot merge"
+    );
+    assert_eq!(
+        shared.merge_sessions(std::slice::from_ref(&first)),
+        None,
+        "one session cannot merge"
+    );
     let _ = std::fs::remove_dir_all(root);
 }

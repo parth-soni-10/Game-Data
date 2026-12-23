@@ -122,6 +122,28 @@ impl GameHoursApp {
                     "Start or stop a session by hand, or review a session that just ended.",
                 );
                 ui.add_space(GAP_LG);
+                if self.shared.is_tracking_paused() {
+                    soft_frame().show(ui, |ui| {
+                        ui.set_width((content_w - 32.0).max(200.0));
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "clock-01", "Tracking paused");
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · Nothing is recorded until you turn tracking back on.",
+                                    self.shared.pause_status_label()
+                                ))
+                                .font(FontId::proportional(11.0))
+                                .color(muted_color()),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if secondary_button(ui, "Resume tracking").clicked() {
+                                    self.shared.resume_tracking();
+                                }
+                            });
+                        });
+                    });
+                    ui.add_space(GAP_MD);
+                }
 
                 if let Some(manual) = self.shared.manual_active() {
                     self.track_manual_card(ui, content_w, &manual);
@@ -465,6 +487,11 @@ impl GameHoursApp {
                 );
             }
 
+            ui.add_space(GAP_SM);
+            if secondary_icon_button(ui, "add-01", "Add a game yourself").clicked() {
+                self.dialog = Some(Dialog::AddGame(AddGameDialog::new()));
+            }
+
             let mut recent: Vec<(String, i64, usize, String)> = Vec::new();
             for session in &self.cache.all {
                 let name = session.game.trim();
@@ -645,7 +672,7 @@ impl GameHoursApp {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if secondary_icon_button(ui, "edit-02", "Review").clicked() {
-                            self.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
+                            self.dialog = Some(Dialog::Review(ReviewDialog::for_session(session)));
                         }
                     });
                 });
