@@ -50,7 +50,8 @@ $$;
 -- A private profile, an unknown name and a missing name all return zero rows,
 -- so no stats leave the database. Only the rows for the matched public profile
 -- are read: total play time, session count, the top five games by hours and
--- the five most recent sessions. No key hash, profile id or other profile is
+-- the five most recent sessions, plus one play total per day for the last
+-- year (the play-day heatmap). No key hash, profile id or other profile is
 -- returned.
 create or replace function gamehours.public_player_profile(p_name text)
 returns table (
@@ -58,7 +59,8 @@ returns table (
   total_seconds bigint,
   session_count bigint,
   top_games jsonb,
-  recent_activity jsonb
+  recent_activity jsonb,
+  play_days jsonb
 )
 language sql
 stable
@@ -113,6 +115,16 @@ as $$
     where s.seconds > 0
     order by s.started_at desc, s.id desc
     limit 5
+  ),
+  play_days as (
+    select
+      to_char(s.started_at at time zone 'UTC', 'YYYY-MM-DD') as date,
+      sum(s.seconds)::bigint as seconds
+    from target t
+    join gamehours.sessions s on s.profile_id = t.id
+    where s.seconds > 0
+      and s.started_at >= now() - interval '371 days'
+    group by 1
   )
   select
     t.name as display_name,
@@ -137,7 +149,17 @@ as $$
         from recent
       ),
       '[]'::jsonb
-    ) as recent_activity
+    ) as recent_activity,
+    coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object('date', date, 'seconds', seconds)
+          order by date asc
+        )
+        from play_days
+      ),
+      '[]'::jsonb
+    ) as play_days
   from target t;
 $$;
 

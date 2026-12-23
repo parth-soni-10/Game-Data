@@ -328,10 +328,13 @@ pub enum Setting {
     CountOnlyFocused,
     StartMinimized,
     ScanAllDisks,
+    GlobalShortcut,
+    LongSessionNote,
+    ShowCostPerHour,
 }
 
 impl Setting {
-    const ALL: [Setting; 7] = [
+    const ALL: [Setting; 10] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -339,6 +342,9 @@ impl Setting {
         Setting::CountOnlyFocused,
         Setting::StartMinimized,
         Setting::ScanAllDisks,
+        Setting::GlobalShortcut,
+        Setting::LongSessionNote,
+        Setting::ShowCostPerHour,
     ];
 
     /// The old bool key that held this setting. The serde name is the same.
@@ -351,11 +357,20 @@ impl Setting {
             Setting::CountOnlyFocused => "count_only_focused",
             Setting::StartMinimized => "start_minimized",
             Setting::ScanAllDisks => "scan_all_disks",
+            Setting::GlobalShortcut => "global_shortcut",
+            Setting::LongSessionNote => "long_session_note",
+            Setting::ShowCostPerHour => "show_cost_per_hour",
         }
     }
 
     fn default_on(self) -> bool {
-        !matches!(self, Setting::CountOnlyFocused)
+        !matches!(
+            self,
+            Setting::CountOnlyFocused
+                | Setting::GlobalShortcut
+                | Setting::LongSessionNote
+                | Setting::ShowCostPerHour
+        )
     }
 
     fn defaults() -> BTreeSet<Setting> {
@@ -435,7 +450,25 @@ pub struct Config {
     pub grace_seconds: u64,
     pub idle_pause_seconds: u64,
     pub daily_goal_minutes: u64,
+    /// Weekly playtime goal in minutes. 0 means no goal.
+    pub weekly_goal_minutes: u64,
+    /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
+    /// shown, so the quiet notice shows once per week.
+    #[serde(default)]
+    pub goal_notice_week: Option<String>,
     pub theme_mode: String,
+    /// UI zoom factor (1.0 is the normal size).
+    pub ui_scale: f32,
+    /// True while tracking is paused until the user resumes.
+    pub paused: bool,
+    /// End of a timed pause, ISO time. None with paused=true means until resumed.
+    pub pause_until: Option<String>,
+    /// Optional price paid per game, keyed by normalised title, for cost per hour.
+    pub game_prices: BTreeMap<String, f64>,
+    /// Short note on a game, keyed by normalised title.
+    pub game_notes: BTreeMap<String, String>,
+    /// Set after the one-time first-run tip was closed.
+    pub first_run_tip_seen: bool,
     pub disabled_stores: Vec<String>,
     pub ignored_processes: Vec<String>,
     pub ignored_paths: Vec<String>,
@@ -480,7 +513,15 @@ impl Default for Config {
             grace_seconds: 60,
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,
+            weekly_goal_minutes: 0,
+            goal_notice_week: None,
             theme_mode: "system".into(),
+            ui_scale: 1.0,
+            paused: false,
+            pause_until: None,
+            game_prices: BTreeMap::new(),
+            game_notes: BTreeMap::new(),
+            first_run_tip_seen: false,
             disabled_stores: Vec::new(),
             ignored_processes: Vec::new(),
             ignored_paths: Vec::new(),
@@ -767,6 +808,69 @@ impl Config {
 
     pub fn display_title(&self, name: &str) -> String {
         self.renamed_title(name).unwrap_or_else(|| name.to_string())
+    }
+
+    /// True while tracking is paused either until resumed or until a timed end.
+    pub fn is_tracking_paused(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        if !self.paused {
+            return false;
+        }
+        match self
+            .pause_until
+            .as_deref()
+            .and_then(crate::timeutil::parse_iso)
+        {
+            Some(until) => now < until,
+            None => true,
+        }
+    }
+
+    /// Short note saved for a game title.
+    #[allow(dead_code)]
+    pub fn game_note(&self, game: &str) -> Option<String> {
+        let key = game_name_key(game);
+        self.game_notes
+            .get(&key)
+            .filter(|note| !note.trim().is_empty())
+            .cloned()
+    }
+
+    /// Save or clear the short note for a game. Returns true when it changed.
+    #[allow(dead_code)]
+    pub fn set_game_note(&mut self, game: &str, note: &str) -> bool {
+        let key = game_name_key(game);
+        let trimmed = note.trim();
+        let before = self.game_notes.get(&key).cloned().unwrap_or_default();
+        if trimmed.is_empty() {
+            self.game_notes.remove(&key);
+        } else {
+            self.game_notes.insert(key, trimmed.to_string());
+        }
+        before != trimmed
+    }
+
+    /// Price paid for a game, if the user entered one.
+    #[allow(dead_code)]
+    pub fn game_price(&self, game: &str) -> Option<f64> {
+        let key = game_name_key(game);
+        self.game_prices
+            .get(&key)
+            .copied()
+            .filter(|price| *price > 0.0)
+    }
+
+    /// Save or clear the price paid for a game.
+    #[allow(dead_code)]
+    pub fn set_game_price(&mut self, game: &str, price: Option<f64>) {
+        let key = game_name_key(game);
+        match price.filter(|value| *value > 0.0) {
+            Some(value) => {
+                self.game_prices.insert(key, value);
+            }
+            None => {
+                self.game_prices.remove(&key);
+            }
+        }
     }
 
     pub fn sync_enabled(&self) -> bool {

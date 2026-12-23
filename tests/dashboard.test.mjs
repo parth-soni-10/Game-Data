@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { clampSeconds, formatDuration, formatFull } from '../web/js/duration.js';
+import { gameStoreUrl } from '../web/js/store-links.js';
+import { recapImageData, recapImageName, drawRecapImage } from '../web/js/recap-image.js';
 
 const rawSource = readFileSync(new URL('../web/js/dashboard.js', import.meta.url), 'utf8');
 const source = rawSource.replace(/^import .*$/gm, '');
@@ -351,6 +353,10 @@ function runDashboard({
     formatFull,
     weekExportName: () => 'week.json',
     weekExportText: () => '{}',
+    gameStoreUrl,
+    recapImageData,
+    recapImageName,
+    drawRecapImage,
     console,
   };
   vm.runInNewContext(source, sandbox, { filename: 'dashboard.js' });

@@ -37,7 +37,12 @@
     profile: document.getElementById('leaderboard-profile'),
     profileName: document.getElementById('leaderboard-profile-name'),
     profileBody: document.getElementById('leaderboard-profile-body'),
+    profileClose: document.getElementById('leaderboard-profile-close'),
+    profileBackdrop: document.getElementById('leaderboard-profile-backdrop'),
+    ranges: [...document.querySelectorAll('[data-range]')],
   };
+  let range = 'all';
+  let profileTrigger = null;
 
   // ---------- theme ----------
 
@@ -177,6 +182,12 @@
         nameEl.className = 'ranked__name leaderboard-player-link';
         nameEl.textContent = name;
         nameEl.setAttribute('href', playerHref(name));
+        nameEl.addEventListener('click', (event) => {
+          if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+          if (event && event.button !== undefined && event.button !== 0) return;
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          openProfile(name, nameEl);
+        });
       } else {
         nameEl.title = name;
       }
@@ -204,12 +215,91 @@
     const li = document.createElement('li');
     li.className = 'ranked__item leaderboard-item';
     const line = div('ranked__row');
+    const url = typeof row.storeUrl === 'string' && /^https:\/\/[^\s]+$/i.test(row.storeUrl.trim())
+      ? row.storeUrl.trim()
+      : '';
+    let nameEl;
+    if (url) {
+      nameEl = document.createElement('a');
+      nameEl.className = 'ranked__name leaderboard-player-link';
+      nameEl.textContent = row.name;
+      nameEl.setAttribute('href', url);
+      nameEl.setAttribute('target', '_blank');
+      nameEl.setAttribute('rel', 'noopener noreferrer');
+      nameEl.setAttribute('aria-label', `Open ${row.name} store page in a new tab`);
+    } else {
+      nameEl = span('ranked__name', row.name);
+    }
     line.append(
-      span('ranked__name', row.name),
+      nameEl,
       span('ranked__value', formatFull(row.seconds)),
     );
     li.append(line);
     return li;
+  }
+
+  function heatmapCells(profile) {
+    const days = new Map();
+    for (const row of Array.isArray(profile && profile.playDays) ? profile.playDays : []) {
+      const date = String((row && row.date) || '').trim();
+      const seconds = clampSeconds(row && row.seconds);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && seconds > 0) days.set(date, seconds);
+    }
+    let max = 0;
+    for (const value of days.values()) max = Math.max(max, value);
+    const cells = [];
+    const end = Date.now();
+    for (let back = 181; back >= 0; back -= 1) {
+      const date = new Date(end - back * 86400000).toISOString().slice(0, 10);
+      const seconds = days.get(date) || 0;
+      let level = 0;
+      if (seconds > 0 && max > 0) {
+        const part = seconds / max;
+        level = part <= 0.25 ? 1 : part <= 0.5 ? 2 : part <= 0.75 ? 3 : 4;
+      }
+      cells.push({ date, seconds, level });
+    }
+    return cells;
+  }
+
+  function renderHeatmap(profile) {
+    const cells = heatmapCells(profile);
+    const played = cells.filter((cell) => cell.seconds > 0).length;
+    const section = div('leaderboard-profile__section');
+    const title = document.createElement('h3');
+    title.textContent = 'Play days';
+    const grid = div('leaderboard-heatmap');
+    grid.setAttribute('role', 'img');
+    grid.setAttribute(
+      'aria-label',
+      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time.`,
+    );
+    for (const cell of cells) {
+      const node = span(`leaderboard-heatmap__cell is-level-${cell.level}`);
+      if (cell.seconds > 0) node.classList.add('is-played');
+      node.setAttribute('title', cell.seconds > 0
+        ? `${cell.date}: ${formatFull(cell.seconds)}`
+        : `${cell.date}: no play time`);
+      node.setAttribute('aria-hidden', 'true');
+      grid.appendChild(node);
+    }
+    section.append(title, grid);
+    return section;
+  }
+
+  function closeProfile(restore = true) {
+    if (!els.profile || els.profile.hidden) return;
+    els.profile.hidden = true;
+    if (els.profileName) els.profileName.textContent = '';
+    if (els.profileBody) els.profileBody.textContent = '';
+    const target = profileTrigger;
+    profileTrigger = null;
+    if (restore && target && target.isConnected !== false && typeof target.focus === 'function') target.focus();
+  }
+
+  function openProfile(name, trigger) {
+    profileTrigger = trigger || null;
+    return loadProfile(name);
   }
 
   function renderProfile(data) {
@@ -254,7 +344,7 @@
       for (const row of topGames) {
         const gameName = String(row && row.name || '').trim();
         if (!gameName) continue;
-        list.appendChild(profileRow({ name: gameName, seconds: row.seconds }));
+        list.appendChild(profileRow({ name: gameName, seconds: row.seconds, storeUrl: row.storeUrl }));
       }
       section.append(title, list);
       els.profileBody.appendChild(section);
@@ -284,6 +374,8 @@
         els.profileBody.appendChild(section);
       }
     }
+
+    els.profileBody.appendChild(renderHeatmap(profile));
   }
 
   async function loadProfile(rawName) {
@@ -318,7 +410,24 @@
       }
     } finally {
       clearTimeout(timer);
+      if (els.profileClose && typeof els.profileClose.focus === 'function') els.profileClose.focus();
+      else if (els.profile && typeof els.profile.focus === 'function') els.profile.focus();
     }
+  }
+
+  if (els.profileClose) {
+    els.profileClose.addEventListener('click', () => closeProfile(true));
+  }
+  if (els.profileBackdrop) {
+    els.profileBackdrop.addEventListener('click', () => closeProfile(true));
+  }
+  if (els.profile) {
+    els.profile.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closeProfile(true);
+      }
+    });
   }
 
   // ---------- search ----------
@@ -357,6 +466,12 @@
       link.className = 'ranked__name leaderboard-player-link';
       link.textContent = name;
       link.setAttribute('href', playerHref(name));
+      link.addEventListener('click', (event) => {
+        if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+        if (event && event.button !== undefined && event.button !== 0) return;
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        openProfile(name, link);
+      });
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         link,
@@ -478,11 +593,17 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch('/api/leaderboard', {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal: controller.signal,
-      });
+      const res = range === 'all'
+        ? await fetch('/api/leaderboard', {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        })
+        : await fetch(`/api/leaderboard?period=${encodeURIComponent(range)}`, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        });
       if (!res.ok) {
         showError();
         return;
@@ -494,6 +615,20 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  for (const button of els.ranges) {
+    button.addEventListener('click', () => {
+      const next = String((button.dataset && button.dataset.range) || 'all');
+      if (!['week', 'month', 'all'].includes(next) || next === range) return;
+      range = next;
+      for (const item of els.ranges) {
+        const active = String((item.dataset && item.dataset.range) || '') === range;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      load();
+    });
   }
 
   if (els.searchForm) {
@@ -517,5 +652,5 @@
 
   load();
   const initial = initialPlayer();
-  if (initial) loadProfile(initial);
+  if (initial) openProfile(initial, null);
 })();

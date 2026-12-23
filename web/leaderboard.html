@@ -115,6 +115,11 @@
     <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
     <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
+    <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period">
+      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false">Week</button>
+      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false">Month</button>
+      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true">All time</button>
+    </div>
 
     <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
       <div class="site-stats__item">
@@ -135,15 +140,22 @@
     <p class="leaderboard-status" id="leaderboard-search-status" role="status" aria-live="polite"></p>
     <ol class="ranked leaderboard-search__results" id="leaderboard-search-results" aria-label="Player search results" hidden></ol>
 
-    <section class="recap-panel leaderboard-profile" id="leaderboard-profile" aria-labelledby="leaderboard-profile-title" hidden>
-      <div class="recap-panel__head">
-        <div>
-          <h2 id="leaderboard-profile-title">Player profile</h2>
-          <p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"></p>
+    <div class="recap-dialog leaderboard-profile-dialog" id="leaderboard-profile" hidden>
+      <div class="recap-dialog__backdrop" id="leaderboard-profile-backdrop"></div>
+      <div class="recap-dialog__panel leaderboard-profile__panel" role="dialog" aria-modal="true" aria-labelledby="leaderboard-profile-title" aria-describedby="leaderboard-profile-name">
+        <div class="recap-dialog__head">
+          <div class="recap-dialog__heading">
+            <p class="recap-eyebrow">Player</p>
+            <h2 id="leaderboard-profile-title">Player profile</h2>
+            <p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"></p>
+          </div>
+          <button class="recap-icon-button" type="button" id="leaderboard-profile-close" aria-label="Close player profile">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#cancel-01"></use></svg>
+          </button>
         </div>
+        <div class="leaderboard-profile__body" id="leaderboard-profile-body"></div>
       </div>
-      <div id="leaderboard-profile-body"></div>
-    </section>
+    </div>
 
     <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite">Loading the leaderboard…</p>
 

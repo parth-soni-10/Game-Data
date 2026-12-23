@@ -146,16 +146,51 @@ export function steamIconFromPoster(value) {
   return match ? `${STEAM_ICON_BASE}/${match[1]}/capsule_231x87.jpg` : '';
 }
 
+export function steamAppIdFromUrl(value) {
+  const text = safeImageUrl(value, true);
+  const match = text.match(/^https:\/\/cdn(?:\.cloudflare|\.akamai)\.steamstatic\.com\/steam\/apps\/(\d+)\//i);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function steamIdOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function storeUrlOrEmpty(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return /^https:\/\/[^\s]+$/i.test(text) ? text : '';
+}
+
+// Real store link only: an explicit https store URL saved on the game, or a
+// real Steam app id saved on the game or already present in its Steam cover
+// URL. No id and no URL means no link; nothing is guessed from the name.
+export function gameStoreInfo(row, posterUrl, iconUrl) {
+  const steamAppId = steamIdOrNull(row && (row.steam_app_id ?? row.steamAppId ?? row.appid ?? row.appId))
+    || steamAppIdFromUrl(posterUrl)
+    || steamAppIdFromUrl(iconUrl);
+  const explicit = storeUrlOrEmpty(row && (row.store_url ?? row.storeUrl));
+  const storeUrl = explicit || (steamAppId ? `https://store.steampowered.com/app/${steamAppId}/` : '');
+  return { steamAppId, storeUrl };
+}
+
 function gameFromRow(row) {
   const posterUrl = safeImageUrl(row.poster_url ?? row.posterUrl, true);
+  const iconUrl = safeImageUrl(row.icon_url ?? row.iconUrl, true) || steamIconFromPoster(posterUrl);
+  const store = gameStoreInfo(row, posterUrl, iconUrl);
   return {
     id: row.id === null || row.id === undefined ? '' : String(row.id),
     name: String(row.name || 'Unnamed game'),
     source: String(row.source || ''),
     posterUrl,
     artworkUrl: safeImageUrl(row.artwork_url ?? row.artworkUrl, false),
-    iconUrl: safeImageUrl(row.icon_url ?? row.iconUrl, true) || steamIconFromPoster(posterUrl),
+    iconUrl,
     igdbId: Number.isFinite(Number(row.igdb_id ?? row.igdbId)) ? Number(row.igdb_id ?? row.igdbId) : null,
+    storeUrl: store.storeUrl,
+    steamAppId: store.steamAppId,
   };
 }
 
@@ -402,6 +437,8 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
       artworkUrl: game.artworkUrl,
       iconUrl: game.iconUrl,
       igdbId: game.igdbId,
+      storeUrl: game.storeUrl,
+      steamAppId: game.steamAppId,
     })),
     heroArtUrl: top ? top.artworkUrl || top.posterUrl : '',
     heroPosterUrl: top ? top.posterUrl || top.artworkUrl : '',

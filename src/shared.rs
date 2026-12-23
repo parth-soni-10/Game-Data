@@ -21,7 +21,7 @@ use crate::updater::{self, UpdateInfo};
 use crate::upload::UploadHandle;
 
 mod apps;
-pub use apps::{AppUndo, SiblingSuggestion, TrackedApp};
+pub use apps::{AppUndo, LastTrackedApp, RecentApp, SiblingSuggestion, TrackedApp};
 mod backups;
 pub(crate) use backups::BackupEntry;
 mod covers;
@@ -37,6 +37,8 @@ mod tracking;
 pub use tracking::ManualSession;
 mod updates;
 pub use updates::UpdateState;
+mod extras;
+pub use extras::PAUSE_MINUTES;
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
@@ -144,6 +146,8 @@ pub struct Snapshot {
     /// True when the last scan saw a tracked game process running, even before
     /// a session starts or while it is in its grace window.
     pub game_running: bool,
+    /// True while the user paused tracking, so the UI can show it.
+    pub paused: bool,
 }
 
 pub struct Shared {
@@ -182,6 +186,9 @@ pub struct Shared {
     /// A manual session left open by a previous run, waiting on Track.
     pub manual_recovered: Arc<Mutex<Option<ManualSession>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
+    /// Reviews put off with "Remind me later": session id -> ISO time when the
+    /// prompt may return.
+    pub snoozed_reviews: Arc<Mutex<HashMap<String, String>>>,
     /// Closed unknown-app sessions waiting for the in-app Yes/No question.
     pub pending_unknown_apps: Arc<Mutex<Vec<UnknownAppQuestion>>>,
     /// Unknown-app question ids skipped for now, so the dialog does not reopen
@@ -199,6 +206,10 @@ pub struct Shared {
     pub leaderboard: Arc<Mutex<Option<crate::leaderboard::LeaderboardData>>>,
     pub leaderboard_status: Arc<Mutex<String>>,
     pub leaderboard_busy: AtomicBool,
+    /// The last app Game Hours saved a session for, for the tray menu.
+    pub last_tracked_app: Arc<Mutex<Option<LastTrackedApp>>>,
+    /// A gentle break note waiting for a long session that just ended.
+    pub pending_break_note: Arc<Mutex<Option<String>>>,
 }
 
 /// Real executable path saved on a session, if known.
@@ -467,6 +478,7 @@ impl Shared {
             manual: Arc::new(Mutex::new(None)),
             manual_recovered,
             pending_review: Arc::new(Mutex::new(Vec::new())),
+            snoozed_reviews: Arc::new(Mutex::new(HashMap::new())),
             pending_unknown_apps: Arc::new(Mutex::new(Vec::new())),
             skipped_unknown_apps: Arc::new(Mutex::new(HashSet::new())),
             last_deleted_session: Arc::new(Mutex::new(None)),
@@ -477,6 +489,8 @@ impl Shared {
             leaderboard: Arc::new(Mutex::new(None)),
             leaderboard_status: Arc::new(Mutex::new(String::new())),
             leaderboard_busy: AtomicBool::new(false),
+            last_tracked_app: Arc::new(Mutex::new(None)),
+            pending_break_note: Arc::new(Mutex::new(None)),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),
@@ -537,7 +551,7 @@ impl Shared {
     /// it now, hide it from the library and leave its saved sessions out of
     /// the totals. The sessions are kept so an undo restores them.
     pub fn mark_not_a_game(&self, name: &str, exe_path: &str, install_dir: &str) {
-        let rule = crate::apprules::AppRule::new(name, exe_path, install_dir);
+        let rule = crate::apprules::rule_for_app(name, exe_path, install_dir);
         let saved = self.update_config_saved(|config| {
             let saved = config.set_app_ignored(rule.clone(), true);
             config.removed_apps.retain(|item| item.key() != rule.key());

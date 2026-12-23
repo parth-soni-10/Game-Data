@@ -20,6 +20,6 @@ test('the Library asks the live snapshot for each row', () => {
   assert.match(library, /let running =\s*crate::scan::is_running_now\(game, &live, &detected\);/);
   assert.match(
     library,
-    /library_row\(\s*ui,\s*game,\s*running,\s*&mut tracked,\s*poster\.as_ref\(\),\s*icon\.as_ref\(\),?\s*\)/,
+    /library_row\(\s*ui,\s*game,\s*running,\s*&mut tracked,\s*poster\.as_ref\(\),\s*icon\.as_ref\(\),\s*LibraryRowOptions\s*\{[\s\S]*?\},?\s*\)/,
   );
 });

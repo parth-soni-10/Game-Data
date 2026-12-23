@@ -5,6 +5,9 @@
 // never return sessions, key hashes or profile ids. Both are limited to 50
 // rows here and clamp their own limit to 100.
 //
+// Optional ?period=week|month|all picks the time window (default all). Week
+// and month use the period functions in leaderboard-periods.sql.
+//
 // Optional ?q=<name> searches public players by name. The match list returns
 // only rank, username and total seconds for up to 10 public players.
 //
@@ -21,6 +24,7 @@ const UPSTREAM_TIMEOUT_MS = 8000;
 const LIMIT = 50;
 const SEARCH_LIMIT = 10;
 const QUERY_MAX = 60;
+const PERIODS = { all: 'All time', week: 'This week', month: 'This month' };
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -112,14 +116,24 @@ export async function onRequest(context) {
     return json({ error: 'unavailable' }, 503);
   }
   let query = null;
+  let period = 'all';
   try {
-    const raw = new URL(request.url).searchParams.get('q');
+    const params = new URL(request.url).searchParams;
+    const raw = params.get('q');
     if (raw !== null) {
       query = raw.trim();
       if (query.length > QUERY_MAX) return json({ error: 'bad_request' }, 400);
     }
+    const rawPeriod = params.get('period');
+    if (rawPeriod !== null) {
+      period = rawPeriod.trim().toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(PERIODS, period)) {
+        return json({ error: 'bad_request' }, 400);
+      }
+    }
   } catch (_) {
     query = null;
+    period = 'all';
   }
   if (query !== null) {
     if (!query) return json({ ok: true, query: '', matches: [] });
@@ -131,14 +145,19 @@ export async function onRequest(context) {
     }
   }
   try {
+    const periodScoped = period !== 'all';
     const [games, players] = await Promise.all([
-      rpc(env, 'public_leaderboard_games', { p_limit: LIMIT }),
-      rpc(env, 'public_leaderboard_players', { p_limit: LIMIT }),
+      periodScoped
+        ? rpc(env, 'public_leaderboard_games_period', { p_limit: LIMIT, p_period: period })
+        : rpc(env, 'public_leaderboard_games', { p_limit: LIMIT }),
+      periodScoped
+        ? rpc(env, 'public_leaderboard_players_period', { p_limit: LIMIT, p_period: period })
+        : rpc(env, 'public_leaderboard_players', { p_limit: LIMIT }),
     ]);
     return json({
       ok: true,
-      range: 'all',
-      rangeLabel: 'All time',
+      range: period,
+      rangeLabel: PERIODS[period],
       limit: LIMIT,
       games: cleanGames(games),
       players: cleanPlayers(players),

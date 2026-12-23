@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.14.0
+
+- **Tracked apps switch, search and groups.** Settings and the Tracked apps list now give every app one on/off switch: on tracks it as a game, off marks it not a game, with the same sync and one-click restore. The Tracked apps list has a search box, three groups (games, not a game, never answered), sort by time, name or last played, and shows the last played date and the rule that matched.
+- **More tracking controls.** Pause tracking from the tray for one hour or until you turn it back on, or use the Ctrl+Alt+P shortcut. Start playing a game from the tray when its window is not detected, add a game yourself by picking an exe, and see the game now playing and its time in the tray tooltip. There is a gentle break note after a long session (off by default).
+- **Ask once and only after 2 minutes.** Unknown apps under 2 minutes are dropped with no prompt, answered apps are never asked again, and the session review prompt only shows for sessions of 10 minutes or more. The review dialog can edit start and end times, has Remind me later, and can rate any past session.
+- **Sessions and library tools.** Merge two sessions of the same game, split a session at an idle gap, add a short note on a session, add a past session by hand, and get the same Undo toast (with a link to Tracked apps) for not-a-game marks and session deletes. The library has search, sort by name, play time or last played, bulk select to mark not a game or delete, and hide without deleting sessions.
+- **Dashboard and stats.** A 7 or 30 day daily bar chart, weekly playtime goal with a progress bar and one quiet notice, playtime by weekday and hour, a Year in review card, cost per hour for games with a price (off by default), CSV or JSON playtime export, data folder size in Settings, a text size setting, and game tiles that open the real Steam store page when a Steam app id is known.
+- **Leaderboard player popup and website.** Clicking a player on the leaderboard opens a popup with their details, top games, recent play and a play-day heatmap; it closes with X, Escape or a click outside and works from search too. The leaderboard has week, month and all time filters, the dashboard can share a year recap image and export or delete account data, and game tiles open real store pages in a new tab.
+- **First-run tip.** A one-time tip points at the tray, the pause switch and the privacy note.
+
 ## 2.13.0
 
 - **Tracked apps list.** A new Tracked apps item in the dashboard sidebar and

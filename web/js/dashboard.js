@@ -6,6 +6,8 @@
 
 import { weekExportName, weekExportText } from './week-export.js';
 import { clampSeconds, formatDuration, formatFull } from './duration.js';
+import { recapImageData, recapImageName, drawRecapImage } from './recap-image.js';
+import { gameStoreUrl } from './store-links.js';
 
 (() => {
   'use strict';
@@ -89,6 +91,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     truncatedNote: document.getElementById('truncated-note'),
     signOut: document.getElementById('sign-out'),
     exportWeek: document.getElementById('export-week'),
+    shareRecap: document.getElementById('share-recap'),
     actionNote: document.getElementById('action-note'),
     accountRoot: document.getElementById('account'),
     accountButton: document.getElementById('account-button'),
@@ -158,6 +161,11 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     leaderboardGamesEmpty: document.getElementById('leaderboard-games-empty'),
     leaderboardUsersEmpty: document.getElementById('leaderboard-users-empty'),
     leaderboardStatus: document.getElementById('leaderboard-status'),
+    exportAccount: document.getElementById('export-account'),
+    deleteAccount: document.getElementById('delete-account'),
+    cancelDeleteAccount: document.getElementById('cancel-delete-account'),
+    deleteAccountNote: document.getElementById('delete-account-note'),
+    accountDataNote: document.getElementById('account-data-note'),
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
@@ -1447,6 +1455,18 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     }
   }
 
+  function storeLink(className, game, name) {
+    const url = gameStoreUrl(game);
+    if (!url) return null;
+    const link = document.createElement('a');
+    link.className = className;
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `Open ${name} store page in a new tab`);
+    return link;
+  }
+
   function renderGames(period) {
     const games = Array.isArray(period.games) ? period.games : [];
     setText(els.gameCount, String(games.length));
@@ -1487,6 +1507,8 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
           source.textContent = String(game.source);
           li.appendChild(source);
         }
+        const tileLink = storeLink('poster-tile__link', game, name);
+        if (tileLink) li.appendChild(tileLink);
         els.posterGrid.appendChild(li);
       });
     }
@@ -1543,6 +1565,9 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
       spoken.id = `game-summary-${index}`;
       spoken.textContent = `${name}${source ? `, ${source}` : ''}: ${formatDuration(seconds)} in total, ${formatDuration(week)} in the last 7 days.`;
       li.appendChild(spoken);
+
+      const rowLink = storeLink('game__link', game, name);
+      if (rowLink) li.appendChild(rowLink);
 
       const actions = document.createElement('div');
       actions.className = 'game__actions';
@@ -1820,6 +1845,9 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     renderKpis(period);
     renderGlance(period);
     renderShare(period);
+    if (els.shareRecap) {
+      els.shareRecap.hidden = !(kind === 'year' && recapImageData(data));
+    }
     renderRanked(period);
     if (els.truncatedNote) els.truncatedNote.hidden = !data.truncated;
     renderManageGames(Array.isArray(data.games) ? data.games : []);
@@ -2218,6 +2246,91 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     }
   }
 
+  // ---------- account data export and delete ----------
+
+  function armDeleteAccount(armed) {
+    if (els.deleteAccountNote) els.deleteAccountNote.hidden = !armed;
+    if (els.cancelDeleteAccount) els.cancelDeleteAccount.hidden = !armed;
+    if (els.deleteAccount) {
+      els.deleteAccount.textContent = armed ? 'Yes, delete account data' : 'Delete account data';
+    }
+  }
+
+  async function exportAccountData() {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    if (els.accountDataNote) els.accountDataNote.textContent = '';
+    try {
+      const result = await accountPost({ action: 'export' });
+      if (!result) return;
+      if (result.res.status === 401) {
+        signedOut();
+        return;
+      }
+      if (!result.res.ok || !result.body || !result.body.export) {
+        if (els.accountDataNote) els.accountDataNote.textContent = 'Could not export your data. Try again.';
+        return;
+      }
+      const blob = new Blob([JSON.stringify(result.body.export, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gamehours-account.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (els.accountDataNote) els.accountDataNote.textContent = 'Your data file is ready.';
+    } catch (_) {
+      if (els.accountDataNote) els.accountDataNote.textContent = 'Could not export your data. Try again.';
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function deleteAccountData() {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    try {
+      const result = await accountPost({ action: 'delete' });
+      if (!result) return;
+      if (result.res.status === 401) {
+        signedOut();
+        return;
+      }
+      if (!result.res.ok || !result.body || !result.body.ok) {
+        if (els.accountDataNote) els.accountDataNote.textContent = 'Could not delete your account data. Try again.';
+        armDeleteAccount(false);
+        return;
+      }
+      armDeleteAccount(false);
+      if (result.body.account) applyAccount(result.body.account);
+      if (els.accountDataNote) els.accountDataNote.textContent = 'Your play data was deleted from the web account.';
+      load({ force: true });
+    } catch (_) {
+      if (els.accountDataNote) els.accountDataNote.textContent = 'Could not delete your account data. Try again.';
+      armDeleteAccount(false);
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  if (els.exportAccount) {
+    els.exportAccount.addEventListener('click', () => { exportAccountData(); });
+  }
+  if (els.deleteAccount) {
+    els.deleteAccount.addEventListener('click', () => {
+      if (!els.deleteAccountNote || els.deleteAccountNote.hidden) {
+        armDeleteAccount(true);
+        return;
+      }
+      deleteAccountData();
+    });
+  }
+  if (els.cancelDeleteAccount) {
+    els.cancelDeleteAccount.addEventListener('click', () => armDeleteAccount(false));
+  }
+
   // ---------- states and loading ----------
 
   function showState(state) {
@@ -2366,6 +2479,49 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
   });
   els.again.addEventListener('click', () => load({ force: true }));
   els.againPeriod.addEventListener('click', () => load({ force: true }));
+  async function shareRecapImage() {
+    const image = recapImageData(data);
+    if (!image) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx || !drawRecapImage(ctx, image, 1200, 630)) return;
+    const fileName = recapImageName(image);
+    const finishWithBlob = async (blob) => {
+      if (!blob) return;
+      try {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: `Game Hours recap ${image.label}` });
+          return;
+        }
+      } catch (_) {
+        // Fall back to the download below.
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob(finishWithBlob, 'image/png');
+    } else if (typeof canvas.toDataURL === 'function') {
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/png');
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+  }
+  if (els.shareRecap) {
+    els.shareRecap.addEventListener('click', () => { shareRecapImage(); });
+  }
   els.exportWeek.addEventListener('click', () => {
     if (!data) return;
     const blob = new Blob([weekExportText(data)], { type: 'application/json' });

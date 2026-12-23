@@ -1,13 +1,125 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::posters::*;
 use super::sessions::{icon_action, text_action};
 use super::widgets::*;
 use super::*;
+use crate::ui_theme::danger_icon_button;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
-const LIB_ACTION_W: f32 = 288.0;
+const LIB_ACTION_W: f32 = 380.0;
 const LIB_POSTER_W: f32 = 32.0;
 const LIB_POSTER_H: f32 = 48.0;
 const LIB_POSTER_TOP: f32 = 8.0;
+
+/// Sort order for the Library list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum LibrarySort {
+    #[default]
+    Name,
+    PlayTime,
+    LastPlayed,
+}
+
+impl LibrarySort {
+    pub(super) const ALL: [LibrarySort; 3] = [Self::Name, Self::PlayTime, Self::LastPlayed];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name A to Z",
+            Self::PlayTime => "Most play time",
+            Self::LastPlayed => "Last played",
+        }
+    }
+}
+
+/// Play time and last session date for one game name (lowercase key).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct LibraryGameStats {
+    pub seconds: i64,
+    pub last_played: Option<String>,
+}
+
+pub(super) fn library_stats(sessions: &[Session]) -> BTreeMap<String, LibraryGameStats> {
+    let mut stats: BTreeMap<String, LibraryGameStats> = BTreeMap::new();
+    for session in sessions {
+        if session.deleted {
+            continue;
+        }
+        let key = session.game.trim().to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        let entry = stats.entry(key).or_default();
+        entry.seconds += session.duration.max(0);
+        let when = if session.end.trim().is_empty() {
+            &session.start
+        } else {
+            &session.end
+        };
+        if !when.trim().is_empty()
+            && entry
+                .last_played
+                .as_deref()
+                .map(|current| when.as_str() > current)
+                .unwrap_or(true)
+        {
+            entry.last_played = Some(when.clone());
+        }
+    }
+    stats
+}
+
+/// Order Library games by the chosen sort. A game with no saved session sorts
+/// last for play time and last played, then by name so the order is stable.
+pub(super) fn sort_library<'a>(
+    mut games: Vec<&'a crate::scan::ScannedGame>,
+    stats: &BTreeMap<String, LibraryGameStats>,
+    sort: LibrarySort,
+) -> Vec<&'a crate::scan::ScannedGame> {
+    games.sort_by(|a, b| {
+        let left = stats.get(&a.name.trim().to_lowercase());
+        let right = stats.get(&b.name.trim().to_lowercase());
+        let by_name = a
+            .name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.exe_path.cmp(&b.exe_path));
+        match sort {
+            LibrarySort::Name => by_name,
+            LibrarySort::PlayTime => right
+                .map(|item| item.seconds)
+                .unwrap_or(0)
+                .cmp(&left.map(|item| item.seconds).unwrap_or(0))
+                .then_with(|| by_name),
+            LibrarySort::LastPlayed => right
+                .and_then(|item| item.last_played.as_deref())
+                .cmp(&left.and_then(|item| item.last_played.as_deref()))
+                .then_with(|| by_name),
+        }
+    });
+    games
+}
+
+/// Stable key for one Library row in bulk selection.
+pub(super) fn library_game_key(game: &crate::scan::ScannedGame) -> String {
+    format!(
+        "{}\u{1f}{}",
+        game.name.trim().to_lowercase(),
+        game.exe_path.trim().to_lowercase()
+    )
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct LibraryUiState {
+    pub sort: LibrarySort,
+    pub bulk: bool,
+    pub selected: BTreeSet<String>,
+    pub confirm_bulk_delete: bool,
+}
+
+pub(super) const LIBRARY_UI_ID: &str = "gamehours-library-ui";
 
 pub(super) struct LibraryRowMetrics {
     pub poster: Rect,
@@ -56,6 +168,8 @@ pub(super) enum LibraryAction {
     UseSuggestion(String),
     Ignore,
     Delete,
+    Hide,
+    Select(bool),
 }
 
 /// One Library row view: the scanned game plus the real Steam match to offer
@@ -65,6 +179,13 @@ pub(super) struct LibraryEntry<'a> {
     pub suggestion: Option<(String, String)>,
 }
 
+/// Bulk-mode view options for one Library row.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LibraryRowOptions {
+    pub bulk: bool,
+    pub selected: bool,
+}
+
 pub(super) fn library_row(
     ui: &mut Ui,
     entry: &LibraryEntry,
@@ -72,15 +193,38 @@ pub(super) fn library_row(
     tracked: &mut bool,
     poster: Option<&egui::TextureHandle>,
     icon: Option<&egui::TextureHandle>,
+    opts: LibraryRowOptions,
 ) -> LibraryAction {
+    let LibraryRowOptions { bulk, selected } = opts;
     let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
     let row_h = if wide { LIB_ROW_H } else { LIB_ROW_H + 34.0 };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
+    if selected {
+        ui.painter()
+            .rect_filled(rect, RADIUS - 2.0, with_alpha(accent(), 16));
+    }
+    if bulk {
+        let cb_rect = Rect::from_center_size(
+            egui::pos2(rect.left() + 13.0, rect.top() + LIB_ROW_H * 0.5),
+            Vec2::splat(18.0),
+        );
+        let mut checked = selected;
+        let response = ui.put(cb_rect, egui::Checkbox::without_text(&mut checked));
+        if response.changed() {
+            action = LibraryAction::Select(checked);
+        }
+        response.on_hover_text(format!("Select {}", game.name));
+    }
+    let row_rect = if bulk {
+        Rect::from_min_max(egui::pos2(rect.left() + 26.0, rect.top()), rect.max)
+    } else {
+        rect
+    };
     // Painted on fixed lines: name over location, so both rows of every entry
     // share one baseline and one left edge.
-    let metrics = library_row_metrics(rect, wide);
+    let metrics = library_row_metrics(row_rect, wide);
     if ui.is_rect_visible(metrics.poster) {
         match poster {
             Some(texture) => {
@@ -245,6 +389,9 @@ pub(super) fn library_row(
     ) {
         action = LibraryAction::Rename;
     }
+    if quiet_button(&mut actions_ui, "Hide").clicked() {
+        action = LibraryAction::Hide;
+    }
     ui.painter().line_segment(
         [
             egui::pos2(rect.left(), rect.bottom()),
@@ -283,15 +430,21 @@ impl GameHoursApp {
         let live = snapshot.live;
         let detected = snapshot.detected;
         let needle = self.scan_search.trim().to_lowercase();
+        let stats = library_stats(&self.cache.all);
+        let library_id = ui.make_persistent_id(LIBRARY_UI_ID);
+        let mut lib_state = ui
+            .data(|data| data.get_temp::<LibraryUiState>(library_id))
+            .unwrap_or_default();
         let visible = state
             .results
             .iter()
             .filter(|game| {
                 !config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
                     && !config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
+                    && !config.is_hidden_title(&game.name)
             })
             .collect::<Vec<_>>();
-        let filtered = visible
+        let mut filtered = visible
             .iter()
             .copied()
             .filter(|game| {
@@ -302,6 +455,16 @@ impl GameHoursApp {
                     || game.install_dir.to_lowercase().contains(&needle)
             })
             .collect::<Vec<_>>();
+        filtered = sort_library(filtered, &stats, lib_state.sort);
+        let all_visible_keys: Vec<String> =
+            filtered.iter().map(|game| library_game_key(game)).collect();
+        let selected_games = |state: &LibraryUiState| -> Vec<crate::scan::ScannedGame> {
+            visible
+                .iter()
+                .filter(|game| state.selected.contains(&library_game_key(game)))
+                .map(|game| (*game).clone())
+                .collect()
+        };
         let tracked_count = visible
             .iter()
             .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
@@ -314,6 +477,15 @@ impl GameHoursApp {
         let mut rescan = false;
         let mut add_game = false;
         let mut clear_search = false;
+        let mut hide_game: Option<crate::scan::ScannedGame> = None;
+        let mut bulk_toggle = false;
+        let mut bulk_select_all = false;
+        let mut bulk_clear = false;
+        let mut bulk_mark = false;
+        let mut bulk_delete_confirm = false;
+        let mut bulk_delete_now = false;
+        let mut bulk_cancel_delete = false;
+        let mut chosen_library_sort: Option<LibrarySort> = None;
         egui::ScrollArea::vertical()
             .id_salt("library-scroll")
             .auto_shrink([false, false])
@@ -339,6 +511,100 @@ impl GameHoursApp {
                             ));
                         });
                     });
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP_SM;
+                        egui::ComboBox::from_id_salt("library-sort")
+                            .width(150.0)
+                            .selected_text(
+                                RichText::new(lib_state.sort.label())
+                                    .font(FontId::proportional(10.5)),
+                            )
+                            .show_ui(ui, |ui| {
+                                for option in LibrarySort::ALL {
+                                    if ui
+                                        .selectable_label(lib_state.sort == option, option.label())
+                                        .clicked()
+                                    {
+                                        chosen_library_sort = Some(option);
+                                    }
+                                }
+                            });
+                        if secondary_button(
+                            ui,
+                            if lib_state.bulk { "Done selecting" } else { "Select" },
+                        )
+                        .clicked()
+                        {
+                            bulk_toggle = true;
+                        }
+                        if lib_state.bulk {
+                            let count = selected_games(&lib_state).len();
+                            ui.label(mono_label(format!("{count} SELECTED"), 8.0));
+                            if quiet_button(ui, "Select all shown").clicked() {
+                                bulk_select_all = true;
+                            }
+                            if count > 0 && quiet_button(ui, "Clear").clicked() {
+                                bulk_clear = true;
+                            }
+                            if count > 0
+                                && secondary_icon_button(
+                                    ui,
+                                    "eye-off",
+                                    &format!("Mark {count} not a game"),
+                                )
+                                .clicked()
+                            {
+                                bulk_mark = true;
+                            }
+                            if count > 0
+                                && danger_icon_button(
+                                    ui,
+                                    "trash",
+                                    &format!("Delete {count} from library"),
+                                )
+                                .clicked()
+                            {
+                                bulk_delete_confirm = true;
+                            }
+                        }
+                    });
+                    if lib_state.bulk && lib_state.confirm_bulk_delete {
+                        let count = selected_games(&lib_state).len();
+                        ui.add_space(GAP_SM);
+                        Frame::NONE
+                            .fill(with_alpha(crate::ui_theme::bad(), 20))
+                            .stroke(Stroke::new(
+                                1.0_f32,
+                                with_alpha(crate::ui_theme::bad(), 110),
+                            ))
+                            .corner_radius(RADIUS)
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!(
+                                            "Delete {count} selected games and all their sessions for good? This cannot be undone."
+                                        ))
+                                        .font(FontId::proportional(11.0))
+                                        .color(text_color()),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(GAP_XS);
+                                ui.horizontal_wrapped(|ui| {
+                                    if danger_icon_button(ui, "trash", &format!("Delete {count}"))
+                                        .clicked()
+                                    {
+                                        bulk_delete_now = true;
+                                    }
+                                    if secondary_button(ui, "Cancel").clicked() {
+                                        bulk_cancel_delete = true;
+                                    }
+                                });
+                            });
+                    }
                     ui.add_space(GAP_MD);
                     if state.scanning && state.results.is_empty() {
                         empty_state(
@@ -384,6 +650,8 @@ impl GameHoursApp {
                             let suggestion = self.shared.cover_suggestion(&game.name);
                             let entry = LibraryEntry { game, suggestion };
                             let game = &entry;
+                            let row_key = library_game_key(scan_game);
+                            let selected = lib_state.selected.contains(&row_key);
                             match library_row(
                                 ui,
                                 game,
@@ -391,6 +659,10 @@ impl GameHoursApp {
                                 &mut tracked,
                                 poster.as_ref(),
                                 icon.as_ref(),
+                                LibraryRowOptions {
+                                    bulk: lib_state.bulk,
+                                    selected,
+                                },
                             ) {
                                 LibraryAction::Toggle(on) => {
                                     toggle = Some((scan_game.clone(), on))
@@ -401,6 +673,14 @@ impl GameHoursApp {
                                 }
                                 LibraryAction::Ignore => ignore = Some(scan_game.clone()),
                                 LibraryAction::Delete => delete = Some(scan_game.clone()),
+                                LibraryAction::Hide => hide_game = Some(scan_game.clone()),
+                                LibraryAction::Select(on) => {
+                                    if on {
+                                        lib_state.selected.insert(row_key);
+                                    } else {
+                                        lib_state.selected.remove(&row_key);
+                                    }
+                                }
                                 LibraryAction::None => {}
                             }
                         }
@@ -409,6 +689,68 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 ui.add_space(suggest_scroll_clearance());
             });
+        if let Some(sort) = chosen_library_sort {
+            lib_state.sort = sort;
+        }
+        if bulk_toggle {
+            lib_state.bulk = !lib_state.bulk;
+            lib_state.selected.clear();
+            lib_state.confirm_bulk_delete = false;
+        }
+        if bulk_select_all {
+            for key in &all_visible_keys {
+                lib_state.selected.insert(key.clone());
+            }
+        }
+        if bulk_clear {
+            lib_state.selected.clear();
+            lib_state.confirm_bulk_delete = false;
+        }
+        if bulk_delete_confirm {
+            lib_state.confirm_bulk_delete = true;
+        }
+        if bulk_cancel_delete {
+            lib_state.confirm_bulk_delete = false;
+        }
+        if bulk_mark {
+            let picked = selected_games(&lib_state);
+            for game in &picked {
+                self.shared
+                    .mark_not_a_game(&game.name, &game.exe_path, &game.install_dir);
+            }
+            self.notice = Some(format!(
+                "Marked {} {} not a game.",
+                picked.len(),
+                if picked.len() == 1 { "app" } else { "apps" }
+            ));
+            lib_state.selected.clear();
+            lib_state.bulk = false;
+            lib_state.confirm_bulk_delete = false;
+        }
+        if bulk_delete_now {
+            let picked = selected_games(&lib_state);
+            for game in &picked {
+                self.shared
+                    .delete_app(&game.name, &game.exe_path, &game.install_dir);
+            }
+            self.notice = Some(format!(
+                "Deleted {} {} and their sessions.",
+                picked.len(),
+                if picked.len() == 1 { "game" } else { "games" }
+            ));
+            lib_state.selected.clear();
+            lib_state.bulk = false;
+            lib_state.confirm_bulk_delete = false;
+        }
+        if let Some(game) = hide_game {
+            let name = game.name.clone();
+            self.shared
+                .update_config(|config| config.set_title_hidden(&name, true));
+            self.notice = Some(format!(
+                "Hidden {name} from the library. Its sessions are kept. Restore it in Settings."
+            ));
+        }
+        ui.data_mut(|data| data.insert_temp(library_id, lib_state));
         if rescan {
             self.scan_started = true;
             self.shared.start_scan();
@@ -449,5 +791,123 @@ impl GameHoursApp {
                 self.notice = Some(err);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan_game(name: &str, exe: &str) -> crate::scan::ScannedGame {
+        crate::scan::ScannedGame {
+            name: name.into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: r"C:\Games".into(),
+            exe_path: exe.into(),
+            appid: None,
+            kind: crate::scan::ScanKind::Steam,
+            running: false,
+        }
+    }
+
+    fn saved(id: &str, game: &str, start: &str, end: &str, duration: i64) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: start.into(),
+            end: end.into(),
+            duration,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn library_stats_use_real_sessions_and_skip_deleted_ones() {
+        let mut deleted = saved(
+            "d",
+            "Elden Ring",
+            "2026-12-20T10:00:00Z",
+            "2026-12-25T10:00:00Z",
+            9999,
+        );
+        deleted.deleted = true;
+        let stats = library_stats(&[
+            saved(
+                "a",
+                "Hades II",
+                "2026-12-20T10:00:00Z",
+                "2026-12-20T11:00:00Z",
+                3600,
+            ),
+            saved(
+                "b",
+                "Hades II",
+                "2026-12-22T10:00:00Z",
+                "2026-12-22T11:30:00Z",
+                5400,
+            ),
+            deleted,
+        ]);
+        let hades = stats.get("hades ii").expect("hades stats");
+        assert_eq!(hades.seconds, 9000);
+        assert_eq!(hades.last_played.as_deref(), Some("2026-12-22T11:30:00Z"));
+        assert!(!stats.contains_key("elden ring"));
+    }
+
+    #[test]
+    fn library_sort_orders_by_name_time_and_last_played_with_missing_last() {
+        let owned = [
+            scan_game("Celeste", r"C:\Games\Celeste\celeste.exe"),
+            scan_game("Hades II", r"C:\Games\Hades II\hades2.exe"),
+            scan_game("Elden Ring", r"C:\Games\Elden Ring\eldenring.exe"),
+        ];
+        let games: Vec<&crate::scan::ScannedGame> = owned.iter().collect();
+        let stats = library_stats(&[
+            saved(
+                "a",
+                "Celeste",
+                "2026-12-20T10:00:00Z",
+                "2026-12-20T11:00:00Z",
+                7200,
+            ),
+            saved(
+                "b",
+                "Hades II",
+                "2026-12-22T10:00:00Z",
+                "2026-12-22T11:00:00Z",
+                3600,
+            ),
+        ]);
+        let names = |sort| -> Vec<String> {
+            sort_library(games.clone(), &stats, sort)
+                .iter()
+                .map(|game| game.name.clone())
+                .collect()
+        };
+        assert_eq!(
+            names(LibrarySort::Name),
+            ["Celeste", "Elden Ring", "Hades II"]
+        );
+        assert_eq!(
+            names(LibrarySort::PlayTime),
+            ["Celeste", "Hades II", "Elden Ring"]
+        );
+        assert_eq!(
+            names(LibrarySort::LastPlayed),
+            ["Hades II", "Celeste", "Elden Ring"]
+        );
+    }
+
+    #[test]
+    fn library_bulk_keys_stay_separate_for_the_same_title_in_two_folders() {
+        let one = scan_game("BatteryHub", r"C:\A\BatteryHub.exe");
+        let two = scan_game("BatteryHub", r"D:\B\BatteryHub.exe");
+        assert_ne!(library_game_key(&one), library_game_key(&two));
+        assert_eq!(
+            library_game_key(&one),
+            library_game_key(&scan_game("  batteryhub ", r"c:\a\batteryhub.exe"))
+        );
     }
 }

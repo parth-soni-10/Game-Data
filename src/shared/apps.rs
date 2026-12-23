@@ -17,6 +17,27 @@ pub struct TrackedApp {
     pub ignored: bool,
     /// True when the app was answered "yes, a game" after a prompt.
     pub allowed: bool,
+    /// Latest session end (or start) saved for this app, ISO time.
+    pub last_played: Option<String>,
+    /// Plain label of the rule that matched this app, when one matched.
+    pub matched_rule: Option<String>,
+}
+
+/// The last app Game Hours saved a session for, used by the tray menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastTrackedApp {
+    pub name: String,
+    pub exe_path: String,
+    pub install_dir: String,
+}
+
+/// One app candidate for "this is a game" and tray Start playing.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentApp {
+    pub name: String,
+    pub exe_path: String,
+    pub install_dir: String,
 }
 
 /// What a short Undo can reverse after an app-level action.
@@ -116,9 +137,30 @@ impl Shared {
                 total_seconds: 0,
                 ignored: config.is_session_ignored(&record.game, &exe_path, &exe_key),
                 allowed: config.is_app_allowed(&record.game, &exe_path, &install_dir),
+                last_played: None,
+                matched_rule: crate::apprules::matching_rule_label(
+                    &config.ignored_apps,
+                    &record.game,
+                    &exe_path,
+                    &install_dir,
+                ),
             });
             entry.sessions += 1;
             entry.total_seconds += record.duration.max(0);
+            let when = if record.end.trim().is_empty() {
+                record.start.clone()
+            } else {
+                record.end.clone()
+            };
+            if !when.trim().is_empty()
+                && entry
+                    .last_played
+                    .as_deref()
+                    .map(|seen| when.as_str() > seen)
+                    .unwrap_or(true)
+            {
+                entry.last_played = Some(when);
+            }
         }
         let mut list: Vec<TrackedApp> = rows.into_values().collect();
         list.sort_by(|a, b| {

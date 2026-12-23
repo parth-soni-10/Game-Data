@@ -240,13 +240,13 @@ mod tests {
         let notes = current_notes(&crate::updater::app_version())
             .expect("the running version must have real notes in CHANGELOG.md");
         assert!(!notes.is_empty());
-        assert!(notes
-            .iter()
-            .any(|note| note.title.contains("Tracked apps list")));
+        assert!(notes.iter().any(|note| note
+            .title
+            .contains("Tracked apps switch, search and groups")));
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);
         assert!(releases.len() > 10, "{} releases", releases.len());
-        assert_eq!(releases[0].version, "2.13.0");
+        assert_eq!(releases[0].version, "2.14.0");
     }
 
     #[test]

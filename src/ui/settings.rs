@@ -1,6 +1,7 @@
 use super::sessions::session_range;
 use super::widgets::*;
 use super::*;
+use crate::shared::TrackedApp;
 
 pub(super) const LEFT_OUT_LIMIT: usize = 200;
 
@@ -112,6 +113,103 @@ pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut b
     changed
 }
 
+/// Human readable size for the data folder line, in binary units.
+pub(super) fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = "B";
+    for next in ["KB", "MB", "GB", "TB"] {
+        if value < KB {
+            break;
+        }
+        value /= KB;
+        unit = next;
+    }
+    if value >= 100.0 {
+        format!("{value:.0} {unit}")
+    } else {
+        format!("{value:.1} {unit}")
+    }
+}
+
+/// Zoom factors the Appearance card offers. The value is clamped so text can
+/// never become unreadable or oversized.
+pub(super) const UI_SCALE_LEVELS: [(&str, &str, f32); 4] = [
+    ("0.9", "Small", 0.9),
+    ("1.0", "Normal", 1.0),
+    ("1.15", "Large", 1.15),
+    ("1.3", "Larger", 1.3),
+];
+
+pub(super) fn clamp_ui_scale(scale: f32) -> f32 {
+    if !scale.is_finite() {
+        return 1.0;
+    }
+    (scale.clamp(0.8, 1.5) * 100.0).round() / 100.0
+}
+
+/// Key used by the segmented control for the saved zoom factor.
+pub(super) fn ui_scale_key(scale: f32) -> &'static str {
+    let clamped = clamp_ui_scale(scale);
+    UI_SCALE_LEVELS
+        .iter()
+        .min_by(|a, b| {
+            (a.2 - clamped)
+                .abs()
+                .partial_cmp(&(b.2 - clamped).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|level| level.0)
+        .unwrap_or("1.0")
+}
+
+/// Short label for a weekly goal in minutes, e.g. "5h 0m" or "45m".
+pub(super) fn goal_minutes_label(minutes: u64) -> String {
+    if minutes == 0 {
+        return "off".into();
+    }
+    let hours = minutes / 60;
+    let rest = minutes % 60;
+    if hours == 0 {
+        format!("{rest}m")
+    } else {
+        format!("{hours}h {rest}m")
+    }
+}
+
+/// "Last played 22 Dec 2026", or "Last played: never" for an app with no
+/// dated session yet. A bad date is shown as plain text, never hidden.
+pub(super) fn last_played_label(last_played: Option<&str>) -> String {
+    let Some(raw) = last_played.map(str::trim).filter(|value| !value.is_empty()) else {
+        return "Last played: never".into();
+    };
+    match crate::timeutil::parse_iso(raw) {
+        Some(when) => format!(
+            "Last played {}",
+            when.with_timezone(&chrono::Local).format("%d %b %Y")
+        ),
+        None => format!("Last played {raw}"),
+    }
+}
+
+/// Round a price to cents and drop a zero value (which means no price).
+pub(super) fn parse_price_value(price: f64) -> Option<f64> {
+    if !price.is_finite() || price <= 0.0 {
+        return None;
+    }
+    Some((price.min(100_000.0) * 100.0).round() / 100.0)
+}
+
+pub(super) fn format_cost(value: f64) -> String {
+    if !value.is_finite() || value < 0.0 {
+        return "$0.00".into();
+    }
+    format!("${value:.2}")
+}
+
 /// Width of one of the two equal Settings columns.
 pub(super) fn settings_column_width(available: f32) -> f32 {
     ((available - GAP_LG) / 2.0).max(240.0)
@@ -143,11 +241,13 @@ impl GameHoursApp {
                     Self::detection_card,
                     Self::advanced_detection_card,
                     Self::tracking_card,
+                    Self::tracked_apps_card,
                     Self::ignored_apps_card,
                     Self::left_out_card,
                 ];
                 let right = [
                     Self::stores_card as fn(&mut Self, &mut Ui),
+                    Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
@@ -211,11 +311,31 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
             ui.label(
                 RichText::new(
-                    "Dark is the default. System follows your Windows light/dark setting.",
+                    "Dark is the default. System follows the Windows light or dark theme automatically.",
                 )
                 .font(FontId::proportional(10.5))
                 .color(muted_color()),
             );
+            ui.add_space(GAP_MD);
+            ui.label(
+                RichText::new("Text size")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS);
+            let saved_scale = clamp_ui_scale(self.shared.config().ui_scale);
+            let scale_key = ui_scale_key(saved_scale);
+            let scale_options: Vec<(&str, &str)> = UI_SCALE_LEVELS
+                .iter()
+                .map(|(key, label, _)| (*key, *label))
+                .collect();
+            if let Some(parsed) = crate::ui_theme::segmented(ui, scale_key, &scale_options)
+                .and_then(|value| value.parse::<f32>().ok())
+            {
+                let scale = clamp_ui_scale(parsed);
+                self.shared
+                    .update_config(|config| config.ui_scale = scale);
+            }
         });
     }
 
@@ -305,7 +425,51 @@ impl GameHoursApp {
                     }
                 });
             }
-            if goal_dirty {
+            let saved_weekly = self.shared.config().weekly_goal_minutes;
+            let mut weekly = saved_weekly > 0;
+            let mut weekly_dirty = false;
+            if setting_toggle(
+                ui,
+                "Weekly playtime goal",
+                &format!(
+                    "Show a small progress bar toward your weekly goal (now {}).",
+                    goal_minutes_label(saved_weekly)
+                ),
+                &mut weekly,
+            ) {
+                self.shared.update_config(|config| {
+                    config.weekly_goal_minutes = if weekly { 300 } else { 0 }
+                });
+                weekly_dirty = true;
+            }
+            if weekly {
+                let mut minutes = if saved_weekly > 0 {
+                    saved_weekly.clamp(15, 10080)
+                } else {
+                    300
+                };
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Minutes per week")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    let changed = ui
+                        .add(
+                            egui::DragValue::new(&mut minutes)
+                                .range(15..=10080)
+                                .speed(15)
+                                .suffix(" min"),
+                        )
+                        .changed();
+                    if changed {
+                        self.shared
+                            .update_config(|config| config.weekly_goal_minutes = minutes);
+                        weekly_dirty = true;
+                    }
+                });
+            }
+            if goal_dirty || weekly_dirty {
                 self.shared.upload.request_sync();
             }
         });
@@ -400,6 +564,9 @@ impl GameHoursApp {
     /// What counts as playing time. A short pair card next to the scan card.
     fn tracking_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
+        let paused = self.shared.is_tracking_paused();
+        let pause_status = self.shared.pause_status_label();
+        let mut pause_action: Option<u8> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
@@ -415,15 +582,302 @@ impl GameHoursApp {
                     config.set_enabled(Setting::CountOnlyFocused, focus_only)
                 });
             }
-            let mut idle_pause = config.idle_pause_seconds > 0;
-            if setting_toggle(
-                ui,
-                "Pause when idle",
-                "Stop counting after 5 minutes without keyboard or mouse input.",
-                &mut idle_pause,
-            ) {
+            let idle_seconds = config.idle_pause_seconds;
+            let mut idle_pause = idle_seconds > 0;
+            let idle_note = if idle_seconds > 0 {
+                format!(
+                    "Stop counting after {} minutes without keyboard or mouse input.",
+                    (idle_seconds / 60).max(1)
+                )
+            } else {
+                "Stop counting after a while without keyboard or mouse input.".into()
+            };
+            if setting_toggle(ui, "Pause when idle", &idle_note, &mut idle_pause) {
                 self.shared.update_config(|config| {
                     config.idle_pause_seconds = if idle_pause { 300 } else { 0 }
+                });
+            }
+            if idle_pause {
+                let mut minutes = (idle_seconds / 60).clamp(1, 120);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Idle limit")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    let changed = ui
+                        .add(
+                            egui::DragValue::new(&mut minutes)
+                                .range(1..=120)
+                                .speed(1)
+                                .suffix(" min"),
+                        )
+                        .changed();
+                    if changed {
+                        self.shared
+                            .update_config(|config| config.idle_pause_seconds = minutes * 60);
+                    }
+                });
+            }
+            ui.add_space(GAP_SM);
+            ui.label(
+                RichText::new(format!("Pause tracking · {pause_status}"))
+                    .font(FontId::proportional(11.0))
+                    .color(if paused { accent() } else { muted_color() }),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                if secondary_icon_button(ui, "pause", "Pause for 1 hour").clicked() {
+                    pause_action = Some(0);
+                }
+                if secondary_icon_button(ui, "pause", "Pause until I turn it back on").clicked() {
+                    pause_action = Some(1);
+                }
+                if paused && primary_icon_button(ui, "play", "Resume tracking").clicked() {
+                    pause_action = Some(2);
+                }
+            });
+            ui.label(
+                RichText::new("Nothing is recorded while tracking is paused.")
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            ui.add_space(GAP_SM);
+            let mut break_note = config.enabled(Setting::LongSessionNote);
+            if setting_toggle(
+                ui,
+                "Break note after a long session",
+                "Show a gentle note after 2 hours of play. Off by default.",
+                &mut break_note,
+            ) {
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::LongSessionNote, break_note)
+                });
+            }
+            let mut shortcut = config.enabled(Setting::GlobalShortcut);
+            if setting_toggle(
+                ui,
+                "Global shortcut to pause or resume",
+                &format!(
+                    "{} works while Game Hours runs in the tray. Off by default.",
+                    crate::hotkey::HOTKEY_LABEL
+                ),
+                &mut shortcut,
+            ) {
+                self.shared
+                    .update_config(|config| config.set_enabled(Setting::GlobalShortcut, shortcut));
+            }
+        });
+        match pause_action {
+            Some(0) => self
+                .shared
+                .pause_tracking_for_minutes(crate::shared::PAUSE_MINUTES),
+            Some(1) => self.shared.pause_tracking_until_resumed(),
+            Some(2) => self.shared.resume_tracking(),
+            _ => {}
+        }
+    }
+
+    /// One switch per app Game Hours has recorded: on means it is tracked as a
+    /// game, off means not a game. The same actions as Not a game and Restore,
+    /// including sync. Explicit buttons stay beside the switch.
+    fn tracked_apps_card(&mut self, ui: &mut Ui) {
+        let apps = self.shared.tracked_apps();
+        let mut change: Option<(TrackedApp, bool)> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "list-view",
+                "Tracked apps",
+                Some(&format!("{} apps", apps.len())),
+            );
+            ui.label(
+                RichText::new(
+                    "Switch an app on to track it as a game, or off to mark it not a game. Off keeps it out of the library, search and totals. On brings it back as a game; sessions you deleted stay deleted.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_MD);
+            if apps.is_empty() {
+                ui.label(mono_label("NO TRACKED APPS YET", 10.0));
+                return;
+            }
+            for app in &apps {
+                let mut on = !app.ignored;
+                let switch_label = format!("Track {} as a game", app.name);
+                ui.horizontal(|ui| {
+                    let text_w = (ui.available_width() - 56.0).max(120.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_w, 40.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(text_w);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&app.name)
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            let meta = format!(
+                                "{} · {} · {}",
+                                count_label(app.sessions, "session", "sessions"),
+                                crate::format::fmt_duration(app.total_seconds, false),
+                                last_played_label(app.last_played.as_deref())
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(truncate(&meta, 88))
+                                        .font(mono(9.5))
+                                        .color(faint_color()),
+                                )
+                                .truncate(),
+                            );
+                            if let Some(rule) = &app.matched_rule {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(truncate(rule, 88))
+                                            .font(mono(9.5))
+                                            .color(faint_color()),
+                                    )
+                                    .truncate(),
+                                );
+                            }
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if switch(ui, &switch_label, &mut on).changed() {
+                            change = Some((app.clone(), on));
+                        }
+                    });
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                    if app.ignored {
+                        let label = format!("Restore {} as a game", app.name);
+                        let enabled = ui.is_enabled();
+                        let response = quiet_button(ui, "Restore as a game");
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label)
+                        });
+                        if response.clicked() {
+                            change = Some((app.clone(), true));
+                        }
+                    } else {
+                        let label = format!("Mark {} not a game", app.name);
+                        let enabled = ui.is_enabled();
+                        let response = quiet_button(ui, "Not a game");
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label)
+                        });
+                        if response.clicked() {
+                            change = Some((app.clone(), false));
+                        }
+                    }
+                });
+                ui.add_space(GAP_XS);
+            }
+        });
+        if let Some((app, on)) = change {
+            self.shared.set_app_as_game(
+                &app.name,
+                &app.exe_path,
+                &app.exe_key,
+                &app.install_dir,
+                on,
+            );
+        }
+    }
+
+    /// Optional cost per hour. Off by default. Enter the price you paid for a
+    /// game and the dashboard can show what each hour cost.
+    fn cost_card(&mut self, ui: &mut Ui) {
+        let config = self.shared.config();
+        let enabled = config.enabled(Setting::ShowCostPerHour);
+        let mut totals: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+        for session in &self.cache.all {
+            if session.deleted {
+                continue;
+            }
+            *totals.entry(session.game.clone()).or_default() += session.duration.max(0);
+        }
+        let mut games: Vec<(String, i64)> = totals.into_iter().collect();
+        games.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        games.truncate(8);
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "coins-01", "Cost per hour", Some("Optional"));
+            let mut on = enabled;
+            if setting_toggle(
+                ui,
+                "Show cost per hour",
+                "Off by default. Enter a price for a game to see its cost per hour.",
+                &mut on,
+            ) {
+                self.shared
+                    .update_config(|config| config.set_enabled(Setting::ShowCostPerHour, on));
+            }
+            if !enabled {
+                return;
+            }
+            if games.is_empty() {
+                ui.label(mono_label("NO GAMES TO PRICE YET", 10.0));
+                return;
+            }
+            for (name, seconds) in &games {
+                ui.horizontal(|ui| {
+                    let text_w = (ui.available_width() - 130.0).max(100.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_w, 28.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(text_w);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(truncate(name, 40))
+                                        .font(FontId::proportional(11.0))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            if let Some(price) =
+                                (*seconds > 0).then(|| config.game_price(name)).flatten()
+                            {
+                                let per_hour = price * 3600.0 / (*seconds as f64);
+                                ui.label(
+                                    RichText::new(format!("{} per hour", format_cost(per_hour)))
+                                        .font(mono(9.5))
+                                        .color(faint_color()),
+                                );
+                            }
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut price = config.game_price(name).unwrap_or(0.0);
+                        let label = format!("Price paid for {name}");
+                        let response = ui.add(
+                            egui::DragValue::new(&mut price)
+                                .range(0.0..=9999.0)
+                                .speed(1.0)
+                                .prefix("$")
+                                .suffix(" paid"),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), &label)
+                        });
+                        if response.changed() {
+                            let value = parse_price_value(price);
+                            self.shared
+                                .update_config(|config| config.set_game_price(name, value));
+                        }
+                    });
                 });
             }
         });
@@ -737,11 +1191,13 @@ impl GameHoursApp {
                         .truncate(),
                     );
                     ui.add_space(GAP_XS);
+                    let folder_size = format_bytes(self.shared.data_folder_bytes());
                     ui.label(
                         RichText::new(format!(
-                            "{} stored · {} games watched",
+                            "{} stored · {} games watched · {} on disk",
                             count_label(self.cache.all.len(), "session", "sessions"),
-                            self.shared.tracked_games().len()
+                            self.shared.tracked_games().len(),
+                            folder_size
                         ))
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
@@ -786,14 +1242,20 @@ impl GameHoursApp {
                 let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
                 if secondary_icon_button(ui, "download-01", "Export JSON").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.json"));
-                    if let Err(err) = self.shared.sessions.export_json(&path) {
-                        self.notice = Some(format!("Export failed: {err}"));
+                    match self.shared.sessions.export_json(&path) {
+                        Ok(()) => {
+                            self.notice = Some(format!("Exported playtime to {}", path.display()))
+                        }
+                        Err(err) => self.notice = Some(format!("Export failed: {err}")),
                     }
                 }
                 if secondary_icon_button(ui, "download-01", "Export CSV").clicked() {
                     let path = root.join(format!("sessions-export-{stamp}.csv"));
-                    if let Err(err) = self.shared.sessions.export_csv(&path) {
-                        self.notice = Some(format!("Export failed: {err}"));
+                    match self.shared.sessions.export_csv(&path) {
+                        Ok(()) => {
+                            self.notice = Some(format!("Exported playtime to {}", path.display()))
+                        }
+                        Err(err) => self.notice = Some(format!("Export failed: {err}")),
                     }
                 }
                 if secondary_icon_button(ui, "database", "Restore backup…").clicked() {
@@ -1092,5 +1554,65 @@ impl GameHoursApp {
                 self.notice = Some(err);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_are_shown_in_binary_units() {
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(1023), "1023 B");
+        assert_eq!(format_bytes(1024), "1.0 KB");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(1024 * 1024), "1.0 MB");
+        assert_eq!(format_bytes(250 * 1024 * 1024), "250 MB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+
+    #[test]
+    fn zoom_scale_is_clamped_and_maps_to_a_level() {
+        assert_eq!(clamp_ui_scale(0.2), 0.8);
+        assert_eq!(clamp_ui_scale(9.0), 1.5);
+        assert_eq!(clamp_ui_scale(f32::NAN), 1.0);
+        assert_eq!(clamp_ui_scale(1.154), 1.15);
+        assert_eq!(ui_scale_key(0.9), "0.9");
+        assert_eq!(ui_scale_key(1.0), "1.0");
+        assert_eq!(ui_scale_key(1.12), "1.15");
+        assert_eq!(ui_scale_key(1.5), "1.3");
+    }
+
+    #[test]
+    fn weekly_goal_label_reads_in_hours_and_minutes() {
+        assert_eq!(goal_minutes_label(0), "off");
+        assert_eq!(goal_minutes_label(45), "45m");
+        assert_eq!(goal_minutes_label(300), "5h 0m");
+        assert_eq!(goal_minutes_label(630), "10h 30m");
+    }
+
+    #[test]
+    fn last_played_label_names_the_date_or_never() {
+        assert_eq!(last_played_label(None), "Last played: never");
+        assert_eq!(last_played_label(Some("  ")), "Last played: never");
+        let label = last_played_label(Some("2026-12-22T18:20:00Z"));
+        assert!(label.starts_with("Last played "), "{label}");
+        assert!(label.contains("2026"), "{label}");
+        assert_eq!(
+            last_played_label(Some("not a date")),
+            "Last played not a date"
+        );
+    }
+
+    #[test]
+    fn prices_round_to_cents_and_zero_means_no_price() {
+        assert_eq!(parse_price_value(0.0), None);
+        assert_eq!(parse_price_value(-5.0), None);
+        assert_eq!(parse_price_value(f64::INFINITY), None);
+        assert_eq!(parse_price_value(19.999), Some(20.0));
+        assert_eq!(parse_price_value(12.345), Some(12.35));
+        assert_eq!(format_cost(2.5), "$2.50");
+        assert_eq!(format_cost(f64::NAN), "$0.00");
     }
 }

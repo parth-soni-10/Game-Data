@@ -1,6 +1,7 @@
 // POST /api/account   body: {
 //   "key": "<key>" | "keyHash": "<64 lower-case hex>",
-//   "action": "get" | "check" | "username" | "leaderboard" | "rotate",
+//   "action": "get" | "check" | "username" | "leaderboard" | "rotate" |
+//             "export" | "delete",
 //   "username": "<new username>",
 //   "newKeyHash": "<64 lower-case hex>",
 //   "leaderboardOptIn": true | false
@@ -19,6 +20,12 @@
 //             against two accounts taking the same name at the same time.
 // leaderboard saves the opt-in flag. Turning it off hides the account from
 //             the public leaderboard at once, on every device.
+// export      returns the account's own profile, games and sessions as one
+//             JSON object for download. The key hash is never included.
+// delete      removes the account's play data from the web account: sessions,
+//             games, ignored-app rules and device rows. It turns the public
+//             profile off and clears the username. The access key and profile
+//             row stay so the desktop app keeps working and can upload again.
 // rotate      replaces the account's key hash for a new key made on the
 //             desktop. Only the old and new hashes are sent. The profile id
 //             stays the same, so sessions, games, devices and leaderboard
@@ -271,6 +278,99 @@ async function rotateKey(env, oldHash, newHash) {
   return { status: 200, body: { ok: true, rotated: true } };
 }
 
+const MAX_EXPORT_ROWS = 100000;
+
+async function fetchRows(env, path) {
+  const res = await rest(env, path);
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('supabase shape');
+  return rows.slice(0, MAX_EXPORT_ROWS);
+}
+
+async function exportAccount(env, profile) {
+  const pid = encodeURIComponent(String(profile.id));
+  const [games, sessions] = await Promise.all([
+    fetchRows(env, `games?select=*&profile_id=eq.${pid}&order=id.asc`),
+    fetchRows(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
+  ]);
+  const clean = (row) => {
+    const copy = { ...row };
+    delete copy.key_hash;
+    return copy;
+  };
+  return {
+    ok: true,
+    export: {
+      exportedAt: new Date().toISOString(),
+      account: accountFromProfile(profile),
+      games: games.map(clean),
+      sessions: sessions.map(clean),
+    },
+  };
+}
+
+async function deleteRows(env, path) {
+  const res = await rest(env, path, {
+    method: 'DELETE',
+    headers: { prefer: 'return=representation' },
+  });
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  let rows = [];
+  try {
+    const parsed = await res.json();
+    if (Array.isArray(parsed)) rows = parsed;
+  } catch (_) {
+    // A no-content reply still means the delete ran.
+  }
+  return rows.length;
+}
+
+async function deleteAccountData(env, profile) {
+  const pid = encodeURIComponent(String(profile.id));
+  // Sessions first, then the games they point at, then devices and rules.
+  const sessions = await deleteRows(env, `sessions?profile_id=eq.${pid}`);
+  const games = await deleteRows(env, `games?profile_id=eq.${pid}`);
+  let devices = 0;
+  try {
+    devices = await deleteRows(env, `devices?profile_id=eq.${pid}`);
+  } catch (_) {
+    // Older databases may not have the devices table.
+  }
+  let ignoredApps = 0;
+  try {
+    ignoredApps = await deleteRows(env, `ignored_apps?profile_id=eq.${pid}`);
+  } catch (_) {
+    // Older databases may not have the ignored_apps table.
+  }
+  const patch = { username: null, username_locked_until: null, leaderboard_opt_in: false };
+  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${encodeURIComponent(String(profile.key_hash))}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', prefer: 'return=representation' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`supabase ${res.status}`);
+  let saved = null;
+  try {
+    const rows = await res.json();
+    if (Array.isArray(rows)) saved = rows[0] || null;
+  } catch (_) {
+    // A no-content reply is fine; use the requested values below.
+  }
+  const account = accountFromProfile({
+    id: profile.id,
+    username: null,
+    leaderboard_opt_in: false,
+    username_locked_until: null,
+    ...(saved || {}),
+  });
+  return {
+    ok: true,
+    deleted: { sessions, games, devices, ignoredApps },
+    account,
+  };
+}
+
 async function saveOptIn(env, profile, value) {
   if (typeof value !== 'boolean') {
     return { ok: false, status: 400, body: { error: 'bad_request' } };
@@ -341,7 +441,7 @@ export async function onRequest(context) {
   if (!KEY_HASH_RE.test(keyHash)) return json({ error: 'invalid_key' }, 401);
 
   const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : 'get';
-  if (!['get', 'check', 'username', 'leaderboard', 'rotate'].includes(action)) {
+  if (!['get', 'check', 'username', 'leaderboard', 'rotate', 'export', 'delete'].includes(action)) {
     return json({ error: 'bad_request' }, 400);
   }
 
@@ -366,6 +466,12 @@ export async function onRequest(context) {
     if (action === 'username') {
       const result = await saveUsername(env, profile, body.username);
       return json(result.body, result.status);
+    }
+    if (action === 'export') {
+      return json(await exportAccount(env, profile));
+    }
+    if (action === 'delete') {
+      return json(await deleteAccountData(env, profile));
     }
     const value = body.leaderboardOptIn !== undefined ? body.leaderboardOptIn : body.optIn;
     const result = await saveOptIn(env, profile, value);

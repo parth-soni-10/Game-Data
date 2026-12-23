@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
+use chrono::NaiveDate;
+
 use super::posters::*;
-use super::sessions::SessionPeriod;
 use super::widgets::*;
 use super::*;
 
@@ -84,6 +87,259 @@ fn share_color(index: usize) -> Color32 {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct DayBar {
+    pub day: NaiveDate,
+    pub label: String,
+    pub seconds: i64,
+}
+
+/// One bar per day for the last `days` days ending at `today`, from real
+/// sessions. Time is clipped at local midnight, so a late session does not
+/// spill into the next day.
+pub(super) fn daily_bars(records: &[Session], today: NaiveDate, days: usize) -> Vec<DayBar> {
+    let days = days.clamp(1, 366) as i64;
+    let start = today - chrono::Duration::days(days - 1);
+    (0..days)
+        .map(|offset| {
+            let day = start + chrono::Duration::days(offset);
+            let seconds = records
+                .iter()
+                .map(|record| crate::aggregate::clipped_seconds(record, day, day))
+                .sum::<i64>()
+                .max(0);
+            DayBar {
+                day,
+                label: day.format("%d %b").to_string(),
+                seconds,
+            }
+        })
+        .collect()
+}
+
+pub(super) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// Total playtime for each weekday (Monday first) across every local day a
+/// session touches.
+pub(super) fn weekday_bars(records: &[Session]) -> Vec<(&'static str, i64)> {
+    use chrono::Datelike;
+    let mut totals = [0i64; 7];
+    for record in records {
+        let (Some(start), Some(end)) = (
+            crate::timeutil::parse_iso(&record.start),
+            crate::timeutil::parse_iso(&record.end),
+        ) else {
+            continue;
+        };
+        let mut day = crate::timeutil::local_date(start);
+        let last = crate::timeutil::local_date(end);
+        let mut guard = 0;
+        while day <= last && guard < 3700 {
+            let index = day.weekday().num_days_from_monday() as usize;
+            totals[index] += crate::aggregate::clipped_seconds(record, day, day).max(0);
+            day += chrono::Duration::days(1);
+            guard += 1;
+        }
+    }
+    WEEKDAYS
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (*name, totals[index]))
+        .collect()
+}
+
+/// Total playtime for each hour of the day (0..23). A session is spread over
+/// the local clock hours it covers, so the total equals the session length.
+pub(super) fn hour_bars(records: &[Session]) -> Vec<(String, i64)> {
+    let mut totals = [0i64; 24];
+    for record in records {
+        let Some(start) = crate::timeutil::parse_iso(&record.start) else {
+            continue;
+        };
+        let local = crate::timeutil::local_naive(start);
+        let mut cursor = (chrono::Timelike::hour(&local) as i64) * 3600
+            + (chrono::Timelike::minute(&local) as i64) * 60;
+        let mut remaining = record.duration.max(0);
+        let mut guard = 0;
+        while remaining > 0 && guard < 24 * 40 {
+            let hour = ((cursor / 3600).rem_euclid(24)) as usize;
+            let take = remaining.min(3600 - cursor.rem_euclid(3600));
+            totals[hour] += take;
+            cursor += take;
+            remaining -= take;
+            guard += 1;
+        }
+    }
+    (0..24)
+        .map(|hour| (format!("{hour:02}"), totals[hour]))
+        .collect()
+}
+
+/// Weekly goal progress: fraction 0..1, a short status line, and whether the
+/// goal is met. A goal of 0 minutes means no goal.
+pub(super) fn weekly_goal_progress(played_seconds: i64, goal_minutes: u64) -> (f32, String, bool) {
+    let goal_seconds = goal_minutes.min(7 * 24 * 60) as i64 * 60;
+    if goal_seconds <= 0 {
+        return (0.0, String::new(), false);
+    }
+    let played = played_seconds.max(0);
+    if played >= goal_seconds {
+        return (1.0, "Weekly goal met".into(), true);
+    }
+    let pct = (played as f32 / goal_seconds as f32).clamp(0.0, 1.0);
+    let left = (goal_seconds - played + 59) / 60;
+    (pct, format!("{left} min left this week"), false)
+}
+
+/// True when the weekly goal is met and its quiet notice has not been shown
+/// for this week (week key is the Monday date).
+pub(super) fn weekly_goal_notice_due(
+    played_seconds: i64,
+    goal_minutes: u64,
+    week_key: &str,
+    last_notice_week: Option<&str>,
+) -> bool {
+    let goal_seconds = goal_minutes.min(7 * 24 * 60) as i64 * 60;
+    goal_seconds > 0 && played_seconds >= goal_seconds && last_notice_week != Some(week_key)
+}
+
+/// One year of real play time: total seconds, session count and top games.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct YearSummary {
+    pub year: i32,
+    pub total_seconds: i64,
+    pub sessions: usize,
+    pub top_games: Vec<(String, i64)>,
+}
+
+pub(super) fn year_summary(records: &[Session], year: i32) -> YearSummary {
+    let Some(start) = NaiveDate::from_ymd_opt(year, 1, 1) else {
+        return YearSummary::default();
+    };
+    let Some(end) = NaiveDate::from_ymd_opt(year, 12, 31) else {
+        return YearSummary::default();
+    };
+    let mut by_game: HashMap<String, i64> = HashMap::new();
+    let mut total = 0i64;
+    let mut sessions = 0usize;
+    for record in records {
+        let seconds = crate::aggregate::clipped_seconds(record, start, end).max(0);
+        if seconds <= 0 {
+            continue;
+        }
+        total += seconds;
+        sessions += 1;
+        *by_game.entry(record.game.clone()).or_default() += seconds;
+    }
+    let mut top_games: Vec<(String, i64)> = by_game.into_iter().collect();
+    top_games.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    YearSummary {
+        year,
+        total_seconds: total,
+        sessions,
+        top_games,
+    }
+}
+
+/// Cost per hour from a price paid and real play time. None when there is no
+/// price or no play time.
+pub(super) fn cost_per_hour(price: Option<f64>, seconds: i64) -> Option<(f64, f64)> {
+    let price = price?;
+    if !price.is_finite() || price < 0.0 || seconds <= 0 {
+        return None;
+    }
+    let hours = seconds as f64 / 3600.0;
+    Some((price, price / hours))
+}
+
+pub(super) fn cost_note(price: Option<f64>, seconds: i64) -> Option<String> {
+    let (total, per_hour) = cost_per_hour(price, seconds)?;
+    Some(format!("Price {total:.2} · {per_hour:.2}/hour"))
+}
+
+/// Real Steam store page for a game whose real Steam app id is known. No id,
+/// or a non-numeric id, gives None so the tile stays plain and not clickable.
+pub(super) fn game_store_url(appid: Option<&str>) -> Option<String> {
+    let id = appid?.trim();
+    if id.is_empty() || !id.chars().all(|ch| ch.is_ascii_digit()) || id == "0" {
+        return None;
+    }
+    Some(format!("https://store.steampowered.com/app/{id}/"))
+}
+
+/// Start time for a hand-added past session: a local date and time turned into
+/// a UTC ISO string.
+pub(super) fn past_session_start(
+    date_text: &str,
+    hour: u32,
+    minute: u32,
+) -> Result<String, String> {
+    let date = NaiveDate::parse_from_str(date_text.trim(), "%Y-%m-%d")
+        .map_err(|_| "Use the date as YYYY-MM-DD.".to_string())?;
+    if hour > 23 || minute > 59 {
+        return Err("Use a real time of day.".to_string());
+    }
+    let naive = date
+        .and_hms_opt(hour, minute, 0)
+        .ok_or_else(|| "Use a real date and time.".to_string())?;
+    crate::timeutil::local_to_utc(naive)
+        .map(crate::timeutil::format_iso)
+        .ok_or_else(|| "That local time does not exist. Pick another time.".to_string())
+}
+
+/// Length in seconds from the hours and minutes fields of the add-past-session
+/// form. At least one minute and at most 24 hours.
+pub(super) fn past_session_length(hours: &str, minutes: &str) -> Result<i64, String> {
+    let hours: i64 = match hours.trim() {
+        "" => 0,
+        text => text
+            .parse()
+            .map_err(|_| "Hours must be a whole number.".to_string())?,
+    };
+    let minutes: i64 = match minutes.trim() {
+        "" => 0,
+        text => text
+            .parse()
+            .map_err(|_| "Minutes must be a whole number.".to_string())?,
+    };
+    if hours < 0 || !(0..60).contains(&minutes) {
+        return Err("Use 0 to 59 for minutes.".to_string());
+    }
+    let total = hours * 3600 + minutes * 60;
+    if total < 60 {
+        return Err("Length must be at least 1 minute.".to_string());
+    }
+    if total > 24 * 3600 {
+        return Err("Length must be 24 hours or less.".to_string());
+    }
+    Ok(total)
+}
+
+#[derive(Clone)]
+struct PastSessionForm {
+    open: bool,
+    name: String,
+    date: String,
+    hours: String,
+    minutes: String,
+    error: String,
+}
+
+impl Default for PastSessionForm {
+    fn default() -> Self {
+        Self {
+            open: false,
+            name: String::new(),
+            date: crate::timeutil::local_date(crate::timeutil::utcnow())
+                .format("%Y-%m-%d")
+                .to_string(),
+            hours: String::new(),
+            minutes: String::new(),
+            error: String::new(),
+        }
+    }
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
@@ -100,19 +356,28 @@ impl GameHoursApp {
                 );
                 ui.add_space(GAP_LG);
                 self.update_banner(ui);
+                self.weekly_goal_notice();
                 if !self.cache.recap.has_sessions {
                     self.recap_hero(ui, content_w);
                     ui.add_space(GAP_LG);
+                    self.weekly_goal_card(ui, content_w);
+                    self.past_session_card(ui, content_w);
                     self.recap_empty(ui);
                     ui.add_space(suggest_scroll_clearance());
                     return;
                 }
                 self.recap_top(ui, content_w);
                 ui.add_space(GAP_LG);
+                self.weekly_goal_card(ui, content_w);
                 self.recap_stats(ui, content_w);
                 ui.add_space(GAP_LG);
                 self.recap_charts(ui, content_w);
                 ui.add_space(GAP_LG);
+                self.playtime_patterns(ui, content_w);
+                ui.add_space(GAP_LG);
+                self.year_review_card(ui, content_w);
+                ui.add_space(GAP_LG);
+                self.past_session_card(ui, content_w);
                 self.recap_games(ui, content_w);
                 ui.add_space(GAP_LG);
                 ui.label(
@@ -963,20 +1228,39 @@ impl GameHoursApp {
                 .map(|(_, seconds)| *seconds)
                 .unwrap_or(1)
                 .max(1) as f32;
+            let config = self.shared.config();
+            let show_cost = config.enabled(Setting::ShowCostPerHour);
             for (index, (name, seconds)) in games.iter().take(6).enumerate() {
                 if index > 0 {
                     ui.add_space(GAP_SM);
                 }
                 let share = (*seconds as f32 / top).clamp(0.0, 1.0);
                 let percent = ((*seconds as f32 / total) * 100.0).round() as i64;
+                let mut meta = format!("{percent}% of play time");
+                if show_cost {
+                    if let Some(note) = cost_note(config.game_price(name), *seconds) {
+                        meta.push_str(" · ");
+                        meta.push_str(&note);
+                    }
+                }
                 ranked_row(
                     ui,
                     name,
                     &fmt_duration(*seconds, false),
                     share,
                     index == 0,
-                    &format!("{percent}% of play time"),
+                    &meta,
                 );
+                if let Some(url) = self.home_store_url(name) {
+                    let button = quiet_button(ui, "Store page");
+                    let clicked = button.clicked() || activated(ui, &button);
+                    let response = button
+                        .on_hover_text(format!("Open the store page for {name} in your browser"));
+                    if clicked {
+                        let _ = open::that(&url);
+                    }
+                    let _ = response;
+                }
             }
             if games.len() > 6 {
                 ui.add_space(GAP_XS);
@@ -1028,19 +1312,41 @@ impl GameHoursApp {
     fn recap_tile(&mut self, ui: &mut Ui, width: f32, game: &str, seconds: i64) {
         let poster_h = (width * 4.0 / 3.0).round();
         let total_h = poster_h + GAP_SM + TILE_NAME_H;
+        let store_url = self.home_store_url(game);
+        let show_cost = self.shared.config().enabled(Setting::ShowCostPerHour);
+        let price = if show_cost {
+            self.shared.config().game_price(game)
+        } else {
+            None
+        };
         ui.allocate_ui_with_layout(
             Vec2::new(width, total_h),
             Layout::top_down(Align::Min),
             |ui| {
                 ui.set_width(width);
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(width, poster_h), Sense::click());
+                let clickable = store_url.is_some();
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(width, poster_h),
+                    if clickable {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
+                );
                 let enabled = ui.is_enabled();
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::Role::Button,
+                        if clickable {
+                            egui::Role::Button
+                        } else {
+                            egui::Role::Image
+                        },
                         enabled,
-                        format!("Open sessions for {game}"),
+                        if clickable {
+                            format!("Open the store page for {game} in your browser")
+                        } else {
+                            format!("{game}, {seconds} seconds played")
+                        },
                     )
                 });
                 if ui.is_rect_visible(rect) {
@@ -1054,7 +1360,11 @@ impl GameHoursApp {
                             placeholder_with_icon(ui, rect, game, poster_h, icon.as_ref());
                         }
                     }
-                    let active = response.hovered() || response.has_focus();
+                    let active = clickable
+                        && (response.hovered() || response.has_focus() || response.clicked());
+                    if clickable && response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
                     ui.painter().rect_stroke(
                         rect,
                         12.0,
@@ -1083,6 +1393,26 @@ impl GameHoursApp {
                     ui.painter().rect_filled(pill, 9.5, with_alpha(bg(), 228));
                     ui.painter()
                         .text(pill.center(), Align2::CENTER_CENTER, label, font, accent());
+                    if clickable {
+                        let open = "↗";
+                        let open_w = ui
+                            .painter()
+                            .layout_no_wrap(open.into(), mono_semibold(11.0), text_color())
+                            .size()
+                            .x;
+                        let tag = Rect::from_min_size(
+                            egui::pos2(rect.right() - open_w - 18.0, rect.top() + 8.0),
+                            Vec2::new(open_w + 10.0, 19.0),
+                        );
+                        ui.painter().rect_filled(tag, 9.5, with_alpha(bg(), 210));
+                        ui.painter().text(
+                            tag.center(),
+                            Align2::CENTER_CENTER,
+                            open,
+                            mono_semibold(11.0),
+                            text_color(),
+                        );
+                    }
                 }
                 ui.add_space(6.0);
                 let title_font = poster_title_font(ui, game, width);
@@ -1090,13 +1420,748 @@ impl GameHoursApp {
                     egui::Label::new(RichText::new(game).font(title_font).color(text_color()))
                         .truncate(),
                 );
-                if response.clicked() || crate::ui_theme::activated(ui, &response) {
-                    self.search.clear();
-                    self.session_game = Some(game.to_string());
-                    self.session_period = SessionPeriod::All;
-                    self.screen = Screen::Sessions;
+                if show_cost {
+                    if let Some(note) = cost_note(price, seconds) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(note)
+                                    .font(FontId::proportional(9.5))
+                                    .color(faint_color()),
+                            )
+                            .truncate(),
+                        );
+                    }
+                }
+                if let Some(url) = store_url {
+                    let clicked = response.clicked() || activated(ui, &response);
+                    let response = response
+                        .on_hover_text(format!("Open the store page for {game} in your browser"));
+                    if clicked {
+                        let _ = open::that(&url);
+                    }
+                    let _ = response;
                 }
             },
         );
+    }
+
+    /// Real Steam app id for a game, from its saved session or the tracker's
+    /// known Steam list. None when no real app id is known, so the tile stays
+    /// plain and not clickable.
+    fn home_store_url(&self, game: &str) -> Option<String> {
+        let by_name = self.shared.snapshot().steam_appids;
+        for record in self.cache.all.iter().filter(|record| record.game == game) {
+            if let Some(appid) = crate::covers::appid_for_record(record, &by_name) {
+                if let Some(url) = game_store_url(Some(&appid)) {
+                    return Some(url);
+                }
+            }
+        }
+        None
+    }
+
+    /// Show the quiet weekly goal notice once per week when the goal is met.
+    fn weekly_goal_notice(&mut self) {
+        let config = self.shared.config();
+        let goal = config.weekly_goal_minutes;
+        let week_key = self.cache.week.start.format("%Y-%m-%d").to_string();
+        let played = self.cache.week.total_seconds;
+        if weekly_goal_notice_due(played, goal, &week_key, config.goal_notice_week.as_deref()) {
+            self.shared
+                .update_config(|config| config.goal_notice_week = Some(week_key));
+            self.notice = Some(format!(
+                "Weekly playtime goal reached: {} of {} this week.",
+                fmt_duration(played, false),
+                fmt_duration(goal as i64 * 60, false)
+            ));
+        }
+    }
+
+    /// Small weekly goal progress bar. Hidden when no weekly goal is set.
+    fn weekly_goal_card(&mut self, ui: &mut Ui, width: f32) {
+        let config = self.shared.config();
+        let goal = config.weekly_goal_minutes;
+        if goal == 0 {
+            return;
+        }
+        let played = self.cache.week.total_seconds;
+        let (pct, status, met) = weekly_goal_progress(played, goal);
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(180.0));
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Weekly goal")
+                        .font(display_font(14.0))
+                        .color(text_color()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    badge(ui, if met { "Goal met" } else { &status });
+                });
+            });
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(format!(
+                    "{} of {} this week.",
+                    fmt_duration(played, false),
+                    fmt_duration(goal as i64 * 60, false)
+                ))
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_SM);
+            goal_progress_bar(ui, pct, met);
+            if !met && !status.is_empty() {
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(status)
+                        .font(FontId::proportional(10.0))
+                        .color(faint_color()),
+                );
+            }
+            ui.add_space(2.0);
+        });
+        ui.add_space(GAP_LG);
+    }
+
+    /// Daily bars for the last 7 or 30 days plus weekday and hour breakdowns.
+    fn playtime_patterns(&mut self, ui: &mut Ui, width: f32) {
+        let records = self.cache.all.clone();
+        let today = self.cache.date;
+        let days_id = egui::Id::unique("home-daily-days");
+        let mut days = ui
+            .ctx()
+            .data(|data| data.get_temp::<usize>(days_id))
+            .unwrap_or(7);
+        if days != 7 && days != 30 {
+            days = 7;
+        }
+        let weekdays = weekday_bars(&records);
+        let hours = hour_bars(&records);
+        let side_by_side = width >= 760.0;
+        let daily_card = |ui: &mut Ui, width: f32, days: &mut usize| {
+            let bars = daily_bars(&records, today, *days);
+            card_frame().show(ui, |ui| {
+                ui.set_width((width - 32.0).max(200.0));
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Daily play time")
+                            .font(display_font(14.0))
+                            .color(text_color()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if quiet_button(ui, "30 days").clicked() {
+                            *days = 30;
+                        }
+                        if *days == 30 {
+                            badge(ui, "30 days");
+                        }
+                        if quiet_button(ui, "7 days").clicked() {
+                            *days = 7;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Time played each day over the last {} days. Hover a bar for its total.",
+                        *days
+                    ))
+                    .font(FontId::proportional(10.0))
+                    .color(faint_color()),
+                );
+                ui.add_space(GAP_SM);
+                day_bar_chart(ui, &bars, *days <= 7);
+            });
+        };
+        if side_by_side {
+            let gap = GAP_LG;
+            let left_w = ((width - gap) * 0.58).floor();
+            let right_w = width - gap - left_w;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(left_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(left_w);
+                        daily_card(ui, left_w, &mut days);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(right_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(right_w);
+                        when_you_play_card(ui, right_w, &weekdays, &hours);
+                    },
+                );
+            });
+        } else {
+            daily_card(ui, width, &mut days);
+            ui.add_space(GAP_LG);
+            when_you_play_card(ui, width, &weekdays, &hours);
+        }
+        ui.ctx().data_mut(|data| data.insert_temp(days_id, days));
+    }
+
+    /// "Year in review" card with real totals, session count and top games for
+    /// the current year.
+    fn year_review_card(&mut self, ui: &mut Ui, width: f32) {
+        let year: i32 = self
+            .cache
+            .date
+            .format("%Y")
+            .to_string()
+            .parse()
+            .unwrap_or(2026);
+        let summary = year_summary(&self.cache.all, year);
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{year} in review"))
+                        .font(display_font(14.0))
+                        .color(text_color()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    badge(
+                        ui,
+                        &format!("{} total", fmt_duration(summary.total_seconds, false)),
+                    );
+                });
+            });
+            ui.add_space(GAP_SM);
+            if summary.total_seconds <= 0 {
+                ui.label(muted(format!("No play time in {year} yet.")));
+                return;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{} across {} in {year}.",
+                    fmt_duration(summary.total_seconds, false),
+                    count_label(summary.sessions, "session", "sessions"),
+                ))
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_SM);
+            if !summary.top_games.is_empty() {
+                section_icon(ui, "game-controller-02", "Top games this year");
+                ui.add_space(GAP_XS);
+                let top = summary
+                    .top_games
+                    .first()
+                    .map(|(_, seconds)| (*seconds).max(1))
+                    .unwrap_or(1) as f32;
+                for (index, (name, seconds)) in summary.top_games.iter().take(3).enumerate() {
+                    if index > 0 {
+                        ui.add_space(GAP_XS);
+                    }
+                    ranked_row(
+                        ui,
+                        name,
+                        &fmt_duration(*seconds, false),
+                        (*seconds as f32 / top).clamp(0.0, 1.0),
+                        index == 0,
+                        "",
+                    );
+                }
+            }
+        });
+    }
+
+    /// Small form to add a past session by hand: date, game name and length.
+    fn past_session_card(&mut self, ui: &mut Ui, width: f32) {
+        let id = egui::Id::unique("home-past-session-form");
+        let mut form = ui
+            .ctx()
+            .data(|data| data.get_temp::<PastSessionForm>(id))
+            .unwrap_or_default();
+        let mut submit = false;
+        let mut toggle = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Add a past session")
+                        .font(display_font(14.0))
+                        .color(text_color()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let label = if form.open { "Close" } else { "Add session" };
+                    if quiet_button(ui, label).clicked() {
+                        toggle = true;
+                    }
+                });
+            });
+            if !form.open {
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(
+                        "Add a session you played before Game Hours tracked it. Real time only.",
+                    )
+                    .font(FontId::proportional(10.0))
+                    .color(faint_color()),
+                );
+                return;
+            }
+            ui.add_space(GAP_SM);
+            let small_w = (ui.available_width() * 0.16).clamp(56.0, 76.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_SM;
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Game")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    text_field(
+                        ui,
+                        "past-game",
+                        &mut form.name,
+                        "e.g. Hades II",
+                        190.0,
+                        CONTROL_H,
+                    );
+                });
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Date")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    text_field(
+                        ui,
+                        "past-date",
+                        &mut form.date,
+                        "YYYY-MM-DD",
+                        124.0,
+                        CONTROL_H,
+                    );
+                });
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Hours")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    text_field(ui, "past-hours", &mut form.hours, "0", small_w, CONTROL_H);
+                });
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("Minutes")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    text_field(
+                        ui,
+                        "past-minutes",
+                        &mut form.minutes,
+                        "30",
+                        small_w,
+                        CONTROL_H,
+                    );
+                });
+            });
+            if !form.error.is_empty() {
+                ui.add_space(GAP_XS);
+                ui.label(
+                    RichText::new(&form.error)
+                        .font(FontId::proportional(10.5))
+                        .color(crate::ui_theme::bad()),
+                );
+            }
+            ui.add_space(GAP_SM);
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Save past session").clicked() {
+                    submit = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    toggle = true;
+                }
+            });
+        });
+        if toggle {
+            form.open = !form.open;
+            form.error.clear();
+        }
+        if submit {
+            let result = past_session_length(&form.hours, &form.minutes).and_then(|seconds| {
+                let start = past_session_start(&form.date, 12, 0)?;
+                self.shared.add_past_session(&form.name, &start, seconds)
+            });
+            match result {
+                Ok(_) => {
+                    let name = form.name.trim().to_string();
+                    form = PastSessionForm {
+                        open: false,
+                        ..PastSessionForm::default()
+                    };
+                    self.notice = Some(format!("Added a past session for {name}."));
+                }
+                Err(err) => form.error = err,
+            }
+        }
+        ui.ctx().data_mut(|data| data.insert_temp(id, form));
+        ui.add_space(GAP_LG);
+    }
+}
+
+fn day_bar_chart(ui: &mut Ui, bars: &[DayBar], label_each: bool) {
+    let height = 112.0;
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let total: i64 = bars.iter().map(|bar| bar.seconds.max(0)).sum();
+    let summary = format!(
+        "Daily play time over {} days. Total {}.",
+        bars.len(),
+        fmt_duration(total, false)
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, ui.is_enabled(), &summary));
+    if bars.is_empty() || !ui.is_rect_visible(rect) {
+        return;
+    }
+    let count = bars.len().max(1);
+    let max = bars.iter().map(|bar| bar.seconds).max().unwrap_or(0).max(1) as f32;
+    let label_h = 16.0;
+    let top_pad = 14.0;
+    let plot = Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() + top_pad),
+        egui::pos2(rect.right(), rect.bottom() - label_h),
+    );
+    let gap = if count > 14 { 1.5 } else { 4.0 };
+    let width = ((plot.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
+    let hover = response.hover_pos();
+    let mut hovered: Option<usize> = None;
+    for (index, bar) in bars.iter().enumerate() {
+        let x = plot.left() + index as f32 * (width + gap);
+        if let Some(pos) = hover {
+            if pos.x >= x
+                && pos.x <= x + width + gap
+                && pos.y >= rect.top()
+                && pos.y <= rect.bottom()
+            {
+                hovered = Some(index);
+            }
+        }
+        let filled = if bar.seconds > 0 {
+            ((bar.seconds as f32 / max) * plot.height()).max(2.0)
+        } else {
+            0.0
+        };
+        ui.painter().rect_filled(
+            Rect::from_min_size(egui::pos2(x, plot.top()), Vec2::new(width, plot.height())),
+            2.0,
+            with_alpha(line(), 60),
+        );
+        if filled > 0.0 {
+            let fill = Rect::from_min_max(
+                egui::pos2(x, plot.bottom() - filled),
+                egui::pos2(x + width, plot.bottom()),
+            );
+            let color = if hovered == Some(index) {
+                text_color()
+            } else {
+                accent()
+            };
+            ui.painter().rect_filled(fill, 2.0, color);
+        }
+        if label_each || index == 0 || index + 1 == count || index % 5 == 4 {
+            let label = if count > 14 {
+                bar.day.format("%d").to_string()
+            } else {
+                bar.day.format("%a").to_string()
+            };
+            ui.painter().text(
+                egui::pos2(x + width / 2.0, rect.bottom() - 7.0),
+                Align2::CENTER_CENTER,
+                label,
+                mono(8.5),
+                faint_color(),
+            );
+        }
+    }
+    let label = match hovered.and_then(|index| bars.get(index)) {
+        Some(bar) => format!("{} · {}", bar.label, fmt_duration(bar.seconds, false)),
+        None => format!("Peak day {}", fmt_duration(max as i64, false)),
+    };
+    ui.painter().text(
+        egui::pos2(rect.right(), rect.top() + 5.0),
+        Align2::RIGHT_CENTER,
+        label,
+        mono(9.0),
+        muted_color(),
+    );
+}
+
+fn when_you_play_card(
+    ui: &mut Ui,
+    width: f32,
+    weekdays: &[(&'static str, i64)],
+    hours: &[(String, i64)],
+) {
+    card_frame().show(ui, |ui| {
+        ui.set_width((width - 32.0).max(200.0));
+        ui.label(
+            RichText::new("When you play")
+                .font(display_font(14.0))
+                .color(text_color()),
+        );
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("Play time by weekday and by hour of the day, all time.")
+                .font(FontId::proportional(10.0))
+                .color(faint_color()),
+        );
+        ui.add_space(GAP_SM);
+        let max = weekdays
+            .iter()
+            .map(|(_, seconds)| *seconds)
+            .max()
+            .unwrap_or(0)
+            .max(1) as f32;
+        for (name, seconds) in weekdays {
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
+            let painter = ui.painter();
+            painter.text(
+                egui::pos2(rect.left(), rect.center().y),
+                Align2::LEFT_CENTER,
+                *name,
+                mono(9.0),
+                muted_color(),
+            );
+            let track = Rect::from_min_max(
+                egui::pos2(rect.left() + 30.0, rect.center().y - 3.0),
+                egui::pos2(rect.right() - 48.0, rect.center().y + 3.0),
+            );
+            painter.rect_filled(track, 3.0, with_alpha(line(), 90));
+            if *seconds > 0 {
+                let w = (track.width() * (*seconds as f32 / max)).max(3.0);
+                painter.rect_filled(
+                    Rect::from_min_size(track.min, Vec2::new(w, track.height())),
+                    3.0,
+                    accent(),
+                );
+            }
+            painter.text(
+                egui::pos2(rect.right(), rect.center().y),
+                Align2::RIGHT_CENTER,
+                fmt_duration(*seconds, false),
+                mono(8.5),
+                muted_color(),
+            );
+        }
+        ui.add_space(GAP_SM);
+        let hour_max = hours
+            .iter()
+            .map(|(_, seconds)| *seconds)
+            .max()
+            .unwrap_or(0)
+            .max(1) as f32;
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 62.0), Sense::hover());
+        let peak = hours
+            .iter()
+            .max_by_key(|(_, seconds)| *seconds)
+            .filter(|(_, seconds)| *seconds > 0)
+            .map(|(hour, seconds)| format!("Peak {hour}:00 · {}", fmt_duration(*seconds, false)))
+            .unwrap_or_else(|| "No play time by hour yet".into());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Image,
+                ui.is_enabled(),
+                format!("Play time by hour of the day. {peak}"),
+            )
+        });
+        if ui.is_rect_visible(rect) && hours.len() == 24 {
+            let base_y = rect.bottom() - 12.0;
+            let plot_h = (rect.height() - 14.0).max(8.0);
+            let gap = 2.0;
+            let w = ((rect.width() - gap * 23.0) / 24.0).max(1.0);
+            for (index, (_, seconds)) in hours.iter().enumerate() {
+                let x = rect.left() + index as f32 * (w + gap);
+                let h = if *seconds > 0 {
+                    ((*seconds as f32 / hour_max) * plot_h).max(2.0)
+                } else {
+                    0.0
+                };
+                if h > 0.0 {
+                    ui.painter().rect_filled(
+                        Rect::from_min_max(egui::pos2(x, base_y - h), egui::pos2(x + w, base_y)),
+                        1.5,
+                        if *seconds == hour_max as i64 {
+                            text_color()
+                        } else {
+                            accent()
+                        },
+                    );
+                }
+                if index % 6 == 0 {
+                    ui.painter().text(
+                        egui::pos2(x + w / 2.0, rect.bottom() - 5.0),
+                        Align2::CENTER_CENTER,
+                        format!("{index:02}"),
+                        mono(8.0),
+                        faint_color(),
+                    );
+                }
+            }
+        }
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new(peak)
+                .font(FontId::proportional(10.0))
+                .color(faint_color()),
+        );
+    });
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    fn session(id: &str, game: &str, start: &str, seconds: i64) -> Session {
+        let start_dt = crate::timeutil::parse_iso(start).expect("start");
+        let end_dt = start_dt + chrono::Duration::seconds(seconds);
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: crate::timeutil::format_iso(start_dt),
+            end: crate::timeutil::format_iso(end_dt),
+            duration: seconds,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn daily_bars_cover_the_last_days_and_clip_at_local_midnight() {
+        let records = vec![
+            session("a", "A", "2026-12-20T09:00:00Z", 3600),
+            session("b", "A", "2026-12-22T09:00:00Z", 1800),
+            session("c", "B", "2026-12-22T10:00:00Z", 1200),
+        ];
+        let today = crate::timeutil::local_date(
+            crate::timeutil::parse_iso("2026-12-23T12:00:00Z").unwrap(),
+        );
+        let bars = daily_bars(&records, today, 7);
+        assert_eq!(bars.len(), 7);
+        assert_eq!(bars.last().unwrap().day, today);
+        let total: i64 = bars.iter().map(|bar| bar.seconds).sum();
+        assert_eq!(total, 6600);
+        assert_eq!(bars.iter().filter(|bar| bar.seconds > 0).count(), 2);
+        let bars30 = daily_bars(&records, today, 30);
+        assert_eq!(bars30.len(), 30);
+        assert_eq!(bars30.iter().map(|bar| bar.seconds).sum::<i64>(), 6600);
+    }
+
+    #[test]
+    fn weekday_and_hour_bars_keep_the_real_total() {
+        let records = vec![
+            session("a", "A", "2026-12-21T09:00:00Z", 3600),
+            session("b", "A", "2026-12-21T10:00:00Z", 5400),
+        ];
+        let weekdays = weekday_bars(&records);
+        assert_eq!(weekdays.len(), 7);
+        assert_eq!(weekdays.iter().map(|(_, s)| *s).sum::<i64>(), 9000);
+        // 21 Dec 2026 is a Monday.
+        assert_eq!(weekdays[0].0, "Mon");
+        assert_eq!(weekdays[0].1, 9000);
+        let hours = hour_bars(&records);
+        assert_eq!(hours.len(), 24);
+        assert_eq!(hours.iter().map(|(_, s)| *s).sum::<i64>(), 9000);
+    }
+
+    #[test]
+    fn weekly_goal_progress_and_one_notice_per_week() {
+        let (pct, status, met) = weekly_goal_progress(1800, 60);
+        assert!((pct - 0.5).abs() < 0.001);
+        assert!(!met);
+        assert!(status.contains("30 min left"), "{status}");
+        let (pct, status, met) = weekly_goal_progress(3600, 60);
+        assert_eq!(pct, 1.0);
+        assert!(met);
+        assert_eq!(status, "Weekly goal met");
+        assert_eq!(weekly_goal_progress(3600, 0), (0.0, String::new(), false));
+        assert!(weekly_goal_notice_due(3600, 60, "2026-12-21", None));
+        assert!(!weekly_goal_notice_due(
+            3600,
+            60,
+            "2026-12-21",
+            Some("2026-12-21")
+        ));
+        assert!(weekly_goal_notice_due(
+            3600,
+            60,
+            "2026-12-28",
+            Some("2026-12-21")
+        ));
+        assert!(!weekly_goal_notice_due(1800, 60, "2026-12-21", None));
+        assert!(!weekly_goal_notice_due(3600, 0, "2026-12-21", None));
+    }
+
+    #[test]
+    fn year_summary_counts_only_that_year_and_ranks_games() {
+        let records = vec![
+            session("a", "Hades II", "2025-12-31T23:30:00Z", 3600),
+            session("b", "Celeste", "2026-03-01T10:00:00Z", 1800),
+            session("c", "Hades II", "2026-04-01T10:00:00Z", 5400),
+        ];
+        let summary = year_summary(&records, 2026);
+        assert_eq!(summary.year, 2026);
+        assert_eq!(summary.top_games.len(), 2);
+        assert_eq!(summary.top_games[0].0, "Hades II");
+        assert_eq!(
+            summary.total_seconds,
+            summary.top_games.iter().map(|(_, s)| *s).sum::<i64>()
+        );
+        assert!(summary.sessions >= 2);
+        let empty = year_summary(&records, 2024);
+        assert_eq!(empty.total_seconds, 0);
+        assert!(empty.top_games.is_empty());
+    }
+
+    #[test]
+    fn cost_per_hour_uses_real_price_and_playtime_only() {
+        let (price, per_hour) = cost_per_hour(Some(20.0), 7200).expect("cost");
+        assert_eq!(price, 20.0);
+        assert!((per_hour - 10.0).abs() < 0.001);
+        assert!(cost_per_hour(None, 7200).is_none());
+        assert!(cost_per_hour(Some(20.0), 0).is_none());
+        assert!(cost_per_hour(Some(-1.0), 7200).is_none());
+        assert!(cost_note(Some(20.0), 7200).unwrap().contains("10.00/hour"));
+    }
+
+    #[test]
+    fn store_url_needs_a_real_numeric_steam_app_id() {
+        assert_eq!(
+            game_store_url(Some("1245620")),
+            Some("https://store.steampowered.com/app/1245620/".into())
+        );
+        assert_eq!(
+            game_store_url(Some(" 730 ")),
+            Some("https://store.steampowered.com/app/730/".into())
+        );
+        assert!(game_store_url(None).is_none());
+        assert!(game_store_url(Some("")).is_none());
+        assert!(game_store_url(Some("0")).is_none());
+        assert!(game_store_url(Some("abc")).is_none());
+        assert!(game_store_url(Some("dir:steam")).is_none());
+    }
+
+    #[test]
+    fn past_session_form_checks_date_length_and_start() {
+        assert_eq!(past_session_length("1", "30").unwrap(), 5400);
+        assert_eq!(past_session_length("", "45").unwrap(), 2700);
+        assert!(past_session_length("", "0").is_err());
+        assert!(past_session_length("abc", "").is_err());
+        assert!(past_session_length("0", "60").is_err());
+        assert!(past_session_length("25", "").is_err());
+        let start = past_session_start("2026-12-20", 12, 0).expect("start");
+        assert!(crate::timeutil::parse_iso(&start).is_some());
+        assert!(past_session_start("20-12-2026", 12, 0).is_err());
+        assert!(past_session_start("2026-12-20", 24, 0).is_err());
     }
 }

@@ -2,6 +2,8 @@ use super::posters::*;
 use super::widgets::*;
 use super::*;
 
+use std::collections::BTreeMap;
+
 use crate::aggregate::{period_bounds, PeriodKind};
 use crate::timeutil::{local_midnight, next_local_midnight};
 
@@ -33,6 +35,41 @@ pub(super) const COL_GAME_MIN: f32 = 240.0;
 
 const ACTION_H: f32 = 26.0;
 const ACTION_FONT_SIZE: f32 = 11.0;
+/// Same idle gap as `shared::extras::SPLIT_GAP_SECONDS` (15 minutes).
+const SPLIT_GAP: i64 = 900;
+
+/// True when a session holds two or more recorded spans with an idle gap of
+/// at least 15 minutes, so "Split at idle gap" can do something.
+pub(super) fn session_has_idle_gap(session: &Session) -> bool {
+    let Some(spans) = session.segment_spans() else {
+        return false;
+    };
+    spans
+        .windows(2)
+        .any(|pair| (pair[1].0 - pair[0].1).num_seconds() >= SPLIT_GAP)
+}
+
+/// Sessions of one game that can be merged in the one-click merge panel.
+pub(super) fn mergeable_games(sessions: &[Session]) -> Vec<(String, usize)> {
+    rename_game_options(sessions)
+        .into_iter()
+        .filter(|(_, count)| *count >= 2)
+        .collect()
+}
+
+/// Stable key for one session pick in the merge panel.
+pub(super) fn merge_pair_key(game: &str) -> String {
+    game.trim().to_lowercase()
+}
+
+/// Short label for one session in the merge dropdowns.
+pub(super) fn merge_option_label(session: &Session) -> String {
+    format!(
+        "{} · {}",
+        session_range(session),
+        fmt_duration(session.duration, false)
+    )
+}
 
 pub(super) fn action_width(ui: &Ui, label: &str) -> f32 {
     let font = FontId::new(ACTION_FONT_SIZE, egui::FontFamily::Proportional);
@@ -545,6 +582,31 @@ fn row_actions(ui: &mut Ui, rect: Rect, session: &Session) -> Option<RowAction> 
         action = Some(RowAction::Edit(session.clone()));
     }
     action
+}
+
+/// Inline note editor and merge panel state, kept in egui temp memory so the
+/// Sessions page needs no new app fields.
+#[derive(Clone, Debug, Default)]
+pub(super) struct SessionsUiState {
+    pub note_id: Option<String>,
+    pub note_game: String,
+    pub note_text: String,
+    pub merge_open: bool,
+    pub picks: BTreeMap<String, (String, String)>,
+    pub tools_open: bool,
+    pub tool_pick: Option<String>,
+}
+
+const SESSIONS_UI_ID: &str = "gamehours-sessions-ui";
+
+/// Default pair for a game's merge dropdowns: the two newest sessions.
+pub(super) fn default_merge_pair(sessions: &[Session]) -> Option<(String, String)> {
+    let mut sorted: Vec<&Session> = sessions.iter().filter(|s| !s.deleted).collect();
+    if sorted.len() < 2 {
+        return None;
+    }
+    sorted.sort_by(|a, b| b.start.cmp(&a.start).then_with(|| b.id.cmp(&a.id)));
+    Some((sorted[0].id.clone(), sorted[1].id.clone()))
 }
 
 pub(super) fn table_header(ui: &mut Ui) {
@@ -1087,6 +1149,16 @@ impl GameHoursApp {
         let mut clear_filters = false;
         let mut go_track = false;
         let mut open_library = false;
+        let sessions_ui_id = ui.make_persistent_id(SESSIONS_UI_ID);
+        let mut sstate = ui
+            .data(|data| data.get_temp::<SessionsUiState>(sessions_ui_id))
+            .unwrap_or_default();
+        let mut merge_now: Option<(String, String)> = None;
+        let mut note_save: Option<(String, String)> = None;
+        let mut note_cancel = false;
+        let mut review_now: Option<Session> = None;
+        let mut split_now: Option<Session> = None;
+        let tool_sessions: Vec<Session> = filtered.iter().map(|s| (*s).clone()).collect();
         egui::ScrollArea::vertical()
             .id_salt("sessions-scroll")
             .auto_shrink([false, false])
@@ -1187,7 +1259,238 @@ impl GameHoursApp {
                         if secondary_button(ui, "Rename game").clicked() {
                             open_rename = true;
                         }
+                        if secondary_button(
+                            ui,
+                            if sstate.merge_open { "Close merge" } else { "Merge sessions" },
+                        )
+                        .clicked()
+                        {
+                            sstate.merge_open = !sstate.merge_open;
+                        }
+                        if secondary_button(
+                            ui,
+                            if sstate.tools_open { "Close session tools" } else { "Rate, note or split" },
+                        )
+                        .clicked()
+                        {
+                            sstate.tools_open = !sstate.tools_open;
+                        }
                     });
+                    if sstate.tools_open {
+                        ui.add_space(GAP_SM);
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Pick any past session to rate how it felt, add a short note, or split it at an idle gap.")
+                                    .font(FontId::proportional(10.5))
+                                    .color(muted_color()),
+                            );
+                            ui.add_space(GAP_XS);
+                            if tool_sessions.is_empty() {
+                                ui.label(
+                                    RichText::new("No saved sessions to pick.")
+                                        .font(FontId::proportional(11.0))
+                                        .color(muted_color()),
+                                );
+                            } else {
+                                let pick = sstate
+                                    .tool_pick
+                                    .clone()
+                                    .filter(|id| tool_sessions.iter().any(|s| &s.id == id))
+                                    .unwrap_or_else(|| tool_sessions[0].id.clone());
+                                let picked = tool_sessions
+                                    .iter()
+                                    .find(|s| s.id == pick)
+                                    .cloned()
+                                    .unwrap_or_else(|| tool_sessions[0].clone());
+                                let picked_label = format!("{} — {}", picked.game, merge_option_label(&picked));
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                                    egui::ComboBox::from_id_salt("session-tools-pick")
+                                        .width(280.0)
+                                        .selected_text(
+                                            RichText::new(truncate(&picked_label, 42))
+                                                .font(FontId::proportional(10.5)),
+                                        )
+                                        .show_ui(ui, |ui| {
+                                            for option in &tool_sessions {
+                                                let label = format!("{} — {}", option.game, merge_option_label(option));
+                                                if ui
+                                                    .selectable_label(option.id == picked.id, label)
+                                                    .clicked()
+                                                {
+                                                    sstate.tool_pick = Some(option.id.clone());
+                                                }
+                                            }
+                                        });
+                                    if secondary_icon_button(ui, "star", "Rate how it felt").clicked() {
+                                        review_now = Some(picked.clone());
+                                    }
+                                    if secondary_icon_button(ui, "edit-02", "Add note").clicked() {
+                                        sstate.note_id = Some(picked.id.clone());
+                                        sstate.note_game = picked.game.clone();
+                                        sstate.note_text = self
+                                            .shared
+                                            .session_note(&picked.id)
+                                            .unwrap_or_default();
+                                    }
+                                    let can_split = session_has_idle_gap(&picked);
+                                    if ui
+                                        .add_enabled_ui(can_split, |ui| {
+                                            secondary_icon_button(ui, "filter", "Split at idle gap")
+                                        })
+                                        .inner
+                                        .clicked()
+                                    {
+                                        split_now = Some(picked.clone());
+                                    }
+                                    if !can_split {
+                                        ui.label(
+                                            RichText::new("No idle gap of 15+ minutes in this session.")
+                                                .font(FontId::proportional(10.0))
+                                                .color(faint_color()),
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    if sstate.note_id.is_some() {
+                        ui.add_space(GAP_SM);
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(format!("Note for {}", sstate.note_game))
+                                    .font(FontId::proportional(11.0))
+                                    .color(text_color()),
+                            );
+                            ui.add_space(GAP_XS);
+                            let save_w = pill_button_width(ui, None, "Save note");
+                            let field_w = (ui.available_width() - save_w - GAP_SM - 140.0).max(140.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = GAP_SM;
+                                let response = text_field(
+                                    ui,
+                                    "session-note-field",
+                                    &mut sstate.note_text,
+                                    "Short note about this session",
+                                    field_w,
+                                    CONTROL_H,
+                                );
+                                if response.lost_focus()
+                                    && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                                {
+                                    if let Some(id) = sstate.note_id.clone() {
+                                        note_save = Some((id, sstate.note_text.trim().to_string()));
+                                    }
+                                }
+                                if primary_button(ui, "Save note").clicked() {
+                                    if let Some(id) = sstate.note_id.clone() {
+                                        note_save = Some((id, sstate.note_text.trim().to_string()));
+                                    }
+                                }
+                                if secondary_button(ui, "Cancel").clicked() {
+                                    note_cancel = true;
+                                }
+                            });
+                        });
+                    }
+                    if sstate.merge_open {
+                        ui.add_space(GAP_SM);
+                        let groups = mergeable_games(&self.cache.all);
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Merge two sessions of the same game into one. Play time is summed; the gap between them is not counted.")
+                                    .font(FontId::proportional(10.5))
+                                    .color(muted_color()),
+                            );
+                            if groups.is_empty() {
+                                ui.add_space(GAP_XS);
+                                ui.label(
+                                    RichText::new("No game has two saved sessions yet.")
+                                        .font(FontId::proportional(11.0))
+                                        .color(muted_color()),
+                                );
+                            }
+                            for (game, _) in &groups {
+                                let options: Vec<&Session> = self
+                                    .cache
+                                    .all
+                                    .iter()
+                                    .filter(|s| !s.deleted && s.game.eq_ignore_ascii_case(game))
+                                    .collect();
+                                let key = merge_pair_key(game);
+                                let game_sessions: Vec<Session> = self
+                                    .cache
+                                    .all
+                                    .iter()
+                                    .filter(|s| !s.deleted && s.game.eq_ignore_ascii_case(game))
+                                    .cloned()
+                                    .collect();
+                                let default_pair = default_merge_pair(&game_sessions);
+                                let (first, second) = sstate
+                                    .picks
+                                    .get(&key)
+                                    .cloned()
+                                    .or_else(|| default_pair.clone())
+                                    .unwrap_or_default();
+                                ui.add_space(GAP_SM);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                                    ui.label(
+                                        RichText::new(game)
+                                            .font(FontId::proportional(11.5))
+                                            .color(text_color()),
+                                    );
+                                    let mut pick_a = first.clone();
+                                    let mut pick_b = second.clone();
+                                    let label_for = |id: &str| -> String {
+                                        options
+                                            .iter()
+                                            .find(|s| s.id == id)
+                                            .map(|s| merge_option_label(s))
+                                            .unwrap_or_else(|| "Pick a session".into())
+                                    };
+                                    egui::ComboBox::from_id_salt(("merge-a", &key))
+                                        .width(190.0)
+                                        .selected_text(RichText::new(truncate(&label_for(&pick_a), 26)).font(FontId::proportional(10.5)))
+                                        .show_ui(ui, |ui| {
+                                            for option in &options {
+                                                if ui
+                                                    .selectable_label(pick_a == option.id, merge_option_label(option))
+                                                    .clicked()
+                                                {
+                                                    pick_a = option.id.clone();
+                                                }
+                                            }
+                                        });
+                                    egui::ComboBox::from_id_salt(("merge-b", &key))
+                                        .width(190.0)
+                                        .selected_text(RichText::new(truncate(&label_for(&pick_b), 26)).font(FontId::proportional(10.5)))
+                                        .show_ui(ui, |ui| {
+                                            for option in &options {
+                                                if ui
+                                                    .selectable_label(pick_b == option.id, merge_option_label(option))
+                                                    .clicked()
+                                                {
+                                                    pick_b = option.id.clone();
+                                                }
+                                            }
+                                        });
+                                    sstate.picks.insert(key.clone(), (pick_a.clone(), pick_b.clone()));
+                                    let can_merge = !pick_a.is_empty() && !pick_b.is_empty() && pick_a != pick_b;
+                                    if ui
+                                        .add_enabled_ui(can_merge, |ui| secondary_button(ui, "Merge"))
+                                        .inner
+                                        .clicked()
+                                    {
+                                        merge_now = Some((pick_a.clone(), pick_b.clone()));
+                                    }
+                                });
+                            }
+                        });
+                    }
                     ui.add_space(GAP_MD);
                     if filtered.is_empty() {
                         if filters_active {
@@ -1265,6 +1568,48 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 ui.add_space(suggest_scroll_clearance());
             });
+        ui.data_mut(|data| data.insert_temp(sessions_ui_id, sstate.clone()));
+        if let Some((id, text)) = note_save {
+            if self.shared.set_session_note(&id, &text) {
+                self.notice = Some(if text.is_empty() {
+                    "Cleared the session note.".into()
+                } else {
+                    "Saved the session note.".into()
+                });
+            }
+            sstate.note_id = None;
+            sstate.note_text.clear();
+        }
+        if note_cancel {
+            sstate.note_id = None;
+            sstate.note_text.clear();
+        }
+        if let Some((a, b)) = merge_now {
+            if let Some(id) = self.shared.merge_sessions(&[a, b]) {
+                self.notice =
+                    Some("Merged the two sessions into one. Short Undo is in the toast.".into());
+                sstate.picks.clear();
+                let _ = id;
+            } else {
+                self.notice = Some("Pick two different sessions of the same game.".into());
+            }
+        }
+        if let Some(session) = review_now {
+            self.dialog = Some(Dialog::Review(ReviewDialog::new(&session)));
+        }
+        if let Some(session) = split_now {
+            match self.shared.split_session_at_gap(&session.id) {
+                Some(_) => {
+                    self.notice = Some(
+                        "Split the session at its idle gap. Short Undo is in the toast.".into(),
+                    );
+                }
+                None => {
+                    self.notice =
+                        Some("This session has no idle gap of 15 minutes or more.".into());
+                }
+            }
+        }
         if let Some(pick) = chosen_game {
             self.session_game = pick;
         }
@@ -1317,5 +1662,108 @@ impl GameHoursApp {
                 )));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timed(id: &str, game: &str, start: &str, end: &str, duration: i64) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: start.into(),
+            end: end.into(),
+            duration,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn only_sessions_with_a_real_idle_gap_can_be_split() {
+        let plain = timed(
+            "a",
+            "Hades II",
+            "2026-12-20T10:00:00Z",
+            "2026-12-20T11:00:00Z",
+            3600,
+        );
+        assert!(!session_has_idle_gap(&plain));
+        let mut gapped = plain.clone();
+        gapped.extra.insert(
+            "segments".into(),
+            serde_json::json!([
+                {"start": "2026-12-20T10:00:00Z", "end": "2026-12-20T10:30:00Z"},
+                {"start": "2026-12-20T11:00:00Z", "end": "2026-12-20T11:30:00Z"}
+            ]),
+        );
+        assert!(session_has_idle_gap(&gapped));
+        let mut short_gap = gapped.clone();
+        short_gap.extra.insert(
+            "segments".into(),
+            serde_json::json!([
+                {"start": "2026-12-20T10:00:00Z", "end": "2026-12-20T10:30:00Z"},
+                {"start": "2026-12-20T10:35:00Z", "end": "2026-12-20T11:05:00Z"}
+            ]),
+        );
+        assert!(!session_has_idle_gap(&short_gap));
+    }
+
+    #[test]
+    fn merge_panel_lists_only_games_with_two_saved_sessions() {
+        let rows = vec![
+            timed(
+                "a",
+                "Hades II",
+                "2026-12-20T10:00:00Z",
+                "2026-12-20T11:00:00Z",
+                3600,
+            ),
+            timed(
+                "b",
+                "Hades II",
+                "2026-12-22T10:00:00Z",
+                "2026-12-22T11:00:00Z",
+                3600,
+            ),
+            timed(
+                "c",
+                "Celeste",
+                "2026-12-21T10:00:00Z",
+                "2026-12-21T11:00:00Z",
+                3600,
+            ),
+            timed(
+                "d",
+                "Elden Ring",
+                "2026-12-21T10:00:00Z",
+                "2026-12-21T11:00:00Z",
+                3600,
+            ),
+            timed(
+                "e",
+                "Elden Ring",
+                "2026-12-21T12:00:00Z",
+                "2026-12-21T13:00:00Z",
+                3600,
+            ),
+        ];
+        let games: Vec<String> = mergeable_games(&rows)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(games, ["Elden Ring", "Hades II"]);
+        let hades: Vec<Session> = rows
+            .iter()
+            .filter(|row| row.game == "Hades II")
+            .cloned()
+            .collect();
+        let (first, second) = default_merge_pair(&hades).expect("pair");
+        assert_eq!(first, "b");
+        assert_eq!(second, "a");
+        assert_eq!(default_merge_pair(&hades[..1]), None);
+        assert_eq!(merge_pair_key(" Hades II "), "hades ii");
     }
 }

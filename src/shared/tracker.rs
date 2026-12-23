@@ -37,10 +37,12 @@ fn supervisor_loop(shared: Arc<Shared>) {
 fn tracker_loop(shared: Arc<Shared>) {
     info!("tracker thread started");
     let config = shared.config();
+    // A game that is minimized or has no focus is not counted, whatever the
+    // old CountOnlyFocused switch says.
     let mut engine = DetectionEngine::new(
         shared.paths.active_file(),
         config.grace_seconds as i64,
-        config.enabled(Setting::CountOnlyFocused),
+        true,
         config.idle_pause_seconds as i64,
     );
     let recovered = engine.recover();
@@ -63,9 +65,30 @@ fn tracker_loop(shared: Arc<Shared>) {
         let config = shared.config();
         engine.set_rules(
             config.grace_seconds as i64,
-            config.enabled(Setting::CountOnlyFocused),
+            true,
             config.idle_pause_seconds as i64,
         );
+        // While tracking is paused nothing is recorded: no session time
+        // grows and no new session starts. On resume the next tick opens a
+        // new segment, so the paused time is not counted.
+        if shared.is_tracking_paused() {
+            engine.pause_all();
+            if let Ok(mut snapshot) = shared.snapshot.lock() {
+                snapshot.live.clear();
+                snapshot.game_running = false;
+                snapshot.paused = true;
+                snapshot.tracking_ready = true;
+            }
+            let elapsed = started.elapsed();
+            let poll = poll_interval(&config);
+            let mut remaining = poll.saturating_sub(elapsed);
+            while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
+                let slice = remaining.min(Duration::from_millis(200));
+                thread::sleep(slice);
+                remaining = remaining.saturating_sub(slice);
+            }
+            continue;
+        }
         // A manual Stop/Start session pauses automatic detection while it
         // runs. The tracker keeps its active map, but does not tick it.
         if shared.manual_active().is_some() {
@@ -221,6 +244,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 .map(|game| (game.name.to_lowercase(), game.appid.clone()))
                 .collect();
             snapshot.game_running = game_running;
+            snapshot.paused = false;
             snapshot.tracking_ready = true;
         }
         let elapsed = started.elapsed();
@@ -245,6 +269,8 @@ fn tracker_loop(shared: Arc<Shared>) {
 
 /// Unknown-app tracks shorter than this are dropped without a prompt.
 pub(super) const UNKNOWN_MIN_SECONDS: i64 = 120;
+/// A session review prompt is offered only for sessions this long (10 minutes).
+pub(super) const REVIEW_MIN_SECONDS: i64 = 600;
 
 /// Known games save at once. An unknown app waits in memory until the user
 /// answers the in-app question shown after the app closes. A short unknown
@@ -264,7 +290,26 @@ pub(super) fn finish_or_ask(shared: &Shared, unknown_keys: &HashSet<String>, ses
             );
             return;
         }
-        shared.queue_unknown_app(session);
+        // Once answered, the same app is never asked again: yes is an allowed
+        // rule and saves at once, no is an ignore rule and is dropped above.
+        let config = shared.config();
+        let exe_path = session_exe_path(&session);
+        let exe_key = session_exe_key(&session);
+        let install_dir = {
+            let saved = session_install_dir(&session);
+            if saved.is_empty() {
+                crate::confirm::install_dir(&exe_path)
+            } else {
+                saved
+            }
+        };
+        if config.is_app_allowed(&session.game, &exe_path, &install_dir)
+            && !config.is_session_ignored(&session.game, &exe_path, &exe_key)
+        {
+            finish_session(shared, session);
+        } else {
+            shared.queue_unknown_app(session);
+        }
     } else {
         finish_session(shared, session);
     }
@@ -319,13 +364,28 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
     }
     let name = session.game.clone();
     let duration = session.duration;
+    let auto_closed = session
+        .extra
+        .get("autoClosed")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     match shared.sessions.add_session(session) {
         Some(saved) => {
             shared.note_tracked_app_visible(&saved);
+            shared.record_last_tracked(&saved);
+            if auto_closed {
+                if let Ok(mut slot) = shared.last_app_undo.lock() {
+                    *slot = Some(AppUndo::DeletedSessions {
+                        ids: vec![saved.id.clone()],
+                        name: saved.game.clone(),
+                    });
+                }
+            }
+            shared.note_long_session(&saved.game, duration);
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);
-            if ask_review {
+            if ask_review && duration >= REVIEW_MIN_SECONDS {
                 shared.queue_review(&saved.id);
             }
             if shared.config().enabled(Setting::Notifications) {

@@ -31,6 +31,9 @@ pub struct AppRule {
     pub path: String,
     /// Display name of the app.
     pub name: String,
+    /// Publisher (CompanyName) when it was known, lower case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
     /// True for a removed rule (tombstone), so undo syncs to every device.
     #[serde(skip_serializing_if = "is_false")]
     pub deleted: bool,
@@ -169,9 +172,38 @@ impl AppRule {
             exe,
             path,
             name: name.trim().to_string(),
+            publisher: None,
             deleted: false,
             updated: now_millis(),
         }
+    }
+
+    /// Add the publisher taken from the executable's version info, if known.
+    pub fn with_publisher(mut self, publisher: Option<String>) -> Self {
+        self.publisher = publisher
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty());
+        self
+    }
+
+    /// Short plain label for the rule that matched an app, for the UI.
+    pub fn label(&self) -> String {
+        if let Some(publisher) = self.publisher.as_deref().filter(|value| !value.is_empty()) {
+            return format!("publisher {publisher}");
+        }
+        if self.path.ends_with("\\*") && !self.path.is_empty() {
+            return format!(
+                "folder {}",
+                self.path.trim_end_matches("\\*").trim_start_matches("*\\")
+            );
+        }
+        if !self.exe.is_empty() {
+            return self.exe.clone();
+        }
+        if !self.name.is_empty() {
+            return format!("title {}", self.name);
+        }
+        "app rule".into()
     }
 
     /// The identity key used to merge rules from two devices.
@@ -187,6 +219,10 @@ impl AppRule {
         self.exe = exe_name(&self.exe);
         self.path = self.path.trim().to_lowercase();
         self.name = self.name.trim().to_string();
+        self.publisher = self
+            .publisher
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty());
         self
     }
 
@@ -208,13 +244,25 @@ impl AppRule {
                 return true;
             }
         }
+        if let Some(publisher) = self.publisher.as_deref().filter(|value| !value.is_empty()) {
+            if let Some(found) = crate::gamedetect::publisher_for_exe(exe_path) {
+                if found.eq_ignore_ascii_case(publisher) {
+                    return true;
+                }
+            }
+        }
         if self.exe.is_empty() {
             return false;
         }
         if !exe_path.trim().is_empty() {
             let exe = exe_name(exe_path);
             let path = normalize_path(exe_path);
-            if exe == self.exe && !self.path.is_empty() && wildcard_match(&self.path, &path) {
+            // Match by exe file name even when the app moved to another folder,
+            // and by the saved path pattern as before.
+            if exe == self.exe {
+                return true;
+            }
+            if !self.path.is_empty() && wildcard_match(&self.path, &path) {
                 return true;
             }
         }
@@ -234,15 +282,30 @@ impl AppRule {
         if self.matches_app(game, exe_path, "") {
             return true;
         }
-        if !self.exe.is_empty()
-            && !exe_key.trim().is_empty()
-            && exe_name(exe_key) == self.exe
-            && self.name.is_empty()
-        {
+        if !self.exe.is_empty() && !exe_key.trim().is_empty() && exe_name(exe_key) == self.exe {
             return true;
         }
         false
     }
+}
+
+/// Build a rule for an app and keep its publisher when the exe reports one.
+pub fn rule_for_app(name: &str, exe_path: &str, install_dir: &str) -> AppRule {
+    AppRule::new(name, exe_path, install_dir)
+        .with_publisher(crate::gamedetect::publisher_for_exe(exe_path))
+}
+
+/// Label of the first active rule that matches the app, for display.
+pub fn matching_rule_label(
+    rules: &[AppRule],
+    name: &str,
+    exe_path: &str,
+    install_dir: &str,
+) -> Option<String> {
+    rules
+        .iter()
+        .find(|rule| rule.matches_app(name, exe_path, install_dir))
+        .map(AppRule::label)
 }
 
 /// True when any active rule matches the app.
@@ -413,7 +476,14 @@ mod tests {
             r"E:\Users\Other\AppData\Local\Discord\app-2.0.1\Discord.exe",
             ""
         ));
+        // A different exe stays separate.
         assert!(!rule.matches_app(
+            "Other",
+            r"C:\Users\Parth\AppData\Local\Other\app-1.0.9003\Other.exe",
+            ""
+        ));
+        // The same exe in another folder matches by exe file name.
+        assert!(rule.matches_app(
             "Other",
             r"C:\Users\Parth\AppData\Local\Other\app-1.0.9003\Discord.exe",
             ""
@@ -437,7 +507,10 @@ mod tests {
             r"C:\Apps\BatteryHub\BatteryHub.exe",
             r"C:\Apps\BatteryHub"
         ));
-        assert!(!rule.matches_app("BatteryHub", r"D:\Copy\BatteryHub.exe", r"D:\Copy"));
+        // The same exe in another folder matches by exe name.
+        assert!(rule.matches_app("BatteryHub", r"D:\Copy\BatteryHub.exe", r"D:\Copy"));
+        // A different exe with the same title in another folder stays separate.
+        assert!(!rule.matches_app("BatteryHub", r"D:\Copy\OtherApp.exe", r"D:\Copy"));
         // An old session without a stored exe path still hides by title.
         assert!(rule.matches_session("BatteryHub", "", ""));
     }
@@ -456,6 +529,7 @@ mod tests {
             exe: "vlc.exe".into(),
             path: r"*\program files\videolan\vlc\vlc.exe".into(),
             name: "VLC".into(),
+            publisher: None,
             deleted: false,
             updated: 100,
         }];
