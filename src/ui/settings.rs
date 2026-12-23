@@ -634,8 +634,9 @@ impl GameHoursApp {
         });
     }
 
-    /// The apps marked "This is not a game", with a one-click Undo. This is
-    /// the only new place in the app apart from the button on each app row.
+    /// The apps marked "This is not a game", with a one-click restore. A
+    /// restore brings the app back as a game; sessions deleted by hand stay
+    /// deleted, and the card says so.
     fn ignored_apps_card(&mut self, ui: &mut Ui) {
         let rules = self.shared.config().active_ignored_apps();
         let mut undo: Option<crate::apprules::AppRule> = None;
@@ -649,7 +650,7 @@ impl GameHoursApp {
             );
             ui.label(
                 RichText::new(
-                    "Apps marked not a game. They stay out of the library, search and totals until you undo.",
+                    "Apps marked not a game. They stay out of the library, search and totals. Restoring one brings the app back as a game. It does not bring back sessions you already deleted.",
                 )
                 .font(FontId::proportional(10.5))
                 .color(muted_color()),
@@ -692,9 +693,9 @@ impl GameHoursApp {
                         },
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let undo_label = format!("Undo {}", rule.name);
+                        let undo_label = format!("Restore {} as a game", rule.name);
                         let enabled = ui.is_enabled();
-                        let response = quiet_button(ui, "Undo");
+                        let response = quiet_button(ui, "Restore as a game");
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::Role::Button, enabled, &undo_label)
                         });

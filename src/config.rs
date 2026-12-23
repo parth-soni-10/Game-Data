@@ -454,6 +454,9 @@ pub struct Config {
     /// Apps deleted from the library for good. They stay out of scans and
     /// tracking; they are not shown in the Ignored apps list.
     pub removed_apps: Vec<crate::apprules::AppRule>,
+    /// Tracked-app keys hidden from the Tracked apps list only. They are not
+    /// ignored, removed or deleted; a new session for the app shows it again.
+    pub tracked_apps_hidden: Vec<String>,
     /// 0 until the non-game history cleanup has run once.
     pub non_game_purge_version: u32,
     /// Cached account state from the web profile. The leaderboard is off by
@@ -488,6 +491,7 @@ impl Default for Config {
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
             removed_apps: Vec::new(),
+            tracked_apps_hidden: Vec::new(),
             non_game_purge_version: 0,
             leaderboard_username: String::new(),
             leaderboard_display_name: String::new(),
@@ -711,6 +715,24 @@ impl Config {
         if !self.removed_apps.iter().any(|item| item.key() == key) {
             self.removed_apps.push(rule);
         }
+    }
+
+    /// True when an app was removed from the Tracked apps list only.
+    pub fn is_tracked_app_hidden(&self, key: &str) -> bool {
+        self.tracked_apps_hidden.iter().any(|item| item == key)
+    }
+
+    /// Remove one app row from the Tracked apps list. It does not ignore,
+    /// remove or delete the app or any session.
+    pub fn hide_tracked_app(&mut self, key: &str) {
+        if !key.is_empty() && !self.is_tracked_app_hidden(key) {
+            self.tracked_apps_hidden.push(key.to_string());
+        }
+    }
+
+    /// Show a hidden app row again, for example after a new session.
+    pub fn unhide_tracked_app(&mut self, key: &str) {
+        self.tracked_apps_hidden.retain(|item| item != key);
     }
 
     /// Save a Library rename under the normalised old title.

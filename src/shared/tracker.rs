@@ -243,8 +243,12 @@ fn tracker_loop(shared: Arc<Shared>) {
     info!("tracker stopped");
 }
 
+/// Unknown-app tracks shorter than this are dropped without a prompt.
+pub(super) const UNKNOWN_MIN_SECONDS: i64 = 120;
+
 /// Known games save at once. An unknown app waits in memory until the user
-/// answers the in-app question shown after the app closes.
+/// answers the in-app question shown after the app closes. A short unknown
+/// track under two minutes is dropped with no prompt.
 pub(super) fn finish_or_ask(shared: &Shared, unknown_keys: &HashSet<String>, session: Session) {
     let key = session
         .extra
@@ -252,6 +256,14 @@ pub(super) fn finish_or_ask(shared: &Shared, unknown_keys: &HashSet<String>, ses
         .and_then(|value| value.as_str())
         .unwrap_or_default();
     if unknown_keys.contains(key) {
+        if session.duration < UNKNOWN_MIN_SECONDS {
+            log::info!(
+                "dropped short unknown app track: {} ({}s)",
+                session.game,
+                session.duration
+            );
+            return;
+        }
         shared.queue_unknown_app(session);
     } else {
         finish_session(shared, session);
@@ -259,6 +271,16 @@ pub(super) fn finish_or_ask(shared: &Shared, unknown_keys: &HashSet<String>, ses
 }
 
 pub(super) fn finish_session(shared: &Shared, session: Session) {
+    finish_session_inner(shared, session, true);
+}
+
+/// Save an unknown app's session after the review dialog already asked about
+/// it. No second review prompt is queued.
+pub(super) fn finish_session_without_review(shared: &Shared, session: Session) {
+    finish_session_inner(shared, session, false);
+}
+
+fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
     // A known non-game never reaches the ledger, whatever the detector thought.
     if crate::nongames::is_non_game_title(&session.game)
         || crate::nongames::is_non_game_process(&session.game)
@@ -299,10 +321,13 @@ pub(super) fn finish_session(shared: &Shared, session: Session) {
     let duration = session.duration;
     match shared.sessions.add_session(session) {
         Some(saved) => {
+            shared.note_tracked_app_visible(&saved);
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);
-            shared.queue_review(&saved.id);
+            if ask_review {
+                shared.queue_review(&saved.id);
+            }
             if shared.config().enabled(Setting::Notifications) {
                 notify::notify(
                     "Game Hours",

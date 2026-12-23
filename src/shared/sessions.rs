@@ -11,6 +11,7 @@ impl Shared {
             .collect::<HashSet<_>>();
         records
             .into_iter()
+            .filter(|record| !record.deleted)
             .filter(|record| !crate::nongames::is_non_game_title(&record.game))
             .filter(|record| !config.is_hidden_title(&record.game))
             .filter(|record| {

@@ -233,6 +233,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
     screens.sort_by_key(|screen| *screen as u8);
     screens.dedup();
     assert_eq!(screens.len(), 6, "every sidebar page is listed once");
+    assert_eq!(super::TRACKED_APPS_LABEL, "Tracked apps");
 }
 
 #[test]

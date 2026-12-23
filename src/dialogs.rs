@@ -9,7 +9,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, Vec2,
 };
 
-use crate::shared::{BackupEntry, Shared, UnknownAppQuestion};
+use crate::shared::{BackupEntry, Shared, SiblingSuggestion, TrackedApp, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
 use crate::ui_icons::paint_icon;
@@ -48,7 +48,8 @@ pub enum Dialog {
     Remove(RemoveGames),
     Track(TrackProcess),
     Review(ReviewDialog),
-    UnknownApp(UnknownAppDialog),
+    Siblings(SiblingDialog),
+    TrackedApps(TrackedAppsDialog),
     Confirm(ConfirmDialog),
     KeyQr(KeyQrDialog),
     Restore(RestoreBackupDialog),
@@ -111,14 +112,14 @@ impl Dialog {
         // until the write finishes.
         if ctx.input(|input| input.key_pressed(egui::Key::Escape))
             && !matches!(self, Self::Track(dialog) if dialog.poster_saving())
-            && !matches!(self, Self::UnknownApp(_))
         {
             match self {
                 Self::Session(dialog) => dialog.open = false,
                 Self::Remove(dialog) => dialog.open = false,
                 Self::Track(dialog) => dialog.open = false,
-                Self::Review(dialog) => dialog.open = false,
-                Self::UnknownApp(dialog) => dialog.open = false,
+                Self::Review(dialog) => dialog.on_escape(shared),
+                Self::Siblings(dialog) => dialog.open = false,
+                Self::TrackedApps(dialog) => dialog.open = false,
                 Self::Confirm(dialog) => dialog.open = false,
                 Self::KeyQr(dialog) => dialog.open = false,
                 Self::Restore(dialog) => dialog.open = false,
@@ -138,7 +139,8 @@ impl Dialog {
             Self::Remove(dialog) => dialog.show(ctx, shared),
             Self::Track(dialog) => dialog.show(ctx, shared),
             Self::Review(dialog) => dialog.show(ctx, shared),
-            Self::UnknownApp(dialog) => dialog.show(ctx, shared),
+            Self::Siblings(dialog) => dialog.show(ctx, shared),
+            Self::TrackedApps(dialog) => dialog.show(ctx, shared),
             Self::Confirm(dialog) => dialog.show(ctx, shared),
             Self::KeyQr(dialog) => dialog.show(ctx),
             Self::Restore(dialog) => dialog.show(ctx, shared),
@@ -1286,13 +1288,42 @@ impl TrackProcess {
 
 // -------------------------------------------------------------------- review
 
+/// Copy for the delete-all confirmation. It always names the app and the
+/// exact number of sessions, and says that Undo works for a short time.
+pub(crate) fn delete_all_sessions_confirm(name: &str, count: usize) -> String {
+    format!(
+        "Delete all {count} {} for “{name}”? Other apps are not touched. You can undo this for a few seconds.",
+        session_word(count)
+    )
+}
+
+/// The second line on a Tracked apps row: session count and total play time.
+pub(crate) fn tracked_app_subtitle(sessions: usize, total_seconds: i64) -> String {
+    format!(
+        "{} · {} total",
+        session_count(sessions),
+        crate::format::fmt_duration(total_seconds.max(0), false)
+    )
+}
+
 pub struct ReviewDialog {
     pub id: String,
     pub game: String,
+    pub exe_path: String,
+    pub install_dir: String,
+    pub exe_key: String,
     pub rating: Option<u8>,
     pub finished: bool,
     pub error: String,
     pub open: bool,
+    /// Present when the app was unknown and closed. The same dialog carries
+    /// the "Was this a game?" choice, so the user is asked once.
+    pub pending: Option<UnknownAppQuestion>,
+    /// Pending choice: Some(true) is a game, Some(false) is not a game.
+    pub choice: Option<bool>,
+    /// Inline confirmation for "Delete all sessions for this app".
+    pub confirm_delete: bool,
+    pub notice: String,
 }
 
 impl ReviewDialog {
@@ -1300,10 +1331,45 @@ impl ReviewDialog {
         Self {
             id: session.id.clone(),
             game: session.game.clone(),
+            exe_path: crate::shared::session_exe_path(session),
+            install_dir: crate::shared::session_install_dir(session),
+            exe_key: crate::shared::session_exe_key(session),
             rating: session.rating(),
             finished: session.is_finished(),
             error: String::new(),
             open: true,
+            pending: None,
+            choice: None,
+            confirm_delete: false,
+            notice: String::new(),
+        }
+    }
+
+    pub fn for_unknown(question: UnknownAppQuestion) -> Self {
+        let session = &question.session;
+        Self {
+            id: session.id.clone(),
+            game: question.name.clone(),
+            exe_path: question.exe_path.clone(),
+            install_dir: question.install_dir.clone(),
+            exe_key: crate::shared::session_exe_key(session),
+            rating: session.rating(),
+            finished: session.is_finished(),
+            error: String::new(),
+            open: true,
+            pending: Some(question),
+            choice: None,
+            confirm_delete: false,
+            notice: String::new(),
+        }
+    }
+
+    /// Escape closes the dialog. An unanswered unknown app stays unconfirmed
+    /// and is snoozed so it does not reopen at once.
+    pub fn on_escape(&mut self, shared: &Arc<Shared>) {
+        self.open = false;
+        if let Some(question) = self.pending.take() {
+            shared.snooze_unknown_app(question);
         }
     }
 
@@ -1311,13 +1377,21 @@ impl ReviewDialog {
         let mut keep = self.open;
         let mut save = false;
         let mut skip = false;
+        let mut not_a_game = false;
+        let mut confirm_delete_now = false;
+        let session_count = shared.count_app_sessions(&self.game, &self.exe_path, &self.exe_key);
+        let has_pending = self.pending.is_some();
         modal("How did it feel?", 480.0).show(ctx, |ui| {
             modal_header(
                 ui,
-                "smile",
+                if has_pending { "help-circle" } else { "smile" },
                 "Session review",
                 "How did it feel?",
-                "Optional. Rate it or mark it finished. Only what you choose is used in your recap.",
+                if has_pending {
+                    "The app closed. Answer once: was this a game? The rating is optional."
+                } else {
+                    "Optional. Rate it or mark it finished. Only what you choose is used in your recap."
+                },
                 &mut keep,
             );
             ui.label(
@@ -1325,7 +1399,79 @@ impl ReviewDialog {
                     .font(display_font(16.0))
                     .color(text_color()),
             );
-            ui.add_space(GAP_LG);
+            if has_pending {
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "Tracked for {} while it ran.",
+                            crate::format::fmt_duration(
+                                self.pending
+                                    .as_ref()
+                                    .map(|question| question.session.duration)
+                                    .unwrap_or(0),
+                                false
+                            )
+                        ))
+                        .font(FontId::proportional(11.0))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_MD);
+                section_icon(ui, "help-circle", "Was this a game?");
+                ui.add_space(GAP_SM);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(crate::confirm::unknown_app_text(&self.game))
+                            .font(FontId::proportional(11.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.label(
+                    RichText::new(
+                        "This session is unconfirmed. It stays out of totals, charts and streaks until you choose.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                );
+                ui.add_space(GAP_SM);
+                ui.horizontal_wrapped(|ui| {
+                    let yes_selected = self.choice == Some(true);
+                    let yes = if yes_selected {
+                        primary_icon_button(ui, "checkmark-circle-02", "Yes, it's a game")
+                    } else {
+                        secondary_icon_button(ui, "checkmark-circle-02", "Yes, it's a game")
+                    };
+                    let yes = yes.clicked() || activated(ui, &yes);
+                    if yes {
+                        self.choice = Some(true);
+                        self.error.clear();
+                    }
+                    let no_selected = self.choice == Some(false);
+                    let no = if no_selected {
+                        primary_icon_button(ui, "eye-off", "Not a game")
+                    } else {
+                        secondary_icon_button(ui, "eye-off", "Not a game")
+                    };
+                    let no = no.clicked() || activated(ui, &no);
+                    if no {
+                        self.choice = Some(false);
+                        self.error.clear();
+                    }
+                    ui.label(
+                        RichText::new(match self.choice {
+                            Some(true) => "It will be saved as a game.",
+                            Some(false) => "It will be marked not a game and this track is dropped.",
+                            None => "Choose one.",
+                        })
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                    );
+                });
+                ui.add_space(GAP_MD);
+            }
             section_icon(ui, "star", "Rating · 1 to 5");
             ui.add_space(GAP_SM);
             ui.horizontal(|ui| {
@@ -1367,13 +1513,76 @@ impl ReviewDialog {
                         });
                     });
                 });
+            ui.add_space(GAP_MD);
+            if self.confirm_delete {
+                Frame::NONE
+                    .fill(with_alpha(bad(), 20))
+                    .stroke(Stroke::new(1.0_f32, with_alpha(bad(), 110)))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(delete_all_sessions_confirm(&self.game, session_count))
+                                    .font(FontId::proportional(11.5))
+                                    .color(text_color()),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(GAP_SM);
+                        ui.horizontal_wrapped(|ui| {
+                            let label = format!("Delete all {session_count}");
+                            let delete = danger_icon_button(ui, "trash", &label).clicked();
+                            if delete {
+                                confirm_delete_now = true;
+                            }
+                            if secondary_button(ui, "Cancel").clicked() {
+                                self.confirm_delete = false;
+                            }
+                        });
+                    });
+            } else {
+                section_icon(ui, "eye-off", "This app");
+                ui.add_space(GAP_SM);
+                ui.horizontal_wrapped(|ui| {
+                    let mark = secondary_icon_button(ui, "eye-off", "Not a game");
+                    if mark.clicked() || activated(ui, &mark) {
+                        not_a_game = true;
+                    }
+                    if session_count > 0 {
+                        let clear = secondary_icon_button(ui, "trash", "Delete all sessions for this app");
+                        if clear.clicked() || activated(ui, &clear) {
+                            self.confirm_delete = true;
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new("No saved sessions for this app.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        );
+                    }
+                });
+            }
+            if !self.notice.is_empty() {
+                ui.add_space(GAP_SM);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&self.notice)
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
             if !self.error.is_empty() {
                 ui.add_space(GAP_MD);
                 error_note(ui, &self.error);
             }
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_icon_button(ui, "checkmark-circle-02", "Save entry").clicked() {
+                let save_label = if has_pending { "Save answer" } else { "Save entry" };
+                if primary_icon_button(ui, "checkmark-circle-02", save_label).clicked() {
                     save = true;
                 }
                 if secondary_button(ui, "Skip").clicked() {
@@ -1381,8 +1590,41 @@ impl ReviewDialog {
                 }
             });
         });
+        if not_a_game {
+            shared.mark_not_a_game(&self.game, &self.exe_path, &self.install_dir);
+            keep = false;
+        }
+        if confirm_delete_now {
+            let removed = shared.delete_app_sessions(&self.game, &self.exe_path, &self.exe_key);
+            self.confirm_delete = false;
+            self.notice = format!(
+                "Deleted {} {} for {}. Undo is in the toast.",
+                removed.len(),
+                session_word(removed.len()),
+                self.game
+            );
+            // For a pending unknown app, keep the dialog open so the question
+            // can still be answered. A saved session has nothing left to rate.
+            if self.pending.is_none() {
+                keep = false;
+            }
+        }
         if save {
-            if shared.update_review(&self.id, self.rating, self.finished) {
+            if let Some(question) = self.pending.clone() {
+                match self.choice {
+                    None => {
+                        self.error = "Choose whether this was a game.".into();
+                    }
+                    Some(yes) => {
+                        self.pending = None;
+                        shared.answer_unknown_app(question.clone(), yes);
+                        if yes {
+                            shared.update_review(&question.session.id, self.rating, self.finished);
+                        }
+                        keep = false;
+                    }
+                }
+            } else if shared.update_review(&self.id, self.rating, self.finished) {
                 keep = false;
             } else {
                 self.error = "Could not save this entry. Try again.".into();
@@ -1391,74 +1633,270 @@ impl ReviewDialog {
         if skip {
             keep = false;
         }
+        if !keep {
+            if let Some(question) = self.pending.take() {
+                shared.snooze_unknown_app(question);
+            }
+        }
         self.open = keep;
         keep
     }
 }
 
-// ------------------------------------------------------------ unknown app
+// ------------------------------------------------------------ sibling files
 
-/// Asked in the app's own window after an unknown app closes. The session is
-/// held in memory until Yes is chosen; a known game never reaches this dialog.
-pub struct UnknownAppDialog {
-    pub question: UnknownAppQuestion,
+/// Offered right after an app is marked not a game. Accepting adds the
+/// sibling helper files in the same folder to the ignore list.
+pub struct SiblingDialog {
+    pub suggestion: SiblingSuggestion,
     pub open: bool,
 }
 
-impl UnknownAppDialog {
-    pub fn new(question: UnknownAppQuestion) -> Self {
+impl SiblingDialog {
+    pub fn new(suggestion: SiblingSuggestion) -> Self {
         Self {
-            question,
+            suggestion,
             open: true,
         }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
         let mut keep = self.open;
-        let mut answer: Option<bool> = None;
-        modal("Was this a game?", 500.0).show(ctx, |ui| {
-            modal_header_with_close(
+        let mut accept = false;
+        modal("Ignore sibling apps?", 500.0).show(ctx, |ui| {
+            modal_header(
                 ui,
-                "help-circle",
-                "Detection check",
-                "Was that a game?",
-                "The app closed, so the session is saved only after you answer. A known game never asks.",
-                None,
+                "eye-off",
+                "Not a game",
+                "Ignore sibling apps too?",
+                &format!(
+                    "These files are in the same folder as {}. They look like its updater, service or helper. Ignore them too?",
+                    self.suggestion.app
+                ),
+                &mut keep,
             );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::confirm::unknown_app_text(&self.question.name))
-                        .font(display_font(16.0))
-                        .color(text_color()),
-                )
-                .wrap(),
-            );
-            ui.add_space(GAP_XS);
-            ui.label(
-                RichText::new(format!(
-                    "Tracked for {} while it ran.",
-                    crate::format::fmt_duration(self.question.session.duration, false)
-                ))
-                .font(FontId::proportional(11.5))
-                .color(muted_color()),
-            );
+            Frame::NONE
+                .fill(panel_soft())
+                .stroke(Stroke::new(1.0_f32, line()))
+                .corner_radius(RADIUS)
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for sibling in &self.suggestion.siblings {
+                        ui.label(
+                            RichText::new(&sibling.name)
+                                .font(FontId::proportional(12.0))
+                                .color(text_color()),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&sibling.exe)
+                                    .font(mono(10.0))
+                                    .color(muted_color()),
+                            )
+                            .truncate(),
+                        );
+                        ui.add_space(4.0);
+                    }
+                });
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let yes = primary_icon_button(ui, "checkmark-circle-02", "Yes, it's a game");
-                if take_focus_pending(ctx) {
-                    yes.request_focus();
+                if primary_icon_button(ui, "eye-off", "Ignore these too").clicked() {
+                    accept = true;
                 }
-                if yes.clicked() {
-                    answer = Some(true);
-                }
-                if secondary_button(ui, "No, not a game").clicked() {
-                    answer = Some(false);
+                if secondary_button(ui, "No thanks").clicked() {
+                    keep = false;
                 }
             });
         });
-        if let Some(yes) = answer {
-            shared.answer_unknown_app(self.question.clone(), yes);
+        if accept {
+            shared.ignore_sibling_apps(&self.suggestion.siblings);
             keep = false;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------ tracked apps
+
+/// Every app Game Hours has a saved session for. Each row carries the same
+/// three actions: Not a game, Delete all sessions, Remove from list.
+pub struct TrackedAppsDialog {
+    pub open: bool,
+    pub confirm_delete: Option<String>,
+    pub notice: Option<String>,
+}
+
+impl TrackedAppsDialog {
+    pub fn new() -> Self {
+        Self {
+            open: true,
+            confirm_delete: None,
+            notice: None,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let apps = shared.tracked_apps();
+        let mut mark: Option<TrackedApp> = None;
+        let mut delete: Option<TrackedApp> = None;
+        let mut remove: Option<String> = None;
+        modal("Tracked apps", 760.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "list-view",
+                "Tracked apps",
+                "Tracked apps",
+                "Every app Game Hours has recorded. Mark one as not a game, delete all its sessions, or remove it from this list only.",
+                &mut keep,
+            );
+            if let Some(note) = &self.notice {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(note)
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_SM);
+            }
+            if apps.is_empty() {
+                ui.label(mono_label("NO TRACKED APPS YET", 10.0));
+            } else {
+                let max_h = (ctx.content_rect().height() - 250.0).max(120.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("tracked-apps-scroll")
+                    .max_height(max_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for app in &apps {
+                            Frame::NONE
+                                .fill(panel_soft())
+                                .stroke(Stroke::new(1.0_f32, line()))
+                                .corner_radius(RADIUS)
+                                .inner_margin(Margin::symmetric(12, 10))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&app.name)
+                                                        .font(display_font(14.0))
+                                                        .color(text_color()),
+                                                )
+                                                .truncate(),
+                                            );
+                                            if !app.exe_path.is_empty() {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(truncate(&app.exe_path, 72))
+                                                            .font(mono(10.0))
+                                                            .color(faint_color()),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                            }
+                                        });
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if app.ignored {
+                                                badge(ui, "Not a game");
+                                            } else if app.allowed {
+                                                badge(ui, "Yes, a game");
+                                            }
+                                        });
+                                    });
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new(tracked_app_subtitle(
+                                            app.sessions,
+                                            app.total_seconds,
+                                        ))
+                                        .font(mono(10.5))
+                                        .color(muted_color()),
+                                    );
+                                    if self.confirm_delete.as_deref() == Some(app.key.as_str()) {
+                                        ui.add_space(GAP_SM);
+                                        Frame::NONE
+                                            .fill(with_alpha(bad(), 20))
+                                            .stroke(Stroke::new(1.0_f32, with_alpha(bad(), 110)))
+                                            .corner_radius(RADIUS)
+                                            .inner_margin(Margin::symmetric(10, 8))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(delete_all_sessions_confirm(
+                                                            &app.name,
+                                                            app.sessions,
+                                                        ))
+                                                        .font(FontId::proportional(11.0))
+                                                        .color(text_color()),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                                ui.add_space(GAP_SM);
+                                                ui.horizontal_wrapped(|ui| {
+                                                    let label = format!("Delete all {}", app.sessions);
+                                                    if danger_icon_button(ui, "trash", &label).clicked() {
+                                                        delete = Some(app.clone());
+                                                    }
+                                                    if secondary_button(ui, "Cancel").clicked() {
+                                                        self.confirm_delete = None;
+                                                    }
+                                                });
+                                            });
+                                    } else {
+                                        ui.add_space(GAP_SM);
+                                        ui.horizontal_wrapped(|ui| {
+                                            let not_game = secondary_icon_button(ui, "eye-off", "Not a game");
+                                            if not_game.clicked() || activated(ui, &not_game) {
+                                                mark = Some(app.clone());
+                                            }
+                                            let clear = secondary_icon_button(ui, "trash", "Delete all sessions");
+                                            if clear.clicked() || activated(ui, &clear) {
+                                                self.confirm_delete = Some(app.key.clone());
+                                                self.notice = None;
+                                            }
+                                            if quiet_button(ui, "Remove from list").clicked() {
+                                                remove = Some(app.key.clone());
+                                            }
+                                        });
+                                    }
+                                });
+                            ui.add_space(GAP_SM);
+                        }
+                    });
+            }
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, "Done").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if let Some(app) = mark {
+            shared.mark_not_a_game(&app.name, &app.exe_path, &app.install_dir);
+            keep = false;
+        }
+        if let Some(app) = delete {
+            let removed = shared.delete_app_sessions(&app.name, &app.exe_path, &app.exe_key);
+            self.confirm_delete = None;
+            self.notice = Some(format!(
+                "Deleted {} {} for {}. Undo is in the toast.",
+                removed.len(),
+                session_word(removed.len()),
+                app.name
+            ));
+        }
+        if let Some(key) = remove {
+            shared.hide_tracked_app_from_list(&key);
+            self.notice = Some("Removed from this list only. The app is still tracked.".into());
+            self.confirm_delete = None;
         }
         self.open = keep;
         keep
@@ -2666,8 +3104,9 @@ impl ConfirmDialog {
 #[cfg(test)]
 mod tests {
     use super::{
-        hidden_apps_note, modal_body_width, parse_local, remove_confirm_prompt, session_count,
-        update_confirm_message, validate_session_edit, SessionEditIssue,
+        delete_all_sessions_confirm, hidden_apps_note, modal_body_width, parse_local,
+        remove_confirm_prompt, session_count, tracked_app_subtitle, update_confirm_message,
+        validate_session_edit, SessionEditIssue,
     };
 
     #[test]
@@ -2964,5 +3403,24 @@ mod tests {
                 "text box is {first:.1} px, expected about {expected:.1} px for five rows"
             );
         }
+    }
+
+    #[test]
+    fn delete_all_confirm_names_the_app_and_the_real_count() {
+        let one = delete_all_sessions_confirm("BatteryHub", 1);
+        assert!(one.contains("Delete all 1 session"), "{one}");
+        assert!(one.contains("“BatteryHub”"), "{one}");
+        assert!(one.contains("undo"), "{one}");
+        let many = delete_all_sessions_confirm("BatteryHub", 4);
+        assert!(many.contains("Delete all 4 sessions"), "{many}");
+        assert!(many.contains("“BatteryHub”"), "{many}");
+        assert!(many.contains("Other apps are not touched"), "{many}");
+    }
+
+    #[test]
+    fn tracked_app_row_shows_session_count_and_total_time() {
+        assert_eq!(tracked_app_subtitle(1, 90), "1 session · 1m total");
+        assert_eq!(tracked_app_subtitle(3, 4800), "3 sessions · 1h 20m total");
+        assert_eq!(tracked_app_subtitle(2, 0), "2 sessions · 0s total");
     }
 }

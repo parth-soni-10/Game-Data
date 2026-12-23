@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.13.0
+
+- **Tracked apps list.** A new Tracked apps item in the dashboard sidebar and
+  the tray menu lists every app Game Hours has recorded, with its session count
+  and total play time. Each row has Not a game, Delete all sessions and Remove
+  from list (list only).
+- **Not a game and delete all sessions in the session review.** The How did it
+  feel? dialog now has a Not a game action that ignores the app and stops
+  tracking it, and a Delete all sessions for this app action that asks for
+  confirmation naming the app and its session count. It never deletes another
+  app's sessions.
+- **No tray or background tracking.** Processes with no visible window, and
+  windows whose title is clearly not a game (settings, update, installer,
+  service, helper and similar), no longer start a session. A tray app such as
+  BatteryHub is no longer tracked.
+- **One question for unknown apps.** After an unknown app closes, the review
+  dialog carries the Was this a game? choice, so the question is asked once.
+  The session stays unconfirmed and out of totals, charts and streaks until it
+  is answered, and unknown tracks under 2 minutes are dropped with no prompt.
+- **Sibling helpers and Undo.** Marking an app not a game suggests helper files
+  in the same folder (updater, service, helper) to ignore too. Undo is offered
+  after Not a game and after Delete all sessions. Ignored apps can still be
+  restored to a game in one click, and the screen says that restoring does not
+  bring back sessions already deleted.
+
 ## 2.12.0
 
 - **What's new dialog after an update.** When the running build is newer than

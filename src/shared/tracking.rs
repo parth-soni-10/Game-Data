@@ -241,6 +241,7 @@ impl Shared {
         let saved = self.sessions.add_session(session);
         self.bump();
         if let Some(saved) = &saved {
+            self.note_tracked_app_visible(saved);
             self.sync.request_push();
             self.upload.request_session(&saved.id);
             self.queue_review(&saved.id);
@@ -344,15 +345,35 @@ impl Shared {
         }
     }
 
-    /// Return the oldest closed unknown-app session, if one is waiting.
+    /// Return the oldest closed unknown-app session, if one is waiting and
+    /// was not skipped for now.
     pub fn take_unknown_app(&self) -> Option<super::UnknownAppQuestion> {
-        self.pending_unknown_apps.lock().ok().and_then(|mut queue| {
-            if queue.is_empty() {
-                None
-            } else {
-                Some(queue.remove(0))
+        let skipped = self
+            .skipped_unknown_apps
+            .lock()
+            .map(|set| set.clone())
+            .unwrap_or_default();
+        let mut queue = self.pending_unknown_apps.lock().ok()?;
+        let index = queue
+            .iter()
+            .position(|item| !skipped.contains(&item.session.id))?;
+        Some(queue.remove(index))
+    }
+
+    /// Skip the question for now. The session stays unconfirmed and out of
+    /// totals, charts and streaks; the dialog will not reopen in this run.
+    pub fn snooze_unknown_app(&self, question: super::UnknownAppQuestion) {
+        if let Ok(mut skipped) = self.skipped_unknown_apps.lock() {
+            skipped.insert(question.session.id.clone());
+        }
+        if let Ok(mut queue) = self.pending_unknown_apps.lock() {
+            if !queue
+                .iter()
+                .any(|item| item.session.id == question.session.id)
+            {
+                queue.push(question);
             }
-        })
+        }
     }
 
     /// Apply the user's answer after the app closed. Yes remembers the app and
@@ -384,9 +405,11 @@ impl Shared {
                     }
                 }
             }
-            super::tracker::finish_session(self, question.session);
+            // The review dialog already carried this question, so saving the
+            // session must not queue a second review prompt.
+            super::tracker::finish_session_without_review(self, question.session);
             for session in extra_sessions {
-                super::tracker::finish_session(self, session);
+                super::tracker::finish_session_without_review(self, session);
             }
         } else {
             log::warn!(

@@ -20,6 +20,8 @@ use crate::timeutil::{format_iso, utcnow};
 use crate::updater::{self, UpdateInfo};
 use crate::upload::UploadHandle;
 
+mod apps;
+pub use apps::{AppUndo, SiblingSuggestion, TrackedApp};
 mod backups;
 pub(crate) use backups::BackupEntry;
 mod covers;
@@ -182,8 +184,15 @@ pub struct Shared {
     pub pending_review: Arc<Mutex<Vec<String>>>,
     /// Closed unknown-app sessions waiting for the in-app Yes/No question.
     pub pending_unknown_apps: Arc<Mutex<Vec<UnknownAppQuestion>>>,
+    /// Unknown-app question ids skipped for now, so the dialog does not reopen
+    /// at once. They stay unconfirmed and out of every total.
+    pub skipped_unknown_apps: Arc<Mutex<HashSet<String>>>,
     /// The last session deleted from the ledger, waiting for the Undo toast.
     pub last_deleted_session: Arc<Mutex<Option<Session>>>,
+    /// The last app-level action (not a game, delete all sessions) for Undo.
+    pub last_app_undo: Arc<Mutex<Option<AppUndo>>>,
+    /// Sibling files suggested after the last "Not a game" action.
+    pub sibling_suggestion: Arc<Mutex<Option<SiblingSuggestion>>>,
     /// Leaderboard account request state and the public leaderboard snapshot.
     pub account_busy: AtomicBool,
     pub account_message: Arc<Mutex<Option<String>>>,
@@ -459,7 +468,10 @@ impl Shared {
             manual_recovered,
             pending_review: Arc::new(Mutex::new(Vec::new())),
             pending_unknown_apps: Arc::new(Mutex::new(Vec::new())),
+            skipped_unknown_apps: Arc::new(Mutex::new(HashSet::new())),
             last_deleted_session: Arc::new(Mutex::new(None)),
+            last_app_undo: Arc::new(Mutex::new(None)),
+            sibling_suggestion: Arc::new(Mutex::new(None)),
             account_busy: AtomicBool::new(false),
             account_message: Arc::new(Mutex::new(None)),
             leaderboard: Arc::new(Mutex::new(None)),
@@ -526,14 +538,53 @@ impl Shared {
     /// the totals. The sessions are kept so an undo restores them.
     pub fn mark_not_a_game(&self, name: &str, exe_path: &str, install_dir: &str) {
         let rule = crate::apprules::AppRule::new(name, exe_path, install_dir);
-        self.update_config(|config| {
-            config.set_app_ignored(rule.clone(), true);
+        let saved = self.update_config_saved(|config| {
+            let saved = config.set_app_ignored(rule.clone(), true);
             config.removed_apps.retain(|item| item.key() != rule.key());
+            saved
         });
         self.remove_manual_app(&rule);
+        if let Ok(mut slot) = self.last_app_undo.lock() {
+            *slot = Some(AppUndo::NotAGame {
+                rule: saved,
+                name: name.trim().to_string(),
+            });
+        }
+        // Suggest sibling helper files in the same folder that are not
+        // ignored already. The user accepts them in one click in the follow-up
+        // dialog.
+        let config = self.config();
+        let siblings = crate::apprules::suggested_siblings(install_dir, exe_path)
+            .into_iter()
+            .filter(|sibling| {
+                !config
+                    .ignored_apps
+                    .iter()
+                    .any(|item| !item.deleted && item.key() == sibling.key())
+            })
+            .collect::<Vec<_>>();
+        if let Ok(mut slot) = self.sibling_suggestion.lock() {
+            *slot = if siblings.is_empty() {
+                None
+            } else {
+                Some(SiblingSuggestion {
+                    app: name.trim().to_string(),
+                    siblings,
+                })
+            };
+        }
         self.steam_dirty.store(true, Ordering::SeqCst);
         self.bump();
         self.upload.request_sync();
+    }
+
+    /// Update config and return a value made inside the update after it is
+    /// saved, so callers can keep the exact saved rule (with its timestamp).
+    fn update_config_saved<T>(&self, update: impl FnOnce(&mut Config) -> T) -> T {
+        let mut config = self.config();
+        let value = update(&mut config);
+        self.save_config(config);
+        value
     }
 
     /// Undo one "not a game" rule. The app comes back in the library, search

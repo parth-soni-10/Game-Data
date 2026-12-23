@@ -1333,6 +1333,7 @@ mod tests {
             key: "auto:x".into(),
             name: "Other Game".into(),
             window_title: "Other Game".into(),
+            has_visible_window: true,
             exe_path: r"C:\Games\ETS2\eurotrucks2.exe".into(),
             score: 10,
             reasons: Vec::new(),
