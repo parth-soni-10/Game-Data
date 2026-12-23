@@ -44,6 +44,13 @@ const badges = [
     dark: 'https://launchigniter.com/api/badge/game-hours?theme=dark',
     alt: 'Featured on LaunchIgniter',
   },
+  {
+    name: 'Turbo0',
+    href: 'https://turbo0.com/item/game-hours',
+    image: 'https://img.turbo0.com/badge-listed-light.svg',
+    dark: 'https://img.turbo0.com/badge-listed-dark.svg',
+    alt: 'Listed on Turbo0',
+  },
 ];
 
 function footerOf(html) {
@@ -61,12 +68,12 @@ function rule(selector) {
   return match[2];
 }
 
-test('every public footer has the five real directory badge links', () => {
+test('every public footer has the six real directory badge links', () => {
   for (const page of pages) {
     const footer = footerOf(read(page));
     assert.match(footer, /class="wrap site-footer__badges"/, page);
     assert.equal((footer.match(/id="footer-featured-label"/g) || []).length, 1, `${page} label id`);
-    assert.equal((footer.match(/<a class="site-footer__badge"/g) || []).length, 5, `${page} badge count`);
+    assert.equal((footer.match(/<a class="site-footer__badge"/g) || []).length, 6, `${page} badge count`);
     for (const badge of badges) {
       const anchor = footer.match(new RegExp(`<a class="site-footer__badge" href="${badge.href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`));
       assert.ok(anchor, `${page}: missing ${badge.name} link`);
@@ -89,7 +96,7 @@ test('the content security policy allows every directory badge image origin', ()
   assert.ok(csp, 'CSP header missing');
   const imgSrc = csp.match(/img-src([^;]+)/);
   assert.ok(imgSrc, 'img-src missing');
-  for (const origin of ['https://auraplusplus.com', 'https://foundrlist.com', 'https://startupfa.me', 'https://fazier.com', 'https://launchigniter.com']) {
+  for (const origin of ['https://auraplusplus.com', 'https://foundrlist.com', 'https://startupfa.me', 'https://fazier.com', 'https://launchigniter.com', 'https://img.turbo0.com']) {
     assert.ok(imgSrc[1].includes(origin), `img-src must allow ${origin}`);
   }
 });
