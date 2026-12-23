@@ -35,6 +35,7 @@ mod ui_icons;
 mod ui_theme;
 mod updater;
 mod upload;
+mod whats_new;
 mod window_state;
 
 use std::fs;

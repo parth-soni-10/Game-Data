@@ -2,6 +2,10 @@
 
 ## 2.12.0
 
+- **What's new dialog after an update.** When the running build is newer than
+  the last build you saw, the dashboard opens a What's new dialog once with the
+  changes for this build. The X button or Escape closes it, and the build is
+  saved as seen in `whats_new.json`. It waits while a game runs.
 - **Clean sidebars on the web and desktop.** Both sidebars now share one clean
   pattern: a logo row at the top, grouped links with small uppercase grey
   section labels, one line icon per link, a filled rounded pill for the active
