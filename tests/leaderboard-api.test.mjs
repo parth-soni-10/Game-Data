@@ -23,6 +23,10 @@ function reset() {
       { rank_no: 1, username: 'Parth_7', seconds: 9000, key_hash: 'leak', id: 'p1' },
       { rank_no: 2, username: 'Player-4ee7ee', seconds: 3600 },
     ],
+    public_search_players: [
+      { rank_no: 1, username: 'Parth_7', seconds: 9000, key_hash: 'leak', id: 'p1' },
+      { rank_no: 3, username: 'Player-4ee7ee', seconds: 3600 },
+    ],
   };
 }
 
@@ -40,7 +44,7 @@ async function fakeFetch(url, init = {}) {
   assert.equal(headers.get('accept-profile'), 'gamehours');
   assert.equal(headers.get('content-profile'), 'gamehours');
   if (failRpc) return new Response(JSON.stringify({ message: 'boom' }), { status: 500 });
-  const match = target.pathname.match(/^\/rest\/v1\/rpc\/(public_leaderboard_(?:games|players))$/);
+  const match = target.pathname.match(/^\/rest\/v1\/rpc\/(public_leaderboard_(?:games|players)|public_search_players)$/);
   if (!match) return new Response(JSON.stringify({ message: 'unexpected path' }), { status: 404 });
   return new Response(JSON.stringify(rpcRows[match[1]]), {
     status: 200,
@@ -134,6 +138,68 @@ test('the public endpoint rejects writes and handles missing env or a database e
 
   failRpc = true;
   const failed = await get();
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { error: 'unavailable' });
+});
+
+function search(q) {
+  return onRequest({
+    request: new Request(`https://gamehours.pages.dev/api/leaderboard?q=${encodeURIComponent(q)}`, { method: 'GET' }),
+    env: ENV,
+  });
+}
+
+test('player search finds public players and returns only name, rank and total seconds', async () => {
+  const res = await search('par');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const text = await res.text();
+  assert.doesNotMatch(text, /key_hash|profile_id|leak/i);
+  assert.deepEqual(JSON.parse(text), {
+    ok: true,
+    query: 'par',
+    matches: [
+      { rank: 1, username: 'Parth_7', seconds: 9000 },
+      { rank: 3, username: 'Player-4ee7ee', seconds: 3600 },
+    ],
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, '/rest/v1/rpc/public_search_players');
+  assert.deepEqual(calls[0].body, { p_query: 'par', p_limit: 10 });
+});
+
+test('player search handles an empty query, caps matches and drops bad rows', async () => {
+  for (const empty of ['', '   ']) {
+    const data = await (await search(empty)).json();
+    assert.deepEqual(data, { ok: true, query: '', matches: [] });
+  }
+  assert.equal(calls.length, 0, 'an empty search never reaches the database');
+
+  rpcRows.public_search_players = [
+    ...Array.from({ length: 20 }, (_, index) => ({
+      rank_no: index + 1,
+      username: `Player_${index + 1}`,
+      seconds: 9000 - index,
+    })),
+    { rank_no: 21, username: '   ', seconds: 100 },
+    { rank_no: 22, username: 'Zero', seconds: 0 },
+  ];
+  const data = await (await search('Player')).json();
+  assert.equal(data.matches.length, 10);
+  assert.equal(data.matches[0].username, 'Player_1');
+  assert.equal(data.matches.at(-1).username, 'Player_10');
+  assert.ok(data.matches.every((row) => row.rank >= 1 && row.seconds > 0 && row.username));
+});
+
+test('player search rejects a long query and reports database errors', async () => {
+  const long = await search('a'.repeat(61));
+  assert.equal(long.status, 400);
+  assert.deepEqual(await long.json(), { error: 'bad_request' });
+  assert.equal(calls.length, 0);
+
+  failRpc = true;
+  const failed = await search('par');
   assert.equal(failed.status, 502);
   assert.deepEqual(await failed.json(), { error: 'unavailable' });
 });

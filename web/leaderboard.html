@@ -36,6 +36,7 @@
   <link rel="stylesheet" href="/css/recap.css">
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/stats.js" defer></script>
   <script type="module" src="/js/leaderboard.js"></script>
   <script type="application/ld+json">
   {
@@ -114,6 +115,35 @@
     <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
     <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
+
+    <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
+      <div class="site-stats__item">
+        <dt>Players active this week</dt>
+        <dd><strong id="stat-active"></strong> <span class="site-stats__period">last 7 days</span></dd>
+      </div>
+      <div class="site-stats__item">
+        <dt>Total accounts</dt>
+        <dd><strong id="stat-total"></strong></dd>
+      </div>
+    </dl>
+
+    <form class="leaderboard-search" id="leaderboard-search" role="search">
+      <label class="sr-only" for="leaderboard-search-input">Search players by name</label>
+      <input class="leaderboard-input leaderboard-search__input" id="leaderboard-search-input" name="q" type="search" maxlength="60" placeholder="Find a player by name" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-controls="leaderboard-search-results">
+      <button class="recap-button" type="submit">Search</button>
+    </form>
+    <p class="leaderboard-status" id="leaderboard-search-status" role="status" aria-live="polite"></p>
+    <ol class="ranked leaderboard-search__results" id="leaderboard-search-results" aria-label="Player search results" hidden></ol>
+
+    <section class="recap-panel leaderboard-profile" id="leaderboard-profile" aria-labelledby="leaderboard-profile-title" hidden>
+      <div class="recap-panel__head">
+        <div>
+          <h2 id="leaderboard-profile-title">Player profile</h2>
+          <p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"></p>
+        </div>
+      </div>
+      <div id="leaderboard-profile-body"></div>
+    </section>
 
     <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite">Loading the leaderboard…</p>
 
