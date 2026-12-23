@@ -1042,6 +1042,40 @@ textarea {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
+.site-footer__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1.5rem;
+}
+.site-footer__badges-label {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.site-footer__badges-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-footer__badges-list li {
+  display: flex;
+}
+.site-footer__badge {
+  display: inline-flex;
+  border-radius: 8px;
+}
+.site-footer__badge img {
+  display: block;
+  width: auto;
+  height: 44px;
+}
 @media (min-width: 56rem) {
   .site-footer__row {
     flex-direction: row;
