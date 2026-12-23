@@ -1,0 +1,31 @@
+name: macOS portable
+
+# GitHub hosts macOS runners with limited capacity. When no macOS arm64
+# runner is free, GitHub keeps the job queued and then cancels it after
+# about 15 minutes ("The job was not acquired by Runner of type hosted even
+# after multiple attempts"). That cancelled job made the main CI run fail on
+# 22 and 23 December 2026. This check now runs only on demand so a missing
+# macOS runner cannot fail CI on a push. `continue-on-error` keeps a macOS
+# failure from failing this run too.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check (portable targets)
+        run: cargo check --all-targets --locked
