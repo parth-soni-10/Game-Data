@@ -12,6 +12,61 @@ use crate::aggregate::{period_bounds, Bucket, PeriodKind};
 use crate::timeutil::{format_iso, local_midnight};
 
 #[test]
+fn tray_open_commands_maximize_even_when_the_saved_window_is_normal() {
+    let saved = crate::window_state::WindowState {
+        width: 900.0,
+        height: 700.0,
+        x: Some(120.0),
+        y: Some(80.0),
+        maximized: false,
+    };
+    let ctx = egui::Context::default();
+    send_show_window_commands(&ctx, crate::window_state::tray_open(saved));
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            Vec2::new(800.0, 600.0),
+        )),
+        ..Default::default()
+    };
+    let out = ctx.run_ui(input, |_| {});
+    let commands = out
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|viewport| viewport.commands.clone())
+        .unwrap_or_default();
+    out.drop_without_applying_deltas();
+    assert!(commands.contains(&egui::ViewportCommand::Visible(true)));
+    assert!(commands.contains(&egui::ViewportCommand::Minimized(false)));
+    assert!(commands.contains(&egui::ViewportCommand::Maximized(true)));
+    assert!(commands.contains(&egui::ViewportCommand::Focus));
+    assert!(
+        !commands.iter().any(|command| matches!(
+            command,
+            egui::ViewportCommand::InnerSize(_) | egui::ViewportCommand::OuterPosition(_)
+        )),
+        "tray open must not restore the saved size: {commands:?}"
+    );
+    assert_eq!(crate::window_state::tray_open(saved).size(), saved.size());
+
+    // A non-tray restore still sends the saved size and position.
+    let ctx = egui::Context::default();
+    send_show_window_commands(&ctx, saved);
+    let out = ctx.run_ui(egui::RawInput::default(), |_| {});
+    let commands = out
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|viewport| viewport.commands.clone())
+        .unwrap_or_default();
+    out.drop_without_applying_deltas();
+    assert!(commands.contains(&egui::ViewportCommand::Maximized(false)));
+    assert!(commands.contains(&egui::ViewportCommand::InnerSize(saved.size())));
+    assert!(commands.contains(&egui::ViewportCommand::OuterPosition(
+        saved.position().expect("saved position")
+    )));
+}
+
+#[test]
 fn shortcuts_work_on_every_screen_and_wait_only_for_a_dialog() {
     assert!(shortcuts_allowed(false, false));
     assert!(shortcuts_allowed(false, true));

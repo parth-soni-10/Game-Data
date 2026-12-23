@@ -7,6 +7,8 @@
 //! the window manager. A saved size below the minimum is raised to the
 //! minimum and a saved size above the maximum is lowered to the maximum, so
 //! an extreme value can never reach the window or the graphics driver.
+//! Opening from the tray always maximizes the window while keeping the last
+//! normal size and position for the Restore button and the size guard.
 
 use std::fs;
 use std::path::Path;
@@ -133,8 +135,7 @@ pub fn save(path: &Path, state: &WindowState) {
 
 /// Combine the live window rect with the saved state. While the window is
 /// maximized its rect covers the whole monitor, so the last normal size and
-/// position are kept. The maximized flag always comes from the live window,
-/// so a tray restore can bring the window back the same way.
+/// position are kept. The maximized flag always comes from the live window.
 pub fn merge_live(live: WindowState, saved: WindowState) -> WindowState {
     if live.maximized {
         WindowState {
@@ -149,9 +150,19 @@ pub fn merge_live(live: WindowState, saved: WindowState) -> WindowState {
     }
 }
 
+/// State used when the tray opens the dashboard. It always maximizes the
+/// window, like the maximize button, even when the saved state was normal.
+/// The saved normal size and position stay so the Restore button and the
+/// saved-size guard still have the real window values.
+pub fn tray_open(saved: WindowState) -> WindowState {
+    let mut state = saved.sanitized().unwrap_or_default();
+    state.maximized = true;
+    state
+}
+
 /// Show and focus the existing Game Hours window. On Windows this restores a
-/// minimized window, keeps a maximized window maximized, and raises it above
-/// other programs. Returns false when no window exists yet.
+/// minimized window, maximizes it above other programs and raises it to the
+/// front. Returns false when no window exists yet.
 #[cfg(windows)]
 pub fn reveal_existing_window() -> bool {
     use windows_sys::Win32::Foundation::HWND;
@@ -159,7 +170,7 @@ pub fn reveal_existing_window() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
         SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
+        SWP_NOSIZE, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_RESTORE,
     };
 
     unsafe fn raise(hwnd: HWND) {
@@ -208,9 +219,8 @@ pub fn reveal_existing_window() -> bool {
         }
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
-        } else {
-            ShowWindow(hwnd, SW_SHOW);
         }
+        ShowWindow(hwnd, SW_MAXIMIZE);
         raise(hwnd);
         true
     }
@@ -573,6 +583,68 @@ mod tests {
         assert!(!old.maximized);
         assert_eq!(old.width, 900.0);
         assert_eq!(old.height, 700.0);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tray_open_always_maximizes_and_keeps_the_saved_normal_size() {
+        let saved = WindowState {
+            width: 900.0,
+            height: 700.0,
+            x: Some(120.0),
+            y: Some(80.0),
+            maximized: false,
+        };
+        let opened = tray_open(saved);
+        assert!(opened.maximized, "tray open must always maximize");
+        assert_eq!(opened.width, 900.0);
+        assert_eq!(opened.height, 700.0);
+        assert_eq!(opened.position(), saved.position());
+
+        let fresh = tray_open(WindowState::default());
+        assert!(fresh.maximized);
+        assert_eq!(fresh.size(), DEFAULT_SIZE);
+
+        let already = tray_open(WindowState {
+            maximized: true,
+            ..saved
+        });
+        assert!(already.maximized);
+        assert_eq!(already.size(), saved.size());
+
+        let extreme = tray_open(WindowState {
+            width: 640.0,
+            height: 65496.0,
+            x: Some(10.0),
+            y: Some(20.0),
+            maximized: false,
+        });
+        assert!(extreme.maximized);
+        assert_eq!(extreme.width, 640.0);
+        assert_eq!(extreme.height, MAX_SIZE.y);
+
+        let tiny = tray_open(WindowState {
+            width: 200.0,
+            height: 100.0,
+            x: None,
+            y: None,
+            maximized: false,
+        });
+        assert!(tiny.maximized);
+        assert_eq!(tiny.size(), MIN_SIZE);
+
+        let dir = std::env::temp_dir().join(format!("gh-window-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("window.json");
+        save(&path, &opened);
+        let loaded = load(&path);
+        assert!(loaded.maximized);
+        assert_eq!(loaded.size(), saved.size());
+        assert_eq!(loaded.position(), saved.position());
+        let clamped = clamp_to_monitors(loaded, &[monitor(0.0, 0.0, 1920.0, 1080.0)]);
+        assert!(clamped.maximized);
+        assert_eq!(clamped.size(), saved.size());
+        assert_eq!(clamped.position(), saved.position());
         let _ = fs::remove_dir_all(dir);
     }
 
