@@ -17,6 +17,8 @@ function makeEl(tag = 'div') {
     tagName: tag.toUpperCase(),
     dataset: {},
     hidden: false,
+    value: '',
+    href: '',
     children: [],
     style: { setProperty() {} },
     classList: {
@@ -30,7 +32,7 @@ function makeEl(tag = 'div') {
     getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
     appendChild(child) { this.children.push(child); return child; },
     append(...items) { this.children.push(...items); },
-    dispatch(type) { const fn = listeners.get(type); if (fn) return fn({ preventDefault() {} }); },
+    dispatch(type, event = { preventDefault() {} }) { const fn = listeners.get(type); if (fn) return fn(event); },
   };
   Object.defineProperty(el, 'textContent', {
     get() { return text; },
@@ -42,13 +44,19 @@ function makeEl(tag = 'div') {
   return el;
 }
 
-function runPage(fetchImpl) {
+function runPage(fetchImpl, { search = '' } = {}) {
   const ids = [
     'leaderboard-status', 'leaderboard-content', 'leaderboard-games',
     'leaderboard-users', 'leaderboard-games-empty', 'leaderboard-users-empty',
-    'leaderboard-range', 'theme-toggle',
+    'leaderboard-range', 'leaderboard-foot', 'theme-toggle',
+    'leaderboard-search', 'leaderboard-search-input', 'leaderboard-search-status',
+    'leaderboard-search-results', 'leaderboard-profile', 'leaderboard-profile-name',
+    'leaderboard-profile-body',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
+  for (const id of ids) els[id].id = id;
+  els['leaderboard-search-results'].hidden = true;
+  els['leaderboard-profile'].hidden = true;
   const storage = new Map();
   const meta = makeEl('meta');
   const document = {
@@ -57,7 +65,7 @@ function runPage(fetchImpl) {
     createElement(tag) { return makeEl(tag); },
     querySelectorAll(selector) { return selector === 'meta[name="theme-color"]' ? [meta] : []; },
   };
-  const window = { matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const window = { matchMedia: () => ({ matches: false, addEventListener() {} }), location: { search } };
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
     setItem(name, value) { storage.set(name, String(value)); },
@@ -87,7 +95,13 @@ test('the public page is read only, keyless and linked from the site', () => {
   assert.match(html, /You can turn it off at any time\./);
   assert.match(html, /turn on the leaderboard on its Leaderboard page/);
   assert.doesNotMatch(html, /leaderboard in Settings/);
-  assert.doesNotMatch(html, /<input|<form|type="password"/i);
+  assert.match(html, /<form class="leaderboard-search" id="leaderboard-search" role="search">/);
+  assert.match(html, /<label class="sr-only" for="leaderboard-search-input">Search players by name<\/label>/);
+  assert.match(html, /<input[^>]*id="leaderboard-search-input"[^>]*type="search"[^>]*>/);
+  assert.doesNotMatch(html, /type="password"|<form[^>]*action=/i);
+  assert.doesNotMatch(source, /innerHTML/);
+  assert.match(html, /id="leaderboard-profile"/);
+  assert.match(html, /id="leaderboard-profile-body"/);
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   assert.match(privacy, /turn it on in the Leaderboard page of the app/);
   assert.doesNotMatch(privacy, /turn it on in the app Settings/);
@@ -137,6 +151,163 @@ test('the public page draws both lists for anonymous visitors and shows the all 
   assert.equal(second.children[0].children[1].children.length, 0, 'the name is text, not HTML');
   const firstPlayer = page.els['leaderboard-users'].children[0];
   assert.equal(firstPlayer.children[0].children[1].textContent, 'Parth_7');
+  assert.equal(firstPlayer.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
+});
+
+function textOf(node) {
+  if (!node) return '';
+  return [String(node.textContent || ''), ...(node.children || []).map(textOf)].join(' ').trim();
+}
+
+test('the search box finds public players and shows name, rank and hours with a profile link', async () => {
+  const requests = [];
+  const page = runPage(async (url) => {
+    requests.push(String(url));
+    if (String(url).startsWith('/api/leaderboard?q=')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          query: 'par',
+          matches: [
+            { rank: 1, username: 'Parth_7', seconds: 9000 },
+            { rank: 3, username: 'Player-4ee7ee', seconds: 3600 },
+          ],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+  });
+  await page.settle();
+  page.els['leaderboard-search-input'].value = 'par';
+  let prevented = false;
+  await page.els['leaderboard-search'].dispatch('submit', {
+    preventDefault() { prevented = true; },
+  });
+  await page.settle();
+  assert.equal(prevented, true);
+  assert.ok(requests.includes('/api/leaderboard?q=par'));
+  assert.equal(page.els['leaderboard-search-results'].hidden, false);
+  assert.equal(page.els['leaderboard-search-results'].children.length, 2);
+  const first = page.els['leaderboard-search-results'].children[0];
+  assert.equal(first.children[0].children[0].textContent, '1');
+  assert.equal(first.children[0].children[1].textContent, 'Parth_7');
+  assert.equal(first.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(first.children[0].children[2].textContent, '2h 30m 00s');
+  assert.match(page.els['leaderboard-search-status'].textContent, /2 players found/);
+});
+
+test('the search box clears, shows no matches and reports a failed search', async () => {
+  let reply = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, query: 'zzz', matches: [] }),
+  });
+  const page = runPage(async (url) => {
+    if (String(url).startsWith('/api/leaderboard')) return reply();
+    return { ok: true, status: 200, json: async () => ({}) };
+  });
+  await page.settle();
+  page.els['leaderboard-search-input'].value = 'zzz';
+  await page.els['leaderboard-search'].dispatch('submit', {});
+  await page.settle();
+  assert.equal(page.els['leaderboard-search-results'].hidden, true);
+  assert.equal(page.els['leaderboard-search-status'].textContent, 'No public players match that name.');
+
+  reply = async () => ({ ok: false, status: 502, json: async () => ({}) });
+  page.els['leaderboard-search-input'].value = 'par';
+  await page.els['leaderboard-search'].dispatch('submit', {});
+  await page.settle();
+  assert.equal(page.els['leaderboard-search-results'].hidden, true);
+  assert.match(page.els['leaderboard-search-status'].textContent, /Could not search players right now/);
+
+  let calls = 0;
+  const empty = runPage(async (url) => {
+    calls += 1;
+    return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+  });
+  await empty.settle();
+  const before = calls;
+  empty.els['leaderboard-search-input'].value = '   ';
+  await empty.els['leaderboard-search'].dispatch('submit', {});
+  await empty.settle();
+  assert.equal(calls, before, 'an empty search sends no request');
+  assert.equal(empty.els['leaderboard-search-status'].textContent, '');
+});
+
+test('a public profile shows real stats, top games and recent activity, with no HTML injection', async () => {
+  const requests = [];
+  const page = runPage(async (url) => {
+    requests.push(String(url));
+    if (String(url).startsWith('/api/profile')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          public: true,
+          profile: {
+            displayName: 'Parth_7',
+            totalSeconds: 9000,
+            sessionCount: 12,
+            topGames: [{ name: '<img src=x onerror=alert(1)>', seconds: 7200 }, { name: 'Hades II', seconds: 1800 }],
+            recentActivity: [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600 }],
+          },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+  }, { search: '?player=Parth_7' });
+  await page.settle();
+  assert.ok(requests.includes('/api/profile?name=Parth_7'));
+  assert.equal(page.els['leaderboard-profile'].hidden, false);
+  assert.equal(page.els['leaderboard-profile-name'].textContent, 'Parth_7');
+  const body = textOf(page.els['leaderboard-profile-body']);
+  assert.match(body, /Total play time/);
+  assert.match(body, /2h 30m 00s/);
+  assert.match(body, /Sessions/);
+  assert.match(body, /12/);
+  assert.match(body, /Top games/);
+  assert.match(body, /Hades II/);
+  assert.match(body, /Recent activity/);
+  assert.match(body, /<img src=x onerror=alert\(1\)>/);
+  const all = [];
+  const walk = (node) => {
+    if (!node) return;
+    all.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(page.els['leaderboard-profile-body']);
+  assert.equal(all.some((node) => node.tagName === 'IMG'), false, 'a game name is text, not HTML');
+});
+
+test('a private profile returns a privacy notice and no stats from a direct request', async () => {
+  for (const search of ['?player=Private_Name', '?player=Player-4ee7ee']) {
+    const page = runPage(async (url) => {
+      if (String(url).startsWith('/api/profile')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, public: false }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+    }, { search });
+    await page.settle();
+    assert.equal(page.els['leaderboard-profile'].hidden, false);
+    assert.equal(page.els['leaderboard-profile-name'].textContent, '');
+    assert.equal(
+      textOf(page.els['leaderboard-profile-body']),
+      'This profile is private. Its stats are hidden.',
+    );
+  }
+});
+
+test('a failed profile request shows an error and no fake stats', async () => {
+  const page = runPage(async (url) => {
+    if (String(url).startsWith('/api/profile')) return { ok: false, status: 502, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+  }, { search: '?player=Parth_7' });
+  await page.settle();
+  assert.match(textOf(page.els['leaderboard-profile-body']), /Could not load this profile right now/);
+  assert.doesNotMatch(textOf(page.els['leaderboard-profile-body']), /Total play time|Hades|Sessions/);
 });
 
 test('the public page shows the empty and error states', async () => {

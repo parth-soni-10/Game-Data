@@ -1,6 +1,9 @@
 // Public leaderboard page: read only, no key needed. Fetches /api/leaderboard
-// and draws the top games and top players lists. All names are set with
-// textContent, never as HTML. The theme toggle works like the dashboard one.
+// and draws the top games and top players lists. The search box finds public
+// players by name. /leaderboard?player=<name> shows that player's public
+// profile, or a short privacy notice when the profile is private. All names
+// are set with textContent, never as HTML. The theme toggle works like the
+// dashboard one.
 
 (() => {
   'use strict';
@@ -27,6 +30,13 @@
     range: document.getElementById('leaderboard-range'),
     foot: document.getElementById('leaderboard-foot'),
     themeToggle: document.getElementById('theme-toggle'),
+    searchForm: document.getElementById('leaderboard-search'),
+    searchInput: document.getElementById('leaderboard-search-input'),
+    searchStatus: document.getElementById('leaderboard-search-status'),
+    searchResults: document.getElementById('leaderboard-search-results'),
+    profile: document.getElementById('leaderboard-profile'),
+    profileName: document.getElementById('leaderboard-profile-name'),
+    profileBody: document.getElementById('leaderboard-profile-body'),
   };
 
   // ---------- theme ----------
@@ -131,6 +141,21 @@
     return node;
   }
 
+  function playerHref(name) {
+    return `/leaderboard?player=${encodeURIComponent(name)}`;
+  }
+
+  function formatDate(value) {
+    const ms = Date.parse(value);
+    if (!Number.isFinite(ms)) return '';
+    const date = new Date(ms);
+    try {
+      return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+    } catch (_) {
+      return date.toISOString().slice(0, 10);
+    }
+  }
+
   function renderList(listEl, rows, nameKey) {
     if (!listEl) return 0;
     listEl.textContent = '';
@@ -145,8 +170,16 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
-      const nameEl = span('ranked__name', name);
-      nameEl.title = name;
+      const nameEl = nameKey === 'username'
+        ? document.createElement('a')
+        : span('ranked__name', name);
+      if (nameKey === 'username') {
+        nameEl.className = 'ranked__name leaderboard-player-link';
+        nameEl.textContent = name;
+        nameEl.setAttribute('href', playerHref(name));
+      } else {
+        nameEl.title = name;
+      }
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         nameEl,
@@ -163,6 +196,220 @@
       rendered += 1;
     });
     return rendered;
+  }
+
+  // ---------- profile ----------
+
+  function profileRow(row) {
+    const li = document.createElement('li');
+    li.className = 'ranked__item leaderboard-item';
+    const line = div('ranked__row');
+    line.append(
+      span('ranked__name', row.name),
+      span('ranked__value', formatFull(row.seconds)),
+    );
+    li.append(line);
+    return li;
+  }
+
+  function renderProfile(data) {
+    if (!els.profile) return;
+    els.profile.hidden = false;
+    if (els.profileName) els.profileName.textContent = '';
+    if (!els.profileBody) return;
+    els.profileBody.textContent = '';
+    const profile = data && data.public === true ? data.profile : null;
+    if (!profile) {
+      const note = document.createElement('p');
+      note.className = 'leaderboard-profile__private';
+      note.textContent = 'This profile is private. Its stats are hidden.';
+      els.profileBody.appendChild(note);
+      return;
+    }
+    const name = String(profile.displayName || '').trim();
+    if (els.profileName && name) els.profileName.textContent = name;
+    const stats = document.createElement('dl');
+    stats.className = 'leaderboard-profile__stats';
+    const addStat = (label, value) => {
+      const item = document.createElement('div');
+      item.className = 'leaderboard-profile__stat';
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      item.append(dt, dd);
+      stats.appendChild(item);
+    };
+    addStat('Total play time', formatFull(profile.totalSeconds));
+    addStat('Sessions', String(clampSeconds(profile.sessionCount)));
+    els.profileBody.appendChild(stats);
+
+    const topGames = Array.isArray(profile.topGames) ? profile.topGames : [];
+    if (topGames.length > 0) {
+      const section = div('leaderboard-profile__section');
+      const title = document.createElement('h3');
+      title.textContent = 'Top games';
+      const list = document.createElement('ol');
+      list.className = 'ranked leaderboard-profile__list';
+      for (const row of topGames) {
+        const gameName = String(row && row.name || '').trim();
+        if (!gameName) continue;
+        list.appendChild(profileRow({ name: gameName, seconds: row.seconds }));
+      }
+      section.append(title, list);
+      els.profileBody.appendChild(section);
+    }
+
+    const recent = Array.isArray(profile.recentActivity) ? profile.recentActivity : [];
+    if (recent.length > 0) {
+      const section = div('leaderboard-profile__section');
+      const title = document.createElement('h3');
+      title.textContent = 'Recent activity';
+      const list = document.createElement('ol');
+      list.className = 'leaderboard-profile__recent';
+      for (const row of recent) {
+        const gameName = String(row && row.game || '').trim();
+        if (!gameName) continue;
+        const li = document.createElement('li');
+        const date = formatDate(row && row.startedAt);
+        li.append(
+          span('leaderboard-profile__game', gameName),
+          span('leaderboard-profile__when', date),
+          span('leaderboard-profile__time', formatFull(row && row.seconds)),
+        );
+        list.appendChild(li);
+      }
+      if (list.children.length > 0) {
+        section.append(title, list);
+        els.profileBody.appendChild(section);
+      }
+    }
+  }
+
+  async function loadProfile(rawName) {
+    const name = String(rawName || '').trim();
+    if (!name || !els.profile) return;
+    els.profile.hidden = false;
+    if (els.profileName) els.profileName.textContent = '';
+    if (els.profileBody) {
+      els.profileBody.textContent = '';
+      const loading = document.createElement('p');
+      loading.className = 'leaderboard-status';
+      loading.textContent = 'Loading the profile…';
+      els.profileBody.appendChild(loading);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`/api/profile?name=${encodeURIComponent(name)}`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error('status');
+      renderProfile(await res.json());
+    } catch (_) {
+      if (els.profileBody) {
+        els.profileBody.textContent = '';
+        const failed = document.createElement('p');
+        failed.className = 'leaderboard-profile__private';
+        failed.textContent = 'Could not load this profile right now. Try again soon.';
+        els.profileBody.appendChild(failed);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ---------- search ----------
+
+  let searchSeq = 0;
+  let searchTimer = null;
+
+  function clearSearch() {
+    searchSeq += 1;
+    if (els.searchResults) {
+      els.searchResults.textContent = '';
+      els.searchResults.hidden = true;
+    }
+    if (els.searchStatus) els.searchStatus.textContent = '';
+  }
+
+  function renderSearch(data) {
+    const matches = Array.isArray(data && data.matches) ? data.matches : [];
+    if (els.searchResults) {
+      els.searchResults.textContent = '';
+      els.searchResults.hidden = matches.length === 0;
+    }
+    if (els.searchStatus) {
+      els.searchStatus.textContent = matches.length > 0
+        ? `${matches.length} ${matches.length === 1 ? 'player' : 'players'} found.`
+        : 'No public players match that name.';
+    }
+    if (!els.searchResults) return;
+    matches.forEach((row, index) => {
+      const name = String(row && row.username || '').trim();
+      if (!name) return;
+      const li = document.createElement('li');
+      li.className = 'ranked__item leaderboard-item';
+      const line = div('ranked__row');
+      const link = document.createElement('a');
+      link.className = 'ranked__name leaderboard-player-link';
+      link.textContent = name;
+      link.setAttribute('href', playerHref(name));
+      line.append(
+        span('leaderboard-rank', String(Number(row.rank) || index + 1)),
+        link,
+        span('ranked__value', formatFull(row.seconds)),
+      );
+      li.append(line);
+      els.searchResults.appendChild(li);
+    });
+  }
+
+  async function runSearch() {
+    const query = String(els.searchInput && els.searchInput.value || '').trim();
+    if (!query) {
+      clearSearch();
+      return;
+    }
+    searchSeq += 1;
+    const seq = searchSeq;
+    if (els.searchStatus) els.searchStatus.textContent = 'Searching players…';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`/api/leaderboard?q=${encodeURIComponent(query)}`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (seq !== searchSeq) return;
+      if (!res.ok) throw new Error('status');
+      renderSearch(await res.json());
+    } catch (_) {
+      if (seq !== searchSeq) return;
+      if (els.searchResults) {
+        els.searchResults.textContent = '';
+        els.searchResults.hidden = true;
+      }
+      if (els.searchStatus) els.searchStatus.textContent = 'Could not search players right now. Try again soon.';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function initialPlayer() {
+    const search = window.location && typeof window.location.search === 'string'
+      ? window.location.search
+      : '';
+    const match = search.match(/[?&]player=([^&]*)/);
+    if (!match) return '';
+    try {
+      return decodeURIComponent(match[1].replace(/\+/g, ' ')).trim();
+    } catch (_) {
+      return match[1].trim();
+    }
   }
 
   function revealPanels() {
@@ -249,5 +496,26 @@
     }
   }
 
+  if (els.searchForm) {
+    els.searchForm.addEventListener('submit', (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      if (searchTimer) clearTimeout(searchTimer);
+      runSearch();
+    });
+  }
+  if (els.searchInput) {
+    els.searchInput.addEventListener('input', () => {
+      if (searchTimer) clearTimeout(searchTimer);
+      const query = String(els.searchInput.value || '').trim();
+      if (!query) {
+        clearSearch();
+        return;
+      }
+      searchTimer = setTimeout(runSearch, 300);
+    });
+  }
+
   load();
+  const initial = initialPlayer();
+  if (initial) loadProfile(initial);
 })();

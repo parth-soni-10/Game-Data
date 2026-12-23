@@ -1961,8 +1961,8 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
     if (els.optIn) els.optIn.checked = account.leaderboardOptIn === true;
     if (els.current) {
       els.current.textContent = account.leaderboardOptIn === true
-        ? `Shown on the public leaderboard as ${account.displayName || 'Player'}.`
-        : 'Not on the public leaderboard. Your name stays private.';
+        ? `Public profile. Shown on the public leaderboard as ${account.displayName || 'Player'}. Anyone can see your stats.`
+        : 'Private profile. Not on the public leaderboard. Your stats are hidden.';
     }
     const locked = account.usernameLocked === true && Boolean(account.usernameLockedUntil);
     if (els.lockNote) {
@@ -2206,7 +2206,7 @@ import { clampSeconds, formatDuration, formatFull } from './duration.js';
         els.accountNote,
         wanted
           ? 'You are on the public leaderboard.'
-          : 'You are off the public leaderboard. Your name is hidden.',
+          : 'You are off the public leaderboard. Your name and stats are hidden.',
         true,
       );
       loadLeaderboard();

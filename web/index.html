@@ -36,6 +36,7 @@
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/stats.js" defer></script>
   <script src="/js/site.js" defer></script>
   <script type="application/ld+json">
   {
@@ -165,6 +166,16 @@
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
       </div>
       <p class="hero__meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
+      <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
+        <div class="site-stats__item">
+          <dt>Players active this week</dt>
+          <dd><strong id="stat-active"></strong> <span class="site-stats__period">last 7 days</span></dd>
+        </div>
+        <div class="site-stats__item">
+          <dt>Total accounts</dt>
+          <dd><strong id="stat-total"></strong></dd>
+        </div>
+      </dl>
       <p class="hero__note">Portable app: no installer or admin rights needed. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>.</p>
       <figure class="hero__shot">
         <picture>
