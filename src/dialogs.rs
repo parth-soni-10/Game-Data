@@ -58,6 +58,7 @@ pub enum Dialog {
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
     Suggest(SuggestDialog),
+    WhatsNew(WhatsNewDialog),
 }
 
 #[derive(Clone, Default)]
@@ -127,6 +128,7 @@ impl Dialog {
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
+                Self::WhatsNew(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -146,6 +148,7 @@ impl Dialog {
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
             Self::Suggest(dialog) => dialog.show(ctx),
+            Self::WhatsNew(dialog) => dialog.show(ctx),
         };
         if !keep {
             finish_dialog(ctx);
@@ -161,6 +164,14 @@ impl Dialog {
     /// True after the suggestion form answered that it is closed.
     pub fn suggest_form_closed(&self) -> bool {
         matches!(self, Self::Suggest(dialog) if dialog.form_closed)
+    }
+
+    /// The build to record as seen after the what's-new dialog closed.
+    pub fn whats_new_closed(&self) -> Option<&str> {
+        match self {
+            Self::WhatsNew(dialog) if !dialog.open => Some(dialog.build()),
+            _ => None,
+        }
     }
 }
 
@@ -2207,6 +2218,91 @@ impl UpdateConfirmDialog {
     }
 }
 
+// ---------------------------------------------------------------- what's new
+/// Notes for the running build, from the real `CHANGELOG.md`. The list
+/// scrolls inside the dialog so it stays inside a 640x600 window.
+pub struct WhatsNewDialog {
+    build: String,
+    notes: Vec<crate::whats_new::Note>,
+    pub open: bool,
+}
+
+impl WhatsNewDialog {
+    pub fn new(build: impl Into<String>, notes: Vec<crate::whats_new::Note>) -> Self {
+        Self {
+            build: build.into(),
+            notes,
+            open: true,
+        }
+    }
+
+    pub fn build(&self) -> &str {
+        &self.build
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let mut keep = self.open;
+        modal("What's new", 560.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "sparkles",
+                "Update",
+                "What's new in Game Hours",
+                &format!("Version {}", self.build),
+                &mut keep,
+            );
+            // Keep the header in view at 640x600 and let the notes scroll.
+            let max_list_h = (ctx.content_rect().height() - 24.0 - 44.0 - 160.0).max(120.0);
+            ScrollArea::vertical()
+                .id_salt("gh-whats-new-list")
+                .max_height(max_list_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (index, note) in self.notes.iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(GAP_SM);
+                        }
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if !note.title.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&note.title)
+                                            .font(display_font(12.5))
+                                            .color(text_color()),
+                                    )
+                                    .wrap(),
+                                );
+                                if !note.body.is_empty() {
+                                    ui.add_space(GAP_XS);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&note.body)
+                                                .font(FontId::proportional(11.5))
+                                                .color(muted_color()),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            } else {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&note.body)
+                                            .font(FontId::proportional(11.5))
+                                            .color(text_color()),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        });
+                    }
+                });
+        });
+        self.open = keep;
+        keep
+    }
+}
+
 // -------------------------------------------------------------------- suggest
 /// The Suggest box keeps about five lines of height and scrolls inside once
 /// the note is longer, so typing never stretches the dialog.
@@ -2682,6 +2778,121 @@ mod tests {
                 "{name} must stay out of the picker"
             );
         }
+    }
+
+    fn dialog_test_shared() -> std::sync::Arc<crate::shared::Shared> {
+        let root = std::env::temp_dir().join(format!("gh-dialog-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        )
+    }
+
+    #[test]
+    fn whats_new_dialog_fits_the_window_at_640x600_in_dark_and_light() {
+        use super::WhatsNewDialog;
+        use eframe::egui::{self, pos2, vec2, Rect};
+
+        let notes = crate::whats_new::current_notes(&crate::updater::app_version())
+            .expect("real notes from CHANGELOG.md");
+        for theme in ["dark", "light"] {
+            let ctx = egui::Context::default();
+            crate::ui_theme::apply_theme(&ctx, theme);
+            let mut dialog = WhatsNewDialog::new("2.12.0-build.201", notes.clone());
+            let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 600.0));
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let out = ctx.run_ui(input, |ui| {
+                    dialog.show(ui.ctx());
+                });
+                out.drop_without_applying_deltas();
+            }
+            let area = ctx
+                .memory(|memory| memory.area_rect(egui::Id::unique(("gh-modal", "What's new"))))
+                .expect("what's new dialog area");
+            assert!(
+                area.left() >= screen.left() - 0.5 && area.right() <= screen.right() + 0.5,
+                "{theme}: dialog must stay inside the 640 px width: {area:?}"
+            );
+            assert!(
+                area.top() >= screen.top() - 0.5 && area.bottom() <= screen.bottom() + 0.5,
+                "{theme}: dialog must stay inside the 600 px height: {area:?}"
+            );
+            assert!(
+                dialog.open,
+                "{theme}: the dialog waits for the user to close it"
+            );
+        }
+    }
+
+    #[test]
+    fn escape_and_the_close_button_close_whats_new() {
+        use super::{Dialog, WhatsNewDialog};
+        use eframe::egui::{self, pos2, vec2, Event, Key, Modifiers, Rect};
+
+        let shared = dialog_test_shared();
+        let notes = crate::whats_new::current_notes(&crate::updater::app_version())
+            .expect("real notes from CHANGELOG.md");
+        let build = "2.12.0-build.201";
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 600.0));
+
+        // Escape closes the dialog and marks the build as seen.
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark");
+        let mut dialog = Dialog::WhatsNew(WhatsNewDialog::new(build, notes.clone()));
+        let mut keep = true;
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            keep = dialog.show(ui.ctx(), &shared);
+        });
+        out.drop_without_applying_deltas();
+        assert!(!keep, "Escape must close the what's-new dialog");
+        assert_eq!(dialog.whats_new_closed(), Some(build));
+
+        // The X button in the header takes focus first; Enter activates it and
+        // runs the same close action as a click.
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark");
+        let mut dialog = Dialog::WhatsNew(WhatsNewDialog::new(build, notes));
+        let mut keep = true;
+        for events in [
+            vec![],
+            vec![Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                keep = dialog.show(ui.ctx(), &shared);
+            });
+            out.drop_without_applying_deltas();
+        }
+        assert!(!keep, "the X button must close the what's-new dialog");
+        assert_eq!(dialog.whats_new_closed(), Some(build));
     }
 
     #[test]

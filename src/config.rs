@@ -55,6 +55,9 @@ impl AppPaths {
     pub fn window_file(&self) -> PathBuf {
         self.root.join("window.json")
     }
+    pub fn whats_new_file(&self) -> PathBuf {
+        self.root.join("whats_new.json")
+    }
     pub fn log_file(&self) -> PathBuf {
         self.root.join("logs").join("gamehours.log")
     }

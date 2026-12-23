@@ -15,7 +15,7 @@ use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, LibraryRenameDialog,
     PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor,
-    SuggestDialog, TrackProcess, UnknownAppDialog, UpdateConfirmDialog,
+    SuggestDialog, TrackProcess, UnknownAppDialog, UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -227,6 +227,8 @@ pub struct GameHoursApp {
     suggest_toast_until: Option<Instant>,
     suggest_form_closed: bool,
     window_path: std::path::PathBuf,
+    whats_new_path: std::path::PathBuf,
+    whats_new_checked: bool,
     window_saved: crate::window_state::WindowState,
     last_window: Option<crate::window_state::WindowState>,
     last_saved_window: Option<crate::window_state::WindowState>,
@@ -261,6 +263,7 @@ impl GameHoursApp {
         let key_notice = shared.upload.take_new_key();
         let window_visible = tray_missing || !start_minimized || key_notice.is_some();
         let window_path = shared.paths.window_file();
+        let whats_new_path = shared.paths.whats_new_file();
         let window_saved = crate::window_state::load(&window_path);
         #[cfg(debug_assertions)]
         let geometry_enabled = std::env::var_os("GAMEHOURS_SIZE").is_none();
@@ -308,6 +311,8 @@ impl GameHoursApp {
             suggest_toast_until: None,
             suggest_form_closed: false,
             window_path,
+            whats_new_path,
+            whats_new_checked: false,
             window_saved,
             last_window: None,
             last_saved_window: None,
@@ -355,6 +360,12 @@ impl GameHoursApp {
                 Ok("qr") => {
                     let key = app.shared.upload.key().to_string();
                     app.dialog = Some(Dialog::KeyQr(KeyQrDialog::new(&key)));
+                }
+                Ok("whatsnew") => {
+                    let build = crate::updater::app_version();
+                    if let Some(notes) = crate::whats_new::current_notes(&build) {
+                        app.dialog = Some(Dialog::WhatsNew(WhatsNewDialog::new(build, notes)));
+                    }
                 }
                 _ => {}
             }
@@ -620,6 +631,25 @@ impl GameHoursApp {
     fn show_window_with(&mut self, ctx: &egui::Context, saved: crate::window_state::WindowState) {
         self.window_visible = true;
         send_show_window_commands(ctx, saved);
+    }
+
+    /// Open the what's-new dialog once when the running build is newer than
+    /// the last build the user closed it for. It waits until the dashboard
+    /// window is open and no game is running, so it never pulls focus from a
+    /// game. A build with no real notes gets no dialog.
+    fn maybe_show_whats_new(&mut self) {
+        if self.whats_new_checked || !self.window_visible || self.dialog.is_some() {
+            return;
+        }
+        if self.shared.snapshot().game_running {
+            return;
+        }
+        self.whats_new_checked = true;
+        let build = crate::updater::app_version();
+        let last_seen = crate::whats_new::load_seen(&self.whats_new_path);
+        if let Some(notes) = crate::whats_new::pending_notes(&build, last_seen.as_deref()) {
+            self.dialog = Some(Dialog::WhatsNew(WhatsNewDialog::new(build, notes)));
+        }
     }
 
     fn open_dashboard(&mut self, ctx: &egui::Context, from_tray: bool) {
@@ -1939,6 +1969,7 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        self.maybe_show_whats_new();
         // A closed unknown app asks whether detection was right. The question
         // stays in memory until it can open in our own window after play, so
         // it never takes focus from a running game.
@@ -1963,6 +1994,11 @@ impl eframe::App for GameHoursApp {
             if keep {
                 self.dialog = Some(dialog);
             } else {
+                if let Some(build) = dialog.whats_new_closed() {
+                    if let Err(err) = crate::whats_new::record_seen(&self.whats_new_path, build) {
+                        log::warn!("could not save the seen build: {err}");
+                    }
+                }
                 if dialog.suggest_form_closed() {
                     self.suggest_form_closed = true;
                 }
