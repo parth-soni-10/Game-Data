@@ -109,6 +109,40 @@ pub fn is_known_game(
     !game.store.is_empty() && !game.store.eq_ignore_ascii_case("Other")
 }
 
+/// A window title that clearly belongs to an app window, not a game. The
+/// match is by whole word, so a game with a longer title still passes.
+pub fn non_game_window_title_reason(title: &str) -> Option<&'static str> {
+    let normalized = crate::nongames::norm(title);
+    if normalized.is_empty() {
+        return None;
+    }
+    for word in normalized.split_whitespace() {
+        let reason = match word {
+            "settings" | "preference" | "preferences" | "options" => "settings window",
+            "update" | "updater" | "updating" | "update-available" => "update window",
+            "installer" | "install" | "installing" | "setup" | "uninstall" | "uninstaller" => {
+                "installer window"
+            }
+            "service" | "services" | "svc" | "daemon" | "agent" | "tray" | "background"
+            | "watchdog" => "service window",
+            "helper" | "crashpad" | "crashhandler" | "crashreporter" => "helper window",
+            _ => continue,
+        };
+        return Some(reason);
+    }
+    None
+}
+
+/// Why an auto-detected app must not start a session at all: it has no
+/// visible window, or its window title is clearly a settings, update,
+/// installer, service or helper window.
+pub fn background_or_tool_reason(game: &AutoGame) -> Option<&'static str> {
+    if !game.has_visible_window {
+        return Some("no visible window");
+    }
+    non_game_window_title_reason(&game.window_title)
+}
+
 /// Remove ignored and removed apps, then split the rest into known games and
 /// unknown apps. Unknown apps stay in `auto_games` so the engine starts their
 /// in-memory session immediately; there is no dialog before or during play.
@@ -122,6 +156,10 @@ pub fn screen_auto_games(
     let mut keep = Vec::with_capacity(auto_games.len());
     for game in auto_games.drain(..) {
         let dir = install_dir(&game.exe_path);
+        if background_or_tool_reason(&game).is_some() {
+            plan.excluded.push(game);
+            continue;
+        }
         if config.is_app_ignored(&game.name, &game.exe_path, &dir)
             || config.is_app_removed(&game.name, &game.exe_path, &dir)
         {
@@ -151,6 +189,7 @@ mod tests {
             key: "auto:8ae0d90527fd228d".into(),
             name: "OpenCode".into(),
             window_title: "OpenCode".into(),
+            has_visible_window: true,
             exe_path:
                 r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop\opencode-desktop.exe"
                     .into(),
@@ -220,6 +259,7 @@ mod tests {
             key: "auto:ets2".into(),
             name: "Euro Truck Simulator 2".into(),
             window_title: "Euro Truck Simulator 2 Latest Version".into(),
+            has_visible_window: true,
             exe_path: r"C:\Apps\ETS2\eurotrucks2.exe".into(),
             score: 12,
             reasons: vec![],
@@ -244,6 +284,7 @@ mod tests {
             key: "auto:partial".into(),
             name: "Euro Truck".into(),
             window_title: "Euro Truck".into(),
+            has_visible_window: true,
             exe_path: r"C:\Apps\Partial\game.exe".into(),
             score: 12,
             reasons: vec![],
@@ -268,6 +309,7 @@ mod tests {
                 key: format!("auto:{name}"),
                 name: name.into(),
                 window_title: title.into(),
+                has_visible_window: true,
                 exe_path: format!(r"C:\Apps\{name}\{name}.exe"),
                 score: 12,
                 reasons: vec![],
@@ -320,6 +362,7 @@ mod tests {
                 key: format!("auto:{path}"),
                 name: "Fixture Quest".into(),
                 window_title: "Fixture Quest".into(),
+                has_visible_window: true,
                 exe_path: path.into(),
                 score: 12,
                 reasons: vec!["game folder".into()],
@@ -347,6 +390,7 @@ mod tests {
             key: "auto:fixture".into(),
             name: "Fixture".into(),
             window_title: "Fixture".into(),
+            has_visible_window: true,
             exe_path: path.into(),
             score: 12,
             reasons: vec![],
@@ -359,5 +403,62 @@ mod tests {
         assert_eq!(plan.known.len(), 1);
         assert!(plan.unknown.is_empty());
         assert_eq!(auto.len(), 1);
+    }
+
+    #[test]
+    fn tray_or_background_process_with_no_visible_window_is_never_tracked() {
+        let config = Config::default();
+        let tray_app = AutoGame {
+            has_visible_window: false,
+            ..opencode()
+        };
+        let mut auto = vec![tray_app];
+        let plan = screen_auto_games(&config, &mut auto, &BTreeMap::new(), &[]);
+        assert!(auto.is_empty(), "a tray app must not stay in the tick");
+        assert!(plan.excluded.len() == 1);
+        assert!(plan.known.is_empty() && plan.unknown.is_empty());
+        assert_eq!(
+            background_or_tool_reason(&AutoGame {
+                has_visible_window: false,
+                ..opencode()
+            }),
+            Some("no visible window")
+        );
+    }
+
+    #[test]
+    fn clearly_non_game_window_titles_are_never_tracked() {
+        let config = Config::default();
+        for (title, reason) in [
+            ("BatteryHub Settings", "settings window"),
+            ("BatteryHub Updater", "update window"),
+            ("BatteryHub Setup", "installer window"),
+            ("BatteryHub Service", "service window"),
+            ("BatteryHub Helper", "helper window"),
+            ("Updating BatteryHub", "update window"),
+        ] {
+            let game = AutoGame {
+                window_title: title.into(),
+                ..opencode()
+            };
+            assert_eq!(background_or_tool_reason(&game), Some(reason), "{title}");
+            let mut auto = vec![game];
+            let plan = screen_auto_games(&config, &mut auto, &BTreeMap::new(), &[]);
+            assert!(auto.is_empty(), "{title} must not start a session");
+            assert_eq!(plan.excluded.len(), 1);
+        }
+        // A real game title still passes the title rule.
+        for title in [
+            "ELDEN RING",
+            "Euro Truck Simulator 2",
+            "Hades II",
+            "BatteryHub",
+        ] {
+            let game = AutoGame {
+                window_title: title.into(),
+                ..opencode()
+            };
+            assert_eq!(background_or_tool_reason(&game), None, "{title}");
+        }
     }
 }

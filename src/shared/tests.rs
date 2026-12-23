@@ -1113,3 +1113,378 @@ fn known_game_session_skips_the_question_and_saves_at_once() {
     assert!(shared.take_unknown_app().is_none());
     let _ = std::fs::remove_dir_all(root);
 }
+
+fn app_session(id: &str, name: &str, exe_path: &str, duration: i64) -> Session {
+    let mut extra = serde_json::Map::new();
+    extra.insert("exe".into(), serde_json::json!(format!("auto:{id}")));
+    extra.insert("exePath".into(), serde_json::json!(exe_path));
+    extra.insert(
+        "installDir".into(),
+        serde_json::json!(crate::confirm::install_dir(exe_path)),
+    );
+    extra.insert("store".into(), serde_json::json!("Other"));
+    let start = crate::timeutil::parse_iso("2026-12-20T10:00:00Z").expect("start");
+    let end = start + chrono::Duration::seconds(duration);
+    Session {
+        id: id.into(),
+        game: name.into(),
+        start: crate::timeutil::format_iso(start),
+        end: crate::timeutil::format_iso(end),
+        duration,
+        deleted: false,
+        extra,
+    }
+}
+
+#[test]
+fn tracked_apps_groups_counts_totals_and_removes_only_from_the_list() {
+    let root = std::env::temp_dir().join(format!("gh-tracked-list-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "bh1",
+        "BatteryHub",
+        r"C:\Apps\BatteryHub\BatteryHub.exe",
+        3600,
+    ));
+    shared.sessions.add_session(app_session(
+        "bh2",
+        "BatteryHub",
+        r"C:\Apps\BatteryHub\BatteryHub.exe",
+        1800,
+    ));
+    // Same title, a different exe path: a separate row, never merged.
+    shared.sessions.add_session(app_session(
+        "bhcopy",
+        "BatteryHub",
+        r"D:\Copy\BatteryHub.exe",
+        7200,
+    ));
+    shared.sessions.add_session(app_session(
+        "elden",
+        "Elden Ring",
+        r"D:\Games\Elden Ring\eldenring.exe",
+        3600,
+    ));
+
+    let rows = shared.tracked_apps();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].exe_path, r"D:\Copy\BatteryHub.exe");
+    assert_eq!(rows[0].sessions, 1);
+    assert_eq!(rows[0].total_seconds, 7200);
+    let original = rows
+        .iter()
+        .find(|row| row.exe_path == r"C:\Apps\BatteryHub\BatteryHub.exe")
+        .expect("BatteryHub row");
+    assert_eq!(original.sessions, 2);
+    assert_eq!(original.total_seconds, 5400);
+    assert!(!original.ignored);
+    assert_eq!(shared.included_sessions().len(), 4);
+
+    // Marking not a game keeps the row (with a clear tag) but hides playtime.
+    shared.mark_not_a_game(
+        "BatteryHub",
+        r"C:\Apps\BatteryHub\BatteryHub.exe",
+        r"C:\Apps\BatteryHub",
+    );
+    let rows = shared.tracked_apps();
+    assert_eq!(rows.len(), 3, "an ignored app still appears in the list");
+    let ignored_row = rows
+        .iter()
+        .find(|row| row.exe_path == r"C:\Apps\BatteryHub\BatteryHub.exe")
+        .expect("ignored row");
+    assert!(ignored_row.ignored);
+    assert_eq!(ignored_row.sessions, 2);
+    assert_eq!(shared.included_sessions().len(), 2);
+
+    // Remove from list hides only that row. Nothing is ignored, removed or
+    // deleted.
+    let copy_key =
+        super::apps::tracked_app_key("BatteryHub", r"D:\Copy\BatteryHub.exe", "auto:bhcopy");
+    shared.hide_tracked_app_from_list(&copy_key);
+    let rows = shared.tracked_apps();
+    assert_eq!(rows.len(), 2);
+    assert!(!rows.iter().any(|row| row.key == copy_key));
+    assert!(!shared
+        .config()
+        .is_app_removed("BatteryHub", r"D:\Copy\BatteryHub.exe", r"D:\Copy"));
+    assert_eq!(shared.sessions.records().len(), 4);
+    assert!(shared.included_sessions().iter().any(|s| s.id == "bhcopy"));
+    assert!(Config::load(&root.join("config.json")).is_tracked_app_hidden(&copy_key));
+
+    // A new session for that app shows its row again.
+    shared.sessions.add_session(app_session(
+        "bhcopy2",
+        "BatteryHub",
+        r"D:\Copy\BatteryHub.exe",
+        600,
+    ));
+    shared.note_tracked_app_visible(&app_session(
+        "bhcopy2",
+        "BatteryHub",
+        r"D:\Copy\BatteryHub.exe",
+        600,
+    ));
+    let rows = shared.tracked_apps();
+    let copy_row = rows
+        .iter()
+        .find(|row| row.key == copy_key)
+        .expect("row is back");
+    assert_eq!(copy_row.sessions, 2);
+    assert_eq!(copy_row.total_seconds, 7800);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn delete_all_sessions_never_touches_another_app_and_undo_restores_them() {
+    let root = std::env::temp_dir().join(format!("gh-delete-sessions-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    for (id, name, path, seconds) in [
+        (
+            "a1",
+            "BatteryHub",
+            r"C:\Apps\BatteryHub\BatteryHub.exe",
+            3600,
+        ),
+        (
+            "a2",
+            "BatteryHub",
+            r"C:\Apps\BatteryHub\BatteryHub.exe",
+            1800,
+        ),
+        ("b1", "BatteryHub", r"D:\Copy\BatteryHub.exe", 7200),
+        (
+            "e1",
+            "Elden Ring",
+            r"D:\Games\Elden Ring\eldenring.exe",
+            3600,
+        ),
+    ] {
+        shared
+            .sessions
+            .add_session(app_session(id, name, path, seconds));
+    }
+    let removed = shared.delete_app_sessions(
+        "BatteryHub",
+        r"C:\Apps\BatteryHub\BatteryHub.exe",
+        "auto:a1",
+    );
+    let mut removed_sorted = removed.clone();
+    removed_sorted.sort();
+    assert_eq!(removed_sorted, vec!["a1".to_string(), "a2".to_string()]);
+    // The copy in another folder and the other game are untouched.
+    assert_eq!(
+        shared.count_app_sessions("BatteryHub", r"D:\Copy\BatteryHub.exe", "auto:b1"),
+        1
+    );
+    let live: Vec<String> = shared
+        .included_sessions()
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    assert!(live.contains(&"b1".to_string()));
+    assert!(live.contains(&"e1".to_string()));
+    assert!(!live.contains(&"a1".to_string()));
+    assert!(!live.contains(&"a2".to_string()));
+    assert_eq!(
+        shared.count_app_sessions(
+            "BatteryHub",
+            r"C:\Apps\BatteryHub\BatteryHub.exe",
+            "auto:a1"
+        ),
+        0
+    );
+
+    // The row is gone from the list, but the other BatteryHub row stays.
+    let rows = shared.tracked_apps();
+    assert_eq!(rows.len(), 2);
+    assert!(!rows
+        .iter()
+        .any(|row| row.exe_path == r"C:\Apps\BatteryHub\BatteryHub.exe"));
+
+    // Undo brings the exact sessions back.
+    match shared.take_app_undo().expect("undo entry") {
+        AppUndo::DeletedSessions { ids, name } => {
+            assert_eq!(name, "BatteryHub");
+            assert_eq!(ids.len(), 2);
+            assert_eq!(shared.restore_app_sessions(&ids), 2);
+        }
+        other => panic!("unexpected undo: {other:?}"),
+    }
+    assert_eq!(shared.included_sessions().len(), 4);
+    assert_eq!(shared.sessions.records().len(), 4);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn restoring_a_game_does_not_bring_back_sessions_deleted_by_hand() {
+    let root = std::env::temp_dir().join(format!("gh-restore-copy-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let path = r"C:\Apps\SomeChat\somechat.exe";
+    shared
+        .sessions
+        .add_session(app_session("c1", "Some Chat App", path, 3600));
+    shared
+        .sessions
+        .add_session(app_session("c2", "Some Chat App", path, 1800));
+    shared.mark_not_a_game("Some Chat App", path, r"C:\Apps\SomeChat");
+    assert!(shared.included_sessions().is_empty());
+    let rule = match shared.take_app_undo().expect("mark undo") {
+        AppUndo::NotAGame { rule, .. } => rule,
+        other => panic!("unexpected undo: {other:?}"),
+    };
+    assert_eq!(
+        shared.count_app_sessions("Some Chat App", path, "auto:c1"),
+        2
+    );
+    let removed = shared.delete_app_sessions("Some Chat App", path, "auto:c1");
+    assert_eq!(removed.len(), 2);
+    // One-click restore from Ignored apps: the app becomes a game again, but
+    // the sessions deleted by hand stay deleted.
+    shared.undo_app_rule(&rule);
+    assert!(shared.config().active_ignored_apps().is_empty());
+    assert!(shared.included_sessions().is_empty());
+    // Only the delete-all Undo brings those sessions back.
+    assert_eq!(shared.restore_app_sessions(&removed), 2);
+    assert_eq!(shared.included_sessions().len(), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn marking_not_a_game_offers_sibling_helpers_once_and_accepts_them() {
+    let root = std::env::temp_dir().join(format!("gh-sibling-flow-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let apps = root.join("BatteryHub");
+    std::fs::create_dir_all(&apps).expect("app dir");
+    for file in [
+        "BatteryHub.exe",
+        "BatteryHubUpdater.exe",
+        "BatteryHubService.exe",
+        "readme.txt",
+    ] {
+        std::fs::write(apps.join(file), b"fixture").expect("fixture");
+    }
+    let exe = apps.join("BatteryHub.exe").to_string_lossy().to_string();
+    shared.mark_not_a_game("BatteryHub", &exe, &apps.to_string_lossy());
+    let suggestion = shared
+        .take_sibling_suggestion()
+        .expect("sibling suggestion");
+    assert_eq!(suggestion.app, "BatteryHub");
+    let exes: Vec<String> = suggestion
+        .siblings
+        .iter()
+        .map(|rule| rule.exe.clone())
+        .collect();
+    assert_eq!(
+        exes,
+        vec![
+            "batteryhubservice.exe".to_string(),
+            "batteryhubupdater.exe".to_string()
+        ]
+    );
+    assert_eq!(shared.ignore_sibling_apps(&suggestion.siblings), 2);
+    let active = shared.config().active_ignored_apps();
+    assert_eq!(active.len(), 3);
+    assert!(active
+        .iter()
+        .any(|rule| rule.exe == "batteryhubservice.exe"));
+    assert!(active
+        .iter()
+        .any(|rule| rule.exe == "batteryhubupdater.exe"));
+    // Accepting again adds nothing twice.
+    assert_eq!(shared.ignore_sibling_apps(&suggestion.siblings), 0);
+    assert_eq!(shared.config().active_ignored_apps().len(), 3);
+    // A folder with no helper files leaves no suggestion behind.
+    let plain = root.join("Plain");
+    std::fs::create_dir_all(&plain).expect("plain dir");
+    std::fs::write(plain.join("Plain.exe"), b"fixture").expect("fixture");
+    shared.mark_not_a_game(
+        "Plain",
+        &plain.join("Plain.exe").to_string_lossy(),
+        &plain.to_string_lossy(),
+    );
+    assert!(shared.take_sibling_suggestion().is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn short_unknown_tracks_are_dropped_with_no_prompt() {
+    let root = std::env::temp_dir().join(format!("gh-short-unknown-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let exe = r"C:\Apps\BatteryHub\BatteryHub.exe";
+    for (id, seconds) in [("short1", 1), ("short2", 119)] {
+        let session = app_session(id, "BatteryHub", exe, seconds);
+        let key = session_exe_key(&session);
+        super::tracker::finish_or_ask(&shared, &HashSet::from([key]), session);
+    }
+    assert!(shared.take_unknown_app().is_none());
+    assert!(shared.sessions.records().is_empty());
+    assert!(shared.included_sessions().is_empty());
+    // Exactly two minutes is kept and asks once.
+    let kept = app_session("keep", "BatteryHub", exe, 120);
+    let key = session_exe_key(&kept);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key]), kept);
+    let question = shared.take_unknown_app().expect("two-minute track asks");
+    assert_eq!(question.session.duration, 120);
+    assert!(shared.sessions.records().is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn pending_unknown_session_stays_unconfirmed_until_answered_and_is_asked_once() {
+    let root = std::env::temp_dir().join(format!("gh-pending-unknown-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let exe = r"C:\Apps\OpenCode\opencode.exe";
+    let session = app_session("pending-yes", "OpenCode", exe, 3600);
+    let key = session_exe_key(&session);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key]), session);
+    // Unconfirmed: out of the ledger, totals, charts and streaks.
+    assert!(shared.sessions.records().is_empty());
+    assert!(shared.included_sessions().is_empty());
+    assert_eq!(shared.tracked_apps().len(), 0);
+    let question = shared.take_unknown_app().expect("question");
+    // Skip keeps it unconfirmed and does not reopen the dialog at once.
+    shared.snooze_unknown_app(question.clone());
+    assert!(shared.take_unknown_app().is_none());
+    assert!(shared.sessions.records().is_empty());
+    assert!(shared.included_sessions().is_empty());
+    assert_eq!(shared.tracked_apps().len(), 0);
+    // Answer Yes: the session is saved, no second review prompt is queued.
+    shared.answer_unknown_app(question, true);
+    assert_eq!(shared.sessions.records().len(), 1);
+    assert_eq!(shared.included_sessions().len(), 1);
+    assert!(
+        shared.take_pending_review().is_none(),
+        "the unknown-app question and review are one dialog"
+    );
+    assert!(shared.take_unknown_app().is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn answering_not_a_game_drops_the_unconfirmed_entry_and_records_undo() {
+    let root = std::env::temp_dir().join(format!("gh-pending-no-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.set_enabled(Setting::Notifications, false));
+    let exe = r"C:\Apps\BatteryHub\BatteryHub.exe";
+    let session = app_session("pending-no", "BatteryHub", exe, 600);
+    let key = session_exe_key(&session);
+    super::tracker::finish_or_ask(&shared, &HashSet::from([key]), session);
+    let question = shared.take_unknown_app().expect("question");
+    shared.answer_unknown_app(question, false);
+    assert!(shared.sessions.records().is_empty());
+    assert!(shared.included_sessions().is_empty());
+    assert!(shared
+        .config()
+        .is_app_ignored("BatteryHub", exe, r"C:\Apps\BatteryHub"));
+    assert!(shared.take_pending_review().is_none());
+    match shared.take_app_undo().expect("not a game undo") {
+        AppUndo::NotAGame { rule, name } => {
+            assert_eq!(name, "BatteryHub");
+            shared.undo_app_rule(&rule);
+        }
+        other => panic!("unexpected undo: {other:?}"),
+    }
+    assert!(shared.config().active_ignored_apps().is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}

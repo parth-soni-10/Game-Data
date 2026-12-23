@@ -196,7 +196,12 @@ impl AppRule {
         if self.deleted {
             return false;
         }
-        if !self.name.is_empty() && !name.trim().is_empty() {
+        // A title only decides when the rule has no exe+path, or the caller
+        // has no exe path (an old session stored without one). Two apps with
+        // the same title in different folders stay separate.
+        let title_decides =
+            self.exe.is_empty() || self.path.is_empty() || exe_path.trim().is_empty();
+        if title_decides && !self.name.is_empty() && !name.trim().is_empty() {
             let left = crate::nongames::norm(&self.name);
             let right = crate::nongames::norm(name);
             if !left.is_empty() && left == right {
@@ -307,6 +312,68 @@ fn sorted_rules(rules: &[AppRule]) -> Vec<AppRule> {
     out
 }
 
+/// A sibling helper in the same folder that looks like part of the same app:
+/// an updater, service, helper, agent, tray or crash handler.
+fn sibling_looks_like_helper(stem: &str) -> bool {
+    crate::nongames::helper_process(stem)
+        || [
+            "update", "updater", "service", "svc", "agent", "daemon", "tray", "watchdog", "crash",
+            "unins", "setup", "install",
+        ]
+        .iter()
+        .any(|word| stem.contains(word))
+}
+
+fn sibling_display_name(stem: &str) -> String {
+    let spaced = stem.replace(['_', '-'], " ");
+    let mut chars = spaced.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Files next to the chosen app in the same folder that look like its own
+/// updater, service or helper. Each one becomes an ignore rule the user can
+/// accept, so the same install does not ask again for its helper processes.
+pub fn suggested_siblings(install_dir: &str, exe_path: &str) -> Vec<AppRule> {
+    let dir = install_dir.trim();
+    if dir.is_empty() {
+        return Vec::new();
+    }
+    let chosen = exe_name(exe_path);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_lowercase();
+        let is_exe = path
+            .extension()
+            .map(|ext| ext.eq_ignore_ascii_case("exe"))
+            .unwrap_or(false);
+        if !is_exe || file_name == chosen {
+            continue;
+        }
+        let stem = crate::nongames::stem(&file_name);
+        if stem.is_empty() || !sibling_looks_like_helper(&stem) {
+            continue;
+        }
+        let name = sibling_display_name(&stem);
+        let rule = AppRule::new(&name, &path.to_string_lossy(), dir);
+        if !out.iter().any(|item: &AppRule| item.key() == rule.key()) {
+            out.push(rule);
+        }
+    }
+    out.sort_by(|a, b| a.exe.cmp(&b.exe));
+    out.truncate(12);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +426,23 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_with_an_exe_path_does_not_hide_the_same_title_in_another_folder() {
+        let rule = AppRule::new(
+            "BatteryHub",
+            r"C:\Apps\BatteryHub\BatteryHub.exe",
+            r"C:\Apps\BatteryHub",
+        );
+        assert!(rule.matches_app(
+            "BatteryHub",
+            r"C:\Apps\BatteryHub\BatteryHub.exe",
+            r"C:\Apps\BatteryHub"
+        ));
+        assert!(!rule.matches_app("BatteryHub", r"D:\Copy\BatteryHub.exe", r"D:\Copy"));
+        // An old session without a stored exe path still hides by title.
+        assert!(rule.matches_session("BatteryHub", "", ""));
+    }
+
+    #[test]
     fn a_rule_hides_a_session_by_title_even_without_a_path() {
         let rule = AppRule::new("VLC media player", "", "");
         assert!(rule.matches_session("VLC media player", "", ""));
@@ -407,5 +491,45 @@ mod tests {
             r"d:\steamlibrary\steamapps\common\my game\game.exe"
         ));
         assert!(!wildcard_match(r"*\a\b.exe", r"c:\a\c\b.exe"));
+    }
+
+    #[test]
+    fn siblings_suggest_only_helper_like_exes_in_the_same_folder() {
+        let dir = std::env::temp_dir().join(format!("gh-siblings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for file in [
+            "BatteryHub.exe",
+            "BatteryHubUpdater.exe",
+            "BatteryHubService.exe",
+            "BatteryHubHelper.exe",
+            "notes.txt",
+            "OtherApp.exe",
+        ] {
+            std::fs::write(dir.join(file), b"fixture").expect("fixture file");
+        }
+        let main = dir.join("BatteryHub.exe").to_string_lossy().to_string();
+        let found = suggested_siblings(&dir.to_string_lossy(), &main);
+        let exes: Vec<String> = found.iter().map(|rule| rule.exe.clone()).collect();
+        assert_eq!(
+            exes,
+            vec![
+                "batteryhubhelper.exe".to_string(),
+                "batteryhubservice.exe".to_string(),
+                "batteryhubupdater.exe".to_string()
+            ]
+        );
+        assert_eq!(found[0].name, "Batteryhubhelper");
+        assert!(!found.iter().any(|rule| rule.exe == "other app.exe"));
+        assert!(!found.iter().any(|rule| rule.exe == "batteryhub.exe"));
+        // An unknown folder gives no suggestions and does not fail.
+        assert!(suggested_siblings("", &main).is_empty());
+        assert!(suggested_siblings(
+            &std::env::temp_dir()
+                .join(format!("gh-missing-{}", uuid::Uuid::new_v4()))
+                .to_string_lossy(),
+            &main
+        )
+        .is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

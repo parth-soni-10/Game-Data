@@ -221,6 +221,8 @@ pub struct AutoGame {
     pub name: String,
     /// Raw visible window title, used to match the known-games list.
     pub window_title: String,
+    /// True when the process owns a visible window right now.
+    pub has_visible_window: bool,
     pub exe_path: String,
     pub score: i32,
     pub reasons: Vec<String>,
@@ -653,6 +655,7 @@ impl AutoDetector {
             key: key.clone(),
             name: display,
             window_title,
+            has_visible_window: window.map(|window| window.visible).unwrap_or(false),
             exe_path: path,
             score,
             reasons,

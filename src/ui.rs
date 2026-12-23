@@ -15,7 +15,8 @@ use crate::detector::LiveSession;
 use crate::dialogs::{
     ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog, LibraryRenameDialog,
     PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor,
-    SuggestDialog, TrackProcess, UnknownAppDialog, UpdateConfirmDialog, WhatsNewDialog,
+    SiblingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog,
+    WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -149,11 +150,20 @@ fn suggest_toast_offset() -> [f32; 2] {
     [-GAP_MD, -(GAP_MD + SUGGEST_PILL_H + GAP_SM)]
 }
 
+enum UndoKind {
+    Session(String),
+    AppRule(crate::apprules::AppRule),
+    AppSessions(Vec<String>),
+}
+
 struct UndoToast {
-    id: String,
-    game: String,
+    kind: UndoKind,
+    message: String,
     until: Instant,
 }
+
+/// Sidebar and tray label for the tracked-apps list.
+pub(crate) const TRACKED_APPS_LABEL: &str = "Tracked apps";
 
 struct UpdateToast {
     message: String,
@@ -356,6 +366,9 @@ impl GameHoursApp {
                     if let Some(session) = app.cache.all.first() {
                         app.dialog = Some(Dialog::Review(ReviewDialog::new(session)));
                     }
+                }
+                Ok("tracked") => {
+                    app.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
                 }
                 Ok("qr") => {
                     let key = app.shared.upload.key().to_string();
@@ -568,8 +581,7 @@ impl GameHoursApp {
             return;
         }
         ctx.request_repaint_after(remaining.min(Duration::from_millis(200)));
-        let id = toast.id.clone();
-        let game = toast.game.clone();
+        let message = toast.message.clone();
         let width = (ctx.content_rect().width() - 32.0).clamp(220.0, 420.0);
         let mut undo = false;
         let mut dismiss = false;
@@ -587,7 +599,7 @@ impl GameHoursApp {
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(format!("Deleted {}", truncate(&game, 26)))
+                                    RichText::new(message)
                                         .font(FontId::proportional(11.5))
                                         .color(text_color()),
                                 )
@@ -605,8 +617,17 @@ impl GameHoursApp {
                     });
             });
         if undo {
-            if !self.shared.undo_delete_session(&id) {
-                self.notice = Some("Could not restore the session".into());
+            let restored = match self.undo_toast.as_ref().map(|toast| &toast.kind) {
+                Some(UndoKind::Session(id)) => self.shared.undo_delete_session(id),
+                Some(UndoKind::AppRule(rule)) => {
+                    self.shared.undo_app_rule(rule);
+                    true
+                }
+                Some(UndoKind::AppSessions(ids)) => self.shared.restore_app_sessions(ids) > 0,
+                None => false,
+            };
+            if !restored {
+                self.notice = Some("Could not restore this change".into());
             }
             self.undo_toast = None;
         } else if dismiss {
@@ -690,6 +711,12 @@ impl GameHoursApp {
             }
             "remove" => {
                 self.dialog = Some(Dialog::Remove(RemoveGames::new()));
+                self.show_window_from_tray(ctx);
+            }
+            "tracked" => {
+                self.shared.reload_local();
+                self.rebuild();
+                self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
                 self.show_window_from_tray(ctx);
             }
             "startup" => {
@@ -952,6 +979,7 @@ impl GameHoursApp {
         let scroll_h = (ui.available_height() - footer_h).max(120.0);
         let mut open_search = false;
         let mut next_screen = None;
+        let mut open_tracked = false;
         let mut toggle_theme = false;
         let mut open_web = false;
         egui::ScrollArea::vertical()
@@ -1103,6 +1131,15 @@ impl GameHoursApp {
                         next_screen = Some(screen);
                     }
                     ui.add_space(2.0);
+                    if screen == Screen::Library {
+                        // Tracked apps opens as a dialog so it works in a
+                        // small window and closes with Escape.
+                        let apps = self.shared.tracked_apps().len().to_string();
+                        if nav_item_count(ui, TRACKED_APPS_LABEL, "list-view", false, Some(apps)) {
+                            open_tracked = true;
+                        }
+                        ui.add_space(2.0);
+                    }
                 }
 
                 ui.add_space(GAP_LG);
@@ -1187,6 +1224,9 @@ impl GameHoursApp {
         if open_search {
             self.screen = Screen::Sessions;
             self.focus_search = true;
+        }
+        if open_tracked {
+            self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
         }
         if let Some(screen) = next_screen {
             self.screen = screen;
@@ -1975,7 +2015,7 @@ impl eframe::App for GameHoursApp {
         // it never takes focus from a running game.
         if self.dialog.is_none() && !self.shared.snapshot().game_running {
             if let Some(question) = self.shared.take_unknown_app() {
-                self.dialog = Some(Dialog::UnknownApp(UnknownAppDialog::new(question)));
+                self.dialog = Some(Dialog::Review(ReviewDialog::for_unknown(question)));
                 self.show_window(&ctx);
             }
         }
@@ -2008,10 +2048,36 @@ impl eframe::App for GameHoursApp {
                 }
             }
         }
+        if self.dialog.is_none() {
+            if let Some(suggestion) = self.shared.take_sibling_suggestion() {
+                self.dialog = Some(Dialog::Siblings(SiblingDialog::new(suggestion)));
+            }
+        }
         if let Some(session) = self.shared.take_deleted_session() {
             self.undo_toast = Some(UndoToast {
-                id: session.id,
-                game: session.game,
+                kind: UndoKind::Session(session.id.clone()),
+                message: format!("Deleted {}", truncate(&session.game, 26)),
+                until: Instant::now() + Duration::from_secs(UNDO_TOAST_SECONDS),
+            });
+        }
+        if let Some(undo) = self.shared.take_app_undo() {
+            let (kind, message) = match undo {
+                crate::shared::AppUndo::NotAGame { rule, name } => (
+                    UndoKind::AppRule(rule),
+                    format!("{} is not a game", truncate(&name, 30)),
+                ),
+                crate::shared::AppUndo::DeletedSessions { ids, name } => {
+                    let count = ids.len();
+                    let word = if count == 1 { "session" } else { "sessions" };
+                    (
+                        UndoKind::AppSessions(ids),
+                        format!("Deleted {count} {word} for {}", truncate(&name, 24)),
+                    )
+                }
+            };
+            self.undo_toast = Some(UndoToast {
+                kind,
+                message,
                 until: Instant::now() + Duration::from_secs(UNDO_TOAST_SECONDS),
             });
         }

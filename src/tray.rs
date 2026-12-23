@@ -10,6 +10,10 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::format::fmt_duration;
 use crate::shared::Shared;
+
+/// Tray item that opens the tracked-apps list in the dashboard.
+pub const TRACKED_MENU_ID: &str = "tracked";
+pub const TRACKED_MENU_LABEL: &str = "Tracked apps";
 use crate::timeutil::{local_midnight, next_local_midnight, parse_iso};
 
 /// Seconds a live session has run so far. A bad start time counts as zero.
@@ -107,6 +111,12 @@ pub struct TrayState {
 }
 
 pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
+    // Debug-only hook: GAMEHOURS_NO_TRAY=1 runs an isolated copy without a
+    // tray icon, for screenshots on a machine with no desktop tray.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("GAMEHOURS_NO_TRAY").is_some() {
+        return None;
+    }
     let (menu_tx, menu_rx) = mpsc::channel();
     let (click_tx, click_rx) = mpsc::channel();
     let repaint = ctx.clone();
@@ -117,7 +127,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
             // These need the dashboard. eframe stops repainting a hidden window
             // when idle, so a queued viewport command alone would never run:
             // show the native window first to wake the UI, then queue the open.
-            "open" | "track" | "settings" | "remove" => {
+            "open" | "track" | "settings" | "remove" | TRACKED_MENU_ID => {
                 show_dashboard_window();
                 repaint.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 repaint.request_repaint();
@@ -168,6 +178,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let data = MenuItem::with_id("data", "Open data folder", true, None);
     let settings = MenuItem::with_id("settings", "Settings…", true, None);
     let remove = MenuItem::with_id("remove", "Remove a game…", true, None);
+    let tracked = MenuItem::with_id(TRACKED_MENU_ID, TRACKED_MENU_LABEL, true, None);
     let startup = CheckMenuItem::with_id(
         "startup",
         "Start with Windows",
@@ -194,6 +205,7 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let _ = menu.append(&data);
     let _ = menu.append(&settings);
     let _ = menu.append(&remove);
+    let _ = menu.append(&tracked);
     let _ = menu.append(&startup);
     let _ = menu.append(&notifications);
     let _ = menu.append(&quit);
@@ -418,5 +430,11 @@ mod tests {
             live_elapsed_seconds(&format_iso(now - chrono::Duration::minutes(5)), now),
             300
         );
+    }
+
+    #[test]
+    fn tracked_apps_menu_item_uses_the_sidebar_label() {
+        assert_eq!(TRACKED_MENU_ID, "tracked");
+        assert_eq!(TRACKED_MENU_LABEL, crate::ui::TRACKED_APPS_LABEL);
     }
 }
