@@ -331,10 +331,11 @@ pub enum Setting {
     GlobalShortcut,
     LongSessionNote,
     ShowCostPerHour,
+    AutoUpdate,
 }
 
 impl Setting {
-    const ALL: [Setting; 10] = [
+    const ALL: [Setting; 11] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -345,6 +346,7 @@ impl Setting {
         Setting::GlobalShortcut,
         Setting::LongSessionNote,
         Setting::ShowCostPerHour,
+        Setting::AutoUpdate,
     ];
 
     /// The old bool key that held this setting. The serde name is the same.
@@ -360,6 +362,7 @@ impl Setting {
             Setting::GlobalShortcut => "global_shortcut",
             Setting::LongSessionNote => "long_session_note",
             Setting::ShowCostPerHour => "show_cost_per_hour",
+            Setting::AutoUpdate => "auto_update",
         }
     }
 
@@ -1128,7 +1131,7 @@ mod tests {
         migrate_legacy_settings(&mut value);
         let config: Config = serde_json::from_value(value).expect("config");
         for setting in Setting::ALL {
-            let expected = matches!(setting, Setting::CountOnlyFocused);
+            let expected = matches!(setting, Setting::CountOnlyFocused | Setting::AutoUpdate);
             assert_eq!(config.enabled(setting), expected, "{setting:?}");
         }
     }

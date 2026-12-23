@@ -9,6 +9,9 @@ use crate::timeutil::parse_iso;
 
 const UPDATE_STATE_FILE: &str = "update_state.json";
 const AUTO_UPDATE_AFTER_DAYS: i64 = 3;
+/// The morning auto-update runs at 08:00 local time (or the first idle moment
+/// after 08:00 that day, if a game was running at 08:00).
+pub const MORNING_UPDATE_HOUR: u32 = 8;
 const UPDATE_WATCH_INTERVAL: Duration = Duration::from_secs(1);
 const AUTO_UPDATE_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 const UPDATE_RECHECK_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -22,6 +25,9 @@ pub struct UpdateState {
     pub version: String,
     pub first_seen: String,
     pub updated_to: Option<String>,
+    /// Local date (YYYY-MM-DD) of the last morning auto-update attempt, so a
+    /// failure cannot loop and the attempt runs at most once a day.
+    pub last_morning_attempt: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +36,54 @@ pub enum AutoUpdateDecision {
     NotDue,
     Busy,
     Install,
+}
+
+/// What the morning auto-update should do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MorningUpdateAction {
+    /// The Automatic updates setting is off: nothing installs by itself.
+    Off,
+    /// Before 08:00 local time today.
+    Wait,
+    /// Already attempted once today; a failure does not loop.
+    DoneToday,
+    /// 08:00 has passed, but a game session is being tracked. Wait for it to
+    /// end, then run the update the same day.
+    Busy,
+    /// 08:00 has passed, no game is tracked, and no attempt was made today.
+    Check,
+}
+
+/// Decide the morning auto-update step at local time `now` when the app is
+/// running. `idle` means no game session is being tracked. `last_attempt` is
+/// the local date (YYYY-MM-DD) of the last attempt.
+pub fn morning_update_action(
+    now: chrono::NaiveDateTime,
+    last_attempt: Option<&str>,
+    idle: bool,
+    enabled: bool,
+) -> MorningUpdateAction {
+    if !enabled {
+        return MorningUpdateAction::Off;
+    }
+    use chrono::Timelike;
+    if now.hour() < MORNING_UPDATE_HOUR {
+        return MorningUpdateAction::Wait;
+    }
+    let today = now.format("%Y-%m-%d").to_string();
+    if last_attempt == Some(today.as_str()) {
+        return MorningUpdateAction::DoneToday;
+    }
+    if !idle {
+        return MorningUpdateAction::Busy;
+    }
+    MorningUpdateAction::Check
+}
+
+/// The older 3-day fallback rule may install only when Automatic updates is
+/// on and today's morning attempt has not already run.
+fn fallback_auto_install_allowed(enabled: bool, attempted_today: bool) -> bool {
+    enabled && !attempted_today
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,20 +185,11 @@ fn remember_available(
 }
 
 /// Plain line under the update notice about the automatic install.
-pub fn auto_update_note(info: &UpdateInfo, state: &UpdateState, now: DateTime<Utc>) -> String {
-    if state.version == info.version {
-        if let Some(first_seen) = parse_iso(&state.first_seen) {
-            let due_at = first_seen + ChronoDuration::days(AUTO_UPDATE_AFTER_DAYS);
-            if now >= due_at {
-                return "It installs automatically as soon as no game is running.".into();
-            }
-            return format!(
-                "If you do not update, it installs itself on {} when no game is running.",
-                crate::timeutil::local_naive(due_at).format("%b %d")
-            );
-        }
-    }
-    "If you do not update within 3 days, it installs itself when no game is running.".into()
+pub fn auto_update_note(info: &UpdateInfo, _state: &UpdateState, _now: DateTime<Utc>) -> String {
+    format!(
+        "It can install itself at 08:00 each morning when no game is running, if Automatic updates is on. Update {} is ready.",
+        info.version
+    )
 }
 
 impl Shared {
@@ -238,6 +283,31 @@ impl Shared {
         let info = self.update_info();
         let state = self.update_state();
         auto_update_decision(info.as_ref(), &state, now, idle)
+    }
+
+    /// Morning auto-update step at local time `now_local`, when the app is
+    /// running and `idle` means no game session is being tracked.
+    pub fn morning_update_action_at(
+        &self,
+        now_local: chrono::NaiveDateTime,
+        idle: bool,
+    ) -> MorningUpdateAction {
+        let enabled = self.config().enabled(Setting::AutoUpdate);
+        let state = self.update_state();
+        morning_update_action(
+            now_local,
+            state.last_morning_attempt.as_deref(),
+            idle,
+            enabled,
+        )
+    }
+
+    /// Remember that today's morning update was attempted, so it cannot loop.
+    pub fn mark_morning_attempt_at(&self, date: &str) {
+        if let Ok(mut state) = self.update_state.lock() {
+            state.last_morning_attempt = Some(date.to_string());
+            save_state(&self.paths.root, &state);
+        }
     }
 
     fn tracking_idle_with(&self, require_ready: bool) -> bool {
@@ -419,14 +489,81 @@ fn update_watcher_loop(shared: Arc<Shared>) {
         if shared.stop.load(Ordering::SeqCst) || shared.update_quit.load(Ordering::SeqCst) {
             break;
         }
+        let now = utcnow();
+        let now_local = crate::timeutil::local_naive(now);
+        let today = now_local.format("%Y-%m-%d").to_string();
+        let idle = shared.tracking_idle();
+        // Morning auto-update: at 08:00 local time, or the first idle moment
+        // after 08:00 that day if a game was being tracked at 08:00. One
+        // attempt per local day; a failure waits for the next morning.
+        if shared.morning_update_action_at(now_local, idle) == MorningUpdateAction::Check {
+            if let Ok(mut status) = shared.update_status.lock() {
+                *status = "Checking for updates…".into();
+            }
+            match updater::check() {
+                Ok(found) => {
+                    shared.update_check_failed.store(false, Ordering::SeqCst);
+                    if let Some(info) = found {
+                        let version = info.version.clone();
+                        remember_available(
+                            &shared.update_state,
+                            &shared.update,
+                            &shared.paths.root,
+                            &info,
+                            now,
+                        );
+                        if let Ok(mut status) = shared.update_status.lock() {
+                            *status = format!("Update {version} available");
+                        }
+                        match shared.install_update_attempt(true) {
+                            Ok(InstallAttempt::Installed) => break,
+                            // A game started during the download: leave the
+                            // day unmarked so it runs after that session ends.
+                            Ok(InstallAttempt::Busy) => {}
+                            Err(err) => {
+                                shared.mark_morning_attempt_at(&today);
+                                warn!("morning automatic update failed: {err}");
+                                if let Ok(mut status) = shared.update_status.lock() {
+                                    *status = format!(
+                                        "Automatic update failed: {err}. It will try again tomorrow morning."
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        shared.mark_morning_attempt_at(&today);
+                        if let Ok(mut status) = shared.update_status.lock() {
+                            *status = "Game Hours is up to date".into();
+                        }
+                    }
+                }
+                Err(err) => {
+                    shared.update_check_failed.store(true, Ordering::SeqCst);
+                    shared.mark_morning_attempt_at(&today);
+                    warn!("morning update check failed: {err}");
+                    if let Ok(mut status) = shared.update_status.lock() {
+                        *status = format!(
+                            "Update check failed: {err}. It will try again tomorrow morning."
+                        );
+                    }
+                }
+            }
+            last_check = Instant::now();
+        }
+        let auto_on = shared.config().enabled(Setting::AutoUpdate);
+        let morning_done_today =
+            shared.update_state().last_morning_attempt.as_deref() == Some(today.as_str());
         let interval = recheck_interval(shared.update_check_failed.load(Ordering::SeqCst));
         if recheck_due(last_check, Instant::now(), interval) {
             shared.check_updates();
             last_check = Instant::now();
         }
-        let idle = shared.tracking_idle();
-        let decision = shared.auto_update_decision_at(utcnow(), idle);
-        if decision == AutoUpdateDecision::Install
+        let decision = shared.auto_update_decision_at(now, idle);
+        // The existing 3-day rule stays as a fallback. When Automatic updates
+        // is off nothing installs by itself, and a morning attempt already
+        // made today is not repeated.
+        if fallback_auto_install_allowed(auto_on, morning_done_today)
+            && decision == AutoUpdateDecision::Install
             && retry_after.is_none_or(|at| Instant::now() >= at)
         {
             match shared.install_update_attempt(true) {
@@ -544,14 +681,148 @@ mod tests {
     }
 
     #[test]
-    fn update_note_switches_from_date_to_idle_install() {
+    fn update_note_mentions_morning_auto_install() {
         let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
         let info = release_info("2.7.0-build.119");
         let mut state = UpdateState::default();
         record_notified(&mut state, &info.version, first);
-        let before = auto_update_note(&info, &state, first);
-        assert!(before.contains("installs itself on"), "{before}");
-        let due = auto_update_note(&info, &state, first + ChronoDuration::days(3));
-        assert!(due.contains("as soon as no game is running"), "{due}");
+        let note = auto_update_note(&info, &state, first);
+        assert!(note.contains("08:00 each morning"), "{note}");
+        assert!(note.contains("Automatic updates"), "{note}");
+    }
+
+    fn shared_at(root: std::path::PathBuf) -> Arc<Shared> {
+        std::fs::create_dir_all(&root).expect("temp dir");
+        Shared::new(
+            AppPaths { root: root.clone() },
+            Config::default(),
+            GameList::load(root.join("games.json")),
+            SessionStore::load(root.join("sessions.json")),
+        )
+    }
+
+    fn local_date_time(text: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").expect("local date time")
+    }
+
+    #[test]
+    fn morning_update_waits_before_eight_and_fires_when_idle_after_eight() {
+        let before = local_date_time("2026-12-23 07:59");
+        let at_eight = local_date_time("2026-12-23 08:00");
+        assert_eq!(
+            morning_update_action(before, None, true, true),
+            MorningUpdateAction::Wait
+        );
+        assert_eq!(
+            morning_update_action(at_eight, None, true, true),
+            MorningUpdateAction::Check
+        );
+    }
+
+    #[test]
+    fn morning_update_waits_during_a_tracked_session_then_runs_after_it_ends() {
+        let at_eight = local_date_time("2026-12-23 08:00");
+        let later = local_date_time("2026-12-23 08:40");
+        // A game is being tracked at 08:00: do not interrupt it and do not
+        // record an attempt.
+        assert_eq!(
+            morning_update_action(at_eight, None, false, true),
+            MorningUpdateAction::Busy
+        );
+        // The session ends at 08:40 on the same day: the update runs now.
+        assert_eq!(
+            morning_update_action(later, None, true, true),
+            MorningUpdateAction::Check
+        );
+        // If the session runs all day, the next morning is the next chance.
+        assert_eq!(
+            morning_update_action(local_date_time("2026-12-23 23:00"), None, false, true),
+            MorningUpdateAction::Busy
+        );
+        assert_eq!(
+            morning_update_action(local_date_time("2026-12-24 08:00"), None, true, true),
+            MorningUpdateAction::Check
+        );
+    }
+
+    #[test]
+    fn morning_update_runs_at_most_once_a_day_even_after_a_failure() {
+        let at_eight = local_date_time("2026-12-23 08:00");
+        let later = local_date_time("2026-12-23 12:00");
+        let next_day = local_date_time("2026-12-24 08:00");
+        assert_eq!(
+            morning_update_action(at_eight, None, true, true),
+            MorningUpdateAction::Check
+        );
+        assert_eq!(
+            morning_update_action(later, Some("2026-12-23"), true, true),
+            MorningUpdateAction::DoneToday
+        );
+        // A different day gets one new attempt.
+        assert_eq!(
+            morning_update_action(next_day, Some("2026-12-23"), true, true),
+            MorningUpdateAction::Check
+        );
+    }
+
+    #[test]
+    fn the_three_day_fallback_install_is_blocked_when_auto_updates_are_off() {
+        assert!(fallback_auto_install_allowed(true, false));
+        assert!(!fallback_auto_install_allowed(false, false));
+        assert!(!fallback_auto_install_allowed(true, true));
+        assert!(!fallback_auto_install_allowed(false, true));
+    }
+
+    #[test]
+    fn morning_update_never_fires_when_the_setting_is_off() {
+        let at_eight = local_date_time("2026-12-23 08:00");
+        assert_eq!(
+            morning_update_action(at_eight, None, true, false),
+            MorningUpdateAction::Off
+        );
+        assert_eq!(
+            morning_update_action(local_date_time("2026-12-23 07:00"), None, true, false),
+            MorningUpdateAction::Off
+        );
+        assert_eq!(
+            morning_update_action(at_eight, None, false, false),
+            MorningUpdateAction::Off
+        );
+    }
+
+    #[test]
+    fn morning_attempt_is_persisted_and_respected_through_shared() {
+        let root = std::env::temp_dir().join(format!("gh-morning-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let shared = shared_at(root.clone());
+        assert!(shared.config().enabled(Setting::AutoUpdate));
+        let at_eight = local_date_time("2026-12-23 08:00");
+        assert_eq!(
+            shared.morning_update_action_at(at_eight, true),
+            MorningUpdateAction::Check
+        );
+        shared.mark_morning_attempt_at("2026-12-23");
+        assert_eq!(
+            shared.morning_update_action_at(at_eight, true),
+            MorningUpdateAction::DoneToday
+        );
+        // Saved to update_state.json, so a restart the same day does not
+        // attempt again.
+        let reloaded = shared_at(root.clone());
+        assert_eq!(
+            reloaded.morning_update_action_at(at_eight, true),
+            MorningUpdateAction::DoneToday
+        );
+        assert_eq!(
+            reloaded.morning_update_action_at(local_date_time("2026-12-24 08:00"), true),
+            MorningUpdateAction::Check
+        );
+        // Turning the setting off stops it even before 08:00 and when idle.
+        shared.update_config(|config| config.set_enabled(Setting::AutoUpdate, false));
+        assert_eq!(
+            shared.morning_update_action_at(at_eight, true),
+            MorningUpdateAction::Off
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 }

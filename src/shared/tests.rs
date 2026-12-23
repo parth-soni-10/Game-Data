@@ -512,7 +512,7 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
     assert_eq!(state.version, "9.9.9-build.2");
     assert_eq!(parse_iso(&state.first_seen), Some(first));
     let note = shared.update_auto_note(&info, first);
-    assert!(note.contains("installs itself on"), "{note}");
+    assert!(note.contains("08:00 each morning"), "{note}");
     assert_eq!(
         shared.auto_update_decision_at(first, shared.tracking_idle()),
         AutoUpdateDecision::NotDue

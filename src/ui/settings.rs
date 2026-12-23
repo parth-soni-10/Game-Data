@@ -1501,15 +1501,31 @@ impl GameHoursApp {
         let mut check_now = false;
         let mut update_now = false;
         let mut notes = false;
+        let mut auto_update = self.shared.config().enabled(Setting::AutoUpdate);
+        let mut toggle_auto = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "system-update-01", "Updates", Some("GitHub"));
+            if setting_toggle(
+                ui,
+                "Automatic updates",
+                "At 08:00 each morning, when no game is running, install a newer release and restart. Off stops all automatic installs; Check now still works.",
+                &mut auto_update,
+            ) {
+                toggle_auto = true;
+            }
+            ui.add_space(GAP_SM);
             ui.label(
                 RichText::new(&status)
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
-            if let (Some(info), Some(note)) = (&info, &auto_note) {
+            if let Some(info) = &info {
+                let note = if auto_update {
+                    auto_note.clone().unwrap_or_default()
+                } else {
+                    "Automatic updates are off. Use Update now to install it.".into()
+                };
                 ui.label(
                     RichText::new(format!("Update {} is ready. {note}", info.version))
                         .font(FontId::proportional(10.5))
@@ -1541,6 +1557,10 @@ impl GameHoursApp {
                 }
             });
         });
+        if toggle_auto {
+            self.shared
+                .update_config(|config| config.set_enabled(Setting::AutoUpdate, auto_update));
+        }
         if check_now {
             self.shared.check_updates();
         }

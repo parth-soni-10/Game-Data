@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.15.0
+
+- **Morning auto-update at 08:00.** When Game Hours is running and no game session is being tracked, it checks GitHub at 08:00 local time each morning. If a newer release is there, it installs it quietly and restarts into the new build. If a game is being tracked at 08:00, the update waits and runs as soon as that session ends, or the next morning. It tries at most once a day, and the existing checksum, install, restart, notice, What's new dialog and 3-release prune rules are reused.
+- **Automatic updates setting.** One new switch in Settings → Updates turns automatic updates off. When it is off, nothing installs by itself, and Check now and Update now still work as before.
+
 ## 2.14.0
 
 - **Tracked apps switch, search and groups.** Settings and the Tracked apps list now give every app one on/off switch: on tracks it as a game, off marks it not a game, with the same sync and one-click restore. The Tracked apps list has a search box, three groups (games, not a game, never answered), sort by time, name or last played, and shows the last played date and the rule that matched.
