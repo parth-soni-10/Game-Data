@@ -33,6 +33,8 @@
     gamesStatus: document.getElementById('leaderboard-games-status'),
     playersEmpty: document.getElementById('leaderboard-users-empty'),
     range: document.getElementById('leaderboard-range'),
+    gamesNote: document.getElementById('leaderboard-games-note'),
+    usersNote: document.getElementById('leaderboard-users-note'),
     foot: document.getElementById('leaderboard-foot'),
     themeToggle: document.getElementById('theme-toggle'),
     searchForm: document.getElementById('leaderboard-search'),
@@ -47,7 +49,15 @@
     ranges: [...document.querySelectorAll('[data-range]')],
     rangesGroup: typeof document.querySelector === 'function' ? document.querySelector('.leaderboard-ranges') : null,
   };
+  const RANGE_COPY = {
+    week: { label: 'This week', games: 'Most played this week.', players: 'Most play time this week.' },
+    month: { label: 'This month', games: 'Most played this month.', players: 'Most play time this month.' },
+    all: { label: 'All time', games: 'Most played, all time.', players: 'Most play time, all time.' },
+  };
   let range = 'all';
+  let loadFailed = false;
+  let loadSeq = 0;
+  let profileSeq = 0;
   let profileTrigger = null;
   const GAMES_PAGE_SIZE = 10;
   let gamesData = [];
@@ -406,6 +416,7 @@
 
   function closeProfile(restore = true) {
     if (!els.profile || els.profile.hidden) return;
+    profileSeq += 1;
     if (heatmapTipCleanup) {
       heatmapTipCleanup();
       heatmapTipCleanup = null;
@@ -502,6 +513,7 @@
   async function loadProfile(rawName) {
     const name = String(rawName || '').trim();
     if (!name || !els.profile) return;
+    const seq = (profileSeq += 1);
     els.profile.hidden = false;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) {
@@ -519,9 +531,13 @@
         headers: { accept: 'application/json' },
         signal: controller.signal,
       });
+      if (seq !== profileSeq) return;
       if (!res.ok) throw new Error('status');
-      renderProfile(await res.json());
+      const data = await res.json();
+      if (seq !== profileSeq) return;
+      renderProfile(data);
     } catch (_) {
+      if (seq !== profileSeq) return;
       if (els.profileBody) {
         els.profileBody.textContent = '';
         const failed = document.createElement('p');
@@ -531,8 +547,10 @@
       }
     } finally {
       clearTimeout(timer);
-      if (els.profileClose && typeof els.profileClose.focus === 'function') els.profileClose.focus();
-      else if (els.profile && typeof els.profile.focus === 'function') els.profile.focus();
+      if (seq === profileSeq && els.profile && !els.profile.hidden) {
+        if (els.profileClose && typeof els.profileClose.focus === 'function') els.profileClose.focus();
+        else if (typeof els.profile.focus === 'function') els.profile.focus();
+      }
     }
   }
 
@@ -732,13 +750,20 @@
     return total;
   }
 
+  function setRangeCopy(next, labelOverride) {
+    const copy = RANGE_COPY[next] || RANGE_COPY.all;
+    if (els.range) {
+      els.range.textContent = `${labelOverride || copy.label} play time across Game Hours players. Only players who turned it on appear here.`;
+    }
+    if (els.gamesNote) els.gamesNote.textContent = copy.games;
+    if (els.usersNote) els.usersNote.textContent = copy.players;
+  }
+
   function render(data) {
     const games = Array.isArray(data && data.games) ? data.games : [];
     const players = Array.isArray(data && data.players) ? data.players : [];
-    if (els.range) {
-      const label = String((data && data.rangeLabel) || 'All time');
-      els.range.textContent = `${label} play time across Game Hours players. Only players who turned it on appear here.`;
-    }
+    const nextRange = data && Object.prototype.hasOwnProperty.call(RANGE_COPY, data.range) ? data.range : range;
+    setRangeCopy(nextRange, String((data && data.rangeLabel) || '').trim());
     gamesData = games;
     gamesPage = 1;
     const gameCount = renderGames();
@@ -756,6 +781,7 @@
   }
 
   function showError() {
+    loadFailed = true;
     if (els.content) els.content.hidden = true;
     if (els.foot) els.foot.hidden = false;
     if (els.status) {
@@ -765,6 +791,8 @@
   }
 
   async function load() {
+    const seq = (loadSeq += 1);
+    loadFailed = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
@@ -779,13 +807,16 @@
           headers: { accept: 'application/json' },
           signal: controller.signal,
         });
+      if (seq !== loadSeq) return;
       if (!res.ok) {
         showError();
         return;
       }
       const data = await res.json();
+      if (seq !== loadSeq) return;
       render(data);
     } catch (_) {
+      if (seq !== loadSeq) return;
       showError();
     } finally {
       clearTimeout(timer);
@@ -806,10 +837,12 @@
   }
 
   function selectRange(next) {
-    if (!['week', 'month', 'all'].includes(next) || next === range) return;
+    if (!Object.prototype.hasOwnProperty.call(RANGE_COPY, next)) return;
+    if (next === range && !loadFailed) return;
     range = next;
     gamesPage = 1;
     setRangeButtons(range);
+    setRangeCopy(range);
     load();
   }
 

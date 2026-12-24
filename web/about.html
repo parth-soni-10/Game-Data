@@ -47,7 +47,7 @@
         "name": "About Game Hours: how automatic play time tracking works",
         "description": "How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.",
         "inLanguage": "en",
-        "dateModified": "2026-12-19",
+        "dateModified": "2026-12-24",
         "isPartOf": {
           "@type": "WebSite",
           "@id": "https://gamehours.pages.dev/#website",
@@ -139,12 +139,12 @@
         <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#device-desktop"></use></svg>
       </span>
       <h1>About Game Hours</h1>
-      <p class="prose__updated">Last updated 23 December 2026</p>
+      <p class="prose__updated">Last updated 24 December 2026</p>
 
       <p>Game Hours is a free Windows tray app that records how long you play each game without start or stop buttons. It was built by Parth Soni and Aaradhya (Aarson13). The desktop app keeps your play data on your PC, and a private web dashboard lets you see your hours from a browser.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#layout-dashboard"></use></svg><span>How detection works</span></h2>
-      <p>Game Hours checks running processes every five seconds by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
+      <p>Game Hours checks running processes every second by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
       <p>Browsers, media players, chat apps, launchers and other non-game tools are not tracked. If a title is missed, <strong>Add a game</strong> lets you pick the running <code>.exe</code> or its install folder. <strong>Hide any title</strong> in Settings and <strong>This is not a game</strong> on the dashboard stop an app from counting.</p>
 
       <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#database"></use></svg><span>What stays on your PC</span></h2>
@@ -196,7 +196,7 @@
           </h3>
           <div class="faq__panel" id="faq-a3" role="region" aria-labelledby="faq-q3">
             <div class="faq__panel-inner">
-              <p>It checks running processes every five seconds by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records plus any folder you add with <strong>Add a game</strong>. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked.</p>
+              <p>It checks running processes every second by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records plus any folder you add with <strong>Add a game</strong>. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked.</p>
             </div>
           </div>
         </div>
@@ -276,14 +276,6 @@
             <picture>
               <source srcset="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark" media="(prefers-color-scheme: dark)">
               <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" width="103" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://launchigniter.com/product/game-hours?ref=badge-game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://launchigniter.com/api/badge/game-hours?theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://launchigniter.com/api/badge/game-hours?theme=light" alt="Featured on LaunchIgniter" width="212" height="55" loading="lazy" decoding="async">
             </picture>
           </a>
         </li>
