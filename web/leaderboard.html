@@ -115,10 +115,11 @@
     <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
     <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
-    <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period">
-      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false">Week</button>
-      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false">Month</button>
-      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true">All time</button>
+    <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period" data-active="all">
+      <span class="leaderboard-ranges__pill" aria-hidden="true"></span>
+      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false" tabindex="-1">Week</button>
+      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false" tabindex="-1">Month</button>
+      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true" tabindex="0">All time</button>
     </div>
 
     <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
@@ -168,6 +169,12 @@
           </div>
         </div>
         <ol class="ranked leaderboard-list" id="leaderboard-games"></ol>
+        <nav class="leaderboard-pager" id="leaderboard-games-pager" aria-label="Top games pages" hidden>
+          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-prev" aria-label="Previous page of top games">Prev</button>
+          <ul class="leaderboard-pager__pages" id="leaderboard-games-pages"></ul>
+          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-next" aria-label="Next page of top games">Next</button>
+          <p class="leaderboard-pager__status" id="leaderboard-games-status" role="status" aria-live="polite"></p>
+        </nav>
         <p class="leaderboard-empty" id="leaderboard-games-empty" hidden>No play time on the leaderboard yet.</p>
       </section>
 

@@ -89,6 +89,27 @@
     }
   }
 
+  // FAQ accordion: one answer open at a time. Without JavaScript every answer
+  // stays visible in the page; this only hides the closed ones and keeps the
+  // button state in step. The chevron turns when motion is allowed.
+  const accordions = document.querySelectorAll('[data-accordion]');
+  for (const accordion of accordions) {
+    const triggers = [...accordion.querySelectorAll('.faq__trigger')];
+    const setOpen = (trigger, open) => {
+      const panelId = trigger.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
+      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (panel) panel.hidden = !open;
+    };
+    for (const trigger of triggers) {
+      setOpen(trigger, trigger.getAttribute('aria-expanded') === 'true');
+      trigger.addEventListener('click', () => {
+        const isOpen = trigger.getAttribute('aria-expanded') === 'true';
+        for (const other of triggers) setOpen(other, other === trigger ? !isOpen : false);
+      });
+    }
+  }
+
   const releaseInfo = document.getElementById('release-info');
   const releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
