@@ -396,7 +396,7 @@ fn placeholder_initials_are_one_or_two_letters() {
 
 fn with_test_ui<R>(f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let ctx = egui::Context::default();
-    crate::ui_theme::apply_theme(&ctx, "dark");
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(
             egui::pos2(0.0, 0.0),
@@ -672,7 +672,7 @@ fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
 fn sidebar_footer_fits_at_640x600() {
     for (version, expect_stacked) in [("2.12.0-build.192", true), ("2.12.0", false)] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         let screen = Vec2::new(640.0, 600.0);
         let mut texts = Vec::new();
         let mut footer_rect = Rect::NOTHING;
@@ -773,7 +773,7 @@ fn sidebar_footer_fits_at_640x600() {
 #[test]
 fn bottom_status_panel_is_not_drawn() {
     let ctx = egui::Context::default();
-    crate::ui_theme::apply_theme(&ctx, "dark");
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
     let screen = Vec2::new(900.0, 600.0);
     let mut content_bottom = 0.0;
     let mut texts = Vec::new();
@@ -1035,7 +1035,7 @@ fn compact_row_store_badge_is_not_clipped_by_its_container() {
     let mut covers = CoverCache::default();
     for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         ctx.set_pixels_per_point(ppp);
         let screen = Vec2::new(card_width.max(800.0), 400.0);
         let mut badges = Vec::new();
@@ -1123,7 +1123,7 @@ fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
 
     for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         ctx.set_pixels_per_point(ppp);
         let root = std::path::Path::new(".");
         let mut covers = CoverCache::default();

@@ -73,6 +73,53 @@ const LIGHT: Palette = Palette {
     hero_b: Color32::from_rgb(252, 241, 232),
 };
 
+/// December palette, dark base. Built from the winter reference colours:
+/// The Gorge #1e3743, Mountains #346283, Frost #0e5b8b, Heaven #6ea1c0 and
+/// Snowflake #f1f0ee.
+const WINTER_DARK: Palette = Palette {
+    bg: Color32::from_rgb(30, 55, 67),
+    sidebar: Color32::from_rgb(30, 55, 67),
+    panel: Color32::from_rgb(36, 65, 79),
+    panel_soft: Color32::from_rgb(43, 75, 91),
+    text: Color32::from_rgb(241, 240, 238),
+    muted: Color32::from_rgb(196, 214, 223),
+    faint: Color32::from_rgb(214, 226, 233),
+    line: Color32::from_rgb(52, 98, 131),
+    accent: Color32::from_rgb(241, 240, 238),
+    accent_fill: Color32::from_rgb(241, 240, 238),
+    on_accent: Color32::from_rgb(30, 55, 67),
+    warn: Color32::from_rgb(232, 180, 112),
+    bad: Color32::from_rgb(244, 152, 137),
+    field: Color32::from_rgb(30, 55, 67),
+    hover: Color32::from_rgb(43, 75, 91),
+    good: Color32::from_rgb(143, 217, 176),
+    hero_a: Color32::from_rgb(44, 84, 112),
+    hero_b: Color32::from_rgb(36, 65, 79),
+};
+
+/// December palette, light base: Snowflake paper, The Gorge text and a Frost
+/// accent.
+const WINTER_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(241, 240, 238),
+    sidebar: Color32::from_rgb(247, 247, 245),
+    panel: Color32::from_rgb(255, 255, 255),
+    panel_soft: Color32::from_rgb(230, 236, 239),
+    text: Color32::from_rgb(30, 55, 67),
+    muted: Color32::from_rgb(64, 92, 110),
+    faint: Color32::from_rgb(58, 84, 100),
+    line: Color32::from_rgb(213, 222, 228),
+    accent: Color32::from_rgb(14, 91, 139),
+    accent_fill: Color32::from_rgb(30, 55, 67),
+    on_accent: Color32::from_rgb(241, 240, 238),
+    warn: Color32::from_rgb(134, 88, 24),
+    bad: Color32::from_rgb(184, 74, 62),
+    field: Color32::from_rgb(255, 255, 255),
+    hover: Color32::from_rgb(230, 236, 239),
+    good: Color32::from_rgb(40, 108, 79),
+    hero_a: Color32::from_rgb(207, 224, 234),
+    hero_b: Color32::from_rgb(241, 240, 238),
+};
+
 /// The only gaps the app uses. Every screen reads these.
 pub const GAP_XS: f32 = 4.0;
 pub const GAP_SM: f32 = 8.0;
@@ -99,18 +146,44 @@ const PLEX_MEDIUM: &str = "ibm-plex-mono-medium";
 const PLEX_SEMIBOLD: &str = "ibm-plex-mono-semibold";
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
+static WINTER_MODE: AtomicBool = AtomicBool::new(false);
 static FONTS_READY: AtomicBool = AtomicBool::new(false);
 
 pub fn colors() -> Palette {
-    if LIGHT_MODE.load(Ordering::Relaxed) {
-        LIGHT
-    } else {
-        DARK
+    let light = LIGHT_MODE.load(Ordering::Relaxed);
+    match (light, WINTER_MODE.load(Ordering::Relaxed)) {
+        (true, true) => WINTER_LIGHT,
+        (false, true) => WINTER_DARK,
+        (true, false) => LIGHT,
+        (false, false) => DARK,
     }
 }
 
 pub fn is_light() -> bool {
     LIGHT_MODE.load(Ordering::Relaxed)
+}
+
+pub fn is_winter() -> bool {
+    WINTER_MODE.load(Ordering::Relaxed)
+}
+
+/// The winter palette runs in December only, so it leaves on New Year's Day
+/// without an update.
+pub fn in_winter_season(date: chrono::NaiveDate) -> bool {
+    use chrono::Datelike;
+    date.month() == 12
+}
+
+pub fn resolve_winter(enabled: bool, date: chrono::NaiveDate) -> bool {
+    enabled && in_winter_season(date)
+}
+
+/// The winter setting for today, in the user's own time zone.
+pub fn winter_now(enabled: bool) -> bool {
+    resolve_winter(
+        enabled,
+        crate::timeutil::local_date(crate::timeutil::utcnow()),
+    )
 }
 
 pub fn bg() -> Color32 {
@@ -163,6 +236,34 @@ pub fn field_bg() -> Color32 {
 
 pub fn hover_bg() -> Color32 {
     colors().hover
+}
+
+/// The flake colour for the active theme: snow white on the dark palette, and
+/// Heaven blue on the light paper, where white flakes would vanish.
+pub fn snow_flake_color() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(110, 161, 192)
+    } else {
+        Color32::from_rgb(241, 240, 238)
+    }
+}
+
+/// Top of a settled snow pile: near white, a touch cooler on the light paper.
+pub fn snow_cap_face() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(245, 250, 253)
+    } else {
+        Color32::from_rgb(248, 248, 246)
+    }
+}
+
+/// Bottom of a settled snow pile and the icy drips below it.
+pub fn snow_cap_under() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(220, 235, 246)
+    } else {
+        Color32::from_rgb(211, 225, 234)
+    }
 }
 
 pub fn accent_soft() -> Color32 {
@@ -323,12 +424,17 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
-pub fn apply_theme(ctx: &egui::Context, mode: &str) {
+pub fn apply_theme(ctx: &egui::Context, mode: &str, winter: bool) {
     install_fonts(ctx);
     let light = resolve_light(mode);
     LIGHT_MODE.store(light, Ordering::Relaxed);
+    WINTER_MODE.store(winter, Ordering::Relaxed);
     let palette = colors();
-    log::info!("theme applied: {}", if light { "light" } else { "dark" });
+    log::info!(
+        "theme applied: {}{}",
+        if light { "light" } else { "dark" },
+        if winter { " winter" } else { "" }
+    );
 
     let mut visuals = if light {
         egui::Visuals::light()
@@ -411,7 +517,30 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str) {
     ctx.set_style_of(theme, style);
 }
 
-pub fn card_frame() -> Frame {
+/// A card frame. It draws the frame and, in winter, the snow that settles on
+/// the card's top edge. Call sites keep the usual `card_frame().show(ui, ..)`.
+pub struct Card(Frame);
+
+impl Card {
+    /// Same as `Frame::show`, plus a snow pile on some cards in December.
+    pub fn show<R>(
+        self,
+        ui: &mut Ui,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::InnerResponse<R> {
+        let inner = self.0.show(ui, add_contents);
+        crate::snow::paint_cap(ui.painter(), inner.response.rect);
+        inner
+    }
+
+    /// Tinted card, used for the notice and tip cards.
+    pub fn stroke(mut self, stroke: Stroke) -> Self {
+        self.0 = self.0.stroke(stroke);
+        self
+    }
+}
+
+pub fn card_frame() -> Card {
     // A soft shadow lifts each card off the quiet canvas, like the reference
     // dashboards. Light uses a cool tinted shadow; dark keeps a deep soft one.
     let shadow_color = if is_light() {
@@ -419,22 +548,24 @@ pub fn card_frame() -> Frame {
     } else {
         Color32::from_rgba_unmultiplied(0, 0, 0, 90)
     };
-    Frame::NONE
-        .fill(panel())
-        .stroke(Stroke::new(1.0_f32, line()))
-        .corner_radius(CARD_RADIUS)
-        .inner_margin(Margin::same(16))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 2],
-            blur: 12,
-            spread: 0,
-            color: shadow_color,
-        })
+    Card(
+        Frame::NONE
+            .fill(panel())
+            .stroke(Stroke::new(1.0_f32, line()))
+            .corner_radius(CARD_RADIUS)
+            .inner_margin(Margin::same(16))
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 2],
+                blur: 12,
+                spread: 0,
+                color: shadow_color,
+            }),
+    )
 }
 
 /// Settings cards use the same frame as every other card, so all corners and
 /// gutters match across the app.
-pub fn tight_card_frame() -> Frame {
+pub fn tight_card_frame() -> Card {
     card_frame()
 }
 
@@ -1070,6 +1201,7 @@ pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
         Stroke::new(1.0_f32, with_alpha(palette.line, 200)),
         StrokeKind::Inside,
     );
+    crate::snow::paint_cap(ui.painter(), rect);
     response
 }
 
@@ -1246,8 +1378,68 @@ mod tests {
     }
 
     #[test]
+    fn winter_runs_in_december_only() {
+        let december = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).expect("date");
+        let january = chrono::NaiveDate::from_ymd_opt(2027, 1, 1).expect("date");
+        assert!(resolve_winter(true, december));
+        assert!(!resolve_winter(false, december));
+        assert!(!resolve_winter(true, january));
+        assert!(!resolve_winter(
+            true,
+            chrono::NaiveDate::from_ymd_opt(2026, 7, 1).expect("date")
+        ));
+    }
+
+    #[test]
+    fn winter_palettes_meet_wcag_aa_on_their_real_surfaces() {
+        for (name, palette) in [("winter dark", WINTER_DARK), ("winter light", WINTER_LIGHT)] {
+            let hero = blend(palette.hero_b, palette.hero_a, 0.35);
+            let accent_soft = blend(palette.panel, palette.accent, 24.0 / 255.0);
+            let surfaces = [
+                palette.bg,
+                palette.sidebar,
+                palette.panel,
+                palette.panel_soft,
+                palette.field,
+                palette.hover,
+                palette.hero_a,
+                palette.hero_b,
+                hero,
+                accent_soft,
+            ];
+            for (label, fg) in [
+                ("text", palette.text),
+                ("muted", palette.muted),
+                ("faint", palette.faint),
+            ] {
+                for bg in surfaces {
+                    let ratio = contrast(fg, bg);
+                    assert!(ratio >= 4.5, "{name} {label} on {bg:?}: {ratio:.2}");
+                }
+            }
+            for bg in surfaces {
+                let ratio = contrast(palette.accent, bg);
+                assert!(ratio >= 3.0, "{name} accent on {bg:?}: {ratio:.2}");
+            }
+            for (label, fg, bg) in [
+                ("on_accent", palette.on_accent, palette.accent_fill),
+                ("good", palette.good, palette.panel),
+                ("good", palette.good, palette.bg),
+                ("bad", palette.bad, palette.panel),
+                ("bad", palette.bad, palette.bg),
+                ("warn", palette.warn, palette.panel),
+                ("warn", palette.warn, palette.panel_soft),
+                ("warn", palette.warn, palette.bg),
+            ] {
+                let ratio = contrast(fg, bg);
+                assert!(ratio >= 4.5, "{name} {label} on {bg:?}: {ratio:.2}");
+            }
+        }
+    }
+
+    #[test]
     fn palette_text_is_distinct_from_backgrounds() {
-        for palette in [DARK, LIGHT] {
+        for palette in [DARK, LIGHT, WINTER_DARK, WINTER_LIGHT] {
             assert_ne!(palette.bg, palette.text);
             assert_ne!(palette.sidebar, palette.text);
             assert_ne!(palette.panel, palette.text);

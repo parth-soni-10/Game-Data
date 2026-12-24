@@ -340,6 +340,7 @@ Writes are atomic. The SQLite database is the source of truth on disk;
   "daily_goal_minutes": 0,
   "disabled_stores": [],
   "theme_mode": "system",
+  "winter_theme": true,
   "game_folders": [],
   "steam_ignored": [],
   "hidden_titles": [],

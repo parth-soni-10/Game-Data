@@ -2,6 +2,7 @@
 
 ## 2.15.0
 
+- **Winter theme.** December wears an icy palette: cool night blues on the dark theme, snow whites with a frost-blue accent on the light theme. Every screen uses it, including charts and dialogs, and small snowflakes drift down the window. Snow also settles on the top edge of some cards, in random sizes, with icy drips that hang below. Settings → Appearance has a **Winter theme** switch, on by default. It leaves by itself on New Year's Day.
 - **Morning auto-update at 08:00.** When Game Hours is running and no game session is being tracked, it checks GitHub at 08:00 local time each morning. If a newer release is there, it installs it quietly and restarts into the new build. If a game is being tracked at 08:00, the update waits and runs as soon as that session ends, or the next morning. It tries at most once a day, and the existing checksum, install, restart, notice, What's new dialog and 3-release prune rules are reused.
 - **Automatic updates setting.** One new switch in Settings → Updates turns automatic updates off. When it is off, nothing installs by itself, and Check now and Update now still work as before.
 

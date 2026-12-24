@@ -24,6 +24,7 @@ mod recap;
 mod scan;
 mod shared;
 mod shortcut;
+mod snow;
 mod steam;
 mod store;
 mod stores;

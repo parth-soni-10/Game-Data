@@ -12,6 +12,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 #[cfg(windows)]
 use base64::Engine;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     pub root: PathBuf,
@@ -460,6 +464,10 @@ pub struct Config {
     #[serde(default)]
     pub goal_notice_week: Option<String>,
     pub theme_mode: String,
+    /// Show the winter palette in December. On by default; the theme leaves on
+    /// New Year's Day by itself.
+    #[serde(default = "default_true")]
+    pub winter_theme: bool,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
     /// True while tracking is paused until the user resumes.
@@ -519,6 +527,7 @@ impl Default for Config {
             weekly_goal_minutes: 0,
             goal_notice_week: None,
             theme_mode: "system".into(),
+            winter_theme: true,
             ui_scale: 1.0,
             paused: false,
             pause_until: None,

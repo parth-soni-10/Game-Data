@@ -3917,7 +3917,7 @@ mod tests {
             .expect("real notes from CHANGELOG.md");
         for theme in ["dark", "light"] {
             let ctx = egui::Context::default();
-            crate::ui_theme::apply_theme(&ctx, theme);
+            crate::ui_theme::apply_theme(&ctx, theme, false);
             let mut dialog = WhatsNewDialog::new("2.12.0-build.201", notes.clone());
             let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 600.0));
             for _ in 0..3 {
@@ -3961,7 +3961,7 @@ mod tests {
 
         // Escape closes the dialog and marks the build as seen.
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         let mut dialog = Dialog::WhatsNew(WhatsNewDialog::new(build, notes.clone()));
         let mut keep = true;
         let input = egui::RawInput {
@@ -3985,7 +3985,7 @@ mod tests {
         // The X button in the header takes focus first; Enter activates it and
         // runs the same close action as a click.
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         let mut dialog = Dialog::WhatsNew(WhatsNewDialog::new(build, notes));
         let mut keep = true;
         for events in [
@@ -4019,7 +4019,7 @@ mod tests {
 
         for screen in [vec2(900.0, 700.0), vec2(640.0, 600.0)] {
             let ctx = egui::Context::default();
-            crate::ui_theme::apply_theme(&ctx, "dark");
+            crate::ui_theme::apply_theme(&ctx, "dark", false);
             let mut dialog = SuggestDialog::new(false);
             let texts = [
                 String::new(),
