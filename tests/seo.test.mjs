@@ -187,7 +187,9 @@ test('every JSON-LD page node matches the served title, description and canonica
 test('public pages carry their main text in the served HTML, not only in JavaScript', () => {
   const index = readWeb('/index.html');
   assert.match(index, /Game Hours is a free Windows tray app\. It sees which game is running/);
-  assert.match(index, /By default, every five seconds it looks at which games are running\./);
+  assert.match(index, /By default, every second it looks at which games are running\./);
+  assert.doesNotMatch(index, /every five seconds/i);
+  assert.doesNotMatch(readWeb('/about.html'), /every five seconds/i);
   assert.match(index, /Download for Windows/);
   assert.match(index, /id="download-count"/);
   const about = readWeb('/about.html');
@@ -346,6 +348,7 @@ test('favicon set, hero image, image alt text and the social card are real and c
   const heroFigure = index.match(/<figure class="hero__shot">([\s\S]*?)<\/figure>/)?.[1] || '';
   assert.match(heroFigure, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-640w\.webp 640w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-720w\.webp 720w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20-960w\.webp 960w, \/assets\/img\/shots\/dashboard-desktop-dark-2026-12-20\.webp 1280w" sizes="[^"]+">/);
   assert.match(heroFigure, /<img src="\/assets\/img\/shots\/dashboard-desktop-light-2026-12-20\.webp" srcset="[^"]*dashboard-desktop-light-2026-12-20-640w\.webp 640w[^"]*" sizes="[^"]+"[^>]*fetchpriority="high"/);
+  assert.doesNotMatch(heroFigure, /\bloading="lazy"/, 'the hero LCP image must load eagerly');
   for (const match of index.matchAll(/srcset="([^"]+)"/g)) {
     for (const [url] of match[1].matchAll(/(\/assets\/img\/[^\s,]+)/g)) {
       assert.ok(existsSync(webUrl(url)), `srcset image must exist: ${url}`);
@@ -356,8 +359,12 @@ test('favicon set, hero image, image alt text and the social card are real and c
     const tag = img[0];
     assert.match(tag, /\bwidth="\d+"/, `hero and landing images need a width: ${tag.slice(0, 80)}`);
     assert.match(tag, /\bheight="\d+"/, `hero and landing images need a height: ${tag.slice(0, 80)}`);
-    assert.match(tag, /\bloading="lazy"/, `hero and landing images need lazy loading: ${tag.slice(0, 80)}`);
-    assert.match(tag, /\bdecoding="async"/, `hero and landing images need async decoding: ${tag.slice(0, 80)}`);
+    if (/\bfetchpriority="high"/.test(tag)) {
+      assert.doesNotMatch(tag, /\bloading="lazy"/, 'the hero LCP image must not be lazy');
+    } else {
+      assert.match(tag, /\bloading="lazy"/, `landing images need lazy loading: ${tag.slice(0, 80)}`);
+    }
+    assert.match(tag, /\bdecoding="async"/, `landing images need async decoding: ${tag.slice(0, 80)}`);
   }
 
   for (const page of pages) {
