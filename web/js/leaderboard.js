@@ -191,6 +191,19 @@
     }
   }
 
+  function playerRow(name) {
+    const row = document.createElement('a');
+    row.className = 'leaderboard-player-row';
+    row.setAttribute('href', playerHref(name));
+    row.addEventListener('click', (event) => {
+      if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+      if (event && event.button !== undefined && event.button !== 0) return;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      openProfile(name, row);
+    });
+    return row;
+  }
+
   function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null } = {}) {
     if (!listEl) return 0;
     listEl.textContent = '';
@@ -205,22 +218,8 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
-      const nameEl = nameKey === 'username'
-        ? document.createElement('a')
-        : span('ranked__name', name);
-      if (nameKey === 'username') {
-        nameEl.className = 'ranked__name leaderboard-player-link';
-        nameEl.textContent = name;
-        nameEl.setAttribute('href', playerHref(name));
-        nameEl.addEventListener('click', (event) => {
-          if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
-          if (event && event.button !== undefined && event.button !== 0) return;
-          if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          openProfile(name, nameEl);
-        });
-      } else {
-        nameEl.title = name;
-      }
+      const nameEl = span('ranked__name', name);
+      if (nameKey !== 'username') nameEl.title = name;
       const rank = Number(row.rank) || offset + index + 1;
       line.append(
         span('leaderboard-rank', String(rank)),
@@ -232,7 +231,13 @@
       const width = top > 0 ? Math.max(4, Math.min(100, (seconds / top) * 100)) : 0;
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
-      li.append(line, track);
+      if (nameKey === 'username') {
+        const row = playerRow(name);
+        row.append(line, track);
+        li.append(row);
+      } else {
+        li.append(line, track);
+      }
       li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
       rendered += 1;
@@ -249,23 +254,23 @@
     const url = typeof row.storeUrl === 'string' && /^https:\/\/[^\s]+$/i.test(row.storeUrl.trim())
       ? row.storeUrl.trim()
       : '';
-    let nameEl;
-    if (url) {
-      nameEl = document.createElement('a');
-      nameEl.className = 'ranked__name leaderboard-player-link';
-      nameEl.textContent = row.name;
-      nameEl.setAttribute('href', url);
-      nameEl.setAttribute('target', '_blank');
-      nameEl.setAttribute('rel', 'noopener noreferrer');
-      nameEl.setAttribute('aria-label', `Open ${row.name} store page in a new tab`);
-    } else {
-      nameEl = span('ranked__name', row.name);
-    }
+    const nameEl = span('ranked__name', row.name);
     line.append(
       nameEl,
       span('ranked__value', formatFull(row.seconds)),
     );
-    li.append(line);
+    if (url) {
+      const link = document.createElement('a');
+      link.className = 'leaderboard-player-row';
+      link.setAttribute('href', url);
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+      link.setAttribute('aria-label', `Open ${row.name} store page in a new tab`);
+      link.append(line);
+      li.append(link);
+    } else {
+      li.append(line);
+    }
     return li;
   }
 
@@ -414,6 +419,21 @@
     return section;
   }
 
+  // Keep the page behind the profile dialog out of reach, so a second
+  // dialog (the suggestion box) can never open on top of it.
+  function setProfileBackgroundInert(inert) {
+    if (!els.profile || typeof document.querySelectorAll !== 'function') return;
+    const nodes = [...document.querySelectorAll('body > header, body > footer, #gh-suggest')];
+    if (els.profile.parentElement) {
+      for (const node of els.profile.parentElement.children || []) {
+        if (node !== els.profile) nodes.push(node);
+      }
+    }
+    for (const node of nodes) {
+      if (node && node !== els.profile) node.inert = inert;
+    }
+  }
+
   function closeProfile(restore = true) {
     if (!els.profile || els.profile.hidden) return;
     profileSeq += 1;
@@ -424,6 +444,7 @@
     els.profile.hidden = true;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) els.profileBody.textContent = '';
+    setProfileBackgroundInert(false);
     const target = profileTrigger;
     profileTrigger = null;
     if (restore && target && target.isConnected !== false && typeof target.focus === 'function') target.focus();
@@ -519,10 +540,13 @@
     if (els.profileBody) {
       els.profileBody.textContent = '';
       const loading = document.createElement('p');
-      loading.className = 'leaderboard-status';
-      loading.textContent = 'Loading the profile…';
+      loading.className = 'leaderboard-status leaderboard-status--loading';
+      const spinner = span('loading-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.append(spinner, 'Loading the profile…');
       els.profileBody.appendChild(loading);
     }
+    setProfileBackgroundInert(true);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
@@ -601,22 +625,14 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
-      const link = document.createElement('a');
-      link.className = 'ranked__name leaderboard-player-link';
-      link.textContent = name;
-      link.setAttribute('href', playerHref(name));
-      link.addEventListener('click', (event) => {
-        if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
-        if (event && event.button !== undefined && event.button !== 0) return;
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        openProfile(name, link);
-      });
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
-        link,
+        span('ranked__name', name),
         span('ranked__value', formatFull(row.seconds)),
       );
-      li.append(line);
+      const player = playerRow(name);
+      player.append(line);
+      li.append(player);
       els.searchResults.appendChild(li);
     });
   }

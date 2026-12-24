@@ -564,18 +564,14 @@
   margin-bottom: 0.75rem;
 }
 
+/* Current page name in the phone bar: plain text, not a badge. */
 .recap-mobilebar__chip {
   display: inline-flex;
   align-items: center;
-  min-height: 1.65rem;
-  padding: 0 0.65rem;
-  border: 1px solid var(--recap-line);
-  border-radius: 999px;
-  background: var(--recap-panel);
   color: var(--recap-muted);
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 /* Compact section nav shown when the sidebar is hidden. It carries every
@@ -1232,13 +1228,6 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
-}
-
-.recap-hero__meta {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.75rem;
 }
 
 .recap-who {
@@ -3393,6 +3382,12 @@ body.recap-dialog-open {
   font-size: 0.84rem;
 }
 
+.leaderboard-status--loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .leaderboard-search {
   display: flex;
   flex-wrap: wrap;
@@ -3420,22 +3415,28 @@ body.recap-dialog-open {
   display: none;
 }
 
-.leaderboard-player-link {
-  display: inline-flex;
-  align-items: center;
+/* The whole player row is the link: rank, name, time and bar. */
+.leaderboard-player-row {
+  display: block;
   min-height: 44px;
-  padding-block: 0.8125rem;
-  margin-block: -0.8125rem;
-  color: var(--recap-text);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
-  text-decoration-color: var(--recap-line-strong);
+  margin: -0.35rem -0.6rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 12px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease);
 }
 
-.leaderboard-player-link:hover,
-.leaderboard-player-link:focus-visible {
-  text-decoration-color: var(--recap-accent);
+.leaderboard-player-row:hover,
+.leaderboard-player-row:focus-visible {
+  background: var(--recap-soft);
+}
+
+.leaderboard-player-row:hover .ranked__name,
+.leaderboard-player-row:focus-visible .ranked__name {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .leaderboard-profile {

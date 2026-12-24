@@ -150,8 +150,10 @@ test('the public page draws both lists for anonymous visitors and shows the all 
   assert.equal(second.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
   assert.equal(second.children[0].children[1].children.length, 0, 'the name is text, not HTML');
   const firstPlayer = page.els['leaderboard-users'].children[0];
-  assert.equal(firstPlayer.children[0].children[1].textContent, 'Parth_7');
-  assert.equal(firstPlayer.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
+  const playerRow = firstPlayer.children[0];
+  assert.equal(playerRow.className, 'leaderboard-player-row');
+  assert.equal(playerRow.getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(playerRow.children[0].children[1].textContent, 'Parth_7');
 });
 
 function textOf(node) {
@@ -191,10 +193,12 @@ test('the search box finds public players and shows name, rank and hours with a 
   assert.equal(page.els['leaderboard-search-results'].hidden, false);
   assert.equal(page.els['leaderboard-search-results'].children.length, 2);
   const first = page.els['leaderboard-search-results'].children[0];
-  assert.equal(first.children[0].children[0].textContent, '1');
-  assert.equal(first.children[0].children[1].textContent, 'Parth_7');
-  assert.equal(first.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
-  assert.equal(first.children[0].children[2].textContent, '2h 30m 00s');
+  const row = first.children[0];
+  assert.equal(row.className, 'leaderboard-player-row');
+  assert.equal(row.getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(row.children[0].children[0].textContent, '1');
+  assert.equal(row.children[0].children[1].textContent, 'Parth_7');
+  assert.equal(row.children[0].children[2].textContent, '2h 30m 00s');
   assert.match(page.els['leaderboard-search-status'].textContent, /2 players found/);
 });
 
