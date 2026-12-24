@@ -460,6 +460,8 @@ pub struct Config {
     #[serde(default)]
     pub goal_notice_week: Option<String>,
     pub theme_mode: String,
+    /// Graph colour as #RRGGBB. Empty means the theme accent.
+    pub graph_color: String,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
     /// True while tracking is paused until the user resumes.
@@ -519,6 +521,7 @@ impl Default for Config {
             weekly_goal_minutes: 0,
             goal_notice_week: None,
             theme_mode: "system".into(),
+            graph_color: String::new(),
             ui_scale: 1.0,
             paused: false,
             pause_until: None,
@@ -986,6 +989,7 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.sync_mode, "local");
         assert_eq!(config.theme_mode, "system");
+        assert_eq!(config.graph_color, "");
         assert!(config.enabled(Setting::StartMinimized));
         assert!(config.enabled(Setting::AggressiveDetection));
         assert!(config.enabled(Setting::DetectAllGames));
@@ -1008,7 +1012,19 @@ mod tests {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert_eq!(config.sync_mode, "local");
         assert_eq!(config.theme_mode, "system");
+        assert_eq!(config.graph_color, "");
         assert!(config.enabled(Setting::DetectSteam));
+    }
+
+    #[test]
+    fn graph_colour_round_trips_through_json() {
+        let config = Config {
+            graph_color: "#4C5FE6".into(),
+            ..Config::default()
+        };
+        let text = serde_json::to_string(&config).expect("json");
+        let loaded: Config = serde_json::from_str(&text).expect("config");
+        assert_eq!(loaded.graph_color, "#4C5FE6");
     }
 
     #[test]

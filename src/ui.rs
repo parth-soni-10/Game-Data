@@ -259,6 +259,7 @@ impl GameHoursApp {
         let theme_mode = shared.config().theme_mode;
         let cached_username = shared.config().leaderboard_username;
         crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
+        crate::ui_theme::set_graph_color_hex(&shared.config().graph_color);
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
         let initial_screen = match std::env::var("GAMEHOURS_START_SCREEN").as_deref() {
@@ -1968,6 +1969,7 @@ impl eframe::App for GameHoursApp {
             crate::ui_theme::apply_theme(ctx, &theme_mode);
             self.theme_mode = theme_mode;
         }
+        crate::ui_theme::set_graph_color_hex(&app_config.graph_color);
         if let Some(message) = self.shared.take_account_message() {
             self.notice = Some(message);
         }
