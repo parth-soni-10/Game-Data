@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.0
+
+- **Graph colour setting.** Settings → Appearance has a colour wheel and a hex colour field that stay in sync. Pick any colour and every graph in the app uses it: the recap rhythm chart, top games and yearly bars, daily bars, weekday and hour charts, the leaderboard heatmap, goal bars, the sidebar week chart and the small KPI sparklines.
+
 ## 2.15.0
 
 - **Morning auto-update at 08:00.** When Game Hours is running and no game session is being tracked, it checks GitHub at 08:00 local time each morning. If a newer release is there, it installs it quietly and restarts into the new build. If a game is being tracked at 08:00, the update waits and runs as soon as that session ends, or the next morning. It tries at most once a day, and the existing checksum, install, restart, notice, What's new dialog and 3-release prune rules are reused.

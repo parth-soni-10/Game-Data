@@ -282,9 +282,221 @@ pub(super) fn goal_progress_bar(ui: &mut Ui, pct: f32, met: bool) {
             .max(4.0)
             .min(rect.width());
         let fill = Rect::from_min_size(rect.min, Vec2::new(width, rect.height()));
-        ui.painter()
-            .rect_filled(fill, 3.0, if met { accent() } else { accent_fill() });
+        let color = crate::ui_theme::graph_color();
+        ui.painter().rect_filled(
+            fill,
+            3.0,
+            if met {
+                color
+            } else {
+                with_alpha(
+                    color,
+                    if crate::ui_theme::is_light() {
+                        150
+                    } else {
+                        140
+                    },
+                )
+            },
+        );
     }
+}
+
+/// Graph colour control: an HSV wheel and a hex field that stay in sync.
+/// Returns true when the colour changed this frame.
+pub(super) fn graph_color_picker(ui: &mut Ui, color: &mut Color32) -> bool {
+    let mut changed = false;
+    let hex_id = ui.make_persistent_id("graph-color-hex-text");
+    let shown_id = ui.make_persistent_id("graph-color-hex-shown");
+    let drag_id = ui.make_persistent_id("graph-color-drag-mode");
+    let mut from_wheel = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP_LG;
+        // Hue ring with an inner saturation/value square.
+        let size = 156.0_f32;
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+        let hex_now = crate::ui_theme::hex_color(*color);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Slider,
+                ui.is_enabled(),
+                format!("Graph colour wheel, {hex_now}"),
+            )
+        });
+        let center = rect.center();
+        let outer_r = size * 0.5 - 2.0;
+        let ring_w = 16.0_f32;
+        let mid_r = outer_r - ring_w * 0.5;
+        let inner_r = outer_r - ring_w - 5.0;
+        let side = inner_r * std::f32::consts::SQRT_2;
+        let sv_rect = Rect::from_center_size(center, Vec2::splat(side));
+        let (mut h, mut s, mut v) = crate::ui_theme::rgb_to_hsv(*color);
+        let drag_mode = ui
+            .ctx()
+            .data(|data| data.get_temp::<u8>(drag_id))
+            .unwrap_or(0);
+        let pointer = response.interact_pointer_pos();
+        let down = response.is_pointer_button_down_on();
+        if let Some(pos) = pointer {
+            if down || response.clicked() {
+                let mode = if down && drag_mode != 0 {
+                    drag_mode
+                } else if sv_rect.contains(pos) {
+                    2
+                } else {
+                    let dist = pos.distance(center);
+                    if dist >= inner_r - 3.0 && dist <= outer_r + 3.0 {
+                        1
+                    } else {
+                        0
+                    }
+                };
+                if down {
+                    ui.ctx().data_mut(|data| data.insert_temp(drag_id, mode));
+                }
+                let next = if mode == 1 {
+                    let angle = (pos.y - center.y).atan2(pos.x - center.x);
+                    let hue = (angle / std::f32::consts::TAU).rem_euclid(1.0);
+                    let sat = if s < 0.05 { 1.0 } else { s };
+                    let val = if v < 0.05 { 1.0 } else { v };
+                    Some(crate::ui_theme::hsv_to_rgb(hue, sat, val))
+                } else if mode == 2 {
+                    let u = ((pos.x - sv_rect.left()) / side).clamp(0.0, 1.0);
+                    let vv = (1.0 - (pos.y - sv_rect.top()) / side).clamp(0.0, 1.0);
+                    Some(crate::ui_theme::hsv_to_rgb(h, u, vv))
+                } else {
+                    None
+                };
+                if let Some(next) = next {
+                    if next != *color {
+                        *color = next;
+                        changed = true;
+                        from_wheel = true;
+                    }
+                    let (nh, ns, nv) = crate::ui_theme::rgb_to_hsv(next);
+                    h = nh;
+                    s = ns;
+                    v = nv;
+                }
+            }
+        }
+        if !down && drag_mode != 0 {
+            ui.ctx().data_mut(|data| data.insert_temp(drag_id, 0u8));
+        }
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            // Hue ring.
+            let segments = 96;
+            for index in 0..segments {
+                let a0 = index as f32 / segments as f32 * std::f32::consts::TAU;
+                let a1 = (index as f32 + 1.3) / segments as f32 * std::f32::consts::TAU;
+                let p0 = egui::pos2(center.x + a0.cos() * mid_r, center.y + a0.sin() * mid_r);
+                let p1 = egui::pos2(center.x + a1.cos() * mid_r, center.y + a1.sin() * mid_r);
+                let hue = index as f32 / segments as f32;
+                painter.line_segment(
+                    [p0, p1],
+                    Stroke::new(ring_w, crate::ui_theme::hsv_to_rgb(hue, 1.0, 1.0)),
+                );
+            }
+            // Saturation/value square.
+            let steps = 10;
+            let mut mesh = egui::epaint::Mesh::default();
+            for j in 0..=steps {
+                for i in 0..=steps {
+                    let u = i as f32 / steps as f32;
+                    let vv = 1.0 - j as f32 / steps as f32;
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: egui::pos2(
+                            sv_rect.left() + u * side,
+                            sv_rect.top() + (1.0 - vv) * side,
+                        ),
+                        uv: egui::epaint::WHITE_UV,
+                        color: crate::ui_theme::hsv_to_rgb(h, u, vv),
+                    });
+                }
+            }
+            let row = steps + 1;
+            for j in 0..steps {
+                for i in 0..steps {
+                    let a = (j * row + i) as u32;
+                    let b = a + 1;
+                    let c = a + row as u32;
+                    let d = c + 1;
+                    mesh.indices.extend_from_slice(&[a, b, c, b, d, c]);
+                }
+            }
+            painter.add(egui::Shape::mesh(mesh));
+            painter.rect_stroke(
+                sv_rect,
+                4.0,
+                Stroke::new(1.0_f32, with_alpha(line(), 200)),
+                StrokeKind::Inside,
+            );
+            // Hue marker on the ring.
+            let angle = h * std::f32::consts::TAU;
+            let hue_pos = egui::pos2(
+                center.x + angle.cos() * mid_r,
+                center.y + angle.sin() * mid_r,
+            );
+            painter.circle_filled(hue_pos, 7.0, panel());
+            painter.circle_stroke(hue_pos, 7.0, Stroke::new(2.0_f32, text_color()));
+            painter.circle_filled(hue_pos, 4.0, crate::ui_theme::hsv_to_rgb(h, 1.0, 1.0));
+            // Saturation/value marker in the square.
+            let sv_pos = egui::pos2(sv_rect.left() + s * side, sv_rect.top() + (1.0 - v) * side);
+            painter.circle_filled(sv_pos, 5.5, panel());
+            painter.circle_stroke(sv_pos, 5.5, Stroke::new(1.8_f32, text_color()));
+        }
+        // Hex field beside the wheel.
+        ui.vertical(|ui| {
+            ui.add_space(26.0);
+            ui.label(
+                RichText::new("Hex")
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            ui.add_space(GAP_XS);
+            let mut hex_text = ui
+                .ctx()
+                .data(|data| data.get_temp::<String>(hex_id))
+                .unwrap_or_default();
+            let mut shown = ui
+                .ctx()
+                .data(|data| data.get_temp::<Color32>(shown_id))
+                .unwrap_or(*color);
+            if hex_text.is_empty() || shown != *color {
+                hex_text = crate::ui_theme::hex_color(*color);
+                shown = *color;
+            }
+            let response = text_field(
+                ui,
+                "graph-color-hex",
+                &mut hex_text,
+                "#RRGGBB",
+                104.0,
+                CONTROL_H,
+            );
+            if response.changed() {
+                if let Some(parsed) = crate::ui_theme::parse_hex_color(&hex_text) {
+                    if parsed != *color {
+                        *color = parsed;
+                        changed = true;
+                    }
+                    shown = parsed;
+                }
+            }
+            if from_wheel
+                || (!response.has_focus() && hex_text != crate::ui_theme::hex_color(*color))
+            {
+                hex_text = crate::ui_theme::hex_color(*color);
+                shown = *color;
+            }
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(hex_id, hex_text);
+                data.insert_temp(shown_id, shown);
+            });
+        });
+    });
+    changed
 }
 
 /// Seven-day mini chart for the sidebar card. Every day has a slot and a
@@ -368,10 +580,11 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
                 egui::pos2(center_x - bar_w / 2.0, chart_bottom - bar_h),
                 egui::pos2(center_x + bar_w / 2.0, chart_bottom),
             );
+            let graph = crate::ui_theme::graph_color();
             let color = if Some(index) == peak_index || bucket.day == today {
-                accent()
+                graph
             } else {
-                with_alpha(accent(), if crate::ui_theme::is_light() { 115 } else { 95 })
+                with_alpha(graph, if crate::ui_theme::is_light() { 115 } else { 95 })
             };
             painter.rect_filled(bar, 2.5, color);
             if Some(index) == peak_index {
@@ -379,7 +592,7 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
                 let font = mono_semibold(10.0);
                 let text_w = ui
                     .painter()
-                    .layout_no_wrap(label.clone(), font.clone(), accent())
+                    .layout_no_wrap(label.clone(), font.clone(), graph)
                     .size()
                     .x;
                 let x = center_x.clamp(rect.left() + text_w / 2.0, rect.right() - text_w / 2.0);
@@ -388,7 +601,7 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
                     Align2::CENTER_CENTER,
                     label,
                     font,
-                    accent(),
+                    graph,
                 );
             }
         } else {
@@ -487,11 +700,12 @@ pub(super) fn ranked_row(
     painter.rect_filled(track, 2.5, panel_soft());
     let fill_w = (track.width() * fraction.clamp(0.0, 1.0)).max(3.0);
     let fill = Rect::from_min_max(track.min, egui::pos2(track.left() + fill_w, track.bottom()));
+    let graph = crate::ui_theme::graph_color();
     let color = if strong {
-        accent()
+        graph
     } else {
         with_alpha(
-            accent(),
+            graph,
             if crate::ui_theme::is_light() {
                 125
             } else {
@@ -554,6 +768,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
     let busiest_index = busiest.map(|(index, _)| index);
     let today = local_date(utcnow());
     let painter = ui.painter_at(rect);
+    let graph = crate::ui_theme::graph_color();
     let point_x = |index: usize| plot.left() + slot * (index as f32 + 0.5);
     let point_y = |seconds: i64| {
         let ratio = (seconds as f32 / axis_max as f32).clamp(0.0, 1.0);
@@ -593,8 +808,8 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
     // Gradient area fill under the line, built from real bucket values only.
     if points.len() >= 2 {
         let mut mesh = egui::epaint::Mesh::default();
-        let top_color = with_alpha(accent(), if crate::ui_theme::is_light() { 66 } else { 78 });
-        let bottom_color = with_alpha(accent(), 0);
+        let top_color = with_alpha(graph, if crate::ui_theme::is_light() { 66 } else { 78 });
+        let bottom_color = with_alpha(graph, 0);
         for index in 0..points.len() - 1 {
             let (a, b) = (points[index], points[index + 1]);
             let a_bottom = egui::pos2(a.x, plot.bottom());
@@ -627,14 +842,14 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 let next = (y - 5.0).max(plot.top());
                 painter.line_segment(
                     [egui::pos2(x, y), egui::pos2(x, next)],
-                    Stroke::new(1.0_f32, with_alpha(accent(), 150)),
+                    Stroke::new(1.0_f32, with_alpha(graph, 150)),
                 );
                 y = next - 4.0;
             }
             let label = bucket.label.clone();
             let font = mono_medium(10.0);
             let text_w = painter
-                .layout_no_wrap(label.clone(), font.clone(), accent())
+                .layout_no_wrap(label.clone(), font.clone(), graph)
                 .size()
                 .x;
             let pill_w = text_w + 14.0;
@@ -644,9 +859,9 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             painter.rect_filled(
                 pill,
                 9.0,
-                with_alpha(accent(), if crate::ui_theme::is_light() { 36 } else { 44 }),
+                with_alpha(graph, if crate::ui_theme::is_light() { 36 } else { 44 }),
             );
-            painter.text(pill.center(), Align2::CENTER_CENTER, label, font, accent());
+            painter.text(pill.center(), Align2::CENTER_CENTER, label, font, graph);
             let _ = seconds;
         }
     }
@@ -660,7 +875,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                     egui::pos2(x, plot.top() - 4.0),
                     egui::pos2(x, plot.bottom()),
                 ],
-                Stroke::new(1.0_f32, with_alpha(accent(), 130)),
+                Stroke::new(1.0_f32, with_alpha(graph, 130)),
             );
         }
     }
@@ -671,12 +886,12 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             points.clone(),
             Stroke::new(
                 6.0_f32,
-                with_alpha(accent(), if crate::ui_theme::is_light() { 26 } else { 40 }),
+                with_alpha(graph, if crate::ui_theme::is_light() { 26 } else { 40 }),
             ),
         ));
         painter.add(egui::Shape::line(
             points.clone(),
-            Stroke::new(2.0_f32, accent()),
+            Stroke::new(2.0_f32, graph),
         ));
     }
     let show_dots = count <= 12;
@@ -688,7 +903,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
             if show_dots || is_busiest || is_hovered || is_today {
                 let radius = if is_busiest || is_hovered { 4.0 } else { 2.6 };
                 painter.circle_filled(*point, radius + 1.5, panel());
-                painter.circle_filled(*point, radius, accent());
+                painter.circle_filled(*point, radius, graph);
             }
         }
         let show_every_label = count <= 12;
@@ -707,7 +922,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 truncate(&bucket.label, 3)
             };
             let color = if is_busiest || is_hovered {
-                accent()
+                graph
             } else if is_today {
                 text_color()
             } else {
@@ -727,11 +942,7 @@ pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usi
                 color,
             );
             if is_today {
-                painter.circle_filled(
-                    egui::pos2(point_x(index), plot.bottom() + 26.0),
-                    2.0,
-                    accent(),
-                );
+                painter.circle_filled(egui::pos2(point_x(index), plot.bottom() + 26.0), 2.0, graph);
             }
         }
     }

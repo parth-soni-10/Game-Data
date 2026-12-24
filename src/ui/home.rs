@@ -77,7 +77,7 @@ fn recap_change_note(recap: &crate::recap::RecapSummary) -> (String, Color32) {
 
 /// Share bar colours: top game in full accent, lower shares fade to the panel.
 fn share_color(index: usize) -> Color32 {
-    let accent = accent();
+    let accent = crate::ui_theme::graph_color();
     match index {
         0 => accent,
         1 => crate::ui_theme::blend(accent, panel(), 0.30),
@@ -1093,20 +1093,21 @@ impl GameHoursApp {
                             egui::pos2(x, y)
                         })
                         .collect();
+                    let graph = crate::ui_theme::graph_color();
                     painter.add(egui::Shape::line(
                         points.clone(),
                         Stroke::new(
                             4.0_f32,
-                            with_alpha(accent(), if crate::ui_theme::is_light() { 30 } else { 42 }),
+                            with_alpha(graph, if crate::ui_theme::is_light() { 30 } else { 42 }),
                         ),
                     ));
                     painter.add(egui::Shape::line(
                         points.clone(),
-                        Stroke::new(1.8_f32, accent()),
+                        Stroke::new(1.8_f32, graph),
                     ));
                     if let Some(last) = points.last() {
                         painter.circle_filled(*last, 3.4, panel());
-                        painter.circle_filled(*last, 2.2, accent());
+                        painter.circle_filled(*last, 2.2, graph);
                     }
                 }
             }
@@ -1863,7 +1864,7 @@ fn day_bar_chart(ui: &mut Ui, bars: &[DayBar], label_each: bool) {
             let color = if hovered == Some(index) {
                 text_color()
             } else {
-                accent()
+                crate::ui_theme::graph_color()
             };
             ui.painter().rect_filled(fill, 2.0, color);
         }
@@ -1942,7 +1943,7 @@ fn when_you_play_card(
                 painter.rect_filled(
                     Rect::from_min_size(track.min, Vec2::new(w, track.height())),
                     3.0,
-                    accent(),
+                    crate::ui_theme::graph_color(),
                 );
             }
             painter.text(
@@ -1994,7 +1995,7 @@ fn when_you_play_card(
                         if *seconds == hour_max as i64 {
                             text_color()
                         } else {
-                            accent()
+                            crate::ui_theme::graph_color()
                         },
                     );
                 }

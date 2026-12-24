@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -100,6 +100,8 @@ const PLEX_SEMIBOLD: &str = "ibm-plex-mono-semibold";
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
 static FONTS_READY: AtomicBool = AtomicBool::new(false);
+/// The user's graph colour as 0x0100_0000 | RGB. Zero means the theme accent.
+static GRAPH_COLOR: AtomicU32 = AtomicU32::new(0);
 
 pub fn colors() -> Palette {
     if LIGHT_MODE.load(Ordering::Relaxed) {
@@ -143,6 +145,102 @@ pub fn line() -> Color32 {
 
 pub fn accent() -> Color32 {
     colors().accent
+}
+
+/// Parse a #RRGGBB or RRGGBB string. None when the text is not six hex digits.
+pub fn parse_hex_color(text: &str) -> Option<Color32> {
+    let hex = text.trim().trim_start_matches('#');
+    if hex.len() != 6 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    Some(Color32::from_rgb(
+        ((value >> 16) & 0xFF) as u8,
+        ((value >> 8) & 0xFF) as u8,
+        (value & 0xFF) as u8,
+    ))
+}
+
+/// Uppercase #RRGGBB text for a colour.
+pub fn hex_color(color: Color32) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b())
+}
+
+/// HSV (hue 0..1, saturation 0..1, value 0..1) to RGB.
+pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> Color32 {
+    let h = (h.rem_euclid(1.0)) * 6.0;
+    let s = s.clamp(0.0, 1.0);
+    let v = v.clamp(0.0, 1.0);
+    let i = h.floor() as i32;
+    let f = h - h.floor();
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - f * s);
+    let t = v * (1.0 - (1.0 - f) * s);
+    let (r, g, b) = match i.rem_euclid(6) {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+    Color32::from_rgb(
+        (r * 255.0).round() as u8,
+        (g * 255.0).round() as u8,
+        (b * 255.0).round() as u8,
+    )
+}
+
+/// RGB to HSV (hue 0..1, saturation 0..1, value 0..1).
+pub fn rgb_to_hsv(color: Color32) -> (f32, f32, f32) {
+    let r = color.r() as f32 / 255.0;
+    let g = color.g() as f32 / 255.0;
+    let b = color.b() as f32 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let h = if delta <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        ((g - b) / delta).rem_euclid(6.0) / 6.0
+    } else if max == g {
+        (((b - r) / delta) + 2.0) / 6.0
+    } else {
+        (((r - g) / delta) + 4.0) / 6.0
+    };
+    let s = if max <= f32::EPSILON {
+        0.0
+    } else {
+        delta / max
+    };
+    (h, s, max)
+}
+
+/// Store the saved graph colour text. Empty or invalid text falls back to the
+/// theme accent.
+pub fn set_graph_color_hex(text: &str) {
+    let stored = match parse_hex_color(text) {
+        Some(color) => {
+            0x0100_0000 | ((color.r() as u32) << 16) | ((color.g() as u32) << 8) | color.b() as u32
+        }
+        None => 0,
+    };
+    GRAPH_COLOR.store(stored, Ordering::Relaxed);
+}
+
+/// The colour every graph in the app draws with: the chosen graph colour, or
+/// the theme accent when none is chosen yet.
+pub fn graph_color() -> Color32 {
+    let stored = GRAPH_COLOR.load(Ordering::Relaxed);
+    if stored == 0 {
+        accent()
+    } else {
+        Color32::from_rgb(
+            ((stored >> 16) & 0xFF) as u8,
+            ((stored >> 8) & 0xFF) as u8,
+            (stored & 0xFF) as u8,
+        )
+    }
 }
 
 pub fn accent_fill() -> Color32 {
@@ -1236,6 +1334,46 @@ pub fn truncate(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_colour_hex_and_hsv_round_trip() {
+        assert_eq!(
+            parse_hex_color("#E9B25D"),
+            Some(Color32::from_rgb(233, 178, 93))
+        );
+        assert_eq!(
+            parse_hex_color("4c5fe6"),
+            Some(Color32::from_rgb(76, 95, 230))
+        );
+        assert_eq!(hex_color(Color32::from_rgb(76, 95, 230)), "#4C5FE6");
+        assert!(parse_hex_color("").is_none());
+        assert!(parse_hex_color("#12").is_none());
+        assert!(parse_hex_color("#GGGGGG").is_none());
+        for color in [
+            Color32::from_rgb(233, 178, 93),
+            Color32::from_rgb(76, 95, 230),
+            Color32::from_rgb(0, 0, 0),
+            Color32::from_rgb(255, 255, 255),
+            Color32::from_rgb(20, 200, 90),
+        ] {
+            let (h, s, v) = rgb_to_hsv(color);
+            assert_eq!(hsv_to_rgb(h, s, v), color);
+            let hex = hex_color(color);
+            assert_eq!(parse_hex_color(&hex), Some(color));
+        }
+    }
+
+    #[test]
+    fn graph_colour_setting_overrides_the_accent_and_falls_back_to_it() {
+        set_graph_color_hex("");
+        LIGHT_MODE.store(false, Ordering::Relaxed);
+        assert_eq!(graph_color(), DARK.accent);
+        set_graph_color_hex("#4C5FE6");
+        assert_eq!(graph_color(), Color32::from_rgb(76, 95, 230));
+        set_graph_color_hex("not a colour");
+        assert_eq!(graph_color(), DARK.accent);
+        set_graph_color_hex("");
+    }
 
     #[test]
     fn theme_mode_resolution() {
