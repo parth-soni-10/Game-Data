@@ -3869,39 +3869,142 @@ body.recap-dialog-open {
 }
 
 
-/* Leaderboard period filters */
+/* Leaderboard period filters: a sliding pill toggle group (uispace toggle group idea) */
 .leaderboard-ranges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 100%;
+  padding: 3px;
   margin-top: 0.9rem;
-}
-
-.leaderboard-range {
-  padding: 0.42rem 0.85rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
   background: var(--recap-panel);
+}
+
+.leaderboard-ranges__pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 999px;
+  background: var(--recap-accent);
+  pointer-events: none;
+  transform: translateX(0);
+}
+
+.leaderboard-ranges[data-active='week'] .leaderboard-ranges__pill {
+  transform: translateX(0);
+}
+
+.leaderboard-ranges[data-active='month'] .leaderboard-ranges__pill {
+  transform: translateX(100%);
+}
+
+.leaderboard-ranges[data-active='all'] .leaderboard-ranges__pill {
+  transform: translateX(200%);
+}
+
+.leaderboard-range {
+  position: relative;
+  z-index: 1;
+  min-height: 2.75rem;
+  padding: 0.42rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--recap-muted);
   font: inherit;
   font-size: 0.82rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .leaderboard-range:hover,
 .leaderboard-range:focus-visible {
   color: var(--recap-text);
+}
+
+.leaderboard-range.is-active,
+.leaderboard-range.is-active:hover,
+.leaderboard-range.is-active:focus-visible {
+  color: var(--recap-on-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .leaderboard-ranges__pill {
+    transition: transform 0.32s var(--ease);
+  }
+}
+
+/* Top games data pager (uispace pagination idea) */
+.leaderboard-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.leaderboard-pager[hidden] {
+  display: none;
+}
+
+.leaderboard-pager__pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.leaderboard-pager__btn,
+.leaderboard-pager__page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 999px;
+  background: var(--recap-panel);
+  color: var(--recap-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.leaderboard-pager__btn:hover,
+.leaderboard-pager__btn:focus-visible,
+.leaderboard-pager__page:hover,
+.leaderboard-pager__page:focus-visible {
+  color: var(--recap-text);
   border-color: var(--recap-line-strong);
 }
 
-.leaderboard-range.is-active {
+.leaderboard-pager__page[aria-current='page'] {
   background: var(--recap-accent);
   border-color: var(--recap-accent);
   color: var(--recap-on-accent);
 }
 
-/* Player profile popup and play-day heatmap */
+.leaderboard-pager__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.leaderboard-pager__status {
+  flex-basis: 100%;
+  color: var(--recap-muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Player profile popup and play-day heatmap (with a shared tooltip, uispace tooltip idea) */
 .leaderboard-profile-dialog .leaderboard-profile__panel {
   width: min(100%, 34rem);
   max-height: min(86vh, 46rem);
@@ -3913,6 +4016,10 @@ body.recap-dialog-open {
   margin-top: 0.6rem;
   overflow-y: auto;
   padding-right: 0.2rem;
+}
+
+.leaderboard-heatmap__wrap {
+  position: relative;
 }
 
 .leaderboard-heatmap {
@@ -3930,15 +4037,62 @@ body.recap-dialog-open {
   display: block;
   width: 0.75rem;
   height: 0.75rem;
+  padding: 0;
   border-radius: 3px;
   background: var(--recap-panel-2);
   border: 1px solid var(--recap-line);
+  font: inherit;
+  cursor: default;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.leaderboard-heatmap__cell:focus-visible {
+  outline: 2px solid var(--recap-accent);
+  outline-offset: 2px;
 }
 
 .leaderboard-heatmap__cell.is-level-1 { background: color-mix(in srgb, var(--recap-accent) 22%, var(--recap-panel-2)); }
 .leaderboard-heatmap__cell.is-level-2 { background: color-mix(in srgb, var(--recap-accent) 45%, var(--recap-panel-2)); }
 .leaderboard-heatmap__cell.is-level-3 { background: color-mix(in srgb, var(--recap-accent) 70%, var(--recap-panel-2)); }
 .leaderboard-heatmap__cell.is-level-4 { background: var(--recap-accent); }
+
+.leaderboard-heatmap__tip {
+  position: fixed;
+  z-index: 90;
+  max-width: min(16rem, calc(100vw - 1rem));
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--recap-line-strong);
+  border-radius: 8px;
+  background: var(--recap-text);
+  color: var(--recap-panel);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
+.leaderboard-heatmap__tip[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .leaderboard-heatmap__tip:not([hidden]) {
+    animation: leaderboard-tip-in 0.14s var(--ease) both;
+  }
+}
+
+@keyframes leaderboard-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 
 
 /* Store link overlays: the tile or row stays the same, only real links get one */

@@ -26,6 +26,11 @@
     games: document.getElementById('leaderboard-games'),
     players: document.getElementById('leaderboard-users'),
     gamesEmpty: document.getElementById('leaderboard-games-empty'),
+    gamesPager: document.getElementById('leaderboard-games-pager'),
+    gamesPrev: document.getElementById('leaderboard-games-prev'),
+    gamesNext: document.getElementById('leaderboard-games-next'),
+    gamesPages: document.getElementById('leaderboard-games-pages'),
+    gamesStatus: document.getElementById('leaderboard-games-status'),
     playersEmpty: document.getElementById('leaderboard-users-empty'),
     range: document.getElementById('leaderboard-range'),
     foot: document.getElementById('leaderboard-foot'),
@@ -40,9 +45,14 @@
     profileClose: document.getElementById('leaderboard-profile-close'),
     profileBackdrop: document.getElementById('leaderboard-profile-backdrop'),
     ranges: [...document.querySelectorAll('[data-range]')],
+    rangesGroup: typeof document.querySelector === 'function' ? document.querySelector('.leaderboard-ranges') : null,
   };
   let range = 'all';
   let profileTrigger = null;
+  const GAMES_PAGE_SIZE = 10;
+  let gamesData = [];
+  let gamesPage = 1;
+  let heatmapTipCleanup = null;
 
   // ---------- theme ----------
 
@@ -161,12 +171,22 @@
     }
   }
 
-  function renderList(listEl, rows, nameKey) {
+  function formatDay(value) {
+    const ms = Date.parse(`${value}T00:00:00Z`);
+    if (!Number.isFinite(ms)) return String(value || '');
+    try {
+      return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(ms));
+    } catch (_) {
+      return String(value || '');
+    }
+  }
+
+  function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null } = {}) {
     if (!listEl) return 0;
     listEl.textContent = '';
     const entries = Array.isArray(rows) ? rows : [];
     const firstNamed = entries.find((row) => String((row && row[nameKey]) || '').trim());
-    const top = firstNamed ? Number(firstNamed.seconds) || 0 : 0;
+    const top = topSeconds !== null ? topSeconds : firstNamed ? Number(firstNamed.seconds) || 0 : 0;
     let rendered = 0;
     entries.forEach((row, index) => {
       const name = String(row && row[nameKey] || '').trim();
@@ -191,8 +211,9 @@
       } else {
         nameEl.title = name;
       }
+      const rank = Number(row.rank) || offset + index + 1;
       line.append(
-        span('leaderboard-rank', String(Number(row.rank) || index + 1)),
+        span('leaderboard-rank', String(rank)),
         nameEl,
         span('ranked__value', formatFull(seconds)),
       );
@@ -202,7 +223,7 @@
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
       li.append(line, track);
-      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
+      li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
       listEl.appendChild(li);
       rendered += 1;
     });
@@ -263,32 +284,132 @@
   }
 
   function renderHeatmap(profile) {
+    if (heatmapTipCleanup) {
+      heatmapTipCleanup();
+      heatmapTipCleanup = null;
+    }
     const cells = heatmapCells(profile);
     const played = cells.filter((cell) => cell.seconds > 0).length;
     const section = div('leaderboard-profile__section');
     const title = document.createElement('h3');
     title.textContent = 'Play days';
+    const wrap = div('leaderboard-heatmap__wrap');
     const grid = div('leaderboard-heatmap');
-    grid.setAttribute('role', 'img');
+    grid.setAttribute('role', 'group');
     grid.setAttribute(
       'aria-label',
-      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time.`,
+      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days.`,
     );
-    for (const cell of cells) {
-      const node = span(`leaderboard-heatmap__cell is-level-${cell.level}`);
+    const tip = div('leaderboard-heatmap__tip');
+    tip.id = 'leaderboard-heatmap-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+
+    let tipCell = null;
+    function hideTip(cell) {
+      if (!tip || tip.hidden) return;
+      if (cell && tipCell && tipCell !== cell) return;
+      if (tipCell && typeof tipCell.removeAttribute === 'function') {
+        tipCell.removeAttribute('aria-describedby');
+      }
+      tip.hidden = true;
+      tipCell = null;
+    }
+    function showTip(cell, text) {
+      if (!tip) return;
+      if (tipCell && tipCell !== cell && typeof tipCell.removeAttribute === 'function') {
+        tipCell.removeAttribute('aria-describedby');
+      }
+      tipCell = cell;
+      tip.textContent = text;
+      tip.hidden = false;
+      if (cell && typeof cell.setAttribute === 'function') cell.setAttribute('aria-describedby', tip.id);
+      if (cell && typeof cell.getBoundingClientRect === 'function' && tip.style) {
+        const rect = cell.getBoundingClientRect();
+        const width = typeof tip.offsetWidth === 'number' ? tip.offsetWidth : 0;
+        const height = typeof tip.offsetHeight === 'number' ? tip.offsetHeight : 0;
+        const viewport = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
+        let left = rect.left + rect.width / 2 - width / 2;
+        if (viewport > 0) left = Math.max(8, Math.min(left, viewport - width - 8));
+        let top = rect.top - height - 8;
+        if (top < 8) top = rect.bottom + 8;
+        tip.style.left = `${Math.round(left)}px`;
+        tip.style.top = `${Math.round(top)}px`;
+      }
+    }
+    function focusCell(targetIndex) {
+      const next = grid.children[targetIndex];
+      if (!next) return;
+      for (const child of grid.children) child.setAttribute('tabindex', child === next ? '0' : '-1');
+      if (typeof next.focus === 'function') next.focus();
+    }
+    const onDocumentKey = (event) => {
+      if (event && event.key === 'Escape' && tip && !tip.hidden) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        hideTip();
+      }
+    };
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', onDocumentKey);
+      heatmapTipCleanup = () => {
+        if (typeof document.removeEventListener === 'function') document.removeEventListener('keydown', onDocumentKey);
+      };
+    }
+
+    let focusIndex = cells.length - 1;
+    cells.forEach((cell, index) => {
+      if (cell.seconds > 0) focusIndex = index;
+    });
+    for (let index = 0; index < cells.length; index += 1) {
+      const cell = cells[index];
+      const day = formatDay(cell.date);
+      const text = cell.seconds > 0 ? `${day}: ${formatFull(cell.seconds)}` : `${day}: no play time`;
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.className = `leaderboard-heatmap__cell is-level-${cell.level}`;
       if (cell.seconds > 0) node.classList.add('is-played');
-      node.setAttribute('title', cell.seconds > 0
-        ? `${cell.date}: ${formatFull(cell.seconds)}`
-        : `${cell.date}: no play time`);
-      node.setAttribute('aria-hidden', 'true');
+      node.setAttribute('tabindex', index === focusIndex ? '0' : '-1');
+      node.setAttribute('aria-label', text);
+      node.addEventListener('focus', () => showTip(node, text));
+      node.addEventListener('blur', () => hideTip(node));
+      node.addEventListener('mouseenter', () => showTip(node, text));
+      node.addEventListener('mouseleave', () => {
+        if (document.activeElement !== node) hideTip(node);
+      });
+      node.addEventListener('keydown', (event) => {
+        const key = event && event.key;
+        if (key === 'Escape') {
+          if (tip && !tip.hidden) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof event.stopPropagation === 'function') event.stopPropagation();
+            hideTip(node);
+          }
+          return;
+        }
+        let target = -1;
+        if (key === 'ArrowRight') target = index + 7;
+        else if (key === 'ArrowLeft') target = index - 7;
+        else if (key === 'ArrowDown') target = index + 1;
+        else if (key === 'ArrowUp') target = index - 1;
+        else if (key === 'Home') target = 0;
+        else if (key === 'End') target = cells.length - 1;
+        if (target === -1) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (target >= 0 && target < cells.length && target !== index) focusCell(target);
+      });
       grid.appendChild(node);
     }
-    section.append(title, grid);
+    wrap.append(grid, tip);
+    section.append(title, wrap);
     return section;
   }
 
   function closeProfile(restore = true) {
     if (!els.profile || els.profile.hidden) return;
+    if (heatmapTipCleanup) {
+      heatmapTipCleanup();
+      heatmapTipCleanup = null;
+    }
     els.profile.hidden = true;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) els.profileBody.textContent = '';
@@ -559,6 +680,58 @@
     if (setTimer) setTimer(() => els.content.classList.remove('recap-intro'), 900);
   }
 
+  function namedRows(rows, nameKey) {
+    return (Array.isArray(rows) ? rows : []).filter((row) => String((row && row[nameKey]) || '').trim());
+  }
+
+  function renderPager(total, page, totalPages) {
+    if (!els.gamesPager) return;
+    if (totalPages <= 1) {
+      els.gamesPager.hidden = true;
+      if (els.gamesPages) els.gamesPages.textContent = '';
+      return;
+    }
+    els.gamesPager.hidden = false;
+    if (els.gamesPrev) els.gamesPrev.disabled = page <= 1;
+    if (els.gamesNext) els.gamesNext.disabled = page >= totalPages;
+    if (els.gamesPages) {
+      els.gamesPages.textContent = '';
+      for (let number = 1; number <= totalPages; number += 1) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'leaderboard-pager__page';
+        button.textContent = String(number);
+        button.setAttribute('aria-label', `Top games page ${number}`);
+        if (number === page) button.setAttribute('aria-current', 'page');
+        button.addEventListener('click', () => {
+          if (gamesPage === number) return;
+          gamesPage = number;
+          renderGames();
+        });
+        const item = document.createElement('li');
+        item.appendChild(button);
+        els.gamesPages.appendChild(item);
+      }
+    }
+    if (els.gamesStatus) {
+      const from = (page - 1) * GAMES_PAGE_SIZE + 1;
+      const to = Math.min(total, page * GAMES_PAGE_SIZE);
+      els.gamesStatus.textContent = `${from}\u2013${to} of ${total} games`;
+    }
+  }
+
+  function renderGames() {
+    const entries = namedRows(gamesData, 'name');
+    const total = entries.length;
+    const totalPages = Math.max(1, Math.ceil(total / GAMES_PAGE_SIZE));
+    gamesPage = Math.min(Math.max(1, gamesPage), totalPages);
+    const offset = (gamesPage - 1) * GAMES_PAGE_SIZE;
+    const top = total > 0 ? clampSeconds(entries[0].seconds) : 0;
+    renderList(els.games, entries.slice(offset, offset + GAMES_PAGE_SIZE), 'name', { offset, top });
+    renderPager(total, gamesPage, totalPages);
+    return total;
+  }
+
   function render(data) {
     const games = Array.isArray(data && data.games) ? data.games : [];
     const players = Array.isArray(data && data.players) ? data.players : [];
@@ -566,7 +739,9 @@
       const label = String((data && data.rangeLabel) || 'All time');
       els.range.textContent = `${label} play time across Game Hours players. Only players who turned it on appear here.`;
     }
-    const gameCount = renderList(els.games, games, 'name');
+    gamesData = games;
+    gamesPage = 1;
+    const gameCount = renderGames();
     const playerCount = renderList(els.players, players, 'username');
     if (els.gamesEmpty) els.gamesEmpty.hidden = gameCount > 0;
     if (els.playersEmpty) els.playersEmpty.hidden = playerCount > 0;
@@ -617,17 +792,64 @@
     }
   }
 
-  for (const button of els.ranges) {
+  function setRangeButtons(next) {
+    for (const item of els.ranges) {
+      const active = String((item.dataset && item.dataset.range) || '') === next;
+      item.classList.toggle('is-active', active);
+      item.setAttribute('aria-pressed', active ? 'true' : 'false');
+      item.setAttribute('tabindex', active ? '0' : '-1');
+    }
+    if (els.rangesGroup) {
+      if (els.rangesGroup.dataset) els.rangesGroup.dataset.active = next;
+      else els.rangesGroup.setAttribute('data-active', next);
+    }
+  }
+
+  function selectRange(next) {
+    if (!['week', 'month', 'all'].includes(next) || next === range) return;
+    range = next;
+    gamesPage = 1;
+    setRangeButtons(range);
+    load();
+  }
+
+  setRangeButtons(range);
+  els.ranges.forEach((button, index) => {
+    if (!button || typeof button.addEventListener !== 'function') return;
     button.addEventListener('click', () => {
-      const next = String((button.dataset && button.dataset.range) || 'all');
-      if (!['week', 'month', 'all'].includes(next) || next === range) return;
-      range = next;
-      for (const item of els.ranges) {
-        const active = String((item.dataset && item.dataset.range) || '') === range;
-        item.classList.toggle('is-active', active);
-        item.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
-      load();
+      selectRange(String((button.dataset && button.dataset.range) || 'all'));
+    });
+    button.addEventListener('keydown', (event) => {
+      const key = event && event.key;
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(key)) return;
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      const count = els.ranges.length;
+      if (!count) return;
+      let target = index;
+      if (key === 'ArrowRight') target = (index + 1) % count;
+      else if (key === 'ArrowLeft') target = (index - 1 + count) % count;
+      else if (key === 'Home') target = 0;
+      else if (key === 'End') target = count - 1;
+      const nextButton = els.ranges[target];
+      if (!nextButton) return;
+      if (typeof nextButton.focus === 'function') nextButton.focus();
+      if (typeof nextButton.click === 'function') nextButton.click();
+    });
+  });
+
+  if (els.gamesPrev) {
+    els.gamesPrev.addEventListener('click', () => {
+      if (gamesPage <= 1) return;
+      gamesPage -= 1;
+      renderGames();
+    });
+  }
+  if (els.gamesNext) {
+    els.gamesNext.addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(namedRows(gamesData, 'name').length / GAMES_PAGE_SIZE));
+      if (gamesPage >= totalPages) return;
+      gamesPage += 1;
+      renderGames();
     });
   }
 

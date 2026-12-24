@@ -179,7 +179,7 @@ test('clicking a top player opens the popup with details and the play-day heatma
   assert.equal(playedToday.classList.contains('is-played'), true, 'today with play time is marked');
   assert.match(playedToday.className, /is-level-4/, 'the highest day gets the strongest level');
   assert.match(grid.children[180].className, /is-level-0/, 'a day without play time is level 0');
-  assert.match(playedToday.getAttribute('title'), /1h 00m 00s/);
+  assert.match(playedToday.getAttribute('aria-label'), /1h 00m 00s/);
   assert.equal(page.els['leaderboard-profile-close'].focused, true, 'focus moves into the popup');
 });
 
