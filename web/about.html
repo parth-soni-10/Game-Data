@@ -135,30 +135,27 @@
     </nav>
 
     <article class="prose" data-reveal>
-      <span class="prose__badge" aria-hidden="true">
-        <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#device-desktop"></use></svg>
-      </span>
       <h1>About Game Hours</h1>
       <p class="prose__updated">Last updated 24 December 2026</p>
 
       <p>Game Hours is a free Windows tray app that records how long you play each game without start or stop buttons. It was built by Parth Soni and Aaradhya (Aarson13). The desktop app keeps your play data on your PC, and a private web dashboard lets you see your hours from a browser.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#layout-dashboard"></use></svg><span>How detection works</span></h2>
+      <h2>How detection works</h2>
       <p>Game Hours checks running processes every second by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
       <p>Browsers, media players, chat apps, launchers and other non-game tools are not tracked. If a title is missed, <strong>Add a game</strong> lets you pick the running <code>.exe</code> or its install folder. <strong>Hide any title</strong> in Settings and <strong>This is not a game</strong> on the dashboard stop an app from counting.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#database"></use></svg><span>What stays on your PC</span></h2>
+      <h2>What stays on your PC</h2>
       <p>Sessions and settings live in <code>sessions.db</code> and <code>config.json</code> next to the app, or in <code>%APPDATA%\GameHours</code> when that folder is not writable. Local tracking works offline. On first run the app makes a private key and saves it in <code>identity.json</code>; you do not need an account or a sign-up.</p>
       <p>At launch and when a session ends, the app uploads your data to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. The <a href="/privacy">privacy page</a> lists every field.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#shield-lock"></use></svg><span>What syncs to the dashboard</span></h2>
+      <h2>What syncs to the dashboard</h2>
       <p>The app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and game names, app rules and your daily goal setting. On <a href="/login">the sign-in page</a> you enter the key from the app to open your private dashboard. The browser keeps the key in local storage and removes it when you sign out.</p>
       <p>Profiles are private by default. When you make yours public, the <a href="/leaderboard">public leaderboard</a> and your profile page show your username (or a neutral Player name with a short id), your all-time play time, your session count, your top games by hours and a short recent-activity list. Public accounts also add game names and total time to the combined public top-games list. A private profile shows only a short notice that its stats are hidden. The site never shows your key hash. The site sets no cookies and has no analytics, ads or third-party scripts.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#chart-bar"></use></svg><span>Free, open source, for Windows</span></h2>
+      <h2>Free, open source, for Windows</h2>
       <p>Game Hours is free and open source under the <a href="https://github.com/parth-soni-10/Game-Data">Game-Data repository on GitHub</a>. It runs on Windows 10 and 11. The download is a portable <code>gamehours-windows-x64.exe</code>: no installer, no service and no admin rights are needed. Release notes and the SHA-256 checksum are on the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest">latest release page</a>.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#message-circle"></use></svg><span>Questions</span></h2>
+      <h2>Questions</h2>
 
       <div class="faq" data-accordion>
         <div class="faq__item">
@@ -238,7 +235,6 @@
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/about">About</a>
-
         <a href="/contact">Contact</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/privacy">Privacy</a>

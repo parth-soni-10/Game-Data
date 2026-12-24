@@ -231,7 +231,7 @@ test('the dashboard uses a compact section nav, slim top bar and sparkline KPI',
   assert.match(rule(recapCss, '.spark__line'), /stroke:\s*var\(--recap-accent\)/);
   assert.match(rule(recapCss, '.recap-frame'), /border-radius:\s*var\(--recap-radius-frame\)/);
   assert.match(rule(recapCss, '.recap-panel'), /border-radius:\s*var\(--recap-radius-card\)/);
-  assert.match(recapCss, /--recap-pad-card:\s*1\.35rem/);
+  assert.match(recapCss, /--recap-pad-card:\s*1\.6rem/);
 });
 
 test('each sidebar page has its own URL, section rule and count wording', () => {
@@ -309,6 +309,26 @@ test('the dashboard shell uses 44px targets and reduced motion', () => {
   const reduceStart = recapCss.indexOf('@media (prefers-reduced-motion: reduce) {');
   assert.match(blockAfter(recapCss, reduceStart), /\.recap-page \*[^}]*animation:\s*none !important/);
   assert.match(recapCss, /\.reduce-motion \*[^}]*transition:\s*none !important/);
+});
+
+test('the de-slop pass keeps two typefaces, 4px title gaps and no eyebrow decoration', () => {
+  const allCss = css + recapCss;
+  const families = [...allCss.matchAll(/@font-face\s*\{[^}]*font-family:\s*'([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(families)].sort(), ['IBM Plex Mono', 'Space Grotesk']);
+  assert.doesNotMatch(allCss, /\.recap-eyebrow|\.rule-draw|\.prose__badge|\.prose__icon|\.auth__badge|\.btn__icon--arrow|\.fact::before/);
+  assert.doesNotMatch(allCss, /\.recap-chip::before/);
+  assert.match(rule(css, '.section-head'), /gap:\s*0\.25rem/);
+  assert.match(rule(recapCss, '.recap-note'), /margin:\s*0\.25rem 0 0/);
+  assert.match(rule(recapCss, '.leaderboard-public__title'), /margin:\s*0 0 0\.25rem/);
+  for (const page of ['index.html', 'about.html', 'contact.html', 'privacy.html', 'login.html', 'leaderboard.html', 'dashboard.html', '404.html']) {
+    const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /recap-eyebrow|rule-draw|prose__badge|prose__icon|auth__badge|btn__icon--arrow/, page);
+    assert.doesNotMatch(html, /<span aria-hidden="true">·<\/span>/, page);
+  }
+  for (const page of ['leaderboard.html', 'dashboard.html']) {
+    const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /<strong>Game Hours<\/strong> ·/, page);
+  }
 });
 
 test('game icons sit inside the placeholder and avatar without changing their size', () => {
