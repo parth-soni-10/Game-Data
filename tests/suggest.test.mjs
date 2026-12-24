@@ -89,7 +89,7 @@ function coreOnly({ pathname = '/dashboard', ua = 'TestBrowser/1.0' } = {}) {
   return sandbox.window.GameHoursSuggest;
 }
 
-function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {} }) {
+function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {}, otherModals = [] }) {
   const created = [];
   const documentListeners = new Map();
   const body = new FakeElement('body');
@@ -106,6 +106,11 @@ function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', ope
     getElementById(id) {
       const hit = created.find((node) => node.id === id);
       return hit || null;
+    },
+    querySelectorAll(selector) {
+      if (!String(selector).includes('aria-modal')) return [];
+      const own = created.filter((node) => node.getAttribute('aria-modal') === 'true');
+      return [...otherModals, ...own];
     },
     addEventListener(type, fn) {
       const list = documentListeners.get(type) || [];
@@ -325,6 +330,34 @@ test('a failed send keeps the dialog open with the connection message', async ()
   assert.equal(ui.error.textContent, 'The note did not go through. Check the connection and try again.');
   assert.equal(ui.confirm.textContent, 'Send');
   assert.equal(ui.dialog.hidden, false);
+});
+
+test('the suggestion box does not open on top of another modal dialog', () => {
+  const profile = new FakeElement('div');
+  profile.id = 'leaderboard-profile';
+  profile.setAttribute('role', 'dialog');
+  profile.setAttribute('aria-modal', 'true');
+  profile.closest = () => null;
+  const ui = runUi({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    pathname: '/leaderboard',
+    otherModals: [profile],
+  });
+  ui.pill.click();
+  assert.equal(ui.dialog.hidden, true, 'the suggestion dialog stays closed while a modal is open');
+  assert.equal(ui.pill.getAttribute('aria-expanded'), 'false');
+
+  const hiddenProfile = new FakeElement('div');
+  hiddenProfile.setAttribute('role', 'dialog');
+  hiddenProfile.setAttribute('aria-modal', 'true');
+  hiddenProfile.closest = (selector) => (selector === '[hidden]' ? hiddenProfile : null);
+  const second = runUi({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    pathname: '/leaderboard',
+    otherModals: [hiddenProfile],
+  });
+  second.pill.click();
+  assert.equal(second.dialog.hidden, false, 'a hidden dialog does not block the suggestion box');
 });
 
 test('the pill stays clear of the bottom edge, safe areas and page footer', () => {

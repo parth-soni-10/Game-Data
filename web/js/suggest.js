@@ -209,7 +209,15 @@
     ui.help.textContent = formClosed ? HELP_FALLBACK : HELP_FORM;
   }
 
+  // Never stack two modals: if another modal dialog is open, stay closed.
+  function anotherModalOpen() {
+    if (typeof document.querySelectorAll !== 'function') return false;
+    const modals = [...document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')];
+    return modals.some((node) => node !== ui.dialog && !(typeof node.closest === 'function' && node.closest('[hidden]')));
+  }
+
   function openDialog() {
+    if (anotherModalOpen()) return;
     clearError();
     ui.dialog.hidden = false;
     ui.pill.setAttribute('aria-expanded', 'true');
