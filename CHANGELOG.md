@@ -3,6 +3,7 @@
 ## 2.16.0
 
 - **Graph colour setting.** Settings → Appearance has a colour wheel and a hex colour field that stay in sync. Pick any colour and every graph in the app uses it: the recap rhythm chart, top games and yearly bars, daily bars, weekday and hour charts, the leaderboard heatmap, goal bars, the sidebar week chart and the small KPI sparklines.
+- **Winter theme.** December wears an icy palette: cool night blues on the dark theme, snow whites with a frost-blue accent on the light theme. Every screen uses it, including charts and dialogs, and small snowflakes drift down the window. Snow also settles on the top edge of some cards, in random sizes, with icy drips that hang below. Settings → Appearance has a **Winter theme** switch, on by default. It leaves by itself on New Year's Day.
 
 ## 2.15.0
 

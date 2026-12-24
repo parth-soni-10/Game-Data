@@ -208,6 +208,7 @@ pub struct GameHoursApp {
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
+    snow: crate::snow::Snow,
     screen: Screen,
     search: String,
     scan_search: String,
@@ -257,8 +258,13 @@ impl GameHoursApp {
         start_minimized: bool,
     ) -> Self {
         let theme_mode = shared.config().theme_mode;
+        let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
-        crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
+        crate::ui_theme::apply_theme(
+            &cc.egui_ctx,
+            &theme_mode,
+            crate::ui_theme::winter_now(winter_theme),
+        );
         crate::ui_theme::set_graph_color_hex(&shared.config().graph_color);
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
@@ -294,6 +300,7 @@ impl GameHoursApp {
             key_hidden: true,
             first_frame: false,
             theme_mode,
+            snow: crate::snow::Snow::default(),
             screen: initial_screen,
             search: String::new(),
             scan_search: String::new(),
@@ -1963,10 +1970,12 @@ impl eframe::App for GameHoursApp {
         }
         let app_config = self.shared.config();
         let theme_mode = app_config.theme_mode;
+        let winter = crate::ui_theme::winter_now(app_config.winter_theme);
         if theme_mode != self.theme_mode
             || crate::ui_theme::resolve_light(&theme_mode) != crate::ui_theme::is_light()
+            || winter != crate::ui_theme::is_winter()
         {
-            crate::ui_theme::apply_theme(ctx, &theme_mode);
+            crate::ui_theme::apply_theme(ctx, &theme_mode, winter);
             self.theme_mode = theme_mode;
         }
         crate::ui_theme::set_graph_color_hex(&app_config.graph_color);
@@ -2107,6 +2116,7 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();
         // A closed unknown app asks whether detection was right. The question
         // stays in memory until it can open in our own window after play, so

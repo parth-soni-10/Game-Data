@@ -317,6 +317,19 @@ impl GameHoursApp {
                 .color(muted_color()),
             );
             ui.add_space(GAP_MD);
+
+            let mut winter = self.shared.config().winter_theme;
+            if setting_toggle(
+                ui,
+                "Winter theme",
+                "Cool blue colours and snow in December. It turns off by itself after New Year's.",
+                &mut winter,
+            ) {
+                self.shared
+                    .update_config(|config| config.winter_theme = winter);
+            }
+            ui.add_space(GAP_MD);
+
             ui.label(
                 RichText::new("Graph colour")
                     .font(FontId::proportional(11.0))
