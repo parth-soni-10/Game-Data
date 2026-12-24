@@ -428,6 +428,9 @@ when a file changes):
   `username_key` and `username_locked_until` on `gamehours.profiles`, plus the
   two public leaderboard functions. The server refuses username changes while
   `username_locked_until` is in the future (15 days after a username is set).
+- `web/supabase/public-profile.sql`: the public player search, profile and
+  activity-count functions. Rerun it after any change; it drops and recreates
+  `public_player_profile` so a new return column (such as `play_days`) applies.
 
 The `Irish-Visa-Tracker` deploy workflow runs
 `scripts/check-supabase-schema.mjs` before it deploys. It reads the columns from
