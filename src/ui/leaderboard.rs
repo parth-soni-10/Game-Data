@@ -757,12 +757,13 @@ fn heatmap_grid(ui: &mut Ui, cells: &[HeatCell]) {
         let row = index % rows;
         let x = rect.left() + label_w + col as f32 * (cell + gap);
         let y = rect.top() + row as f32 * (cell + gap);
+        let graph = crate::ui_theme::graph_color();
         let color = match entry.level {
             0 => base,
-            1 => with_alpha(accent(), 70),
-            2 => with_alpha(accent(), 120),
-            3 => with_alpha(accent(), 180),
-            _ => accent(),
+            1 => with_alpha(graph, 70),
+            2 => with_alpha(graph, 120),
+            3 => with_alpha(graph, 180),
+            _ => graph,
         };
         let cell_rect = Rect::from_min_size(egui::pos2(x, y), Vec2::splat(cell));
         painter.rect_filled(cell_rect, 2.0, color);

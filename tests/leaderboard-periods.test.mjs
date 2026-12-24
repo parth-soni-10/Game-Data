@@ -75,3 +75,74 @@ test('the period SQL filters opted-in sessions by a real date window and clamps 
   assert.match(lower, /grant execute on function gamehours\.public_leaderboard_games_period\(integer, text\) to anon, service_role;/);
   assert.doesNotMatch(lower, /key_hash|select \*|insert |update |delete /i);
 });
+
+test('week and month fall back to public tables when the period functions are missing', async () => {
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    const target = new URL(url);
+    seen.push({ path: target.pathname, search: target.search });
+    if (target.pathname.endsWith('_period')) return new Response(JSON.stringify({ message: 'not found' }), { status: 404 });
+    if (target.pathname === '/rest/v1/profiles') {
+      assert.match(target.search, /leaderboard_opt_in=eq\.true/);
+      return Response.json([
+        { id: 'a1', username: 'Alice' },
+        { id: 'b2', username: '   ' },
+        { id: 'c3', username: null },
+        { id: 'd4', username: 'Dana' },
+      ]);
+    }
+    if (target.pathname === '/rest/v1/sessions') {
+      return Response.json([
+        { profile_id: 'a1', game_id: 'g1', seconds: 600 },
+        { profile_id: 'a1', game_id: 'g2', seconds: 300 },
+        { profile_id: 'b2', game_id: 'g3', seconds: 900 },
+        { profile_id: 'd4', game_id: 'g4', seconds: 0 },
+      ]);
+    }
+    if (target.pathname === '/rest/v1/games') {
+      return Response.json([
+        { id: 'g1', profile_id: 'a1', name: 'Hades II' },
+        { id: 'g2', profile_id: 'a1', name: ' Hades II ' },
+        { id: 'g3', profile_id: 'b2', name: 'Celeste' },
+        { id: 'g4', profile_id: 'd4', name: 'Zero' },
+      ]);
+    }
+    throw new Error(`unexpected ${target.pathname}`);
+  };
+  for (const [period, label, days] of [['week', 'This week', 7], ['month', 'This month', 30]]) {
+    seen.length = 0;
+    const res = await get(`?period=${period}`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.range, period);
+    assert.equal(data.rangeLabel, label);
+    assert.deepEqual(data.players, [
+      { rank: 1, username: 'Alice', seconds: 900 },
+      { rank: 2, username: 'Player-b2', seconds: 900 },
+    ]);
+    assert.deepEqual(data.games, [
+      { rank: 1, name: 'Celeste', seconds: 900 },
+      { rank: 2, name: 'Hades II', seconds: 900 },
+    ]);
+    assert.doesNotMatch(JSON.stringify(data), /profile_id|game_id|key_hash|"id"|test-key/);
+    assert.equal(seen.filter((call) => call.path.endsWith('_period')).length, 2, 'the SQL functions are tried first');
+    const sessionCall = seen.find((call) => call.path === '/rest/v1/sessions');
+    assert.ok(sessionCall, 'fallback reads sessions');
+    const cutoff = new URLSearchParams(sessionCall.search).get('started_at');
+    assert.match(cutoff, /^gte\./);
+    const delta = Date.now() - Date.parse(cutoff.slice(4));
+    assert.ok(Math.abs(delta - days * 86400000) < 5000, `${period} cutoff uses ${days} days`);
+  }
+});
+
+test('the period fallback still returns 502 when its table reads fail', async () => {
+  globalThis.fetch = async (url) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith('_period')) return new Response('{}', { status: 404 });
+    return new Response('{}', { status: 500 });
+  };
+  const res = await get('?period=week');
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'unavailable' });
+});

@@ -266,6 +266,16 @@ test('each sidebar page has its own URL, section rule and count wording', () => 
   assert.match(rule(recapCss, '.leaderboard-lock'), /border-radius:\s*12px/);
 });
 
+test('inline code, the suggest pill and leaderboard player links use the site fonts and 44px targets', () => {
+  const code = rule(css, '.prose code');
+  assert.match(code, /font-family:\s*var\(--mono\)/);
+  assert.match(rule(css, '.suggest-pill'), /min-height:\s*44px/);
+  const player = rule(recapCss, '.leaderboard-player-link');
+  assert.match(player, /display:\s*inline-flex/);
+  assert.match(player, /align-items:\s*center/);
+  assert.match(player, /min-height:\s*44px/);
+});
+
 test('the site resets form controls, keeps touch targets and respects reduced motion', () => {
   assert.match(css, /button,\s*\ninput,\s*\ntextarea\s*\{/);
   assert.match(rule(css, '.field__toggle'), /min-height:\s*2\.75rem/);

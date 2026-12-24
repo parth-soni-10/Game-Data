@@ -331,6 +331,18 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
 
             ui.label(
+                RichText::new("Graph colour")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS);
+            let mut graph = crate::ui_theme::graph_color();
+            if graph_color_picker(ui, &mut graph) {
+                self.shared
+                    .update_config(|config| config.graph_color = crate::ui_theme::hex_color(graph));
+            }
+            ui.add_space(GAP_MD);
+            ui.label(
                 RichText::new("Text size")
                     .font(FontId::proportional(11.0))
                     .color(text_color()),
