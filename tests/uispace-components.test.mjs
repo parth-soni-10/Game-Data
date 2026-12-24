@@ -143,7 +143,7 @@ test('the leaderboard period filter is a toggle group with a sliding pill and ro
 test('the Top games pager is a labelled nav with page buttons, previous/next and a live status', () => {
   const pager = leaderboard.match(/<nav class="leaderboard-pager"[\s\S]*?<\/nav>/)?.[0] || '';
   assert.match(pager, /id="leaderboard-games-pager" aria-label="Top games pages" hidden>/);
-  assert.match(pager, /id="leaderboard-games-prev" aria-label="Previous page of top games">Prev</);
+  assert.match(pager, /id="leaderboard-games-prev" aria-label="Previous page of top games">Previous</);
   assert.match(pager, /<ul class="leaderboard-pager__pages" id="leaderboard-games-pages"><\/ul>/);
   assert.match(pager, /id="leaderboard-games-next" aria-label="Next page of top games">Next</);
   assert.match(pager, /id="leaderboard-games-status" role="status" aria-live="polite"><\/p>/);
@@ -160,7 +160,9 @@ test('the new components use the site colours, 44px targets and reduced motion',
   const ranges = recapCss.slice(recapCss.indexOf('.leaderboard-ranges {'), recapCss.indexOf('/* Top games data pager'));
   assert.match(ranges, /display:\s*inline-grid/);
   assert.match(ranges, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*background:\s*var\(--recap-accent\)/);
+  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*background:\s*var\(--recap-accent-soft\)/);
+  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*border:\s*1px solid var\(--recap-accent\)/);
+  assert.match(ranges, /\.leaderboard-range\.is-active[^{]*\{[^}]*color:\s*var\(--recap-accent\)/);
   assert.match(ranges, /data-active='month'\]\s*\.leaderboard-ranges__pill\s*\{[^}]*translateX\(100%\)/);
   assert.match(ranges, /data-active='all'\]\s*\.leaderboard-ranges__pill\s*\{[^}]*translateX\(200%\)/);
   assert.match(ranges, /\.leaderboard-range\s*\{[^}]*min-height:\s*2\.75rem/);
@@ -168,7 +170,8 @@ test('the new components use the site colours, 44px targets and reduced motion',
 
   const pager = recapCss.slice(recapCss.indexOf('.leaderboard-pager {'), recapCss.indexOf('/* Player profile popup'));
   assert.match(pager, /\.leaderboard-pager__btn,\s*\n\.leaderboard-pager__page\s*\{[^}]*min-height:\s*2\.75rem/);
-  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*background:\s*var\(--recap-accent\)/);
+  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*background:\s*var\(--recap-accent-soft\)/);
+  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*border-color:\s*var\(--recap-accent\)/);
   assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*opacity:/);
 
   const tip = recapCss.slice(recapCss.indexOf('.leaderboard-heatmap__tip {'), recapCss.indexOf('/* Store link overlays'));

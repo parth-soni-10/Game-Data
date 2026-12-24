@@ -332,10 +332,6 @@
                 <div class="recap-hero__hatch" aria-hidden="true"></div>
                 <div class="recap-hero__body">
                   <div class="recap-hero__meta">
-                    <p class="recap-eyebrow">
-                      <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
-                      <span>Total play time</span>
-                    </p>
                     <span class="recap-chip recap-chip--muted" id="hero-kind-chip">Recap</span>
                   </div>
                   <p class="recap-who" id="profile-name"></p>
@@ -573,11 +569,10 @@
 
         <footer class="recap-footer">
           <div class="recap-footer__row">
-            <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+            <p><strong>Game Hours</strong> <span>Your play time, counted for you.</span></p>
             <nav aria-label="Footer">
               <a href="/">Home</a>
               <a href="/about">About</a>
-
               <a href="/contact">Contact</a>
               <a href="/leaderboard">Leaderboard</a>
               <a href="/privacy">Privacy</a>
@@ -599,7 +594,6 @@
           <svg class="icon icon-delete" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#trash"></use></svg>
         </span>
         <div class="recap-dialog__heading">
-          <p class="recap-eyebrow">Please confirm</p>
           <h2 id="confirm-title">Confirm action</h2>
         </div>
         <button class="recap-icon-button" type="button" id="confirm-close" aria-label="Close dialog">

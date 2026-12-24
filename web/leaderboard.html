@@ -112,7 +112,6 @@
         <li aria-current="page">Leaderboard</li>
       </ol>
     </nav>
-    <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
     <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
     <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period" data-active="all">
@@ -146,7 +145,6 @@
       <div class="recap-dialog__panel leaderboard-profile__panel" role="dialog" aria-modal="true" aria-labelledby="leaderboard-profile-title" aria-describedby="leaderboard-profile-name">
         <div class="recap-dialog__head">
           <div class="recap-dialog__heading">
-            <p class="recap-eyebrow">Player</p>
             <h2 id="leaderboard-profile-title">Player profile</h2>
             <p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"></p>
           </div>
@@ -170,7 +168,7 @@
         </div>
         <ol class="ranked leaderboard-list" id="leaderboard-games"></ol>
         <nav class="leaderboard-pager" id="leaderboard-games-pager" aria-label="Top games pages" hidden>
-          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-prev" aria-label="Previous page of top games">Prev</button>
+          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-prev" aria-label="Previous page of top games">Previous</button>
           <ul class="leaderboard-pager__pages" id="leaderboard-games-pages"></ul>
           <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-next" aria-label="Next page of top games">Next</button>
           <p class="leaderboard-pager__status" id="leaderboard-games-status" role="status" aria-live="polite"></p>
@@ -194,11 +192,10 @@
   </main>
 
   <footer class="leaderboard-public__wrap leaderboard-public__footbar">
-    <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+    <p><strong>Game Hours</strong> <span>Your play time, counted for you.</span></p>
     <nav aria-label="Footer">
       <a href="/">Home</a>
       <a href="/about">About</a>
-
       <a href="/contact">Contact</a>
       <a href="/privacy">Privacy</a>
       <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>

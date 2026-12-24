@@ -21,8 +21,8 @@
   --recap-radius-frame: 32px;
   --recap-radius-card: 26px;
   --recap-radius-inner: 18px;
-  --recap-pad-card: 1.35rem;
-  --recap-gap: 1rem;
+  --recap-pad-card: 1.6rem;
+  --recap-gap: 1.25rem;
   /* Type and spacing scale. Values match the existing design. */
   --recap-text-2xs: 0.76rem;
   --recap-text-xs: 0.8rem;
@@ -575,8 +575,7 @@
   color: var(--recap-muted);
   font-size: 0.7rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 /* Compact section nav shown when the sidebar is hidden. It carries every
@@ -1042,9 +1041,8 @@
 .recap-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
   min-height: 1.65rem;
-  padding: 0 0.55rem;
+  padding: 0 0.6rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
   background: var(--recap-panel);
@@ -1053,14 +1051,6 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-}
-
-.recap-chip::before {
-  content: "";
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 999px;
-  background: currentColor;
 }
 
 .recap-chip--good {
@@ -1073,16 +1063,12 @@
   color: var(--recap-muted);
 }
 
-.recap-chip--muted::before {
-  background: var(--recap-faint);
-}
-
 /* Main and states */
 
 .recap-main {
   flex: 1 0 auto;
   min-width: 0;
-  padding: 1.05rem 0 0.5rem;
+  padding: 1.25rem 0 0.75rem;
 }
 
 /* Each sidebar item is a real page. A section shows only on the pages named
@@ -1196,7 +1182,7 @@
   display: flex;
   min-width: 0;
   min-height: 15.5rem;
-  padding: clamp(1.15rem, 2.4vw, 1.65rem);
+  padding: clamp(1.35rem, 2.6vw, 1.9rem);
   border: 1px solid var(--recap-line);
   border-radius: var(--recap-radius-card);
   background: var(--recap-hero-bg);
@@ -1251,27 +1237,8 @@
 .recap-hero__meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 0.75rem;
-}
-
-.recap-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.38rem;
-  margin: 0;
-  color: var(--recap-muted);
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  line-height: 1.3;
-  text-transform: uppercase;
-}
-
-.recap-eyebrow .icon {
-  width: 0.95rem;
-  height: 0.95rem;
-  color: var(--recap-accent);
 }
 
 .recap-who {
@@ -1463,7 +1430,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--recap-space-3);
+  gap: 1rem;
 }
 
 .recap-panel h2,
@@ -1477,7 +1444,7 @@
 }
 
 .recap-note {
-  margin: 0.2rem 0 0;
+  margin: 0.25rem 0 0;
   color: var(--recap-muted);
   font-size: var(--recap-text-2xs);
   line-height: 1.45;
@@ -1497,7 +1464,7 @@
 .recap-glance__rows {
   display: flex;
   flex-direction: column;
-  margin: 0.55rem 0 0;
+  margin: 0.75rem 0 0;
 }
 
 .recap-glance__row {
@@ -1505,7 +1472,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--recap-space-3);
-  padding: 0.65rem 0;
+  padding: 0.8rem 0;
   border-bottom: 1px solid var(--recap-line);
 }
 
@@ -1567,7 +1534,7 @@
 .recap-kpis {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: var(--recap-gap);
+  margin-top: 1.5rem;
   border: 1px solid var(--recap-line);
   border-radius: var(--recap-radius-card);
   background: var(--recap-panel);
@@ -1578,9 +1545,9 @@
 .recap-kpi {
   display: flex;
   flex-direction: column;
-  gap: var(--recap-space-2);
+  gap: 0.65rem;
   min-width: 0;
-  padding: 1.15rem 1.3rem 1.1rem;
+  padding: 1.35rem 1.5rem 1.3rem;
   border-left: 1px solid var(--recap-line);
 }
 
@@ -1976,8 +1943,8 @@
 .ranked {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  margin: 0.95rem 0 0;
+  gap: 1rem;
+  margin: 1.1rem 0 0;
   padding: 0;
   list-style: none;
 }
@@ -2032,7 +1999,7 @@
 /* Sections */
 
 .recap-section {
-  margin-top: var(--recap-gap);
+  margin-top: 2rem;
 }
 
 .recap-section__head {
@@ -2040,12 +2007,12 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.35rem 0.85rem;
+  gap: 0.35rem 1rem;
 }
 
 .recap-empty {
-  margin-top: var(--recap-gap);
-  padding: clamp(1.4rem, 4vw, 2rem);
+  margin-top: 1.5rem;
+  padding: clamp(1.6rem, 4.5vw, 2.25rem);
   border: 1px solid var(--recap-line);
   border-radius: var(--recap-radius-card);
   background: var(--recap-panel);
@@ -2104,13 +2071,13 @@
 }
 
 .recap-games .recap-section__head {
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
 }
 
 .poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
-  gap: 1rem 0.75rem;
+  gap: 1.25rem 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2492,7 +2459,7 @@
 
 .recap-footer {
   margin-top: auto;
-  padding: 1rem 0 0.15rem;
+  padding: 1.5rem 0 0.25rem;
   border-top: 1px solid var(--recap-line);
   color: var(--recap-muted);
   font-size: 0.76rem;
@@ -2508,6 +2475,12 @@
 
 .recap-footer p {
   margin: 0;
+}
+
+.recap-footer__row > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
 }
 
 .recap-footer .site-footer__note {
@@ -2573,7 +2546,7 @@ body.recap-dialog-open {
   width: min(100%, 27rem);
   max-height: calc(100vh - 2rem);
   overflow: auto;
-  padding: 1.25rem;
+  padding: 1.5rem;
   border: 1px solid var(--recap-line);
   border-radius: 24px;
   background: var(--recap-panel);
@@ -2620,12 +2593,8 @@ body.recap-dialog-open {
   min-width: 0;
 }
 
-.recap-dialog__heading .recap-eyebrow {
-  font-size: 0.66rem;
-}
-
 .recap-dialog__heading h2 {
-  margin: 0.15rem 0 0;
+  margin: 0;
   color: var(--recap-text);
   font-size: 1.15rem;
   font-weight: 600;
@@ -2635,7 +2604,7 @@ body.recap-dialog-open {
 }
 
 .recap-dialog__message {
-  margin: 0.9rem 0 0;
+  margin: 1rem 0 0;
   color: var(--recap-muted);
   font-size: 0.9rem;
   line-height: 1.55;
@@ -2645,8 +2614,8 @@ body.recap-dialog-open {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 1.3rem;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
 }
 
 /* Wide screens */
@@ -3395,7 +3364,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-list {
-  margin-top: 0.9rem;
+  margin-top: 1.1rem;
 }
 
 .leaderboard-list .ranked__name {
@@ -3412,14 +3381,14 @@ body.recap-dialog-open {
 }
 
 .leaderboard-empty {
-  margin-top: 0.9rem;
+  margin-top: 1.1rem;
   color: var(--recap-muted);
   font-size: 0.82rem;
   line-height: 1.45;
 }
 
 .leaderboard-status {
-  margin-top: 1rem;
+  margin-top: 1.25rem;
   color: var(--recap-muted);
   font-size: 0.84rem;
 }
@@ -3428,9 +3397,9 @@ body.recap-dialog-open {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.65rem;
   max-width: 34rem;
-  margin-top: 1.1rem;
+  margin-top: 1.5rem;
 }
 
 .leaderboard-search__input {
@@ -3478,7 +3447,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-profile__name {
-  margin-top: 0.2rem;
+  margin-top: 0.25rem;
   color: var(--recap-text);
   font-size: 1rem;
   font-weight: 600;
@@ -3646,11 +3615,11 @@ body.recap-dialog-open {
   flex: 1 0 auto;
   min-height: calc(100vh - 4rem);
   min-height: calc(100dvh - 4rem);
-  padding: 1rem 0 2.5rem;
+  padding: 1.5rem 0 3.5rem;
 }
 
 .leaderboard-public__title {
-  margin: 0.35rem 0 0.35rem;
+  margin: 0 0 0.25rem;
   color: var(--recap-text);
   font-size: clamp(2rem, 6vw, 3.1rem);
   font-weight: 600;
@@ -3661,8 +3630,8 @@ body.recap-dialog-open {
 .leaderboard-public__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  margin-top: 1.2rem;
+  gap: 1.5rem;
+  margin-top: 2rem;
 }
 
 .leaderboard-public__grid .recap-note {
@@ -3670,7 +3639,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-public__foot {
-  margin-top: 1.5rem;
+  margin-top: 2rem;
   color: var(--recap-muted);
   font-size: 0.86rem;
   line-height: 1.55;
@@ -3687,10 +3656,16 @@ body.recap-dialog-open {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  padding: 1rem 0 1.5rem;
+  padding: 1.5rem 0 2rem;
   border-top: 1px solid var(--recap-line);
   color: var(--recap-muted);
   font-size: 0.8rem;
+}
+
+.leaderboard-public__footbar > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
 }
 
 .leaderboard-public__footbar strong {
@@ -3881,7 +3856,7 @@ body.recap-dialog-open {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   max-width: 100%;
   padding: 3px;
-  margin-top: 0.9rem;
+  margin-top: 1.25rem;
   border: 1px solid var(--recap-line);
   border-radius: 999px;
   background: var(--recap-panel);
@@ -3893,8 +3868,9 @@ body.recap-dialog-open {
   bottom: 3px;
   left: 3px;
   width: calc((100% - 6px) / 3);
+  border: 1px solid var(--recap-accent);
   border-radius: 999px;
-  background: var(--recap-accent);
+  background: var(--recap-accent-soft);
   pointer-events: none;
   transform: translateX(0);
 }
@@ -3935,7 +3911,7 @@ body.recap-dialog-open {
 .leaderboard-range.is-active,
 .leaderboard-range.is-active:hover,
 .leaderboard-range.is-active:focus-visible {
-  color: var(--recap-on-accent);
+  color: var(--recap-accent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -3991,9 +3967,9 @@ body.recap-dialog-open {
 }
 
 .leaderboard-pager__page[aria-current='page'] {
-  background: var(--recap-accent);
+  background: var(--recap-accent-soft);
   border-color: var(--recap-accent);
-  color: var(--recap-on-accent);
+  color: var(--recap-accent);
 }
 
 .leaderboard-pager__btn:disabled {
@@ -4141,8 +4117,8 @@ body.recap-dialog-open {
 }
 
 .leaderboard-data {
-  margin-top: 1.1rem;
-  padding-top: 1rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--recap-line);
 }
 
