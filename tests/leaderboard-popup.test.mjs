@@ -155,7 +155,7 @@ test('clicking a top player opens the popup with details and the play-day heatma
   const profileCalls = [];
   const page = runPage(boardFetch(profileCalls));
   await page.settle();
-  const playerLink = page.els['leaderboard-users'].children[0].children[0].children[1];
+  const playerLink = page.els['leaderboard-users'].children[0].children[0];
   let prevented = false;
   playerLink.dispatch('click', { preventDefault() { prevented = true; }, button: 0 });
   await page.settle();
@@ -188,7 +188,7 @@ test('the popup closes with X, Escape and a click outside, and returns focus', a
   for (const how of ['close', 'escape', 'backdrop']) {
     const page = runPage(boardFetch([]));
     await page.settle();
-    const link = page.els['leaderboard-users'].children[0].children[0].children[1];
+    const link = page.els['leaderboard-users'].children[0].children[0];
     link.dispatch('click', { preventDefault() {}, button: 0 });
     await page.settle();
     assert.equal(page.els['leaderboard-profile'].hidden, false);
@@ -200,8 +200,32 @@ test('the popup closes with X, Escape and a click outside, and returns focus', a
     }
     if (how === 'backdrop') page.els['leaderboard-profile-backdrop'].dispatch('click');
     assert.equal(page.els['leaderboard-profile'].hidden, true, `${how} closes the popup`);
-    assert.equal(link.focused, true, `${how} returns focus to the player link`);
+    assert.equal(link.focused, true, `${how} returns focus to the player row`);
   }
+});
+
+test('the full player row is one link, and an open profile makes the rest of the page inert', async () => {
+  assert.match(source, /row\.className = 'leaderboard-player-row'/);
+  assert.match(source, /row\.append\(line, track\)/);
+  assert.match(source, /setProfileBackgroundInert\(true\)/);
+  assert.match(source, /setProfileBackgroundInert\(false\)/);
+  const page = runPage(boardFetch([]));
+  await page.settle();
+  const row = page.els['leaderboard-users'].children[0].children[0];
+  assert.equal(row.className, 'leaderboard-player-row');
+  assert.equal(row.getAttribute('href'), '/leaderboard?player=Parth_7');
+  const line = row.children[0];
+  assert.equal(line.children[0].textContent, '1');
+  assert.equal(line.children[1].textContent, 'Parth_7');
+  assert.ok(row.children[1].className.includes('ranked__track'), 'the bar is part of the clickable row');
+  const header = makeEl('header');
+  page.els['leaderboard-profile'].parentElement = { children: [header, page.els['leaderboard-profile']] };
+  row.dispatch('click', { preventDefault() {}, button: 0 });
+  await page.settle();
+  assert.equal(page.els['leaderboard-profile'].hidden, false);
+  assert.equal(header.inert, true, 'page behind the dialog is inert while it is open');
+  page.els['leaderboard-profile-close'].dispatch('click');
+  assert.equal(header.inert, false, 'inert is removed when the dialog closes');
 });
 
 test('search results open the same popup and a private profile shows the notice inside it', async () => {
@@ -221,7 +245,7 @@ test('search results open the same popup and a private profile shows the notice 
   page.els['leaderboard-search-input'].value = 'par';
   await page.els['leaderboard-search'].dispatch('submit', { preventDefault() {} });
   await page.settle();
-  const link = page.els['leaderboard-search-results'].children[0].children[0].children[1];
+  const link = page.els['leaderboard-search-results'].children[0].children[0];
   link.dispatch('click', { preventDefault() {}, button: 0 });
   await page.settle();
   assert.deepEqual(profileCalls, ['/api/profile?name=Parth_7']);
@@ -282,7 +306,7 @@ test('closing the popup before the profile loads keeps it closed', async () => {
     return { ok: true, status: 200, json: async () => ({ ok: true, range: 'all', rangeLabel: 'All time', games: [], players: [{ rank: 1, username: 'Parth_7', seconds: 9000 }] }) };
   });
   await page.settle();
-  const link = page.els['leaderboard-users'].children[0].children[0].children[1];
+  const link = page.els['leaderboard-users'].children[0].children[0];
   link.dispatch('click', { preventDefault() {}, button: 0 });
   page.els['leaderboard-profile-close'].dispatch('click');
   release();

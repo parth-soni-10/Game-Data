@@ -282,8 +282,8 @@
             </div>
           </div>
           <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
-            <span class="recap-state__icon recap-state__icon--spin" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#loader-linear"></use></svg>
+            <span class="recap-state__icon">
+              <span class="loading-spinner loading-spinner--lg" aria-hidden="true"></span>
             </span>
             <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
             <p class="state__text">Reading your play time and games from your private key.</p>
@@ -331,9 +331,6 @@
                 <div class="recap-hero__shade" aria-hidden="true"></div>
                 <div class="recap-hero__hatch" aria-hidden="true"></div>
                 <div class="recap-hero__body">
-                  <div class="recap-hero__meta">
-                    <span class="recap-chip recap-chip--muted" id="hero-kind-chip">Recap</span>
-                  </div>
                   <p class="recap-who" id="profile-name"></p>
                   <p class="recap-freshness" id="recap-freshness" hidden>
                     <span id="last-updated"></span>
@@ -356,7 +353,6 @@
                     <h2 id="glance-title">Period at a glance</h2>
                     <p class="recap-note" id="glance-period"></p>
                   </div>
-                  <span class="recap-chip recap-chip--good" id="glance-chip">Sessions</span>
                 </div>
                 <dl class="recap-glance__rows">
                   <div class="recap-glance__row">
@@ -465,7 +461,6 @@
                     <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> <span id="game-count-word">games</span></h2>
                     <p class="recap-note">Sorted by time in this period</p>
                   </div>
-                  <span class="recap-chip recap-chip--muted" id="games-chip">Library</span>
                 </div>
                 <ul class="poster-grid" id="recap-games"></ul>
               </section>
@@ -477,7 +472,6 @@
                     <h2 id="manage-title" tabindex="-1">Manage games</h2>
                     <p class="recap-note">Hide apps that are not games, or delete a game from your web profile.</p>
                   </div>
-                  <span class="recap-chip recap-chip--muted" id="manage-chip">Library</span>
                 </div>
                 <p class="games__note" id="action-note" role="status" tabindex="-1" hidden></p>
                 <div class="recap-table__head" aria-hidden="true">
@@ -500,7 +494,6 @@
                 <h2 id="leaderboard-title" tabindex="-1">Leaderboard</h2>
                 <p class="recap-note">Top games and players by total play time, all time. Only players who turned it on appear here.</p>
               </div>
-              <span class="recap-chip recap-chip--muted">All time</span>
             </div>
             <div class="leaderboard-grid">
               <article class="recap-panel leaderboard-settings" aria-labelledby="leaderboard-settings-title">
@@ -569,7 +562,7 @@
 
         <footer class="recap-footer">
           <div class="recap-footer__row">
-            <p><strong>Game Hours</strong> <span>Your play time, counted for you.</span></p>
+            <p><strong>Game Hours</strong></p>
             <nav aria-label="Footer">
               <a href="/">Home</a>
               <a href="/about">About</a>

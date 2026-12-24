@@ -83,8 +83,6 @@ import { gameStoreUrl } from './store-links.js';
     busiest: document.getElementById('busiest-label'),
     gameCount: document.getElementById('game-count'),
     gameCountWord: document.getElementById('game-count-word'),
-    gamesChip: document.getElementById('games-chip'),
-    manageChip: document.getElementById('manage-chip'),
     posterGrid: document.getElementById('recap-games'),
     gameList: document.getElementById('games'),
     gamesTitle: document.getElementById('games-title'),
@@ -105,11 +103,9 @@ import { gameStoreUrl } from './store-links.js';
     confirmClose: document.getElementById('confirm-close'),
     confirmBackdrop: document.getElementById('confirm-backdrop'),
     themeToggle: document.getElementById('theme-toggle'),
-    heroKindChip: document.getElementById('hero-kind-chip'),
     shareBar: document.getElementById('share-bar'),
     shareLegend: document.getElementById('share-legend'),
     glancePeriod: document.getElementById('glance-period'),
-    glanceChip: document.getElementById('glance-chip'),
     statBusiest: document.getElementById('stat-busiest'),
     statTopGame: document.getElementById('stat-top-game'),
     statTopGameTime: document.getElementById('stat-top-game-time'),
@@ -1342,11 +1338,6 @@ import { gameStoreUrl } from './store-links.js';
   function renderGlance(period) {
     setText(els.glancePeriod, period.label || '');
     const gamesPlayed = Number(period.gamesPlayed) || 0;
-    setText(els.glanceChip, `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'}`);
-    if (els.glanceChip) {
-      els.glanceChip.classList.toggle('recap-chip--good', gamesPlayed > 0);
-      els.glanceChip.classList.toggle('recap-chip--muted', gamesPlayed === 0);
-    }
     if (els.statBusiest) {
       els.statBusiest.textContent = period.busiest
         ? `${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
@@ -1359,9 +1350,6 @@ import { gameStoreUrl } from './store-links.js';
       els.statTopGameTime.textContent = top && total > 0
         ? `${formatDuration(top.seconds)} · ${Math.round((Number(top.seconds) / total) * 100)}%`
         : '';
-    }
-    if (els.heroKindChip) {
-      els.heroKindChip.textContent = period.kind === 'week' ? 'Weekly' : period.kind === 'year' ? 'Yearly' : 'Monthly';
     }
     if (els.subtitle) {
       els.subtitle.textContent = `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'} · ${formatFull(period.totalSeconds)} played`;
@@ -1471,7 +1459,6 @@ import { gameStoreUrl } from './store-links.js';
     const games = Array.isArray(period.games) ? period.games : [];
     setText(els.gameCount, String(games.length));
     setText(els.gameCountWord, games.length === 1 ? 'game' : 'games');
-    setText(els.gamesChip, `${games.length} ${games.length === 1 ? 'title' : 'titles'}`);
     setText(els.navGamesCount, String(games.length));
     setNavCount('games', games.length);
     if (els.posterGrid) {
@@ -1519,7 +1506,6 @@ import { gameStoreUrl } from './store-links.js';
     els.gameList.textContent = '';
     setText(els.navManageCount, String(games.length));
     setNavCount('manage', games.length);
-    setText(els.manageChip, `${games.length} ${games.length === 1 ? 'game' : 'games'}`);
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');

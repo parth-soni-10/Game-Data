@@ -270,9 +270,8 @@ test('inline code, the suggest pill and leaderboard player links use the site fo
   const code = rule(css, '.prose code');
   assert.match(code, /font-family:\s*var\(--mono\)/);
   assert.match(rule(css, '.suggest-pill'), /min-height:\s*44px/);
-  const player = rule(recapCss, '.leaderboard-player-link');
-  assert.match(player, /display:\s*inline-flex/);
-  assert.match(player, /align-items:\s*center/);
+  const player = rule(recapCss, '.leaderboard-player-row');
+  assert.match(player, /display:\s*block/);
   assert.match(player, /min-height:\s*44px/);
 });
 
@@ -329,6 +328,38 @@ test('the de-slop pass keeps two typefaces, 4px title gaps and no eyebrow decora
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
     assert.doesNotMatch(html, /<strong>Game Hours<\/strong> ·/, page);
   }
+});
+
+test('the UI check pass keeps rows clickable, loading consistent and text lean', () => {
+  const page = (name) => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
+  const dashboard = page('dashboard.html');
+  const leaderboard = page('leaderboard.html');
+  const login = page('login.html');
+  for (const id of ['hero-kind-chip', 'glance-chip', 'games-chip', 'manage-chip']) {
+    assert.doesNotMatch(dashboard, new RegExp(`id="${id}"`), `${id} is not an exception badge`);
+  }
+  assert.doesNotMatch(dashboard, /<span class="recap-chip recap-chip--muted">All time<\/span>/);
+  assert.match(dashboard, /id="goal-status">In progress<\/span>/, 'status badge stays');
+  for (const name of ['dashboard.html', 'leaderboard.html']) {
+    assert.doesNotMatch(page(name), /Your play time, counted for you/, `${name} has no footer tagline`);
+  }
+  assert.doesNotMatch(login, /The dashboard shows your hours\. You can mark an app as not a game/);
+  assert.match(login, /<p class="auth__hint"><a href="\/privacy">How your data is handled<\/a><\/p>/);
+  assert.match(dashboard, /class="loading-spinner loading-spinner--lg"/);
+  assert.match(leaderboard, /<p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*><span class="loading-spinner" aria-hidden="true"><\/span>Loading the leaderboard…<\/p>/);
+  assert.match(rule(css, '.loading-spinner'), /border-radius:\s*50%/);
+  assert.match(css, /\.site-stats\[hidden\]\s*\{[^}]*display:\s*flex !important;[^}]*visibility:\s*hidden/);
+  const row = rule(recapCss, '.leaderboard-player-row');
+  assert.match(row, /display:\s*block/);
+  assert.match(row, /min-height:\s*44px/);
+  assert.doesNotMatch(recapCss, /\.leaderboard-player-link/);
+  const mobilebar = rule(recapCss, '.recap-mobilebar__chip');
+  assert.doesNotMatch(mobilebar, /border:|background:|border-radius:/);
+  const leaderboardJs = readFileSync(new URL('../web/js/leaderboard.js', import.meta.url), 'utf8');
+  assert.match(leaderboardJs, /setProfileBackgroundInert\(true\)/);
+  assert.doesNotMatch(leaderboardJs, /heroKindChip|glanceChip|gamesChip|manageChip/);
+  const dashboardJs = readFileSync(new URL('../web/js/dashboard.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(dashboardJs, /heroKindChip|glanceChip|gamesChip|manageChip/);
 });
 
 test('game icons sit inside the placeholder and avatar without changing their size', () => {

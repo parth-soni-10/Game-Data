@@ -555,8 +555,11 @@ textarea {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
+/* Hold the strip's space while the counts load, so the hero never moves. */
 .site-stats[hidden] {
-  display: none;
+  display: flex !important;
+  visibility: hidden;
+  pointer-events: none;
 }
 .site-stats__item {
   display: flex;
@@ -2031,6 +2034,37 @@ body.has-suggest.leaderboard-public > .suggest-widget {
   width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem);
   max-width: none;
   margin: 0 auto 1rem;
+}
+
+/* One loading style for every async part of the site: a small spinner with text. */
+
+.loading-spinner {
+  display: inline-block;
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: loading-spin 1.1s linear infinite;
+}
+
+.loading-spinner--lg {
+  width: 1.65rem;
+  height: 1.65rem;
+  border-width: 2.5px;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation: none;
+  }
 }
 
 /* Reserve the download and release lines so async text never moves the hero. */
