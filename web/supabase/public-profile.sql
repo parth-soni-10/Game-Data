@@ -53,6 +53,10 @@ $$;
 -- the five most recent sessions, plus one play total per day for the last
 -- year (the play-day heatmap). No key hash, profile id or other profile is
 -- returned.
+-- PostgreSQL cannot change a function's return type with CREATE OR REPLACE,
+-- so drop the old function first. This makes a rerun apply the play_days
+-- column. The grants below are set again after the create.
+drop function if exists gamehours.public_player_profile(text);
 create or replace function gamehours.public_player_profile(p_name text)
 returns table (
   display_name text,
