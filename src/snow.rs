@@ -194,7 +194,7 @@ impl Snow {
                 flake.y = rect.top() - flake.radius * 2.0;
             }
         }
-        let painter = ctx.layer_painter(LayerId::new(Order::Middle, Id::new("gamehours-snow")));
+        let painter = ctx.layer_painter(LayerId::new(Order::Middle, Id::unique("gamehours-snow")));
         let color = crate::ui_theme::snow_flake_color();
         for flake in &self.flakes {
             let pos = Pos2::new(flake.x + flake.phase.sin() * 6.0, flake.y);
