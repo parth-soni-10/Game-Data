@@ -90,8 +90,8 @@ function runSite({ getFails = false, releaseFails = false, release = null } = {}
     document,
     fetch: async (url, init) => {
       fetches.push({ url, method: init.method, keepalive: init.keepalive, headers: init.headers });
-      if (String(url).startsWith('https://api.github.com/')) {
-        if (releaseFails) return { ok: false, status: 500, json: async () => ({}) };
+      if (url === '/api/release') {
+        if (releaseFails) return { ok: false, status: 502, json: async () => ({ error: 'unavailable' }) };
         return { ok: true, status: 200, json: async () => releaseData };
       }
       if (init.method === 'POST') {
@@ -229,9 +229,11 @@ test('the hero shows a labelled download count and the latest release line', asy
   await page.settle();
   assert.equal(page.counter.textContent, 'Downloads: 42');
   assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: 19 Dec 2026 · Signature: unsigned');
-  const releaseCall = page.fetches.find((call) => String(call.url).startsWith('https://api.github.com/'));
+  const releaseCall = page.fetches.find((call) => call.url === '/api/release');
+  assert.ok(releaseCall, 'the release line reads the site endpoint');
   assert.equal(releaseCall.method, 'GET');
-  assert.equal(releaseCall.headers.accept, 'application/vnd.github+json');
+  assert.equal(releaseCall.headers.accept, 'application/json');
+  assert.equal(page.fetches.some((call) => String(call.url).includes('api.github.com')), false, 'the browser never calls GitHub directly');
 });
 
 test('the release line reports a signed build when the release notes say signed', async () => {
