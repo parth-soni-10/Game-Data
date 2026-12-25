@@ -541,6 +541,7 @@
   padding: 1.35rem clamp(1rem, 2vw, 1.65rem) 1.25rem;
   background: var(--recap-bg);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
@@ -687,8 +688,28 @@
   min-width: 0;
 }
 
+/* Reserve the loaded subtitle width while the heading is waiting for data,
+   so the header wraps the same way before and after the recap arrives. */
+#recap-subtitle:empty::before {
+  content: "0 games · 0h 00m 00s played";
+  visibility: hidden;
+}
+
+/* Keep the header controls' space while they are hidden for loading, error
+   and empty states. The reserved width matches the loaded controls so the
+   header wraps the same way and the page below never jumps. */
 .recap-controls[hidden] {
-  display: none;
+  display: flex !important;
+  visibility: hidden;
+  pointer-events: none;
+  min-width: 30.25rem;
+}
+
+/* The loading state keeps the footer and Suggest pill in the layout, but
+   invisible, until the recap view is ready to take their place. */
+.recap-page.recap-loading .recap-footer,
+.recap-page.recap-loading #gh-suggest {
+  visibility: hidden;
 }
 
 @media (min-width: 64rem) {
@@ -2775,6 +2796,12 @@ body.recap-dialog-open {
     margin-top: 0;
   }
 
+  /* The empty bars container is the same height as seven loaded bars, so the
+     card keeps its height from loading until the data arrives. */
+  .recap-mobile-week .recap-side__bars {
+    min-height: 3.3rem;
+  }
+
   .recap-page .game__action {
     min-height: 2.75rem;
   }
@@ -2819,6 +2846,10 @@ body.recap-dialog-open {
     width: 100%;
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .recap-controls[hidden] {
+    min-width: 0;
   }
 
   .recap-mobilenav__row {

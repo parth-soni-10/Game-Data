@@ -1698,7 +1698,10 @@ import { gameStoreUrl } from './store-links.js';
       );
     }
     if (els.sideWeekCard) els.sideWeekCard.hidden = false;
-    if (els.mobileWeek) els.mobileWeek.hidden = false;
+    if (els.mobileWeek) {
+      els.mobileWeek.hidden = false;
+      if (typeof els.mobileWeek.setAttribute === 'function') els.mobileWeek.setAttribute('aria-busy', 'false');
+    }
   }
 
   function renderFreshness(summaryData) {
@@ -2386,6 +2389,12 @@ import { gameStoreUrl } from './store-links.js';
   // ---------- states and loading ----------
 
   function showState(state) {
+    // While loading, the footer and Suggest pill stay in the layout but stay
+    // invisible, so they cannot shift out of the viewport when data arrives.
+    if (document.body && document.body.classList) {
+      if (state === 'loading') document.body.classList.add('recap-loading');
+      else document.body.classList.remove('recap-loading');
+    }
     els.loading.hidden = state !== 'loading';
     els.error.hidden = state !== 'error';
     els.empty.hidden = state !== 'empty';
@@ -2393,7 +2402,14 @@ import { gameStoreUrl } from './store-links.js';
     els.controls.hidden = state !== 'data';
     if (state === 'loading' || state === 'error') {
       if (els.sideWeekCard) els.sideWeekCard.hidden = true;
-      if (els.mobileWeek) els.mobileWeek.hidden = true;
+    }
+    // The mobile "This week" card stays in the layout while loading and on
+    // errors, so its reserved space does not move the page when data arrives.
+    if (els.mobileWeek) {
+      els.mobileWeek.hidden = false;
+      if (typeof els.mobileWeek.setAttribute === 'function') {
+        els.mobileWeek.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
+      }
     }
     if (els.leaderboard && state !== 'data' && state !== 'empty') els.leaderboard.hidden = true;
     if (els.friends && state === 'error') els.friends.hidden = true;
