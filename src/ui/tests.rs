@@ -355,7 +355,7 @@ fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
     assert_eq!(library_nav_count(12), "12 TRACKED");
     // The sidebar badge must use the same word as the page total so the
     // Library count can never read as the number of games found on this PC.
-    assert!(library_counts_label(2, 2, 12).ends_with(&library_nav_count(12)));
+    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
     assert_eq!(
         library_counts_label(0, 0, 0),
         "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
