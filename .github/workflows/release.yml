@@ -133,4 +133,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/prune-releases.mjs --keep 3 --protect-tag "$env:TAG"
+          # Keep five releases, the build just made, and the build the site
+          # fallback and its release/what's-new links point to.
+          $pruneArgs = @('scripts/prune-releases.mjs', '--keep', '5', '--protect-tag', "$env:TAG")
+          $indexPath = Join-Path $PWD 'web/index.html'
+          if (Test-Path $indexPath) {
+            $index = Get-Content $indexPath -Raw
+            if ($index -match '<!-- release-fallback:start -->Version:\s*(v[^\s<]+)') {
+              $pruneArgs += @('--protect-tag', $Matches[1])
+            }
+          }
+          node @pruneArgs
