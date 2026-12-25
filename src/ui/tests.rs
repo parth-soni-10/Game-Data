@@ -350,17 +350,22 @@ fn pause_block_has_one_heading_a_chip_and_equal_buttons() {
 fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
     assert_eq!(
         library_counts_label(2, 2, 12),
-        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 IN LIBRARY"
+        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 TRACKED TOTAL"
     );
-    assert_eq!(library_nav_count(12), "12 IN LIBRARY");
+    assert_eq!(library_nav_count(12), "12 TRACKED");
+    // The sidebar badge must use the same word as the page total so the
+    // Library count can never read as the number of games found on this PC.
+    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
     assert_eq!(
         library_counts_label(0, 0, 0),
-        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 IN LIBRARY"
+        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
     );
     let source = include_str!("library.rs");
     assert!(source.contains("library_counts_label("));
     let sidebar = include_str!("../ui.rs");
     assert!(sidebar.contains("library_nav_count("));
+    assert!(sidebar.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("self.shared.tracked_games().len()"));
 }
 
 #[test]

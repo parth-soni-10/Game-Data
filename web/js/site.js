@@ -117,6 +117,9 @@
     year: 'numeric',
     timeZone: 'UTC',
   });
+  // The deploy bakes a real release line into the HTML. It stays in place when
+  // /api/release fails, so the line never reads "unavailable".
+  const bakedRelease = releaseInfo ? releaseInfo.textContent.trim() : '';
   const releaseUnavailable = 'Version: unavailable · Release date: unavailable · Signature: not stated';
 
   function formatReleaseDate(value) {
@@ -132,12 +135,11 @@
   }
 
   function releaseText(data) {
-    if (!data || typeof data !== 'object') return releaseUnavailable;
+    if (!data || typeof data !== 'object') return null;
     const tag = typeof data.tag_name === 'string' && data.tag_name.trim() ? data.tag_name.trim() : null;
     const date = formatReleaseDate(data.published_at);
-    const version = tag ? `Version: ${tag}` : 'Version: unavailable';
-    const released = date ? `Release date: ${date}` : 'Release date: unavailable';
-    return `${version} · ${released} · Signature: ${releaseSignature(data.body)}`;
+    if (!tag || !date) return null;
+    return `Version: ${tag} · Release date: ${date} · Signature: ${releaseSignature(data.body)}`;
   }
 
   async function loadRelease() {
@@ -151,9 +153,11 @@
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
-      releaseInfo.textContent = releaseText(await res.json());
+      const text = releaseText(await res.json());
+      if (text) releaseInfo.textContent = text;
+      else if (!bakedRelease) releaseInfo.textContent = releaseUnavailable;
     } catch {
-      releaseInfo.textContent = releaseUnavailable;
+      if (!bakedRelease) releaseInfo.textContent = releaseUnavailable;
     } finally {
       clearTimeout(timer);
     }
