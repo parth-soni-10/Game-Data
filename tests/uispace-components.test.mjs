@@ -365,6 +365,7 @@ test('the period toggle group moves with arrow, Home and End keys and keeps one 
 
 test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, and arrow keys move between days', async () => {
   const today = new Date().toISOString().slice(0, 10);
+  const threeAgo = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
   const page = runLeaderboard(async (url) => {
     if (String(url).startsWith('/api/profile')) {
       return {
@@ -375,7 +376,11 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
             displayName: 'Parth_7', totalSeconds: 9000, sessionCount: 12,
             topGames: [{ name: 'Hades II', seconds: 7200 }],
             recentActivity: [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600 }],
-            playDays: [{ date: today, seconds: 3600 }, { date: '2026-01-01', seconds: 1200 }],
+            playDays: [
+              { date: today, seconds: 3600 },
+              { date: threeAgo, seconds: 5880 },
+              { date: '2026-01-01', seconds: 1200 },
+            ],
           },
         }),
       };
@@ -395,9 +400,12 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
   assert.equal(tip.hidden, true);
   assert.equal(grid.children.length, 182);
   const playedToday = grid.children[181];
+  const dayWords = '(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
   assert.equal(playedToday.getAttribute('tabindex'), '0', 'the last played day is the single tab stop');
   assert.equal(playedToday.getAttribute('title'), null, 'no native title tooltip');
-  assert.match(playedToday.getAttribute('aria-label'), /1h 00m 00s/);
+  assert.match(playedToday.getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h$`));
+  assert.match(grid.children[178].getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h 38m$`), 'played day shows date and time');
+  assert.match(grid.children[180].getAttribute('aria-label'), /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · 0m$/, 'empty day shows a plain zero line');
   assert.equal(grid.children[180].getAttribute('tabindex'), '-1');
 
   playedToday.dispatch('focus');
@@ -421,6 +429,14 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
   playedToday.dispatch('mouseleave');
   assert.equal(tip.hidden, true, 'leaving closes the tooltip');
 
+  playedToday.dispatch('click');
+  assert.equal(tip.hidden, false, 'a tap opens the same tooltip');
+  playedToday.dispatch('mouseleave');
+  assert.equal(tip.hidden, false, 'a pinned tap tooltip stays open until a second tap');
+  playedToday.dispatch('click');
+  assert.equal(tip.hidden, true, 'a second tap closes the tooltip');
+  assert.equal(playedToday.getAttribute('aria-describedby'), null);
+
   playedToday.dispatch('focus');
   playedToday.dispatch('blur');
   assert.equal(tip.hidden, true, 'blur closes the tooltip');
@@ -432,7 +448,7 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
   assert.equal(playedToday.getAttribute('tabindex'), '-1');
   earlier.dispatch('focus');
   assert.equal(tip.hidden, false);
-  assert.match(tip.textContent, /no play time|1h 00m 00s/);
+  assert.match(tip.textContent, /· 0m$|· 1h$/);
 
   earlier.dispatch('keydown', { key: 'Home', preventDefault() {} });
   assert.equal(grid.children[0].focused, true);

@@ -372,7 +372,8 @@ test('favicon set, hero image, image alt text and the social card are real and c
     for (const img of html.matchAll(/<img\b[^>]*>/g)) {
       const alt = img[0].match(/\balt="([^"]*)"/);
       assert.ok(alt, `${page.file} image needs an alt attribute: ${img[0].slice(0, 80)}`);
-      if (page.file !== '/dashboard.html') {
+      const decorativeLogo = /class="(?:brand__mark|recap-brand__mark)"/.test(img[0]);
+      if (page.file !== '/dashboard.html' && !decorativeLogo) {
         assert.ok(alt[1].trim().length > 0, `${page.file} image needs alt text: ${img[0].slice(0, 80)}`);
       }
     }
