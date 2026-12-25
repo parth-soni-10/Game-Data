@@ -64,6 +64,23 @@ function seconds(value) {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
+// Exact known non-game titles that can still sit in old synced game rows.
+// This mirrors the title rules in src/nongames.rs so the public Top games
+// list does not show tools, VPNs, remote desktops or media apps. It is an
+// exact match only: unusual real game names stay in the list.
+const NON_GAME_TITLES = new Set([
+  'vodka',
+  'spotifast',
+  'parsec',
+  'windscribe',
+  'mspcmanager',
+  'microsoft pc manager',
+]);
+
+function isNonGameTitle(name) {
+  return NON_GAME_TITLES.has(String(name || '').trim().toLowerCase().replace(/\s+/g, ' '));
+}
+
 function cleanGames(rows) {
   if (!Array.isArray(rows)) return [];
   return rows
@@ -73,7 +90,8 @@ function cleanGames(rows) {
       name: String((row && row.name) || '').slice(0, 200),
       seconds: seconds(row && row.seconds),
     }))
-    .filter((row) => row.name && row.seconds > 0);
+    .filter((row) => row.name && row.seconds > 0 && !isNonGameTitle(row.name))
+    .map((row, index) => ({ ...row, rank: index + 1 }));
 }
 
 function cleanPlayers(rows) {
