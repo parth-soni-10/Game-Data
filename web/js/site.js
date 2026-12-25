@@ -145,9 +145,9 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch('https://api.github.com/repos/parth-soni-10/Game-Data/releases/latest', {
+      const res = await fetch('/api/release', {
         method: 'GET',
-        headers: { accept: 'application/vnd.github+json' },
+        headers: { accept: 'application/json' },
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
