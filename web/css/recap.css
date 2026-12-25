@@ -42,7 +42,7 @@
   --recap-accent-soft: #eef0ff;
   --recap-on-accent: #ffffff;
   --recap-good: #2e7a59;
-  --recap-bad: #b84a3e;
+  --recap-bad: #b14034;
   --recap-on-bad: #ffffff;
   --recap-warn: #9a6b1f;
   --recap-glow-a: rgba(139, 148, 244, 0.22);
@@ -385,7 +385,7 @@
 }
 
 .recap-nav__row.is-active .recap-nav__count {
-  background: color-mix(in srgb, var(--recap-on-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--recap-ink) 22%, transparent);
   color: var(--recap-on-accent);
 }
 
@@ -631,7 +631,7 @@
 }
 
 .recap-mobilenav__row.is-active .recap-nav__count {
-  background: color-mix(in srgb, var(--recap-on-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--recap-ink) 22%, transparent);
   color: var(--recap-on-accent);
 }
 
