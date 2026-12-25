@@ -446,6 +446,17 @@ pub(super) fn library_nav_count(in_library: usize) -> String {
     format!("{in_library} TRACKED")
 }
 
+/// True when the Library card header has room for the heading and the full
+/// counts line on one row. Narrow windows stack the line under the heading so
+/// no count is clipped.
+pub(super) fn library_counts_inline(
+    card_width: f32,
+    counts_width: f32,
+    heading_width: f32,
+) -> bool {
+    counts_width + heading_width + GAP_SM <= card_width
+}
+
 impl GameHoursApp {
     // ---------------------------------------------------------------- library
 
@@ -537,24 +548,39 @@ impl GameHoursApp {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        section_icon(ui, "library", "Found games");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let scan_failed = state.status.starts_with("Scan failed");
-                            ui.label(mono_label(
-                                if state.scanning || scan_failed {
-                                    state.status.clone()
-                                } else {
-                                    library_counts_label(
-                                        visible.len(),
-                                        tracked_count,
-                                        self.shared.tracked_games().len(),
-                                    )
-                                },
-                                8.0,
-                            ));
+                    let scan_failed = state.status.starts_with("Scan failed");
+                    let counts = if state.scanning || scan_failed {
+                        state.status.clone()
+                    } else {
+                        library_counts_label(
+                            visible.len(),
+                            tracked_count,
+                            self.shared.tracked_games().len(),
+                        )
+                    };
+                    let counts_width = ui
+                        .painter()
+                        .layout_no_wrap(counts.clone(), mono_medium(8.0), muted_color())
+                        .size()
+                        .x;
+                    let heading_width = 15.0
+                        + 6.0
+                        + ui.painter()
+                            .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                            .size()
+                            .x;
+                    if library_counts_inline(ui.available_width(), counts_width, heading_width) {
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "library", "Found games");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(mono_label(counts, 8.0));
+                            });
                         });
-                    });
+                    } else {
+                        section_icon(ui, "library", "Found games");
+                        ui.add_space(GAP_XS);
+                        ui.add(egui::Label::new(mono_label(counts, 8.0)).wrap());
+                    }
                     ui.add_space(GAP_SM);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP_SM;

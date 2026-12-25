@@ -427,7 +427,7 @@ textarea {
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  row-gap: 2rem;
+  row-gap: 0;
   padding-block: clamp(3rem, 8vw, 5.5rem) clamp(4.5rem, 9vw, 7rem);
 }
 .hero__title {
@@ -483,7 +483,7 @@ textarea {
 }
 
 .hero__lede {
-  margin-top: -1.75rem;
+  margin-top: 0.25rem;
   max-width: 34rem;
   font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.25rem);
   line-height: 1.5;
@@ -667,6 +667,9 @@ textarea {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+.hero__shot {
+  margin-top: 2rem;
 }
 .hero__shot picture {
   display: block;

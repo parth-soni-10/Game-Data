@@ -386,8 +386,12 @@ test('game icons sit inside the placeholder and avatar without changing their si
 });
 
 test('hero and sign-in titles sit about 4px above their subtitles', () => {
-  assert.match(rule(css, '.hero__lede'), /margin-top:\s*-1\.75rem/);
+  assert.match(rule(css, '.hero'), /row-gap:\s*0/);
+  assert.match(rule(css, '.hero__lede'), /margin-top:\s*0\.25rem/);
   const desktop = mediaBlock('.hero__lede');
   assert.match(desktop, /\.hero__lede\s*\{[^}]*margin-top:\s*0\.25rem/s);
   assert.match(rule(css, '.auth__intro p'), /margin-top:\s*0\.25rem/);
+  assert.match(rule(css, '.hero__actions'), /margin-top:\s*2\.5rem/);
+  assert.match(rule(css, '.hero__meta'), /margin-top:\s*1\.25rem/);
+  assert.match(rule(css, '.hero__shot'), /margin-top:\s*2rem/);
 });

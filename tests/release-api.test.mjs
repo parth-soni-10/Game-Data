@@ -77,7 +77,13 @@ async function fakeFetch(url, init = {}) {
   }
   if (target.startsWith('https://ungh.cc/')) {
     if (failProxy) throw new Error('proxy down');
-    return new Response(JSON.stringify({ release: { tag, publishedAt: date, markdown: 'Automated Windows build. Code signature: unsigned.' } }), {
+    return new Response(JSON.stringify({
+      releases: [
+        { tag: 'v2.18.0-build.227', publishedAt: '2026-12-25T14:00:00Z', draft: false, prerelease: false, markdown: 'Old proxy cache.' },
+        { tag: 'v2.18.0-build.999', publishedAt: '2026-12-26T10:00:00Z', draft: true, prerelease: false, markdown: 'Draft.' },
+        { tag, publishedAt: date, draft: false, prerelease: false, markdown: 'Automated Windows build. Code signature: unsigned.' },
+      ],
+    }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -200,7 +206,7 @@ test('when the feed fails the latest release page is used as a fallback', async 
   assert.match(calls[1].url, /releases\/latest$/);
 });
 
-test('when both GitHub routes fail the public release reader is the last server-side try', async () => {
+test('when both GitHub routes fail the public release reader is the last server-side try and picks the newest release', async () => {
   failFeed = true;
   failPage = true;
   const res = await get();
@@ -212,7 +218,7 @@ test('when both GitHub routes fail the public release reader is the last server-
     body: 'Automated Windows build. Code signature: unsigned.',
   });
   assert.equal(calls.length, 3);
-  assert.equal(calls[2].url, 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases/latest');
+  assert.match(calls[2].url, /^https:\/\/ungh\.cc\/repos\/parth-soni-10\/Game-Data\/releases\?cb=\d+$/);
 });
 
 test('the release page parser reads the tag, date and signature and rejects bad input', () => {
@@ -279,7 +285,7 @@ test('a bad upstream shape is treated as a failure and never cached', async () =
   assert.match(res.headers.get('x-release-error'), /feed shape/);
   assert.equal(res.headers.get('x-release-alarm'), 'logged');
   failPage = false;
-  failProxy = false;
+  failProxy = true;
   failAlarm = false;
   tag = 'v2.18.0-build.224';
   failFeed = true;
@@ -287,6 +293,7 @@ test('a bad upstream shape is treated as a failure and never cached', async () =
   assert.equal((await get()).status, 502);
   date = '2026-12-25T15:15:50Z';
   failFeed = false;
+  failProxy = false;
   body = '';
   const good = await get();
   assert.equal(good.status, 200);
