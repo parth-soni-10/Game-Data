@@ -159,6 +159,49 @@ pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut b
     changed
 }
 
+/// Settings row with a note that wraps instead of truncating. Used where the
+/// note has to stay complete at the smallest window, such as the screenshot
+/// privacy note.
+pub(super) fn setting_toggle_wrapped(
+    ui: &mut Ui,
+    label: &str,
+    note: &str,
+    value: &mut bool,
+) -> bool {
+    let mut changed = false;
+    let width = ui.available_width();
+    let text_w = (width - 56.0).max(120.0);
+    ui.with_layout(Layout::left_to_right(Align::TOP), |ui| {
+        ui.allocate_ui_with_layout(Vec2::new(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(text_w);
+            ui.add_space(3.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(label)
+                        .font(FontId::proportional(12.0))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(note)
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+            if switch(ui, label, value).changed() {
+                changed = true;
+            }
+        });
+    });
+    changed
+}
+
 /// Human readable size for the data folder line, in binary units.
 pub(super) fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
@@ -773,6 +816,21 @@ impl GameHoursApp {
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
                 );
+            }
+            ui.add_space(GAP_SM);
+            let mut screenshots = config.enabled(Setting::ScreenshotCapture);
+            let shot_note = if crate::hotkey::supported() {
+                format!(
+                    "Off by default. Press {} while a tracked game window has focus to save a screenshot on this PC only. Screenshots are never uploaded.",
+                    crate::hotkey::SCREENSHOT_HOTKEY_LABEL
+                )
+            } else {
+                "Off by default. Screenshot capture is not available on this system yet. Screenshots are local only and never uploaded.".to_string()
+            };
+            if setting_toggle_wrapped(ui, "Screenshot capture", &shot_note, &mut screenshots) {
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::ScreenshotCapture, screenshots)
+                });
             }
         });
         match pause_action {

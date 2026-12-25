@@ -1140,6 +1140,7 @@
 .recap-main[data-page="games"] [data-page-section]:not([data-page-section~="games"]),
 .recap-main[data-page="insights"] [data-page-section]:not([data-page-section~="insights"]),
 .recap-main[data-page="leaderboard"] [data-page-section]:not([data-page-section~="leaderboard"]),
+.recap-main[data-page="friends"] [data-page-section]:not([data-page-section~="friends"]),
 .recap-main[data-page="manage"] [data-page-section]:not([data-page-section~="manage"]) {
   display: none !important;
 }
@@ -4327,5 +4328,182 @@ body.recap-dialog-open {
     transform: none;
     filter: none;
     transition: none;
+  }
+}
+
+
+/* Friends and live presence */
+
+.recap-friends {
+  margin-top: 1.5rem;
+}
+
+.friends-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--recap-gap);
+  margin-top: var(--recap-gap);
+  align-items: start;
+}
+
+.friends-private[hidden],
+.friends-grid[hidden],
+.friends-panel [hidden],
+.friends-private {
+  display: none;
+}
+
+.friends-private:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+  margin-top: var(--recap-gap);
+}
+
+.friends-panel {
+  gap: 0.35rem;
+}
+
+.friends-panel h3,
+.friends-private h3 {
+  margin: 0;
+  color: var(--recap-text);
+  font-size: var(--recap-text-lg);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.friends-panel .leaderboard-form {
+  margin-top: 0.5rem;
+}
+
+.friends-panel .leaderboard-note:empty {
+  display: none;
+}
+
+.friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.friends-list:empty {
+  display: none;
+}
+
+.friends-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  min-width: 0;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--recap-line);
+}
+
+.friends-row:first-child {
+  border-top: 0;
+}
+
+.friends-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  flex: 1 1 11rem;
+}
+
+.friends-row__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--recap-soft);
+  color: var(--recap-text);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.friends-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.friends-row__name {
+  color: var(--recap-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.friends-row__status {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--recap-muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.friends-row__status.is-online {
+  color: var(--recap-text);
+}
+
+.friends-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--recap-line-strong);
+}
+
+.friends-row__status.is-online .friends-dot {
+  background: var(--recap-good);
+}
+
+.friends-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+}
+
+.friends-row__actions .recap-button {
+  min-height: 2.25rem;
+  padding: 0 0.8rem;
+  font-size: 0.8rem;
+}
+
+.friends-row__tag {
+  color: var(--recap-muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.recap-friends .leaderboard-empty {
+  margin-top: 0.55rem;
+}
+
+@media (min-width: 64rem) {
+  .friends-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

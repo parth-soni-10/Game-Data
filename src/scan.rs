@@ -1573,6 +1573,9 @@ mod tests {
         let live = vec![crate::detector::LiveSession {
             game: "Counter-Strike 2".into(),
             start: "2026-12-19T21:56:39Z".into(),
+            session_id: "test-session".into(),
+            exe: "steam:730".into(),
+            exe_path: String::new(),
         }];
         let detected = vec![crate::gamedetect::AutoGame {
             key: "auto:x".into(),

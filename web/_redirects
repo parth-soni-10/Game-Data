@@ -6,6 +6,7 @@
 /dashboard/games /dashboard 200
 /dashboard/insights /dashboard 200
 /dashboard/leaderboard /dashboard 200
+/dashboard/friends /dashboard 200
 /dashboard/manage /dashboard 200
 
 # Old screenshot and social card URLs redirect to the versioned replacements.

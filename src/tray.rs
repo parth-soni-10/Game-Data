@@ -428,6 +428,9 @@ mod tests {
         LiveSession {
             game: game.into(),
             start: format_iso(start),
+            session_id: "test-session".into(),
+            exe: String::new(),
+            exe_path: String::new(),
         }
     }
 

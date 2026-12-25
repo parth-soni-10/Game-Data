@@ -102,6 +102,9 @@ fn tracker_loop(shared: Arc<Shared>) {
                 snapshot.live = vec![LiveSession {
                     game: manual.game.clone(),
                     start: manual.start.clone(),
+                    session_id: manual.id.clone(),
+                    exe: String::new(),
+                    exe_path: String::new(),
                 }];
                 snapshot.tracking_ready = true;
             }

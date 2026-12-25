@@ -40,6 +40,7 @@ mod leaderboard;
 mod library;
 mod plan;
 mod posters;
+mod screenshots;
 mod sessions;
 mod settings;
 #[cfg(test)]

@@ -52,6 +52,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/dashboard/games': 'web/dashboard.html',
         '/dashboard/insights': 'web/dashboard.html',
         '/dashboard/leaderboard': 'web/dashboard.html',
+        '/dashboard/friends': 'web/dashboard.html',
         '/dashboard/manage': 'web/dashboard.html',
         '/leaderboard': 'web/leaderboard.html',
         '/privacy': 'web/privacy.html',

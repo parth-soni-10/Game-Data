@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.18.0-2ecfc52d0c3f';
+const VERSION = '2.18.0-c950433bc986';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/',
@@ -22,6 +22,7 @@ const SHELL = [
   '/js/suggest.js',
   '/js/login.js',
   '/js/dashboard.js',
+  '/js/friends.js',
   '/js/recap-image.js',
   '/js/store-links.js',
   '/js/duration.js',
@@ -62,6 +63,7 @@ const NAV_ALIASES = {
   '/dashboard/games': '/dashboard.html',
   '/dashboard/insights': '/dashboard.html',
   '/dashboard/leaderboard': '/dashboard.html',
+  '/dashboard/friends': '/dashboard.html',
   '/dashboard/manage': '/dashboard.html',
   '/login': '/login.html',
   '/leaderboard': '/leaderboard.html',

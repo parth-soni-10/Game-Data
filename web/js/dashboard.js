@@ -158,6 +158,7 @@ import { gameStoreUrl } from './store-links.js';
     leaderboardGamesEmpty: document.getElementById('leaderboard-games-empty'),
     leaderboardUsersEmpty: document.getElementById('leaderboard-users-empty'),
     leaderboardStatus: document.getElementById('leaderboard-status'),
+    friends: document.getElementById('friends'),
     exportAccount: document.getElementById('export-account'),
     deleteAccount: document.getElementById('delete-account'),
     cancelDeleteAccount: document.getElementById('cancel-delete-account'),
@@ -396,7 +397,7 @@ import { gameStoreUrl } from './store-links.js';
 
   // ---------- pages and sidebar nav ----------
 
-  const PAGES = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage'];
+  const PAGES = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'friends', 'manage'];
   const PAGE_TITLES = {
     recap: 'Your recap',
     overview: 'Overview',
@@ -404,6 +405,7 @@ import { gameStoreUrl } from './store-links.js';
     games: 'Games',
     insights: 'Insights',
     leaderboard: 'Leaderboard',
+    friends: 'Friends',
     manage: 'Manage games',
   };
   // Old sidebar links used hash fragments. Map each one to its own page URL.
@@ -415,6 +417,7 @@ import { gameStoreUrl } from './store-links.js';
     '#games': 'games',
     '#insights': 'insights',
     '#leaderboard': 'leaderboard',
+    '#friends': 'friends',
     '#manage': 'manage',
   };
   const navLinks = typeof document.querySelectorAll === 'function'
@@ -455,6 +458,10 @@ import { gameStoreUrl } from './store-links.js';
     return page === 'insights' || page === 'leaderboard';
   }
 
+  function pageNeedsFriends(page) {
+    return page === 'friends';
+  }
+
   function readyForLeaderboard() {
     return Boolean((els.view && !els.view.hidden) || (els.empty && !els.empty.hidden));
   }
@@ -488,6 +495,14 @@ import { gameStoreUrl } from './store-links.js';
     if (els.leaderboard) {
       if (!pageNeedsLeaderboard(next)) els.leaderboard.hidden = true;
       else if (readyForLeaderboard()) showLeaderboard();
+    }
+    if (els.friends) {
+      if (!pageNeedsFriends(next)) {
+        els.friends.hidden = true;
+        if (window.GHFriends && typeof window.GHFriends.hide === 'function') window.GHFriends.hide();
+      } else if (readyForLeaderboard()) {
+        showFriends();
+      }
     }
   }
 
@@ -2138,6 +2153,12 @@ import { gameStoreUrl } from './store-links.js';
     loadLeaderboard();
   }
 
+  function showFriends() {
+    if (!els.friends || !pageNeedsFriends(currentPage)) return;
+    els.friends.hidden = false;
+    if (window.GHFriends && typeof window.GHFriends.show === 'function') window.GHFriends.show();
+  }
+
   function setAccountBusy(busy) {
     accountBusy = busy;
     const locked = Boolean(account && account.usernameLocked === true && account.usernameLockedUntil);
@@ -2264,6 +2285,7 @@ import { gameStoreUrl } from './store-links.js';
           : 'You are off the public leaderboard. Your name and stats are hidden.',
         true,
       );
+      if (window.GHFriends && typeof window.GHFriends.reset === 'function') window.GHFriends.reset();
       loadLeaderboard();
     } catch (_) {
       if (els.optIn) els.optIn.checked = !wanted;
@@ -2332,6 +2354,7 @@ import { gameStoreUrl } from './store-links.js';
       }
       armDeleteAccount(false);
       if (result.body.account) applyAccount(result.body.account);
+      if (window.GHFriends && typeof window.GHFriends.reset === 'function') window.GHFriends.reset();
       if (els.accountDataNote) els.accountDataNote.textContent = 'Your play data was deleted from the web account.';
       load({ force: true });
     } catch (_) {
@@ -2371,6 +2394,7 @@ import { gameStoreUrl } from './store-links.js';
       if (els.mobileWeek) els.mobileWeek.hidden = true;
     }
     if (els.leaderboard && state !== 'data' && state !== 'empty') els.leaderboard.hidden = true;
+    if (els.friends && state === 'error') els.friends.hidden = true;
   }
 
   function showError(title, text, mode) {
@@ -2432,6 +2456,7 @@ import { gameStoreUrl } from './store-links.js';
         renderFreshness(next || {});
         showState('empty');
         showLeaderboard();
+        if (currentPage === 'friends') showFriends();
         focusEl(els.emptyTitle);
         return true;
       }
@@ -2443,6 +2468,7 @@ import { gameStoreUrl } from './store-links.js';
       render();
       showState('data');
       showLeaderboard();
+      if (currentPage === 'friends') showFriends();
       return true;
     } catch (_) {
       if (request !== requestId) return false;
