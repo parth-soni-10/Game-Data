@@ -14,6 +14,7 @@
 
 const FEED = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
 const LATEST_PAGE = 'https://github.com/parth-soni-10/Game-Data/releases/latest';
+const RELEASE_PROXY = 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases/latest';
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CACHE_MS = 10 * 60 * 1000;
 const CACHE_CONTROL = 'public, max-age=600, stale-while-revalidate=900';
@@ -68,6 +69,16 @@ export function parseReleaseFeed(xml) {
   return { ok: true, tag_name: tag.slice(0, 100), published_at: published, body };
 }
 
+
+function cleanRelease(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const tag = typeof raw.tag_name === 'string' ? raw.tag_name.trim() : '';
+  const published = typeof raw.published_at === 'string' ? raw.published_at.trim() : '';
+  if (!tag || !published || Number.isNaN(new Date(published).getTime())) return null;
+  const body = typeof raw.body === 'string' ? raw.body.slice(0, BODY_MAX) : '';
+  return { ok: true, tag_name: tag.slice(0, 100), published_at: published, body };
+}
+
 // The latest release page redirects to /releases/tag/<tag> and carries the
 // release date in its first datetime attribute. Used only when the feed fails.
 export function parseReleasePage(html, finalUrl) {
@@ -114,6 +125,26 @@ async function readPage() {
   return data;
 }
 
+// GitHub rate-limits direct requests from many edge addresses. The public
+// ungh.cc GitHub reader is the last server-side try before reporting failure.
+async function readProxy() {
+  const res = await fetch(RELEASE_PROXY, {
+    method: 'GET',
+    headers: { accept: 'application/json', 'user-agent': 'gamehours-site' },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`proxy ${res.status}`);
+  const payload = await res.json();
+  const release = payload && payload.release;
+  const data = cleanRelease({
+    tag_name: release && release.tag,
+    published_at: release && release.publishedAt,
+    body: release && release.markdown,
+  });
+  if (!data) throw new Error('proxy shape');
+  return data;
+}
+
 async function readRelease() {
   const errors = [];
   try {
@@ -125,6 +156,11 @@ async function readRelease() {
     return await readPage();
   } catch (error) {
     errors.push(`page: ${error && error.message}`);
+  }
+  try {
+    return await readProxy();
+  } catch (error) {
+    errors.push(`proxy: ${error && error.message}`);
   }
   throw new Error(errors.join('; '));
 }
