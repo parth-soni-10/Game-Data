@@ -128,16 +128,54 @@
 
   applyTheme(resolvedTheme());
 
-  if (els.themeToggle) {
-    els.themeToggle.addEventListener('click', () => {
-      const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+  // Theme changes wipe out from the toggle as a circle where View Transitions
+  // are supported. Other browsers switch at once, and reduced motion never wipes.
+  function switchTheme(event) {
+    const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+    const commit = () => {
       try {
         localStorage.setItem(THEME_KEY, next);
       } catch (_) {
         // Private mode: the switch still applies for this visit.
       }
       applyTheme(next);
-    });
+    };
+    if (typeof document.startViewTransition !== 'function' || reduceMotion.matches || !themeRoot || !themeRoot.style) {
+      commit();
+      return;
+    }
+    let x = (Number(window.innerWidth) || 0) / 2;
+    let y = (Number(window.innerHeight) || 0) / 2;
+    const rect = els.themeToggle && typeof els.themeToggle.getBoundingClientRect === 'function'
+      ? els.themeToggle.getBoundingClientRect()
+      : null;
+    if (event && typeof event.clientX === 'number' && (event.clientX || event.clientY)) {
+      x = event.clientX;
+      y = event.clientY;
+    } else if (rect) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    const width = Number(window.innerWidth) || 0;
+    const height = Number(window.innerHeight) || 0;
+    const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+    themeRoot.style.setProperty('--theme-x', `${x}px`);
+    themeRoot.style.setProperty('--theme-y', `${y}px`);
+    themeRoot.style.setProperty('--theme-r', `${radius}px`);
+    if (themeRoot.classList) themeRoot.classList.add('theme-wipe');
+    const finish = () => {
+      if (themeRoot.classList) themeRoot.classList.remove('theme-wipe');
+    };
+    const transition = document.startViewTransition(commit);
+    if (transition && transition.finished && typeof transition.finished.finally === 'function') {
+      transition.finished.finally(finish);
+    } else {
+      setTimeout(finish, 320);
+    }
+  }
+
+  if (els.themeToggle) {
+    els.themeToggle.addEventListener('click', switchTheme);
   }
   if (darkQuery && typeof darkQuery.addEventListener === 'function') {
     darkQuery.addEventListener('change', () => {
@@ -279,6 +317,7 @@
       }
       const label = `${rank}. ${name}: ${formatFull(seconds)}`;
       li.setAttribute('aria-label', selectable ? `${label}. Open game leaderboard` : label);
+      if (li.style && typeof li.style.setProperty === 'function') li.style.setProperty('--i', String(rendered));
       listEl.appendChild(li);
       rendered += 1;
     });

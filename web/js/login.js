@@ -67,16 +67,25 @@
     return key.trim();
   }
 
+  function shakeField() {
+    if (!input.classList) return;
+    input.classList.remove('is-shaking');
+    if (typeof input.offsetWidth === 'number') void input.offsetWidth;
+    input.classList.add('is-shaking');
+  }
+
   function setError(message) {
     if (message) {
       error.textContent = message;
       error.hidden = false;
       input.setAttribute('aria-invalid', 'true');
+      shakeField();
       input.focus();
     } else {
       error.textContent = '';
       error.hidden = true;
       input.removeAttribute('aria-invalid');
+      if (input.classList) input.classList.remove('is-shaking');
     }
   }
 
