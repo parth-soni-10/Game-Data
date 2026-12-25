@@ -164,6 +164,25 @@ test('the content security policy allows IGDB and Steam poster images', () => {
   assert.match(privacy, /Poster search[^<]*Steam[^<]*store search[^<]*IGDB/);
 });
 
+test('the content security policy allows the Cloudflare Web Analytics beacon without loosening other rules', () => {
+  const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
+  const csp = headers.split('\n').find((line) => line.includes('Content-Security-Policy'));
+  assert.ok(csp, 'CSP header missing');
+  const scriptSrc = csp.match(/script-src([^;]+)/);
+  assert.ok(scriptSrc, 'script-src missing');
+  assert.match(scriptSrc[1], /https:\/\/static\.cloudflareinsights\.com/);
+  assert.doesNotMatch(scriptSrc[1], /unsafe-inline|unsafe-eval|\*/);
+  const connectSrc = csp.match(/connect-src([^;]+)/);
+  assert.ok(connectSrc, 'connect-src missing');
+  assert.match(connectSrc[1], /https:\/\/api\.github\.com/);
+  assert.match(connectSrc[1], /https:\/\/cloudflareinsights\.com/);
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /worker-src 'self'/);
+  assert.match(csp, /base-uri 'none'/);
+  assert.match(csp, /form-action 'self' https:\/\/github\.com/);
+  assert.match(csp, /frame-ancestors 'none'/);
+});
+
 test('privacy lists all local data files and login explains how to find or reset the key', () => {
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   for (const file of [
