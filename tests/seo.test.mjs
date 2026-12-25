@@ -201,6 +201,9 @@ test('public pages carry their main text in the served HTML, not only in JavaScr
   const privacy = readWeb('/privacy.html');
   assert.match(privacy, /Game Hours is a small play-time tracker for Windows, with a web dashboard\./);
   assert.match(privacy, /The Windows app/);
+  assert.match(privacy, /Local-only mode is on by default for new installs\./);
+  assert.match(privacy, /sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes/);
+  assert.match(privacy, /turning it off lets the app sync to this site again/);
   const leaderboard = readWeb('/leaderboard.html');
   assert.match(leaderboard, /All time play time across Game Hours players\. Only players who turned it on appear here\./);
   assert.match(leaderboard, /<h1 class="leaderboard-public__title">Most played<\/h1>/);

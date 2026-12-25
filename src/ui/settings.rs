@@ -275,7 +275,7 @@ pub(super) fn pause_state_label(paused: bool) -> &'static str {
 pub(super) const PRIVACY_URL: &str = "https://gamehours.pages.dev/privacy";
 pub(super) const PRIVACY_LINES: [&str; 4] = [
     "Sessions, games and settings stay on this PC in the Game Hours data folder.",
-    "Sessions also go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
+    "Local-only mode (on by default for new installs) sends nothing to the Game Hours server. With it off, sessions go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
     "An update check asks GitHub, and a poster search sends the game name to Steam. Nothing else leaves this PC.",
     "Delete games in Library or remove sessions, or delete the folder in Settings → Data & maintenance. The full note is on the website privacy page.",
 ];
@@ -311,7 +311,8 @@ impl GameHoursApp {
                     Self::left_out_card,
                 ];
                 let right = [
-                    Self::stores_card as fn(&mut Self, &mut Ui),
+                    Self::local_only_card as fn(&mut Self, &mut Ui),
+                    Self::stores_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1431,6 +1432,76 @@ impl GameHoursApp {
     }
 
     /// Short plain-words privacy note, with a link to the website page.
+    fn local_only_card(&mut self, ui: &mut Ui) {
+        let mut local_only = self.shared.config().local_only;
+        let mut changed = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "shield-01",
+                "Local-only mode",
+                Some(if local_only { "On" } else { "Off" }),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "When this is on, Game Hours sends nothing to the Game Hours server: no key hash, device, game names, sessions, ratings, rules, goals or deletes. The leaderboard and web sign-in are off.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Local-only mode")
+                            .font(FontId::proportional(12.0))
+                            .color(text_color()),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if switch(ui, "Local-only mode", &mut local_only).changed() {
+                        changed = true;
+                    }
+                });
+            });
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Turning this off lets Game Hours sync your data to the web dashboard again.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Tracking, library, stats, charts, reviews, goals and export work on local data with this on.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        if changed {
+            self.shared.set_local_only(local_only);
+            self.notice = Some(if local_only {
+                "Local-only mode is on. Nothing is sent to the Game Hours server.".into()
+            } else {
+                "Local-only mode is off. Game Hours may sync to the web dashboard again.".into()
+            });
+        }
+    }
+
     fn privacy_card(&mut self, ui: &mut Ui) {
         let mut open_page = false;
         tight_card_frame().show(ui, |ui| {
@@ -1461,6 +1532,23 @@ impl GameHoursApp {
 
     /// The account key for the web dashboard, with copy and QR actions.
     fn account_card(&mut self, ui: &mut Ui) {
+        if self.shared.config().local_only {
+            tight_card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                card_heading(ui, "key-01", "Web sign-in", Some("Off"));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "Web sign-in is off while local-only mode is on. Turn it off above to use the web dashboard.",
+                        )
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            });
+            return;
+        }
         let key = self.shared.upload.key().to_string();
         let busy = self.shared.account_busy();
         let mut copy = false;

@@ -1874,3 +1874,31 @@ fn split_at_idle_gap_and_merge_same_game_sessions_keep_play_time() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn local_only_blocks_web_account_key_and_leaderboard_requests() {
+    let root = std::env::temp_dir().join(format!("gh-local-only-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    assert!(shared.config().local_only, "new installs start local-only");
+
+    shared.request_account_change(crate::leaderboard::AccountChange::SetOptIn(true));
+    let message = shared.take_account_message().unwrap_or_default();
+    assert!(message.contains("Local-only mode"), "{message}");
+    assert!(!shared.account_busy(), "no account request started");
+
+    shared.request_key_reset();
+    let message = shared.take_account_message().unwrap_or_default();
+    assert!(message.contains("Local-only mode"), "{message}");
+    assert!(!shared.account_busy(), "no key reset started");
+
+    shared.refresh_leaderboard();
+    let (_, status) = shared.leaderboard_snapshot();
+    assert!(status.contains("Local-only mode"), "{status}");
+    assert!(
+        !shared.leaderboard_busy.load(Ordering::SeqCst),
+        "no leaderboard request started"
+    );
+
+    shared.request_profile("Someone");
+    let _ = std::fs::remove_dir_all(root);
+}

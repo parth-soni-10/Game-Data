@@ -350,7 +350,8 @@ impl TrayState {
                 .tray
                 .set_tooltip(Some(title.chars().take(120).collect::<String>()));
         }
-        let status = crate::ui::storage_status_label(&shared.sync_status());
+        let status =
+            crate::ui::storage_status_label_with(&shared.sync_status(), shared.config().local_only);
         if self.status.text() != status {
             self.status.set_text(status);
         }

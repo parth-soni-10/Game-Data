@@ -1041,6 +1041,12 @@ impl PosterStage {
             self.error = "Type the game name to search.".into();
             return;
         }
+        if shared.config().local_only {
+            self.error =
+                "Poster search is off in local-only mode because it sends your key hash. Use a poster URL or a local file instead."
+                    .into();
+            return;
+        }
         self.error.clear();
         self.notice.clear();
         self.loading = true;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.0
+
+- **Local-only mode.** A new switch in Settings keeps everything on this PC. It is on by default for new installs. When it is on, the app sends nothing to the Game Hours server: no key hash, device, game names, sessions, ratings, rules, goals or deletes, and there is no queue retry. Poster search, the leaderboard and web sign-in are off and say why. Tracking, library, stats, charts, reviews, goals, export and Plan keep working on local data. Turning local-only mode off lets the app sync to the web dashboard again. Existing profiles keep their current sync behaviour after the update, so nothing stops or is lost; turn local-only mode on in Settings to stop uploads. The website privacy page now matches this.
+
 ## 2.17.0
 
 - **Plan screen: past hours, backlog, goals and milestones.** A new Plan item in the sidebar keeps imported past hours in `extras.json`, apart from tracked sessions. Add, edit or remove hours per game and platform, import Steam local play time with one click (re-import replaces the same rows, never doubles), and see tracked, imported and total time per game. Epic and GOG local files carry no play time, so they are not read. Backlog games have a status (backlog, playing, finished, dropped), an expected length and a finish date from your real 28-day pace, or a plain note when there is not enough recent play. Set a yearly goal for finished games. Milestones (first session, 1h, 10h and 100h per game, 7-day streak, finished games, completed year) come only from real data. Game notes and platform tags live in the same place, and platform tags and imported hours show in the Library rows. Per-game deaths and bosses totals show in Plan.

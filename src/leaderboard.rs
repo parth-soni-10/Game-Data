@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 use crate::config::Config;
 
+/// One-line reason shown while local-only mode is on.
+pub const LOCAL_ONLY_NOTE: &str = "Local-only mode is on. The leaderboard is off.";
 const USER_AGENT: &str = "GameHours/2.0 (+rust)";
 pub const USERNAME_MIN: usize = 3;
 pub const USERNAME_MAX: usize = 20;
