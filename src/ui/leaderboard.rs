@@ -34,6 +34,24 @@ impl GameHoursApp {
                 );
                 ui.add_space(GAP_LG);
                 self.update_banner(ui);
+                if self.shared.config().local_only {
+                    card_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = GAP_XS;
+                        section_icon(ui, "chart-02", "Leaderboard off");
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(
+                                    "The leaderboard is off in local-only mode. Turn off local-only mode in Settings to load it.",
+                                )
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                            )
+                            .wrap(),
+                        );
+                    });
+                    return;
+                }
                 self.leaderboard_profile_card(ui);
                 ui.add_space(GAP_LG);
                 let games = board.as_ref().map(|data| data.games.as_slice());

@@ -532,6 +532,23 @@ impl Shared {
         self.save_config(config);
     }
 
+    /// Turn local-only mode on or off. Turning it off may sync again, so this
+    /// queues an upload and reloads the leaderboard. Turning it on stops all
+    /// uploads and marks the leaderboard as off.
+    pub fn set_local_only(self: &Arc<Self>, on: bool) {
+        self.update_config(|config| config.local_only = on);
+        if on {
+            if let Ok(mut status) = self.leaderboard_status.lock() {
+                *status = crate::leaderboard::LOCAL_ONLY_NOTE.into();
+            }
+            info!("local-only mode on: uploads and web features stopped");
+        } else {
+            info!("local-only mode off: sync and leaderboard may run again");
+            self.upload.request_sync();
+            self.refresh_leaderboard();
+        }
+    }
+
     /// Save per-session counters and push sync/upload like a review edit.
     pub fn update_session_counters(&self, id: &str, deaths: i64, bosses: i64) -> bool {
         let result = self.sessions.update_counters(id, deaths, bosses);

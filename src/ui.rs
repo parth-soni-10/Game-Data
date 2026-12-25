@@ -95,6 +95,16 @@ pub(crate) fn storage_status_label(status: &str) -> String {
     }
 }
 
+/// Tray storage label that respects local-only mode: when it is on, the app
+/// has no dashboard upload, so the tray must not claim one.
+pub(crate) fn storage_status_label_with(status: &str, local_only: bool) -> String {
+    if local_only {
+        "LOCAL ONLY".into()
+    } else {
+        storage_status_label(status)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Home,

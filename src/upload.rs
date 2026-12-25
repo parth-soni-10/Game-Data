@@ -662,7 +662,20 @@ impl Worker {
     /// deletes, so a delete that lost its queue entry still reaches the server.
     /// The final request also carries `fullSync` and `keepSessionIds`, so the
     /// server can remove sessions for this device that are no longer local.
+    /// True when the live config asks local-only mode. A poisoned config lock
+    /// fails closed so nothing leaves the PC.
+    fn local_only(&self) -> bool {
+        self.config
+            .lock()
+            .map(|config| config.local_only)
+            .unwrap_or(true)
+    }
+
     fn sync_all(&self) -> bool {
+        if self.local_only() {
+            info!("local-only mode: sync skipped, nothing sent");
+            return true;
+        }
         // Read the queue before the records. A delete that lands between these
         // two reads is then either in the snapshot or in the records, so it
         // cannot be cleared from the queue without being sent.
@@ -715,6 +728,10 @@ impl Worker {
     /// when a rule changes. Rules go along every time so account sync works
     /// even when no session is waiting.
     fn flush_pending(&self) -> bool {
+        if self.local_only() {
+            info!("local-only mode: pending upload skipped, nothing sent");
+            return true;
+        }
         let snapshot = self.queue_snapshot();
         let pending = snapshot
             .iter()
@@ -984,6 +1001,11 @@ impl Worker {
         deleted_games: &[String],
         keep_session_ids: Option<&[String]>,
     ) -> bool {
+        // Last gate before the real HTTP request. Even a direct call cannot
+        // send in local-only mode.
+        if self.local_only() {
+            return false;
+        }
         let payload = self.payload(sessions, deleted, deleted_games, keep_session_ids);
         match self
             .agent
@@ -1112,6 +1134,13 @@ mod tests {
         }
     }
 
+    fn sync_config() -> Config {
+        Config {
+            local_only: false,
+            ..Config::default()
+        }
+    }
+
     fn worker(dir: &Path, sessions: Arc<SessionStore>, endpoint: String) -> Worker {
         let (identity, _) = Identity::load_or_create(&dir.join(IDENTITY_FILE));
         let queue = Arc::new(Mutex::new(Queue::load(dir.join(QUEUE_FILE))));
@@ -1119,7 +1148,7 @@ mod tests {
         Worker {
             root: dir.to_path_buf(),
             sessions,
-            config: Arc::new(Mutex::new(Config::default())),
+            config: Arc::new(Mutex::new(sync_config())),
             revision: Arc::new(AtomicU64::new(1)),
             snapshot: Arc::new(Mutex::new(Snapshot::default())),
             identity: Arc::new(RwLock::new(identity)),
@@ -1954,6 +1983,62 @@ mod tests {
         assert_eq!(
             Queue::load(dir.join(QUEUE_FILE)).ids,
             vec!["s1".to_string()]
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn local_only_sends_nothing_even_with_sessions_deletes_and_a_queue() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut rated = record("s1", "Hollow Knight");
+        rated.extra.insert("rating".into(), json!(5));
+        sessions.add_session(rated);
+        sessions.add_session(record("gone", "Old Game"));
+        assert!(sessions.delete_session("gone"));
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let mut sender = worker(&dir, sessions.clone(), format!("http://{addr}/api/upload"));
+        {
+            let mut config = sender.config.lock().expect("config");
+            config.local_only = true;
+            config.daily_goal_minutes = 95;
+        }
+        sender.enqueue("s1");
+        assert!(sender.sync_all(), "sync is skipped and reports done");
+        assert!(
+            sender.flush_pending(),
+            "queue retry is skipped and reports done"
+        );
+        assert!(
+            !sender.send_chunk(&[], &[], &[], None),
+            "the real send path refuses in local-only mode"
+        );
+        assert!(
+            listener.accept().is_err(),
+            "no request may reach the server in local-only mode"
+        );
+        assert!(
+            Queue::load(dir.join(QUEUE_FILE))
+                .ids
+                .contains(&"s1".to_string()),
+            "the local queue is kept for a later sync, not sent"
+        );
+
+        // Turning local-only off lets the same worker sync again.
+        let (url, handle) = mock_server(200, r#"{"ok":true}"#);
+        sender.endpoint = url;
+        sender.config.lock().expect("config").local_only = false;
+        assert!(sender.sync_all());
+        let (_, payload) = sent_payload(handle.join().expect("mock server"));
+        assert_eq!(payload["sessions"][0]["id"], "s1");
+        assert_eq!(payload["sessions"][0]["rating"], 5);
+        assert_eq!(payload["deletedSessions"], json!(["gone"]));
+        assert_eq!(payload["dailyGoalMinutes"], 95);
+        assert!(
+            payload.get("keyHash").is_some(),
+            "the unlocked upload sends normally"
         );
         let _ = fs::remove_dir_all(dir);
     }

@@ -185,6 +185,7 @@ test('privacy lists all local data files and login explains how to find or reset
     assert.ok(privacy.includes(`<code>${file}</code>`), `privacy page must list ${file}`);
   }
   assert.match(privacy, /Settings → Web sign-in/);
+  assert.match(privacy, /Local-only mode is on by default for new installs/);
 
   const login = readFileSync(new URL('../web/login.html', import.meta.url), 'utf8');
   assert.match(login, /Settings → Web sign-in/);

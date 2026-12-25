@@ -372,6 +372,7 @@ fn privacy_card_lines_cover_storage_uploads_delete_and_the_website_link() {
     assert!(all.contains("update check"));
     assert!(all.contains("Delete"));
     assert!(all.contains("privacy page"));
+    assert!(all.contains("Local-only mode"));
     let source = include_str!("settings.rs");
     assert!(source.contains("open::that(PRIVACY_URL)"));
 }
@@ -734,6 +735,11 @@ fn session_rows_and_actions_name_the_game_and_date_for_screen_readers() {
 fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
     assert_eq!(storage_status_label("Local only"), "LOCAL + DASHBOARD");
     assert_eq!(storage_status_label("Synced 17:30"), "SYNC SYNCED 17:30");
+    assert_eq!(storage_status_label_with("Local only", true), "LOCAL ONLY");
+    assert_eq!(
+        storage_status_label_with("Synced 17:30", false),
+        "SYNC SYNCED 17:30"
+    );
 }
 
 #[test]
