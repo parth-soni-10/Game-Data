@@ -12,7 +12,8 @@
 //
 // Response: { ok: true, tag_name, published_at, body }
 
-const UPSTREAM = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
+const FEED = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
+const LATEST_PAGE = 'https://github.com/parth-soni-10/Game-Data/releases/latest';
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CACHE_MS = 10 * 60 * 1000;
 const CACHE_CONTROL = 'public, max-age=600, stale-while-revalidate=900';
@@ -67,8 +68,23 @@ export function parseReleaseFeed(xml) {
   return { ok: true, tag_name: tag.slice(0, 100), published_at: published, body };
 }
 
-async function readRelease() {
-  const res = await fetch(UPSTREAM, {
+// The latest release page redirects to /releases/tag/<tag> and carries the
+// release date in its first datetime attribute. Used only when the feed fails.
+export function parseReleasePage(html, finalUrl) {
+  const text = String(html || '');
+  const href = String(finalUrl || '');
+  const tagMatch = href.match(/\/releases\/tag\/([^/?#"]+)$/i);
+  const date = text.match(/datetime=["']([^"']+)["']/i);
+  const tag = tagMatch ? decodeXml(tagMatch[1]).trim() : '';
+  const published = date ? decodeXml(date[1]).trim() : '';
+  if (!tag || !published || Number.isNaN(new Date(published).getTime())) return null;
+  const sig = text.match(/Code signature:\s*(signed|unsigned)/i);
+  const body = sig ? `Code signature: ${sig[1].toLowerCase()}` : '';
+  return { ok: true, tag_name: tag.slice(0, 100), published_at: published, body };
+}
+
+async function readAtom() {
+  const res = await fetch(FEED, {
     method: 'GET',
     headers: {
       accept: 'application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
@@ -76,10 +92,45 @@ async function readRelease() {
     },
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`github ${res.status}`);
+  if (!res.ok) throw new Error(`feed ${res.status}`);
   const data = parseReleaseFeed(await res.text());
-  if (!data) throw new Error('github shape');
+  if (!data) throw new Error('feed shape');
   return data;
+}
+
+async function readPage() {
+  const res = await fetch(LATEST_PAGE, {
+    method: 'GET',
+    headers: {
+      accept: 'text/html,application/xhtml+xml',
+      'user-agent': 'Mozilla/5.0 (compatible; gamehours-site)',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`page ${res.status}`);
+  const data = parseReleasePage(await res.text(), res.url || LATEST_PAGE);
+  if (!data) throw new Error('page shape');
+  return data;
+}
+
+async function readRelease() {
+  const errors = [];
+  try {
+    return await readAtom();
+  } catch (error) {
+    errors.push(`feed: ${error && error.message}`);
+  }
+  try {
+    return await readPage();
+  } catch (error) {
+    errors.push(`page: ${error && error.message}`);
+  }
+  throw new Error(errors.join('; '));
+}
+
+function errorTag(error) {
+  return String((error && error.message) || 'failed').replace(/[^a-z0-9 .:;_-]/gi, ' ').slice(0, 160);
 }
 
 export async function onRequest(context) {
@@ -95,10 +146,10 @@ export async function onRequest(context) {
     const data = await readRelease();
     cached = { at: now, data };
     return json(data, 200, { 'cache-control': CACHE_CONTROL });
-  } catch {
+  } catch (error) {
     if (cached) {
       return json(cached.data, 200, { 'cache-control': CACHE_CONTROL, 'x-release-cache': 'stale' });
     }
-    return json({ error: 'unavailable' }, 502);
+    return json({ error: 'unavailable' }, 502, { 'x-release-error': errorTag(error) });
   }
 }

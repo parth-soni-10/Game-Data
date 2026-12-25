@@ -2,7 +2,7 @@
 // Run with: node --test tests/release-api.test.mjs
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequest, parseReleaseFeed, resetReleaseCache } from '../web/functions/api/release.js';
+import { onRequest, parseReleaseFeed, parseReleasePage, resetReleaseCache } from '../web/functions/api/release.js';
 
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
@@ -12,6 +12,8 @@ let tag;
 let date;
 let body;
 let fail;
+let failFeed;
+let failPage;
 
 function feed() {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -34,22 +36,45 @@ function feed() {
 </feed>`;
 }
 
+function pageHtml() {
+  return `<!doctype html><html><head><title>Release Game Hours ${tag}</title></head><body>
+  <relative-time datetime="${date}"></relative-time>
+  <p>Automated Windows build from main. Code signature: unsigned.</p>
+  </body></html>`;
+}
+
 function reset() {
   calls = [];
   fail = null;
+  failFeed = false;
+  failPage = false;
   tag = 'v2.18.0-build.224';
   date = '2026-12-25T15:15:50Z';
   body = '&lt;p&gt;Automated Windows build from main. Code signature: unsigned.&lt;/p&gt;';
 }
 
 async function fakeFetch(url, init = {}) {
-  calls.push({ url: String(url), method: (init.method || 'GET').toUpperCase(), headers: new Headers(init.headers || {}) });
+  const target = String(url);
+  calls.push({ url: target, method: (init.method || 'GET').toUpperCase(), headers: new Headers(init.headers || {}) });
   if (fail) throw fail;
-  if (tag === 'bad-xml') return new Response('<html>rate limited</html>', { status: 200 });
-  return new Response(feed(), {
-    status: 200,
-    headers: { 'content-type': 'application/atom+xml; charset=utf-8' },
-  });
+  if (target.endsWith('/releases.atom')) {
+    if (failFeed) throw new Error('feed down');
+    if (tag === 'bad-xml') return new Response('<html>rate limited</html>', { status: 200 });
+    return new Response(feed(), {
+      status: 200,
+      headers: { 'content-type': 'application/atom+xml; charset=utf-8' },
+    });
+  }
+  if (target.endsWith('/releases/latest')) {
+    if (failPage) throw new Error('page down');
+    return {
+      ok: true,
+      status: 200,
+      url: `https://github.com/parth-soni-10/Game-Data/releases/tag/${tag}`,
+      text: async () => pageHtml(),
+    };
+  }
+  return new Response('unexpected', { status: 404 });
 }
 
 function get(env = {}) {
@@ -131,7 +156,34 @@ test('a failing upstream keeps the last good cached answer as stale', async () =
   assert.equal(stale.status, 200);
   assert.equal(stale.headers.get('x-release-cache'), 'stale');
   assert.equal((await stale.json()).tag_name, 'v2.18.0-build.224');
-  assert.equal(calls.length, 2, 'the failing call was attempted before falling back');
+  assert.equal(calls.length, 3, 'the feed and page calls were attempted before falling back');
+  assert.match(calls[1].url, /releases\.atom$/);
+  assert.match(calls[2].url, /releases\/latest$/);
+});
+
+test('when the feed fails the latest release page is used as a fallback', async () => {
+  failFeed = true;
+  const res = await get();
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data, {
+    ok: true,
+    tag_name: 'v2.18.0-build.224',
+    published_at: '2026-12-25T15:15:50Z',
+    body: 'Code signature: unsigned',
+  });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /releases\.atom$/);
+  assert.match(calls[1].url, /releases\/latest$/);
+});
+
+test('the release page parser reads the tag, date and signature and rejects bad input', () => {
+  const data = parseReleasePage(pageHtml(), 'https://github.com/parth-soni-10/Game-Data/releases/tag/v2.18.0-build.224');
+  assert.equal(data.tag_name, 'v2.18.0-build.224');
+  assert.equal(data.published_at, '2026-12-25T15:15:50Z');
+  assert.equal(data.body, 'Code signature: unsigned');
+  assert.equal(parseReleasePage(pageHtml(), 'https://github.com/parth-soni-10/Game-Data/releases'), null);
+  assert.equal(parseReleasePage('<html></html>', 'https://github.com/x/releases/tag/v1'), null);
 });
 
 test('a failing upstream with no cached answer returns 502 and is not cached', async () => {
@@ -147,13 +199,18 @@ test('a failing upstream with no cached answer returns 502 and is not cached', a
 
 test('a bad upstream shape is treated as a failure and never cached', async () => {
   tag = 'bad-xml';
+  failPage = true;
   const res = await get();
   assert.equal(res.status, 502);
   assert.deepEqual(await res.json(), { error: 'unavailable' });
+  assert.match(res.headers.get('x-release-error'), /feed shape/);
+  failPage = false;
   tag = 'v2.18.0-build.224';
+  failFeed = true;
   date = 'not a date';
   assert.equal((await get()).status, 502);
   date = '2026-12-25T15:15:50Z';
+  failFeed = false;
   body = '';
   const good = await get();
   assert.equal(good.status, 200);
