@@ -380,6 +380,24 @@ test('favicon set, hero image, image alt text and the social card are real and c
   }
 });
 
+test('the main nav marks the current page, including Sign in on the login page', () => {
+  for (const [file, route, label] of [
+    ['/about.html', '/about', 'About'],
+    ['/contact.html', '/contact', 'Contact'],
+    ['/privacy.html', '/privacy', 'Privacy'],
+    ['/login.html', '/login', 'Sign in'],
+  ]) {
+    const html = readWeb(file);
+    const header = html.match(/<header class="site-header">([\s\S]*?)<\/header>/)?.[1] ?? '';
+    const nav = header.match(/<nav class="nav" aria-label="Main">([\s\S]*?)<\/nav>/)?.[1] ?? '';
+    const links = [...nav.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
+    const current = links.filter((match) => /\baria-current="page"/.test(match[1]));
+    assert.equal(current.length, 1, `${file} has one current main nav link`);
+    assert.equal(current[0][2].trim(), label, `${file} current main nav label`);
+    assert.match(current[0][1], new RegExp(`\\bhref="${route}"`), `${file} current main nav href`);
+  }
+});
+
 test('every page links to About, About links to the public pages, and every public page is discoverable', () => {
   for (const page of pages) {
     assert.match(readWeb(page.file), /href="\/about"/, `${page.file} must link to /about`);
