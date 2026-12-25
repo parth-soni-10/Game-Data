@@ -2286,3 +2286,38 @@ body.suggest-dialog-open {
     transition: none;
   }
 }
+
+/* Site-wide instant tooltip. Fixed position and no pointer events, so it
+   follows its element, never covers a needed action and adds no layout shift. */
+.gh-tooltip {
+  position: fixed;
+  z-index: 95;
+  max-width: min(18rem, calc(100vw - 1rem));
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.gh-tooltip.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gh-tooltip {
+    transition: none;
+    transform: none;
+  }
+}
