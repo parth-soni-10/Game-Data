@@ -366,6 +366,36 @@ fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
     assert!(sidebar.contains("library_nav_count("));
     assert!(sidebar.contains("self.shared.tracked_games().len()"));
     assert!(source.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("library_counts_inline("));
+}
+
+#[test]
+fn library_counts_wrap_instead_of_clipping_on_a_narrow_card() {
+    let (counts_width, heading_width) = with_test_ui(|ui| {
+        let counts = library_counts_label(2, 2, 12);
+        let counts_width = ui
+            .painter()
+            .layout_no_wrap(counts, mono_medium(8.0), muted_color())
+            .size()
+            .x;
+        let heading_width = 15.0
+            + 6.0
+            + ui.painter()
+                .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                .size()
+                .x;
+        (counts_width, heading_width)
+    });
+    let narrow = page_content_width(640.0) - 32.0;
+    assert!(
+        !library_counts_inline(narrow, counts_width, heading_width),
+        "the full counts line must stack at the 640px window"
+    );
+    let wide = page_content_width(900.0) - 32.0;
+    assert!(
+        library_counts_inline(wide, counts_width, heading_width),
+        "the counts line can stay inline at 900px"
+    );
 }
 
 #[test]
