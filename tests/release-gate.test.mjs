@@ -120,7 +120,11 @@ test("the Release workflow gates the Windows job and keeps prune and force input
   assert.match(windows, /if:\s*needs\.gate\.outputs\.publish == 'true'/);
   assert.match(windows, /cargo test --locked/);
   assert.match(windows, /cargo build --release --locked/);
-  assert.match(windows, /node scripts\/prune-releases\.mjs --keep 3 --protect-tag "\$env:TAG"/);
+  assert.match(windows, /node @pruneArgs/);
+  assert.match(windows, /'--keep', '5'/);
+  assert.match(windows, /'--protect-tag', "\$env:TAG"/);
+  assert.match(windows, /release-fallback:start/);
+  assert.match(windows, /'--protect-tag', \$Matches\[1\]/);
   assert.match(workflow, /permissions:\s*\n\s+contents:\s*write/);
   assert.doesNotMatch(workflow, /pull_request:/);
 });

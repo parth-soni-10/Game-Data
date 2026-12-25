@@ -412,8 +412,14 @@ Windows release, then publishes a GitHub Release with:
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so every update to `main` gets its own downloadable release. After a
 release is published, the workflow runs `scripts/prune-releases.mjs` to delete
-older releases and their assets. Only the newest release and the two before it
-stay, and the release just made is never deleted.
+older releases and their assets. The newest five releases stay, plus the
+release just made and the build baked into the site fallback that the site and
+its what's-new link point to, so those downloads are never deleted.
+
+When all three `/api/release` sources fail, the endpoint logs a loud alarm and
+returns a 502 marked `alarm: true` (or serves the stale cached build with
+`x-release-alarm`). Set the optional `RELEASE_ALARM_WEBHOOK` Pages secret to a
+webhook URL to also POST the failure there.
 
 ## Web deploy
 
