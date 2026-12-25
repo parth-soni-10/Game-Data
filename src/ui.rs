@@ -26,10 +26,10 @@ use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::{
-    accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, faint_color,
-    hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted,
-    muted_color, on_accent, panel, panel_soft, pill_button_width, primary_button,
-    primary_icon_button, quiet_button, quiet_icon_button, rail_fill, search_field,
+    accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, equal_icon_buttons,
+    faint_color, hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium,
+    mono_semibold, muted, muted_color, on_accent, panel, panel_soft, pill_button_width,
+    primary_button, primary_icon_button, quiet_button, quiet_icon_button, rail_fill, search_field,
     secondary_button, secondary_icon_button, section, section_icon, soft_frame, status_chip,
     store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
     GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
@@ -1096,21 +1096,6 @@ impl GameHoursApp {
                             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
-                        // The website logo has a second hand that ticks once a
-                        // second; draw the same hand over the app icon.
-                        let now = chrono::Local::now();
-                        let angle =
-                            std::f32::consts::TAU * now.timestamp().rem_euclid(60) as f32 / 60.0;
-                        let center = rect.center();
-                        let tip =
-                            center + Vec2::new(angle.sin(), -angle.cos()) * (rect.width() * 0.27);
-                        painter.line_segment(
-                            [center, tip],
-                            Stroke::new(1.6, Color32::from_rgb(200, 240, 75)),
-                        );
-                        let wait = 1000 - now.timestamp_subsec_millis();
-                        ui.ctx()
-                            .request_repaint_after(Duration::from_millis(u64::from(wait)));
                     } else {
                         let painter = ui.painter();
                         painter.rect_filled(rect, 11.0, accent_fill());
@@ -1220,7 +1205,9 @@ impl GameHoursApp {
                 ui.add_space(GAP_XS + 2.0);
                 for (screen, label, icon_name) in LIBRARY_NAV {
                     let count = if screen == Screen::Library {
-                        Some(self.shared.tracked_games().len().to_string())
+                        Some(library::library_nav_count(
+                            self.shared.tracked_games().len(),
+                        ))
                     } else {
                         None
                     };

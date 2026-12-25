@@ -402,6 +402,25 @@ pub(super) fn library_row(
     action
 }
 
+/// Count labels for the Library page and sidebar. `found` and `tracked_here`
+/// count games the scan found on this PC; `in_library` is the whole tracked
+/// library (games.json), so the two numbers never read as the same thing.
+pub(super) fn library_counts_label(
+    found_on_pc: usize,
+    tracked_on_pc: usize,
+    in_library: usize,
+) -> String {
+    format!(
+        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} IN LIBRARY"
+    )
+}
+
+/// Sidebar badge for the whole tracked library, named so it cannot be read as
+/// the number of games found on this PC.
+pub(super) fn library_nav_count(in_library: usize) -> String {
+    format!("{in_library} IN LIBRARY")
+}
+
 impl GameHoursApp {
     // ---------------------------------------------------------------- library
 
@@ -501,10 +520,10 @@ impl GameHoursApp {
                                 if state.scanning || scan_failed {
                                     state.status.clone()
                                 } else {
-                                    format!(
-                                        "{} FOUND · {} TRACKED",
+                                    library_counts_label(
                                         visible.len(),
-                                        tracked_count
+                                        tracked_count,
+                                        self.shared.tracked_games().len(),
                                     )
                                 },
                                 8.0,

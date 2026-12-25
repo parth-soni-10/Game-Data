@@ -1,50 +1,24 @@
-// Tests for the directory badges in the public site footer.
+// Tests that the directory "Featured on" badges are gone from the public
+// footer, its CSS and the image CSP, while the footer itself still reads well.
 // Run with: node --test tests/footer-badges.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../web/${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const pages = ['index.html', 'about.html', 'contact.html', 'privacy.html', 'login.html', '404.html'];
 const css = read('css/site.css');
 const headers = read('_headers');
+const home = read('index.html');
 
-const badges = [
-  {
-    name: 'Aura++',
-    href: 'https://auraplusplus.com/projects/game-hours',
-    image: 'https://auraplusplus.com/images/badges/featured-on-light.svg',
-    dark: 'https://auraplusplus.com/images/badges/featured-on-dark.svg',
-    alt: 'Featured on Aura++',
-  },
-  {
-    name: 'FoundrList',
-    href: 'https://foundrlist.com/product/gamehours?utm_source=badge&amp;utm_medium=embed',
-    image: 'https://foundrlist.com/api/badge/gamehours',
-    alt: 'Featured on FoundrList',
-  },
-  {
-    name: 'Startup Fame',
-    href: 'https://startupfa.me/s/game-hours?utm_source=gamehours.pages.dev',
-    image: 'https://startupfa.me/badge?t=classic&amp;theme=default',
-    dark: 'https://startupfa.me/badge?t=classic&amp;theme=dark',
-    alt: 'Game Hours - Featured on Startup Fame',
-  },
-  {
-    name: 'Fazier',
-    href: 'https://fazier.com',
-    image: 'https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light',
-    dark: 'https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark',
-    alt: 'Launched on Fazier',
-  },
-  {
-    name: 'Turbo0',
-    href: 'https://turbo0.com/item/game-hours',
-    image: 'https://img.turbo0.com/badge-listed-light.svg',
-    dark: 'https://img.turbo0.com/badge-listed-dark.svg',
-    alt: 'Listed on Turbo0',
-  },
+const badgeOrigins = [
+  'https://auraplusplus.com',
+  'https://foundrlist.com',
+  'https://startupfa.me',
+  'https://fazier.com',
+  'https://img.turbo0.com',
 ];
+const badgeHosts = ['auraplusplus.com', 'foundrlist.com', 'startupfa.me', 'fazier.com', 'turbo0.com'];
 
 function footerOf(html) {
   const start = html.indexOf('<footer class="site-footer');
@@ -54,51 +28,61 @@ function footerOf(html) {
   return html.slice(start, end);
 }
 
-function rule(selector) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing CSS rule ${selector}`);
-  return match[2];
-}
-
-test('every public footer has the five real directory badge links', () => {
+test('no public footer carries "Featured on" or directory badge links', () => {
   for (const page of pages) {
     const footer = footerOf(read(page));
-    assert.match(footer, /class="wrap site-footer__badges"/, page);
-    assert.equal((footer.match(/id="footer-featured-label"/g) || []).length, 1, `${page} label id`);
-    assert.equal((footer.match(/<a class="site-footer__badge"/g) || []).length, 5, `${page} badge count`);
-    for (const badge of badges) {
-      const anchor = footer.match(new RegExp(`<a class="site-footer__badge" href="${badge.href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*>`));
-      assert.ok(anchor, `${page}: missing ${badge.name} link`);
-      assert.match(anchor[0], /target="_blank"/, `${page}: ${badge.name} opens in a new tab`);
-      assert.match(anchor[0], /rel="noopener"/, `${page}: ${badge.name} has rel noopener`);
-      assert.ok(footer.includes(`src="${badge.image}"`), `${page}: missing ${badge.name} image`);
-      assert.ok(footer.includes(`alt="${badge.alt}"`), `${page}: missing ${badge.name} alt text`);
-      if (badge.dark) {
-        assert.ok(
-          footer.includes(`srcset="${badge.dark}" media="(prefers-color-scheme: dark)"`),
-          `${page}: missing ${badge.name} dark image`,
-        );
-      }
+    assert.doesNotMatch(footer, /Featured on/i, page);
+    assert.doesNotMatch(footer, /site-footer__badge/i, page);
+    assert.doesNotMatch(footer, /footer-featured-label/, page);
+    for (const host of badgeHosts) {
+      assert.ok(!footer.includes(host), `${page} footer still links or embeds ${host}`);
     }
   }
 });
 
-test('the content security policy allows every directory badge image origin', () => {
+test('the footer keeps its brand, navigation and note so it reads well alone', () => {
+  for (const page of pages) {
+    const footer = footerOf(read(page));
+    assert.match(footer, /class="wrap site-footer__row"/, `${page}: footer row`);
+    assert.match(footer, /<p class="site-footer__brand">Game Hours<\/p>/, `${page}: footer brand line`);
+    assert.match(footer, /<nav aria-label="Footer">/, `${page}: footer navigation`);
+    assert.match(footer, /class="site-footer__note"/, `${page}: footer note`);
+  }
+  const row = css.match(/@media \(min-width: 56rem\) \{\s*\.site-footer__row\s*\{([^}]*)\}/);
+  assert.ok(row, 'wide footer row rule missing');
+  assert.match(row[1], /flex-direction:\s*row/);
+  assert.match(row[1], /justify-content:\s*space-between/);
+  assert.match(css, /\.site-footer__row\s*\{[^}]*flex-direction:\s*column/s, 'narrow footer stacks');
+  assert.match(css, /\.site-footer nav \{[^}]*flex-wrap:\s*wrap/s, 'footer links wrap at 390');
+});
+
+test('the content security policy no longer allows the removed badge origins', () => {
   const csp = headers.split('\n').find((line) => line.includes('Content-Security-Policy'));
   assert.ok(csp, 'CSP header missing');
   const imgSrc = csp.match(/img-src([^;]+)/);
   assert.ok(imgSrc, 'img-src missing');
-  for (const origin of ['https://auraplusplus.com', 'https://foundrlist.com', 'https://startupfa.me', 'https://fazier.com', 'https://img.turbo0.com']) {
-    assert.ok(imgSrc[1].includes(origin), `img-src must allow ${origin}`);
+  for (const origin of badgeOrigins) {
+    assert.ok(!imgSrc[1].includes(origin), `img-src must not allow ${origin}`);
   }
+  assert.match(imgSrc[1], /https:\/\/images\.igdb\.com/);
+  assert.match(imgSrc[1], /https:\/\/cdn\.cloudflare\.steamstatic\.com/);
 });
 
-test('the footer badge row wraps and keeps 44px images in both themes', () => {
-  assert.match(rule('.site-footer__badges'), /flex-wrap:\s*wrap/);
-  assert.match(rule('.site-footer__badges-list'), /flex-wrap:\s*wrap/);
-  const image = rule('.site-footer__badge img');
-  assert.match(image, /height:\s*44px/);
-  assert.match(image, /width:\s*auto/);
-  assert.doesNotMatch(css, /\.site-footer__badge[^{]*\{[^}]*display:\s*none/);
+test('the badge-only CSS is gone and no local asset exists only for the badges', () => {
+  assert.doesNotMatch(css, /\.site-footer__badge/);
+  assert.doesNotMatch(css, /site-footer__badges/);
+  assert.doesNotMatch(home, /auraplusplus|foundrlist|startupfa|fazier|turbo0/i);
+  const assetNames = [];
+  for (const dir of ['assets', 'assets/img', 'assets/img/badges']) {
+    try {
+      for (const entry of readdirSync(new URL(`../web/${dir}/`, import.meta.url))) {
+        assetNames.push(`${dir}/${entry}`);
+      }
+    } catch (_) {
+      // Optional folder; nothing to list.
+    }
+  }
+  for (const name of assetNames) {
+    assert.doesNotMatch(name, /badge|aura|foundr|fazier|turbo0/i, `badge-only asset still present: ${name}`);
+  }
 });

@@ -68,10 +68,12 @@ test('hero meta and page updated lines keep mono type in sentence case, and the 
     assert.match(style, /font-family:\s*var\(--mono\)/);
     assert.doesNotMatch(style, /text-transform:\s*uppercase/);
   }
-  const second = rule(css, '.brand__second');
-  assert.doesNotMatch(second, /animation:/);
   assert.doesNotMatch(css, /@keyframes tick\b/);
   assert.doesNotMatch(css, /animation:\s*tick\b/);
+  assert.doesNotMatch(css, /\.brand__second|\.m-ring|\.m-hand|\.m-disc/);
+  const mark = rule(css, '.brand__mark');
+  assert.match(mark, /width:\s*2rem/);
+  assert.match(mark, /height:\s*2rem/);
 });
 
 test('the hero picture fills its frame in both themes', () => {
@@ -348,7 +350,7 @@ test('the UI check pass keeps rows clickable, loading consistent and text lean',
   assert.match(dashboard, /class="loading-spinner loading-spinner--lg"/);
   assert.match(leaderboard, /<p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*><span class="loading-spinner" aria-hidden="true"><\/span>Loading the leaderboard…<\/p>/);
   assert.match(rule(css, '.loading-spinner'), /border-radius:\s*50%/);
-  assert.match(css, /\.site-stats\[hidden\]\s*\{[^}]*display:\s*flex !important;[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.site-stats\[hidden\]\s*\{[^}]*display:\s*grid !important;[^}]*visibility:\s*hidden/);
   const row = rule(recapCss, '.leaderboard-player-row');
   assert.match(row, /display:\s*block/);
   assert.match(row, /min-height:\s*44px/);

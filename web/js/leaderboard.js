@@ -181,14 +181,32 @@
     }
   }
 
-  function formatDay(value) {
-    const ms = Date.parse(`${value}T00:00:00Z`);
-    if (!Number.isFinite(ms)) return String(value || '');
-    try {
-      return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(ms));
-    } catch (_) {
-      return String(value || '');
-    }
+  const HEAT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const HEAT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // Short play time for a heatmap day: `1h 38m`, `45m`, `<1m`, `0m`.
+  function heatDuration(seconds) {
+    const total = clampSeconds(seconds);
+    if (total === 0) return '0m';
+    if (total < 60) return '<1m';
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return `${m}m`;
+  }
+
+  // Tooltip text for one day: `Wed 24 Dec · 1h 38m`, and a plain
+  // `3 Dec · 0m` on an empty day.
+  function heatDayLabel(value, seconds) {
+    const raw = String(value || '');
+    const ms = Date.parse(`${raw}T00:00:00Z`);
+    const total = clampSeconds(seconds);
+    if (!Number.isFinite(ms)) return total > 0 ? `· ${heatDuration(total)}` : '· 0m';
+    const date = new Date(ms);
+    const day = date.getUTCDate();
+    const month = HEAT_MONTHS[date.getUTCMonth()];
+    if (total <= 0) return `${day} ${month} · 0m`;
+    return `${HEAT_DAYS[date.getUTCDay()]} ${day} ${month} · ${heatDuration(total)}`;
   }
 
   function playerRow(name) {
@@ -313,7 +331,7 @@
     grid.setAttribute('role', 'group');
     grid.setAttribute(
       'aria-label',
-      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days.`,
+      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days, or tap a day for its play time.`,
     );
     const tip = div('leaderboard-heatmap__tip');
     tip.id = 'leaderboard-heatmap-tip';
@@ -321,14 +339,20 @@
     tip.hidden = true;
 
     let tipCell = null;
+    let pinnedCell = null;
     function hideTip(cell) {
       if (!tip || tip.hidden) return;
       if (cell && tipCell && tipCell !== cell) return;
+      if (pinnedCell) return;
       if (tipCell && typeof tipCell.removeAttribute === 'function') {
         tipCell.removeAttribute('aria-describedby');
       }
       tip.hidden = true;
       tipCell = null;
+    }
+    function closeTip(cell) {
+      pinnedCell = null;
+      hideTip(cell);
     }
     function showTip(cell, text) {
       if (!tip) return;
@@ -355,19 +379,31 @@
     function focusCell(targetIndex) {
       const next = grid.children[targetIndex];
       if (!next) return;
+      pinnedCell = null;
       for (const child of grid.children) child.setAttribute('tabindex', child === next ? '0' : '-1');
       if (typeof next.focus === 'function') next.focus();
     }
     const onDocumentKey = (event) => {
       if (event && event.key === 'Escape' && tip && !tip.hidden) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
-        hideTip();
+        closeTip();
       }
+    };
+    const onDocumentDown = (event) => {
+      if (!pinnedCell) return;
+      const target = event && event.target;
+      if (target === pinnedCell) return;
+      if (typeof grid.contains === 'function' && target && grid.contains(target)) return;
+      closeTip();
     };
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('keydown', onDocumentKey);
+      document.addEventListener('pointerdown', onDocumentDown);
       heatmapTipCleanup = () => {
-        if (typeof document.removeEventListener === 'function') document.removeEventListener('keydown', onDocumentKey);
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onDocumentKey);
+          document.removeEventListener('pointerdown', onDocumentDown);
+        }
       };
     }
 
@@ -377,8 +413,7 @@
     });
     for (let index = 0; index < cells.length; index += 1) {
       const cell = cells[index];
-      const day = formatDay(cell.date);
-      const text = cell.seconds > 0 ? `${day}: ${formatFull(cell.seconds)}` : `${day}: no play time`;
+      const text = heatDayLabel(cell.date, cell.seconds);
       const node = document.createElement('button');
       node.type = 'button';
       node.className = `leaderboard-heatmap__cell is-level-${cell.level}`;
@@ -386,10 +421,21 @@
       node.setAttribute('tabindex', index === focusIndex ? '0' : '-1');
       node.setAttribute('aria-label', text);
       node.addEventListener('focus', () => showTip(node, text));
-      node.addEventListener('blur', () => hideTip(node));
+      node.addEventListener('blur', () => {
+        if (pinnedCell !== node) hideTip(node);
+      });
       node.addEventListener('mouseenter', () => showTip(node, text));
       node.addEventListener('mouseleave', () => {
-        if (document.activeElement !== node) hideTip(node);
+        if (document.activeElement !== node && pinnedCell !== node) hideTip(node);
+      });
+      // A tap on a phone pins the same tooltip; a second tap closes it.
+      node.addEventListener('click', () => {
+        if (pinnedCell === node && tip && !tip.hidden) {
+          closeTip(node);
+          return;
+        }
+        pinnedCell = node;
+        showTip(node, text);
       });
       node.addEventListener('keydown', (event) => {
         const key = event && event.key;
@@ -397,7 +443,7 @@
           if (tip && !tip.hidden) {
             if (typeof event.preventDefault === 'function') event.preventDefault();
             if (typeof event.stopPropagation === 'function') event.stopPropagation();
-            hideTip(node);
+            closeTip(node);
           }
           return;
         }

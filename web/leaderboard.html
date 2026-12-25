@@ -84,9 +84,7 @@
 
   <header class="leaderboard-public__wrap leaderboard-public__top">
     <a class="leaderboard-public__brand" href="/">
-      <span class="recap-brand__mark" aria-hidden="true">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
-      </span>
+      <img class="recap-brand__mark" src="/assets/icon.svg" width="36" height="36" alt="" decoding="async">
       <span class="recap-brand__name">Game Hours</span>
     </a>
     <nav class="leaderboard-public__nav" aria-label="Main">
@@ -123,12 +121,22 @@
 
     <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
       <div class="site-stats__item">
-        <dt>Players active this week</dt>
-        <dd><strong id="stat-active"></strong> <span class="site-stats__period">last 7 days</span></dd>
+        <dt>
+          <span class="site-stats__head">
+            <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span>Players active this week</span>
+          </span>
+        </dt>
+        <dd><strong id="stat-active"></strong><span class="site-stats__period">last 7 days</span></dd>
       </div>
       <div class="site-stats__item">
-        <dt>Total accounts</dt>
-        <dd><strong id="stat-total"></strong></dd>
+        <dt>
+          <span class="site-stats__head">
+            <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg></span>
+            <span>Total accounts</span>
+          </span>
+        </dt>
+        <dd><strong id="stat-total"></strong><span class="site-stats__period">all time</span></dd>
       </div>
     </dl>
 

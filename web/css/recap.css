@@ -248,20 +248,12 @@
 }
 
 .recap-brand__mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 2.25rem;
   height: 2.25rem;
   flex: none;
-  border-radius: 12px;
-  background: var(--recap-ink);
-  color: var(--recap-on-ink);
+  border-radius: 0.6rem;
   box-shadow: var(--recap-shadow-raised);
-}
-
-.recap-brand__mark .icon {
-  width: 1.2rem;
-  height: 1.2rem;
 }
 
 .recap-brand__mark--app {
@@ -3541,7 +3533,31 @@ body.recap-dialog-open {
   color: var(--recap-muted);
 }
 
-.leaderboard-public .site-stats dd {
+.leaderboard-public .site-stats__item {
+  border-color: var(--recap-line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--recap-panel) 86%, var(--recap-accent) 14%), var(--recap-panel) 62%, var(--recap-bg));
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--recap-panel-2) 70%, transparent) inset,
+    0 12px 26px -20px rgba(0, 0, 0, 0.5);
+}
+
+.leaderboard-public .site-stats__item::before {
+  background: linear-gradient(90deg, var(--recap-accent), color-mix(in srgb, var(--recap-accent) 20%, transparent) 72%, transparent);
+}
+
+.leaderboard-public .site-stats__icon {
+  border-color: color-mix(in srgb, var(--recap-line) 74%, var(--recap-accent));
+  background: var(--recap-accent-soft);
+  color: var(--recap-text);
+}
+
+.leaderboard-public .site-stats dt {
+  color: var(--recap-muted);
+}
+
+.leaderboard-public .site-stats dd,
+.leaderboard-public .site-stats strong {
   color: var(--recap-text);
 }
 

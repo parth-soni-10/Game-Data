@@ -626,8 +626,9 @@ impl Card {
         ui: &mut Ui,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> egui::InnerResponse<R> {
+        let card_id = ui.next_auto_id().value();
         let inner = self.0.show(ui, add_contents);
-        crate::snow::paint_cap(ui.painter(), inner.response.rect);
+        crate::snow::paint_cap(ui.painter(), inner.response.rect, card_id);
         inner
     }
 
@@ -780,8 +781,18 @@ pub fn pill_button_width(ui: &Ui, icon_name: Option<&str>, text: &str) -> f32 {
 }
 
 fn pill_button(ui: &mut Ui, icon_name: Option<&str>, text: &str, kind: PillKind) -> egui::Response {
-    let font = button_font();
     let width = pill_button_width(ui, icon_name, text);
+    pill_button_sized(ui, icon_name, text, kind, width)
+}
+
+fn pill_button_sized(
+    ui: &mut Ui,
+    icon_name: Option<&str>,
+    text: &str,
+    kind: PillKind,
+    width: f32,
+) -> egui::Response {
+    let font = button_font();
     let icon_w = if icon_name.is_some() { 15.0 + 6.0 } else { 0.0 };
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::click());
     let keyboard = activated(ui, &response);
@@ -888,6 +899,33 @@ fn kind_is_primary(kind: PillKind) -> bool {
 
 pub fn primary_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
     pill_button(ui, Some(icon_name), text, PillKind::Primary)
+}
+
+/// Width of each button when `count` buttons share one row of `available` px.
+pub fn equal_button_width(available: f32, count: usize) -> f32 {
+    let count = count.max(1) as f32;
+    ((available - GAP_SM * (count - 1.0)) / count)
+        .floor()
+        .max(72.0)
+}
+
+/// One row of equally wide icon buttons, so two actions read with the same
+/// weight. Returns whether each button was clicked.
+pub fn equal_icon_buttons(ui: &mut Ui, buttons: &[(&str, &str)], primary: bool) -> Vec<bool> {
+    let width = equal_button_width(ui.available_width(), buttons.len());
+    let mut clicked = Vec::with_capacity(buttons.len());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP_SM;
+        for (icon, text) in buttons {
+            let kind = if primary {
+                PillKind::Primary
+            } else {
+                PillKind::Secondary
+            };
+            clicked.push(pill_button_sized(ui, Some(icon), text, kind, width).clicked());
+        }
+    });
+    clicked
 }
 
 pub fn secondary_icon_button(ui: &mut Ui, icon_name: &str, text: &str) -> egui::Response {
@@ -1247,6 +1285,7 @@ fn status_chip_with(ui: &mut Ui, text: &str, dot: Color32) -> egui::Response {
 /// A large rounded, tinted hero panel with a soft glow and hatch texture.
 /// Returns the rect for the caller to paint its content on top.
 pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
+    let card_id = ui.next_auto_id().value();
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return response;
@@ -1299,7 +1338,7 @@ pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
         Stroke::new(1.0_f32, with_alpha(palette.line, 200)),
         StrokeKind::Inside,
     );
-    crate::snow::paint_cap(ui.painter(), rect);
+    crate::snow::paint_cap(ui.painter(), rect, card_id);
     response
 }
 

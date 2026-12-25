@@ -53,6 +53,52 @@ pub(super) const SHORTCUTS: [(&str, &str); 6] = [
     ("Ctrl+Q", "Quit"),
 ];
 
+/// The Pause tracking header: one heading on the left and a quiet state chip
+/// on the right. Returns the row rect so the drifting snow can stay out of it.
+pub(super) fn pause_header(ui: &mut Ui, paused: bool) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+    let chip_text = pause_state_label(paused);
+    let font = FontId::proportional(10.5);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(chip_text.to_string(), font.clone(), text_color())
+        .size()
+        .x;
+    let chip_w = text_w + 18.0;
+    let chip = Rect::from_min_size(
+        egui::pos2(rect.right() - chip_w, rect.center().y - 10.0),
+        Vec2::new(chip_w, 20.0),
+    );
+    let painter = ui.painter();
+    painter.text(
+        egui::pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        "Pause tracking",
+        FontId::proportional(11.5),
+        text_color(),
+    );
+    let fill = if paused {
+        with_alpha(accent(), if crate::ui_theme::is_light() { 30 } else { 24 })
+    } else {
+        panel_soft()
+    };
+    painter.rect(
+        chip,
+        chip.height() * 0.5,
+        fill,
+        Stroke::new(1.0_f32, if paused { accent() } else { line() }),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        chip.center(),
+        Align2::CENTER_CENTER,
+        chip_text,
+        font,
+        if paused { accent() } else { muted_color() },
+    );
+    rect
+}
+
 pub(super) fn card_heading(ui: &mut Ui, icon_name: &str, label: &str, meta: Option<&str>) {
     ui.horizontal(|ui| {
         section_icon(ui, icon_name, label);
@@ -210,10 +256,29 @@ pub(super) fn format_cost(value: f64) -> String {
     format!("${value:.2}")
 }
 
-/// Width of one of the two equal Settings columns.
-pub(super) fn settings_column_width(available: f32) -> f32 {
-    ((available - GAP_LG) / 2.0).max(240.0)
+/// Settings is one column at every width, so no card leaves a hole under a
+/// shorter column and every block keeps the same gap.
+pub(super) fn settings_card_width(page_width: f32) -> f32 {
+    page_width.max(240.0)
 }
+
+/// Short quiet state for the Pause tracking header chip.
+pub(super) fn pause_state_label(paused: bool) -> &'static str {
+    if paused {
+        "Paused"
+    } else {
+        "Not paused"
+    }
+}
+
+/// Plain words for the Settings privacy card, one short line each.
+pub(super) const PRIVACY_URL: &str = "https://gamehours.pages.dev/privacy";
+pub(super) const PRIVACY_LINES: [&str; 4] = [
+    "Sessions, games and settings stay on this PC in the Game Hours data folder.",
+    "Sessions also go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
+    "An update check asks GitHub, and a poster search sends the game name to Steam. Nothing else leaves this PC.",
+    "Delete games in Library or remove sessions, or delete the folder in Settings → Data & maintenance. The full note is on the website privacy page.",
+];
 
 impl GameHoursApp {
     // --------------------------------------------------------------- settings
@@ -251,44 +316,19 @@ impl GameHoursApp {
                     Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
+                    Self::privacy_card,
                     Self::account_card,
                     Self::conflicts_card,
                 ];
-                if settings_w >= 720.0 {
-                    // Two independent column flows. Each card takes only the
-                    // height it needs, so a tall card never leaves a blank
-                    // block under the card beside it.
-                    let column = settings_column_width(settings_w);
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        for (index, cards) in [&left[..], &right[..]].into_iter().enumerate() {
-                            if index > 0 {
-                                ui.add_space(GAP_LG);
-                            }
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(column, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    ui.set_width(column);
-                                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, 0.0);
-                                    for (position, card) in cards.iter().enumerate() {
-                                        if position > 0 {
-                                            ui.add_space(GAP_LG);
-                                        }
-                                        card(self, ui);
-                                    }
-                                },
-                            );
-                        }
-                    });
-                } else {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (position, card) in left.iter().chain(right.iter()).enumerate() {
-                        if position > 0 {
-                            ui.add_space(GAP_MD);
-                        }
-                        card(self, ui);
+                ui.set_width(settings_card_width(settings_w));
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // One column at every window size. Two separate column flows
+                // left a large blank under the shorter column's last card.
+                for (position, card) in left.iter().chain(right.iter()).enumerate() {
+                    if position > 0 {
+                        ui.add_space(GAP_MD);
                     }
+                    card(self, ui);
                 }
                 ui.add_space(GAP_XL);
                 ui.add_space(suggest_scroll_clearance());
@@ -590,7 +630,6 @@ impl GameHoursApp {
     fn tracking_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
         let paused = self.shared.is_tracking_paused();
-        let pause_status = self.shared.pause_status_label();
         let mut pause_action: Option<u8> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -645,23 +684,34 @@ impl GameHoursApp {
                 });
             }
             ui.add_space(GAP_SM);
-            ui.label(
-                RichText::new(format!("Pause tracking · {pause_status}"))
-                    .font(FontId::proportional(11.0))
-                    .color(if paused { accent() } else { muted_color() }),
+            let header_rect = pause_header(ui, paused);
+            crate::snow::keep_clear(ui, header_rect);
+            ui.add_space(GAP_SM);
+            let clicks = equal_icon_buttons(
+                ui,
+                &[
+                    ("pause", "Pause for 1 hour"),
+                    ("pause", "Until I turn it on"),
+                ],
+                false,
             );
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
-                if secondary_icon_button(ui, "pause", "Pause for 1 hour").clicked() {
-                    pause_action = Some(0);
-                }
-                if secondary_icon_button(ui, "pause", "Pause until I turn it back on").clicked() {
-                    pause_action = Some(1);
-                }
-                if paused && primary_icon_button(ui, "play", "Resume tracking").clicked() {
+            if clicks.first().copied().unwrap_or(false) {
+                pause_action = Some(0);
+            }
+            if clicks.get(1).copied().unwrap_or(false) {
+                pause_action = Some(1);
+            }
+            if paused {
+                ui.add_space(GAP_SM);
+                if equal_icon_buttons(ui, &[("play", "Resume tracking")], true)
+                    .first()
+                    .copied()
+                    .unwrap_or(false)
+                {
                     pause_action = Some(2);
                 }
-            });
+            }
+            ui.add_space(GAP_SM);
             ui.label(
                 RichText::new("Nothing is recorded while tracking is paused.")
                     .font(FontId::proportional(10.5))
@@ -1346,6 +1396,35 @@ impl GameHoursApp {
                 self.dialog = Some(Dialog::ImportResult(ImportResultDialog::new(result, name)));
             }
             Err(err) => self.notice = Some(format!("Import failed ({name}): {err}")),
+        }
+    }
+
+    /// Short plain-words privacy note, with a link to the website page.
+    fn privacy_card(&mut self, ui: &mut Ui) {
+        let mut open_page = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "shield-01", "Privacy", Some("On this PC"));
+            for line in PRIVACY_LINES {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(line)
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            if secondary_icon_button(ui, "shield-01", "Open privacy page").clicked() {
+                open_page = true;
+            }
+        });
+        if open_page {
+            if let Err(err) = open::that(PRIVACY_URL) {
+                self.notice = Some(format!("Could not open the privacy page: {err}"));
+            }
         }
     }
 
