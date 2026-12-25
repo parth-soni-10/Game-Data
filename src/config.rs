@@ -53,6 +53,11 @@ impl AppPaths {
     pub fn sessions_file(&self) -> PathBuf {
         self.root.join("sessions.json")
     }
+    /// Imported past hours, platform tags, backlog and goals. Kept apart from
+    /// the tracked session ledger.
+    pub fn extras_file(&self) -> PathBuf {
+        self.root.join("extras.json")
+    }
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
     }
@@ -472,6 +477,8 @@ pub struct Config {
     pub graph_color: String,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
+    /// Chosen UI language. Only checked catalogues are offered.
+    pub language: String,
     /// True while tracking is paused until the user resumes.
     pub paused: bool,
     /// End of a timed pause, ISO time. None with paused=true means until resumed.
@@ -532,6 +539,7 @@ impl Default for Config {
             winter_theme: true,
             graph_color: String::new(),
             ui_scale: 1.0,
+            language: "en".into(),
             paused: false,
             pause_until: None,
             game_prices: BTreeMap::new(),

@@ -225,7 +225,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
     assert_eq!(RECAP_NAV[0].0, Screen::Home);
     assert_eq!(RECAP_NAV[1].0, Screen::Leaderboard);
     let library_labels: Vec<&str> = LIBRARY_NAV.iter().map(|(_, label, _)| *label).collect();
-    assert_eq!(library_labels, ["Library", "Settings"]);
+    assert_eq!(library_labels, ["Library", "Plan", "Settings"]);
     let mut screens: Vec<Screen> = RECAP_NAV
         .iter()
         .chain(LIBRARY_NAV.iter())
@@ -233,7 +233,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
         .collect();
     screens.sort_by_key(|screen| *screen as u8);
     screens.dedup();
-    assert_eq!(screens.len(), 6, "every sidebar page is listed once");
+    assert_eq!(screens.len(), 7, "every sidebar page is listed once");
     assert_eq!(super::TRACKED_APPS_LABEL, "Tracked apps");
 }
 

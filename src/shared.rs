@@ -177,6 +177,8 @@ pub struct Shared {
     /// Library as "did you mean" when a lookup has no certain match.
     pub cover_suggestions: Arc<Mutex<HashMap<String, (String, String)>>>,
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
+    /// Local progress extras kept apart from tracked sessions.
+    pub extras: Arc<Mutex<crate::extras::Extras>>,
     /// Chosen posters, keyed by game name, from `posters.json`.
     pub poster_index: Arc<Mutex<crate::posters::PosterIndex>>,
     pub poster_inflight: Arc<Mutex<HashSet<String>>>,
@@ -452,6 +454,9 @@ impl Shared {
         )));
         let update_state = Arc::new(Mutex::new(updates::load_state(&paths.root)));
         let manual_recovered = Arc::new(Mutex::new(tracking::load_recovered_manual(&paths.root)));
+        let extras = Arc::new(Mutex::new(crate::extras::Extras::load(
+            &paths.extras_file(),
+        )));
         Arc::new(Self {
             paths,
             config,
@@ -497,6 +502,7 @@ impl Shared {
                 results: Vec::new(),
                 by_source: Vec::new(),
             })),
+            extras,
         })
     }
 
@@ -524,6 +530,40 @@ impl Shared {
         let mut config = self.config();
         update(&mut config);
         self.save_config(config);
+    }
+
+    /// Save per-session counters and push sync/upload like a review edit.
+    pub fn update_session_counters(&self, id: &str, deaths: i64, bosses: i64) -> bool {
+        let result = self.sessions.update_counters(id, deaths, bosses);
+        if result {
+            self.bump();
+            self.sync.request_push();
+            self.upload.request_session(id);
+        }
+        result
+    }
+
+    pub fn extras_snapshot(&self) -> crate::extras::Extras {
+        self.extras
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Change local extras and save `extras.json`. The in-memory value changes
+    /// only when the write worked, so the window never shows a lost save.
+    pub fn update_extras(&self, update: impl FnOnce(&mut crate::extras::Extras)) {
+        let mut next = self.extras_snapshot();
+        update(&mut next);
+        match next.save(&self.paths.extras_file()) {
+            Ok(()) => {
+                if let Ok(mut guard) = self.extras.lock() {
+                    *guard = next;
+                }
+                self.bump();
+            }
+            Err(err) => report_save_error(format!("extras.json could not be saved: {err}")),
+        }
     }
 
     pub fn snapshot(&self) -> Snapshot {

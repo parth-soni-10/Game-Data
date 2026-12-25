@@ -1,0 +1,992 @@
+//! Local progress extras kept apart from tracked sessions:
+//! imported or manual past hours (baselines), per-game platform tags, backlog
+//! planning, a yearly finish goal, counters and milestones.
+//!
+//! Everything here comes from real local data. Nothing invents hours.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use chrono::{Datelike, Duration, NaiveDate};
+use serde::{Deserialize, Serialize};
+
+use crate::store::Session;
+
+pub const PLATFORMS: [&str; 6] = ["Steam", "Epic", "GOG", "Console", "Emulator", "Other"];
+pub const BACKLOG_STATUSES: [&str; 4] = ["backlog", "playing", "finished", "dropped"];
+
+fn game_key(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+fn clean_platform(value: &str) -> String {
+    let trimmed = value.trim();
+    PLATFORMS
+        .iter()
+        .find(|item| item.eq_ignore_ascii_case(trimmed))
+        .map(|item| (*item).to_string())
+        .unwrap_or_else(|| "Other".to_string())
+}
+
+/// One imported or manual past-hours row. It is never a session and never
+/// enters the tracked session ledger or the web upload.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Baseline {
+    pub id: String,
+    pub game: String,
+    pub platform: String,
+    pub seconds: i64,
+    /// "manual", "steam", "gog" or "epic".
+    pub source: String,
+    pub added: String,
+}
+
+impl Default for Baseline {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            game: String::new(),
+            platform: "Other".into(),
+            seconds: 0,
+            source: "manual".into(),
+            added: String::new(),
+        }
+    }
+}
+
+impl Baseline {
+    pub fn hours(&self) -> f64 {
+        self.seconds.max(0) as f64 / 3600.0
+    }
+
+    pub fn source_label(&self) -> &str {
+        match self.source.as_str() {
+            "manual" => "Added by hand",
+            "steam" => "Steam local files",
+            "gog" => "GOG files",
+            "epic" => "Epic files",
+            _ => "Imported",
+        }
+    }
+}
+
+/// Backlog plan for one game.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Backlog {
+    /// backlog, playing, finished or dropped.
+    pub status: String,
+    /// User's expected length in hours. 0 means not set.
+    pub expected_hours: f64,
+    /// Local date the game was marked finished, if it was.
+    pub finished_on: Option<String>,
+}
+
+impl Default for Backlog {
+    fn default() -> Self {
+        Self {
+            status: "backlog".into(),
+            expected_hours: 0.0,
+            finished_on: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Extras {
+    pub baselines: Vec<Baseline>,
+    /// Lowercase game key -> platform tags.
+    pub tags: BTreeMap<String, Vec<String>>,
+    /// Lowercase game key -> backlog plan.
+    pub backlog: BTreeMap<String, Backlog>,
+    /// How many games the user wants to finish this year. 0 means no goal.
+    pub yearly_goal: u32,
+}
+
+impl Extras {
+    pub fn load(path: &Path) -> Self {
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        match serde_json::from_str::<Extras>(&text) {
+            Ok(mut extras) => {
+                extras.normalize();
+                extras
+            }
+            Err(err) => {
+                log::warn!("ignoring unreadable extras file {}: {err}", path.display());
+                Self::default()
+            }
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::config::write_json(path, self)
+    }
+
+    fn normalize(&mut self) {
+        for baseline in &mut self.baselines {
+            baseline.game = baseline.game.trim().to_string();
+            baseline.platform = clean_platform(&baseline.platform);
+            baseline.seconds = baseline.seconds.max(0);
+            if baseline.id.trim().is_empty() {
+                baseline.id = uuid::Uuid::new_v4().simple().to_string();
+            }
+        }
+        self.baselines.retain(|row| !row.game.is_empty());
+        self.baselines.sort_by(|a, b| {
+            game_key(&a.game)
+                .cmp(&game_key(&b.game))
+                .then(a.id.cmp(&b.id))
+        });
+        self.backlog.retain(|key, _| !key.trim().is_empty());
+        for (key, plan) in &mut self.backlog {
+            if !BACKLOG_STATUSES.contains(&plan.status.as_str()) {
+                plan.status = "backlog".into();
+            }
+            if plan.expected_hours < 0.0 || !plan.expected_hours.is_finite() {
+                plan.expected_hours = 0.0;
+            }
+            let _ = key;
+        }
+        for tags in self.tags.values_mut() {
+            tags.retain(|tag| !tag.trim().is_empty());
+            tags.sort();
+            tags.dedup();
+        }
+        self.tags.retain(|_, tags| !tags.is_empty());
+    }
+
+    /// Add or replace one baseline row. A row from the same game, platform and
+    /// source replaces the old one, so a repeated import never doubles hours.
+    pub fn upsert_baseline(&mut self, mut entry: Baseline, now: &str) -> String {
+        entry.game = entry.game.trim().to_string();
+        entry.platform = clean_platform(&entry.platform);
+        entry.seconds = entry.seconds.max(0);
+        entry.source = match entry.source.trim() {
+            "steam" => "steam",
+            "gog" => "gog",
+            "epic" => "epic",
+            _ => "manual",
+        }
+        .into();
+        if entry.added.trim().is_empty() {
+            entry.added = now.to_string();
+        }
+        if entry.id.trim().is_empty() {
+            entry.id = uuid::Uuid::new_v4().simple().to_string();
+        }
+        if let Some(index) = self.baselines.iter().position(|row| row.id == entry.id) {
+            let id = self.baselines[index].id.clone();
+            entry.id = id.clone();
+            if entry.added.trim().is_empty() {
+                entry.added = self.baselines[index].added.clone();
+            }
+            self.baselines[index] = entry;
+            return id;
+        }
+        let key = game_key(&entry.game);
+        if let Some(existing) = self.baselines.iter_mut().find(|row| {
+            game_key(&row.game) == key
+                && row.platform == entry.platform
+                && row.source == entry.source
+        }) {
+            let id = existing.id.clone();
+            existing.game = entry.game;
+            existing.seconds = entry.seconds;
+            if entry.added.trim().is_empty() {
+                existing.added = now.to_string();
+            }
+            return id;
+        }
+        let id = entry.id.clone();
+        self.baselines.push(entry);
+        self.normalize();
+        id
+    }
+
+    pub fn remove_baseline(&mut self, id: &str) -> bool {
+        let before = self.baselines.len();
+        self.baselines.retain(|row| row.id != id);
+        self.baselines.len() != before
+    }
+
+    pub fn baseline_seconds(&self, game: &str) -> i64 {
+        let key = game_key(game);
+        self.baselines
+            .iter()
+            .filter(|row| game_key(&row.game) == key)
+            .map(|row| row.seconds.max(0))
+            .sum()
+    }
+
+    pub fn baseline_total(&self) -> i64 {
+        self.baselines.iter().map(|row| row.seconds.max(0)).sum()
+    }
+
+    pub fn set_tag(&mut self, game: &str, tag: &str) -> bool {
+        let key = game_key(game);
+        let tag = clean_platform(tag);
+        if key.is_empty() {
+            return false;
+        }
+        let tags = self.tags.entry(key).or_default();
+        if tags.iter().any(|item| item == &tag) {
+            return false;
+        }
+        tags.push(tag);
+        tags.sort();
+        true
+    }
+
+    pub fn remove_tag(&mut self, game: &str, tag: &str) -> bool {
+        let key = game_key(game);
+        let Some(tags) = self.tags.get_mut(&key) else {
+            return false;
+        };
+        let before = tags.len();
+        tags.retain(|item| !item.eq_ignore_ascii_case(tag.trim()));
+        let changed = tags.len() != before;
+        if tags.is_empty() {
+            self.tags.remove(&key);
+        }
+        changed
+    }
+
+    /// Tags set by hand plus platforms with baseline rows for the game.
+    pub fn platforms_for(&self, game: &str) -> Vec<String> {
+        let key = game_key(game);
+        let mut set = BTreeSet::new();
+        if let Some(tags) = self.tags.get(&key) {
+            set.extend(tags.iter().cloned());
+        }
+        for row in &self.baselines {
+            if game_key(&row.game) == key {
+                set.insert(clean_platform(&row.platform));
+            }
+        }
+        set.into_iter().collect()
+    }
+
+    pub fn set_backlog_status(&mut self, game: &str, status: &str, today: NaiveDate) -> bool {
+        let key = game_key(game);
+        if key.is_empty() || !BACKLOG_STATUSES.contains(&status) {
+            return false;
+        }
+        let entry = self.backlog.entry(key).or_default();
+        entry.status = status.to_string();
+        entry.finished_on = if status == "finished" {
+            Some(today.format("%Y-%m-%d").to_string())
+        } else {
+            None
+        };
+        true
+    }
+
+    pub fn set_backlog_hours(&mut self, game: &str, hours: f64) {
+        let key = game_key(game);
+        if key.is_empty() {
+            return;
+        }
+        let entry = self.backlog.entry(key).or_default();
+        entry.expected_hours = if hours.is_finite() {
+            hours.max(0.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn remove_backlog(&mut self, game: &str) -> bool {
+        self.backlog.remove(&game_key(game)).is_some()
+    }
+}
+
+/// One game's tracked and imported totals, kept apart.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameSummary {
+    pub game: String,
+    pub tracked_seconds: i64,
+    pub imported_seconds: i64,
+    pub total_seconds: i64,
+    pub platforms: Vec<String>,
+    pub deaths: i64,
+    pub bosses: i64,
+}
+
+fn display_game(games: &BTreeMap<String, String>, key: &str) -> String {
+    games.get(key).cloned().unwrap_or_else(|| key.to_string())
+}
+
+/// Per-game totals for every game with tracked sessions or imported hours.
+pub fn game_summaries(sessions: &[Session], extras: &Extras) -> Vec<GameSummary> {
+    let mut map: BTreeMap<String, GameSummary> = BTreeMap::new();
+    for session in sessions {
+        if session.deleted {
+            continue;
+        }
+        let key = game_key(&session.game);
+        if key.is_empty() {
+            continue;
+        }
+        let entry = map.entry(key).or_insert_with(|| GameSummary {
+            game: session.game.trim().to_string(),
+            ..GameSummary::default()
+        });
+        entry.tracked_seconds += session.duration.max(0);
+        entry.deaths += session.deaths();
+        entry.bosses += session.bosses();
+    }
+    for baseline in &extras.baselines {
+        let key = game_key(&baseline.game);
+        if key.is_empty() {
+            continue;
+        }
+        let entry = map.entry(key).or_insert_with(|| GameSummary {
+            game: baseline.game.trim().to_string(),
+            ..GameSummary::default()
+        });
+        entry.imported_seconds += baseline.seconds.max(0);
+    }
+    for (key, entry) in &mut map {
+        entry.total_seconds = entry.tracked_seconds + entry.imported_seconds;
+        entry.platforms = extras.platforms_for(key);
+    }
+    let _ = display_game;
+    map.into_values().collect()
+}
+
+/// Real local-day play dates from sessions.
+fn played_days<'a>(sessions: impl IntoIterator<Item = &'a Session>) -> BTreeSet<NaiveDate> {
+    let mut days = BTreeSet::new();
+    for session in sessions {
+        if session.deleted {
+            continue;
+        }
+        if let Some(start) = session.start_dt() {
+            let local = crate::timeutil::local_naive(start);
+            days.insert(local.date());
+        }
+    }
+    days
+}
+
+/// A milestone earned from real sessions. No stored fake trophies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Milestone {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub earned_on: String,
+}
+
+fn session_date(session: &Session) -> Option<NaiveDate> {
+    let start = session.start_dt()?;
+    Some(crate::timeutil::local_naive(start).date())
+}
+
+/// Milestones from real sessions only: first session, 1h, 10h and 100h per
+/// game, a 7-day play streak, finished games and a recap for a finished year.
+pub fn milestones(sessions: &[Session], today: NaiveDate) -> Vec<Milestone> {
+    let mut active: Vec<&Session> = sessions
+        .iter()
+        .filter(|session| !session.deleted && session.duration > 0)
+        .collect();
+    active.sort_by(|a, b| a.start.cmp(&b.start));
+
+    let mut out = Vec::new();
+    if let Some(first) = active.first() {
+        if let Some(date) = session_date(first) {
+            out.push(Milestone {
+                id: "first-session".into(),
+                title: "First session".into(),
+                detail: format!(
+                    "{} · {}",
+                    first.game.trim(),
+                    crate::format::fmt_duration(first.duration, false)
+                ),
+                earned_on: date.format("%Y-%m-%d").to_string(),
+            });
+        }
+    }
+
+    // Per-game hour thresholds, using the day each threshold was first reached.
+    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut thresholds = BTreeMap::new();
+    for session in &active {
+        let key = game_key(&session.game);
+        if key.is_empty() {
+            continue;
+        }
+        names
+            .entry(key.clone())
+            .or_insert_with(|| session.game.trim().to_string());
+        let before = totals.get(&key).copied().unwrap_or(0);
+        let after = before + session.duration.max(0);
+        let Some(date) = session_date(session) else {
+            totals.insert(key, after);
+            continue;
+        };
+        for (hours, label) in [(1i64, "1 hour"), (10, "10 hours"), (100, "100 hours")] {
+            let target = hours * 3600;
+            if before < target && after >= target {
+                thresholds
+                    .entry((key.clone(), hours))
+                    .or_insert((date, label));
+            }
+        }
+        totals.insert(key, after);
+    }
+    for ((key, hours), (date, _label)) in thresholds {
+        let game = names.get(&key).cloned().unwrap_or_else(|| key.clone());
+        let title = if hours == 1 {
+            format!("First hour · {game}")
+        } else {
+            format!("{hours} hours · {game}")
+        };
+        out.push(Milestone {
+            id: format!("hours-{hours}-{key}"),
+            title,
+            detail: format!("Tracked play time reached {hours}h."),
+            earned_on: date.format("%Y-%m-%d").to_string(),
+        });
+    }
+
+    // A 7-day play streak, earned on the day the 7th day in a row was reached.
+    let days = played_days(active.iter().copied());
+    let mut run = 0u32;
+    let mut previous: Option<NaiveDate> = None;
+    for day in &days {
+        run = if previous
+            .map(|old| *day == old + Duration::days(1))
+            .unwrap_or(false)
+        {
+            run + 1
+        } else {
+            1
+        };
+        if run == 7 {
+            out.push(Milestone {
+                id: format!("streak-{}", day.format("%Y-%m-%d")),
+                title: "7-day streak".into(),
+                detail: "Played a game 7 days in a row.".into(),
+                earned_on: day.format("%Y-%m-%d").to_string(),
+            });
+            break;
+        }
+        previous = Some(*day);
+    }
+
+    // Finished games, using the first real finished session for each title.
+    let mut finished: BTreeSet<String> = BTreeSet::new();
+    for session in &active {
+        if !session.is_finished() {
+            continue;
+        }
+        let key = game_key(&session.game);
+        if key.is_empty() || !finished.insert(key.clone()) {
+            continue;
+        }
+        if let Some(date) = session_date(session) {
+            out.push(Milestone {
+                id: format!("finished-{key}"),
+                title: format!("Finished {}", session.game.trim()),
+                detail: "Marked finished in a session review.".into(),
+                earned_on: date.format("%Y-%m-%d").to_string(),
+            });
+        }
+    }
+
+    // A year recap exists only after that year has ended and it has real play.
+    let mut years: BTreeSet<i32> = BTreeSet::new();
+    for session in &active {
+        if let Some(date) = session_date(session) {
+            years.insert(date.year());
+        }
+    }
+    for year in years {
+        if year < today.year() {
+            out.push(Milestone {
+                id: format!("year-{year}"),
+                title: format!("{year} recap"),
+                detail: format!("A full year of play time in {year}."),
+                earned_on: format!("{}-01-01", year + 1),
+            });
+        }
+    }
+
+    out.sort_by(|a, b| b.earned_on.cmp(&a.earned_on).then(a.id.cmp(&b.id)));
+    out
+}
+
+/// Average tracked seconds per day across the last `window_days` days.
+/// Zero means there is not enough real data to estimate a finish date.
+pub fn recent_pace_seconds_per_day(
+    sessions: &[Session],
+    today: NaiveDate,
+    window_days: u32,
+) -> f64 {
+    let days = window_days.max(1) as i64;
+    let start = today - Duration::days(days - 1);
+    let end = today + Duration::days(1);
+    let mut total = 0i64;
+    for session in sessions {
+        if session.deleted || session.duration <= 0 {
+            continue;
+        }
+        if let Some(date) = session_date(session) {
+            if date >= start && date < end {
+                total += session.duration;
+            }
+        }
+    }
+    total as f64 / days as f64
+}
+
+/// Remaining time for a backlog game after real tracked hours.
+pub fn remaining_seconds(tracked_seconds: i64, expected_hours: f64) -> f64 {
+    if !expected_hours.is_finite() || expected_hours <= 0.0 {
+        return 0.0;
+    }
+    (expected_hours * 3600.0 - tracked_seconds.max(0) as f64).max(0.0)
+}
+
+/// Estimated finish date from the user's own recent pace. None when the
+/// expected length is not set, the game is already done, or the recent pace
+/// is zero (not enough data).
+pub fn estimate_finish(
+    tracked_seconds: i64,
+    expected_hours: f64,
+    sessions: &[Session],
+    today: NaiveDate,
+) -> Option<NaiveDate> {
+    let remaining = remaining_seconds(tracked_seconds, expected_hours);
+    if remaining <= 0.0 {
+        return None;
+    }
+    let pace = recent_pace_seconds_per_day(sessions, today, 28);
+    if pace <= 0.0 {
+        return None;
+    }
+    let days = (remaining / pace).ceil() as i64;
+    Some(today + Duration::days(days.max(1)))
+}
+
+/// Distinct games marked finished in backlog or in sessions during `year`.
+pub fn finished_games_in_year(
+    extras: &Extras,
+    sessions: &[Session],
+    year: i32,
+) -> BTreeSet<String> {
+    let mut finished = BTreeSet::new();
+    for (key, plan) in &extras.backlog {
+        if plan.status == "finished"
+            && plan
+                .finished_on
+                .as_deref()
+                .and_then(|text| text.get(0..4))
+                .and_then(|y| y.parse::<i32>().ok())
+                == Some(year)
+        {
+            finished.insert(key.clone());
+        }
+    }
+    for session in sessions {
+        if session.deleted || !session.is_finished() {
+            continue;
+        }
+        let Some(date) = session_date(session) else {
+            continue;
+        };
+        if date.year() == year {
+            finished.insert(game_key(&session.game));
+        }
+    }
+    finished.retain(|key| !key.is_empty());
+    finished
+}
+
+// ------------------------------------------------------------------ imports
+
+/// One row read from local store files. No account and no network needed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedPlay {
+    pub game: String,
+    pub platform: String,
+    pub seconds: i64,
+    pub source: String,
+}
+
+/// Parse one Steam `appmanifest_*.acf` file. Steam stores total play time in
+/// `Playtime` minutes. Missing or zero minutes are not imported.
+pub fn parse_steam_acf(text: &str) -> Option<ImportedPlay> {
+    let mut name = String::new();
+    let mut playtime: Option<i64> = None;
+    let mut appid = String::new();
+    for line in text.lines() {
+        let mut parts = line.split('"');
+        let _before = parts.next();
+        let (Some(key), Some(_gap), Some(value)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        match key.trim() {
+            "name" => name = value.trim().to_string(),
+            "appid" => appid = value.trim().to_string(),
+            "Playtime" => playtime = value.trim().parse::<i64>().ok(),
+            _ => {}
+        }
+    }
+    let minutes = playtime?;
+    if name.is_empty() || minutes <= 0 {
+        return None;
+    }
+    let game = if name.trim().is_empty() {
+        format!("Steam app {appid}")
+    } else {
+        name
+    };
+    Some(ImportedPlay {
+        game,
+        platform: "Steam".into(),
+        seconds: minutes * 60,
+        source: "steam".into(),
+    })
+}
+
+/// Read Steam app manifests under one Steam folder. Covers the main library
+/// and every extra library listed in `libraryfolders.vdf`.
+pub fn steam_imports_from_root(root: &Path) -> Vec<ImportedPlay> {
+    let mut steamapps = vec![root.join("steamapps")];
+    for folder in crate::steam::library_folders(root) {
+        steamapps.push(folder.join("steamapps"));
+    }
+    steamapps.sort();
+    steamapps.dedup();
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for dir in steamapps {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path: PathBuf = entry.path();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if !name.starts_with("appmanifest_") || !name.ends_with(".acf") {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Some(row) = parse_steam_acf(&text) {
+                let key = (row.game.to_lowercase(), row.source.clone());
+                if seen.insert(key) {
+                    out.push(row);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Scan the local Steam folder. Returns rows sorted by game name. An error
+/// string means Steam was not found, not a failed import.
+pub fn scan_steam_imports() -> Result<Vec<ImportedPlay>, String> {
+    let root = crate::steam::steam_root()
+        .ok_or_else(|| "Steam folder was not found on this PC.".to_string())?;
+    let rows = steam_imports_from_root(&root);
+    if rows.is_empty() {
+        return Err("No Steam play time was found in the local Steam files.".into());
+    }
+    Ok(rows)
+}
+
+/// Merge imported rows into baselines. The same source and game replaces the
+/// old row, so running the import twice never doubles past hours.
+pub fn apply_import(extras: &mut Extras, plays: &[ImportedPlay], now: &str) -> usize {
+    let mut changed = 0;
+    for play in plays {
+        if play.seconds <= 0 || play.game.trim().is_empty() {
+            continue;
+        }
+        let before = extras.baselines.clone();
+        extras.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: play.game.clone(),
+                platform: play.platform.clone(),
+                seconds: play.seconds,
+                source: play.source.clone(),
+                added: String::new(),
+            },
+            now,
+        );
+        if extras.baselines != before {
+            changed += 1;
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Session;
+    use serde_json::json;
+
+    fn session(game: &str, start: &str, duration: i64) -> Session {
+        let start_dt = crate::timeutil::parse_iso(start).expect("start");
+        let end = crate::timeutil::format_iso(start_dt + Duration::seconds(duration));
+        Session {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            game: game.into(),
+            start: start.into(),
+            end,
+            duration,
+            deleted: false,
+            extra: Default::default(),
+        }
+    }
+
+    fn date(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("date")
+    }
+
+    #[test]
+    fn baselines_stay_apart_and_repeat_import_does_not_double_count() {
+        let mut extras = Extras::default();
+        let plays = vec![ImportedPlay {
+            game: "Portal 2".into(),
+            platform: "Steam".into(),
+            seconds: 7200,
+            source: "steam".into(),
+        }];
+        assert_eq!(apply_import(&mut extras, &plays, "2026-12-25"), 1);
+        assert_eq!(extras.baseline_total(), 7200);
+        assert_eq!(apply_import(&mut extras, &plays, "2026-12-25"), 0);
+        assert_eq!(extras.baseline_total(), 7200, "no double count");
+        let sessions = vec![session("Portal 2", "2026-12-01T10:00:00Z", 3600)];
+        let rows = game_summaries(&sessions, &extras);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tracked_seconds, 3600);
+        assert_eq!(rows[0].imported_seconds, 7200);
+        assert_eq!(rows[0].total_seconds, 10800);
+        assert_eq!(rows[0].platforms, vec!["Steam".to_string()]);
+    }
+
+    #[test]
+    fn baseline_rows_can_be_edited_and_removed() {
+        let mut extras = Extras::default();
+        let id = extras.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: "Elden Ring".into(),
+                platform: "console".into(),
+                seconds: 3600,
+                source: "manual".into(),
+                added: String::new(),
+            },
+            "2026-12-25",
+        );
+        assert_eq!(extras.baselines[0].platform, "Console");
+        let same = extras.upsert_baseline(
+            Baseline {
+                id,
+                game: "Elden Ring".into(),
+                platform: "Console".into(),
+                seconds: 7200,
+                source: "manual".into(),
+                added: String::new(),
+            },
+            "2026-12-25",
+        );
+        assert_eq!(extras.baselines.len(), 1);
+        assert_eq!(extras.baseline_seconds("elden ring"), 7200);
+        assert!(extras.remove_baseline(&same));
+        assert!(extras.baselines.is_empty());
+    }
+
+    #[test]
+    fn platform_tags_merge_manual_tags_and_baseline_platforms() {
+        let mut extras = Extras::default();
+        assert!(extras.set_tag("Hades II", "console"));
+        assert!(!extras.set_tag("Hades II", "Console"));
+        let _ = extras.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: "Hades II".into(),
+                platform: "Steam".into(),
+                seconds: 60,
+                source: "manual".into(),
+                added: String::new(),
+            },
+            "2026-12-25",
+        );
+        assert_eq!(
+            extras.platforms_for("hades ii"),
+            vec!["Console".to_string(), "Steam".to_string()]
+        );
+        assert!(extras.remove_tag("Hades II", "Console"));
+        assert_eq!(extras.platforms_for("Hades II"), vec!["Steam".to_string()]);
+    }
+
+    #[test]
+    fn steam_manifest_parser_reads_playtime_and_skips_empty() {
+        let acf = r#"
+"AppState"
+{
+    "appid" "620"
+    "name" "Portal 2"
+    "Playtime" "1234"
+    "Playtime2wks" "15"
+}
+"#;
+        let row = parse_steam_acf(acf).expect("steam row");
+        assert_eq!(row.game, "Portal 2");
+        assert_eq!(row.platform, "Steam");
+        assert_eq!(row.seconds, 1234 * 60);
+        let empty = r#""AppState" { "appid" "1" "name" "Fresh" "Playtime" "0" }"#;
+        assert!(parse_steam_acf(empty).is_none());
+    }
+
+    #[test]
+    fn milestones_use_real_dates_and_cumulative_hours() {
+        let mut first = session("Hades II", "2026-12-01T10:00:00Z", 3600);
+        first.extra.insert("finished".into(), json!(true));
+        let sessions = vec![first, session("Hades II", "2026-12-02T10:00:00Z", 3600 * 9)];
+        let earned = milestones(&sessions, date(2026, 12, 25));
+        let ids: Vec<&str> = earned.iter().map(|m| m.id.as_str()).collect();
+        assert!(ids.contains(&"first-session"));
+        assert!(ids.contains(&"hours-1-hades ii"));
+        assert!(ids.contains(&"hours-10-hades ii"));
+        assert!(!ids.contains(&"hours-100-hades ii"));
+        assert!(ids.contains(&"finished-hades ii"));
+        let streak_days: Vec<Session> = (1..=7)
+            .map(|day| session("Celeste", &format!("2026-12-0{day}T10:00:00Z"), 60))
+            .collect();
+        let streak = milestones(&streak_days, date(2026, 12, 25));
+        let found = streak
+            .iter()
+            .find(|m| m.id == "streak-2026-12-07")
+            .expect("streak");
+        assert_eq!(found.earned_on, "2026-12-07");
+    }
+
+    #[test]
+    fn milestones_report_no_fake_trophies_and_year_recaps_need_finished_years() {
+        assert!(milestones(&[], date(2026, 12, 25)).is_empty());
+        let sessions = vec![session("Celeste", "2026-12-01T10:00:00Z", 60)];
+        let earned = milestones(&sessions, date(2026, 12, 25));
+        assert!(!earned.iter().any(|m| m.id == "year-2026"));
+        let past = milestones(&sessions, date(2027, 1, 2));
+        let recap = past
+            .iter()
+            .find(|m| m.id == "year-2026")
+            .expect("2026 recap");
+        assert_eq!(recap.earned_on, "2027-01-01");
+    }
+
+    #[test]
+    fn backlog_estimate_uses_real_recent_pace_and_says_when_data_is_missing() {
+        let today = date(2026, 12, 25);
+        let sessions = vec![
+            session("Game", "2026-12-20T10:00:00Z", 7200),
+            session("Game", "2026-12-24T10:00:00Z", 7200),
+        ];
+        let pace = recent_pace_seconds_per_day(&sessions, today, 28);
+        assert!((pace - 14400.0 / 28.0).abs() < 0.001);
+        let finish = estimate_finish(3600, 10.0, &sessions, today).expect("estimate");
+        // 9h left at 14400/28 sec per day = 63 days.
+        assert_eq!(finish, today + Duration::days(63));
+        assert!(
+            estimate_finish(0, 10.0, &[], today).is_none(),
+            "no pace, no fake date"
+        );
+        assert!(
+            estimate_finish(0, 0.0, &sessions, today).is_none(),
+            "no expected length"
+        );
+        assert!(
+            estimate_finish(36000 * 2, 10.0, &sessions, today).is_none(),
+            "already reached"
+        );
+    }
+
+    #[test]
+    fn yearly_goal_counts_distinct_finished_games_once() {
+        let mut extras = Extras {
+            yearly_goal: 12,
+            ..Extras::default()
+        };
+        let mut done = session("Hades II", "2026-12-01T10:00:00Z", 60);
+        done.extra.insert("finished".into(), json!(true));
+        let mut again = session("Hades II", "2026-12-02T10:00:00Z", 60);
+        again.extra.insert("finished".into(), json!(true));
+        let sessions = vec![done, again];
+        extras.set_backlog_hours("Hades II", 20.0);
+        extras.set_backlog_status("Celeste", "finished", date(2026, 12, 20));
+        assert_eq!(
+            extras.backlog["hades ii"].status, "backlog",
+            "session finish stays separate"
+        );
+        let finished = finished_games_in_year(&extras, &sessions, 2026);
+        assert_eq!(finished.len(), 2);
+        assert!(finished.contains("hades ii"));
+        assert!(finished.contains("celeste"));
+        let mut moved = extras.clone();
+        moved.set_backlog_status("Celeste", "dropped", date(2026, 12, 20));
+        assert_eq!(finished_games_in_year(&moved, &sessions, 2026).len(), 1);
+    }
+
+    #[test]
+    fn session_counters_default_to_zero_and_never_go_negative() {
+        let mut entry = session("Hades II", "2026-12-01T10:00:00Z", 60);
+        assert_eq!((entry.deaths(), entry.bosses()), (0, 0));
+        entry.set_counters(3, 1);
+        assert_eq!((entry.deaths(), entry.bosses()), (3, 1));
+        entry.set_counters(-5, 0);
+        assert_eq!((entry.deaths(), entry.bosses()), (0, 0));
+        assert!(!entry.extra.contains_key("deaths"));
+        assert!(!entry.extra.contains_key("bosses"));
+    }
+
+    #[test]
+    fn extras_round_trip_through_json() {
+        let root = std::env::temp_dir().join(format!("gh-extras-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).expect("dir");
+        let path = root.join("extras.json");
+        let mut extras = Extras {
+            yearly_goal: 5,
+            ..Extras::default()
+        };
+        extras.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: "Hades II".into(),
+                platform: "Console".into(),
+                seconds: 3600,
+                source: "manual".into(),
+                added: "2026-12-25".into(),
+            },
+            "2026-12-25",
+        );
+        extras.set_backlog_status("Hades II", "playing", date(2026, 12, 25));
+        extras.set_tag("Hades II", "Console");
+        extras.save(&path).expect("save");
+        let loaded = Extras::load(&path);
+        assert_eq!(loaded.yearly_goal, 5);
+        assert_eq!(loaded.baseline_total(), 3600);
+        assert_eq!(loaded.backlog["hades ii"].status, "playing");
+        assert_eq!(
+            loaded.platforms_for("Hades II"),
+            vec!["Console".to_string()]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+}

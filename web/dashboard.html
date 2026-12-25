@@ -33,6 +33,7 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <link rel="stylesheet" href="/css/recap.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
   <script type="module" src="/js/dashboard.js"></script>
@@ -173,7 +174,7 @@
         <header class="recap-top">
           <div class="recap-top__row">
             <div class="recap-top__heading">
-              <h1 class="recap-top__title" id="recap-page-title">Your recap</h1>
+              <h1 class="recap-top__title" id="recap-page-title" data-i18n="dashboard.recap">Your recap</h1>
               <p class="recap-top__sub" id="recap-subtitle"></p>
             </div>
             <div class="recap-top__actions">
@@ -350,7 +351,7 @@
               <article class="recap-panel recap-glance" aria-labelledby="glance-title">
                 <div class="recap-panel__head">
                   <div>
-                    <h2 id="glance-title">Period at a glance</h2>
+                    <h2 id="glance-title" data-i18n="dashboard.glance">Period at a glance</h2>
                     <p class="recap-note" id="glance-period"></p>
                   </div>
                 </div>
@@ -435,7 +436,7 @@
                 <section class="recap-section recap-bars" id="rhythm" aria-labelledby="bars-title">
                   <div class="recap-bars__head">
                     <div>
-                      <h2 id="bars-title">Play time rhythm</h2>
+                      <h2 id="bars-title" data-i18n="dashboard.bars">Play time rhythm</h2>
                       <p class="recap-note" id="bars-note">Time played across the period.</p>
                     </div>
                     <p class="recap-busiest" id="busiest-label"></p>
@@ -446,7 +447,7 @@
                 <section class="recap-panel recap-ranked" aria-labelledby="ranked-title">
                   <div class="recap-panel__head">
                     <div>
-                      <h2 id="ranked-title">Top games</h2>
+                      <h2 id="ranked-title" data-i18n="dashboard.top_games">Top games</h2>
                       <p class="recap-note" id="ranked-note">Share of play time</p>
                     </div>
                   </div>
@@ -469,7 +470,7 @@
               <section class="recap-section recap-manage" id="manage" data-page-section="insights manage" aria-labelledby="manage-title">
                 <div class="recap-section__head">
                   <div>
-                    <h2 id="manage-title" tabindex="-1">Manage games</h2>
+                    <h2 id="manage-title" tabindex="-1" data-i18n="dashboard.manage">Manage games</h2>
                     <p class="recap-note">Hide apps that are not games, or delete a game from your web profile.</p>
                   </div>
                 </div>
@@ -491,7 +492,7 @@
           <section class="recap-section recap-leaderboard" id="leaderboard" data-page-section="insights leaderboard" aria-labelledby="leaderboard-title" hidden>
             <div class="recap-section__head">
               <div>
-                <h2 id="leaderboard-title" tabindex="-1">Leaderboard</h2>
+                <h2 id="leaderboard-title" tabindex="-1" data-i18n="dashboard.leaderboard">Leaderboard</h2>
                 <p class="recap-note">Top games and players by total play time, all time. Only players who turned it on appear here.</p>
               </div>
             </div>
@@ -499,7 +500,7 @@
               <article class="recap-panel leaderboard-settings" aria-labelledby="leaderboard-settings-title">
                 <div class="recap-panel__head">
                   <div>
-                    <h2 id="leaderboard-settings-title">Your public profile</h2>
+                    <h2 id="leaderboard-settings-title" data-i18n="dashboard.public_profile">Your public profile</h2>
                     <p class="recap-note">Pick a username and choose a public or private profile. You can switch it at any time.</p>
                   </div>
                 </div>

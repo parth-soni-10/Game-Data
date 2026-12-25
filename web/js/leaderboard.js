@@ -46,6 +46,12 @@
     profileBody: document.getElementById('leaderboard-profile-body'),
     profileClose: document.getElementById('leaderboard-profile-close'),
     profileBackdrop: document.getElementById('leaderboard-profile-backdrop'),
+    game: document.getElementById('leaderboard-game'),
+    gameName: document.getElementById('leaderboard-game-name'),
+    gameBody: document.getElementById('leaderboard-game-body'),
+    gameNote: document.getElementById('leaderboard-game-note'),
+    gameClose: document.getElementById('leaderboard-game-close'),
+    gameBackdrop: document.getElementById('leaderboard-game-backdrop'),
     ranges: [...document.querySelectorAll('[data-range]')],
     rangesGroup: typeof document.querySelector === 'function' ? document.querySelector('.leaderboard-ranges') : null,
   };
@@ -59,6 +65,8 @@
   let loadSeq = 0;
   let profileSeq = 0;
   let profileTrigger = null;
+  let gameSeq = 0;
+  let gameTrigger = null;
   const GAMES_PAGE_SIZE = 10;
   let gamesData = [];
   let gamesPage = 1;
@@ -222,7 +230,7 @@
     return row;
   }
 
-  function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null } = {}) {
+  function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null, onSelect = null } = {}) {
     if (!listEl) return 0;
     listEl.textContent = '';
     const entries = Array.isArray(rows) ? rows : [];
@@ -256,7 +264,21 @@
       } else {
         li.append(line, track);
       }
-      li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
+      const selectable = nameKey === 'name' && typeof onSelect === 'function';
+      if (selectable) {
+        li.classList.add('leaderboard-game-row');
+        li.setAttribute('role', 'button');
+        li.setAttribute('tabindex', '0');
+        li.addEventListener('click', () => onSelect(name, li));
+        li.addEventListener('keydown', (event) => {
+          const key = event && event.key;
+          if (key !== 'Enter' && key !== ' ') return;
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          onSelect(name, li);
+        });
+      }
+      const label = `${rank}. ${name}: ${formatFull(seconds)}`;
+      li.setAttribute('aria-label', selectable ? `${label}. Open game leaderboard` : label);
       listEl.appendChild(li);
       rendered += 1;
     });
@@ -639,6 +661,148 @@
     });
   }
 
+  // ---------- game board ----------
+
+  function setGameBackgroundInert(inert) {
+    if (!els.game || typeof document.querySelectorAll !== 'function') return;
+    const nodes = [...document.querySelectorAll('body > header, body > footer, #gh-suggest')];
+    if (els.game.parentElement) {
+      for (const node of els.game.parentElement.children || []) {
+        if (node !== els.game) nodes.push(node);
+      }
+    }
+    for (const node of nodes) {
+      if (node && node !== els.game) node.inert = inert;
+    }
+  }
+
+  function closeGame(restore = true) {
+    if (!els.game || els.game.hidden) return;
+    gameSeq += 1;
+    els.game.hidden = true;
+    if (els.gameName) els.gameName.textContent = '';
+    if (els.gameBody) els.gameBody.textContent = '';
+    setGameBackgroundInert(false);
+    const target = gameTrigger;
+    gameTrigger = null;
+    if (restore && target && target.isConnected !== false && typeof target.focus === 'function') target.focus();
+  }
+
+  function openGameBoard(name, trigger) {
+    const gameName = String(name || '').trim();
+    if (!gameName || !els.game) return;
+    if (els.profile && !els.profile.hidden) closeProfile(false);
+    gameTrigger = trigger || null;
+    loadGameBoard(gameName);
+  }
+
+  function renderGameBoard(data, fallbackName) {
+    if (!els.game) return;
+    els.game.hidden = false;
+    const players = Array.isArray(data && data.players) ? data.players : [];
+    const title = String((data && data.game) || fallbackName || '').trim();
+    if (els.gameName) els.gameName.textContent = title;
+    if (!els.gameBody) return;
+    els.gameBody.textContent = '';
+    if (players.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'leaderboard-game__state';
+      empty.textContent = 'No opted-in players have tracked hours on this game yet.';
+      els.gameBody.appendChild(empty);
+      return;
+    }
+    const list = document.createElement('ol');
+    list.className = 'ranked leaderboard-game__list';
+    players.forEach((row, index) => {
+      const name = String(row && row.username || '').trim();
+      const seconds = clampSeconds(row && row.seconds);
+      if (!name || seconds <= 0) return;
+      const rank = Math.max(1, Math.trunc(Number(row && row.rank)) || index + 1);
+      const li = document.createElement('li');
+      li.className = 'ranked__item leaderboard-item';
+      const line = div('ranked__row');
+      line.append(
+        span('leaderboard-rank', String(rank)),
+        span('ranked__name', name),
+        span('ranked__value', formatFull(seconds)),
+      );
+      li.append(line);
+      li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
+      list.appendChild(li);
+    });
+    if (list.children.length > 0) {
+      els.gameBody.appendChild(list);
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'leaderboard-game__state';
+      empty.textContent = 'No opted-in players have tracked hours on this game yet.';
+      els.gameBody.appendChild(empty);
+    }
+  }
+
+  async function loadGameBoard(rawName) {
+    const name = String(rawName || '').trim();
+    if (!name || !els.game) return;
+    const seq = (gameSeq += 1);
+    els.game.hidden = false;
+    if (els.gameName) els.gameName.textContent = name;
+    if (els.gameBody) {
+      els.gameBody.textContent = '';
+      const loading = document.createElement('p');
+      loading.className = 'leaderboard-status leaderboard-status--loading';
+      const spinner = span('loading-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.append(spinner, 'Loading the game leaderboard…');
+      els.gameBody.appendChild(loading);
+    }
+    setGameBackgroundInert(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`/api/game?name=${encodeURIComponent(name)}`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (seq !== gameSeq) return;
+      if (!res.ok) throw new Error('status');
+      const data = await res.json();
+      if (seq !== gameSeq) return;
+      if (!data || data.ok !== true) throw new Error('shape');
+      renderGameBoard(data, name);
+    } catch (_) {
+      if (seq !== gameSeq) return;
+      if (els.gameBody) {
+        els.gameBody.textContent = '';
+        const failed = document.createElement('p');
+        failed.className = 'leaderboard-game__state';
+        failed.textContent = 'Could not load this game leaderboard right now. Try again soon.';
+        els.gameBody.appendChild(failed);
+      }
+    } finally {
+      clearTimeout(timer);
+      if (seq === gameSeq && els.game && !els.game.hidden) {
+        if (els.gameClose && typeof els.gameClose.focus === 'function') els.gameClose.focus();
+        else if (typeof els.game.focus === 'function') els.game.focus();
+      }
+    }
+  }
+
+  if (els.gameClose) {
+    els.gameClose.addEventListener('click', () => closeGame(true));
+  }
+  if (els.gameBackdrop) {
+    els.gameBackdrop.addEventListener('click', () => closeGame(true));
+  }
+  if (els.game) {
+    els.game.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closeGame(true);
+      }
+    });
+  }
+
   // ---------- search ----------
 
   let searchSeq = 0;
@@ -807,7 +971,11 @@
     gamesPage = Math.min(Math.max(1, gamesPage), totalPages);
     const offset = (gamesPage - 1) * GAMES_PAGE_SIZE;
     const top = total > 0 ? clampSeconds(entries[0].seconds) : 0;
-    renderList(els.games, entries.slice(offset, offset + GAMES_PAGE_SIZE), 'name', { offset, top });
+    renderList(els.games, entries.slice(offset, offset + GAMES_PAGE_SIZE), 'name', {
+      offset,
+      top,
+      onSelect: openGameBoard,
+    });
     renderPager(total, gamesPage, totalPages);
     return total;
   }

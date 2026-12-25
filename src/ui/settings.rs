@@ -401,6 +401,26 @@ impl GameHoursApp {
                 self.shared
                     .update_config(|config| config.ui_scale = scale);
             }
+            ui.add_space(GAP_MD);
+            ui.label(
+                RichText::new("Language")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS);
+            if let Some(language) =
+                crate::ui_theme::segmented(ui, &self.shared.config().language, &[("en", "English")])
+            {
+                self.shared
+                    .update_config(|config| config.language = language);
+            }
+            ui.label(
+                RichText::new(
+                    "Only English is checked so far. More languages join when their strings are checked.",
+                )
+                .font(FontId::proportional(10.0))
+                .color(muted_color()),
+            );
         });
     }
 
@@ -729,18 +749,29 @@ impl GameHoursApp {
                     config.set_enabled(Setting::LongSessionNote, break_note)
                 });
             }
-            let mut shortcut = config.enabled(Setting::GlobalShortcut);
-            if setting_toggle(
-                ui,
-                "Global shortcut to pause or resume",
-                &format!(
-                    "{} works while Game Hours runs in the tray. Off by default.",
-                    crate::hotkey::HOTKEY_LABEL
-                ),
-                &mut shortcut,
-            ) {
-                self.shared
-                    .update_config(|config| config.set_enabled(Setting::GlobalShortcut, shortcut));
+            if crate::hotkey::supported() {
+                let mut shortcut = config.enabled(Setting::GlobalShortcut);
+                if setting_toggle(
+                    ui,
+                    "Global shortcut to pause or resume",
+                    &format!(
+                        "{} works while Game Hours runs in the tray. Off by default.",
+                        crate::hotkey::HOTKEY_LABEL
+                    ),
+                    &mut shortcut,
+                ) {
+                    self.shared.update_config(|config| {
+                        config.set_enabled(Setting::GlobalShortcut, shortcut)
+                    });
+                }
+            } else {
+                ui.label(
+                    RichText::new(
+                        "Global shortcut is not available on this system yet. Pause from the tray or the Track screen.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                );
             }
         });
         match pause_action {

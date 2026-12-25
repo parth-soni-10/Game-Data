@@ -12,7 +12,7 @@
   const ENTRY_ID = '1932994291';
   const REPO_URL = 'https://github.com/parth-soni-10/Game-Data';
   const MAX_CHARS = 2000;
-  const SITE_VERSION = '2.16.0';
+  const SITE_VERSION = '2.17.0';
   const HELP_FORM = 'The note also carries the page path, site version and browser. It goes only when you tap Send.';
   const HELP_FALLBACK = 'This page sends the note as a GitHub issue. You need a GitHub account to post it. The note also carries the page path, site version and browser.';
   const SUCCESS = 'Thank you. Your note is on its way.';

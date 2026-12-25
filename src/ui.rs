@@ -38,6 +38,7 @@ use crate::ui_theme::{
 mod home;
 mod leaderboard;
 mod library;
+mod plan;
 mod posters;
 mod sessions;
 mod settings;
@@ -101,6 +102,7 @@ enum Screen {
     Track,
     Sessions,
     Library,
+    Plan,
     Settings,
 }
 
@@ -112,8 +114,9 @@ const RECAP_NAV: [(Screen, &str, &str); 4] = [
     (Screen::Sessions, "Sessions", "list-view"),
 ];
 
-const LIBRARY_NAV: [(Screen, &str, &str); 2] = [
+const LIBRARY_NAV: [(Screen, &str, &str); 3] = [
     (Screen::Library, "Library", "library"),
+    (Screen::Plan, "Plan", "checkmark-badge-01"),
     (Screen::Settings, "Settings", "settings-02"),
 ];
 
@@ -787,6 +790,7 @@ impl GameHoursApp {
                 Screen::Track => self.track(ui),
                 Screen::Sessions => self.sessions(ui),
                 Screen::Library => self.library(ui),
+                Screen::Plan => self.plan(ui),
                 Screen::Settings => self.settings(ui),
             }
         });
@@ -1368,7 +1372,7 @@ impl GameHoursApp {
             let stacked = match self.screen {
                 Screen::Home => home_header_stacked(width),
                 Screen::Track => width < 560.0,
-                Screen::Sessions | Screen::Library => width < 900.0,
+                Screen::Sessions | Screen::Library | Screen::Plan => width < 900.0,
                 Screen::Settings | Screen::Leaderboard => width < 360.0,
             };
             if stacked {
@@ -1521,6 +1525,9 @@ impl GameHoursApp {
                 if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                     self.shared.refresh_leaderboard();
                 }
+            }
+            Screen::Plan => {
+                badge(ui, "Local data");
             }
             Screen::Settings => {
                 badge(ui, "Local data");

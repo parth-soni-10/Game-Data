@@ -32,6 +32,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
   <script src="/js/login.js" defer></script>
@@ -56,7 +57,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="auth" data-reveal>
       <div class="auth__intro">
-        <h1>Sign in to Game Hours.</h1>
+        <h1 data-i18n="login.title">Sign in to Game Hours.</h1>
         <p>Use the key for your dashboard. Your key is saved in this browser and removed when you sign out. This site uses it to load your dashboard.</p>
         <p>The Game Hours Windows app shows this key on first run. To see it again, open Settings → Web sign-in in the app and use Copy key. You can also reset the key there; after a reset, the old key stops working and you must sign in again.</p>
         <p class="auth__hint"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download the app</a></p>
