@@ -384,3 +384,10 @@ test('game icons sit inside the placeholder and avatar without changing their si
   assert.match(avatarIcon, /object-fit:\s*contain/);
   assert.match(rule(recapCss, '.game__avatar__icon[hidden]'), /display:\s*none/);
 });
+
+test('hero and sign-in titles sit about 4px above their subtitles', () => {
+  assert.match(rule(css, '.hero__lede'), /margin-top:\s*-1\.75rem/);
+  const desktop = mediaBlock('.hero__lede');
+  assert.match(desktop, /\.hero__lede\s*\{[^}]*margin-top:\s*0\.25rem/s);
+  assert.match(rule(css, '.auth__intro p'), /margin-top:\s*0\.25rem/);
+});

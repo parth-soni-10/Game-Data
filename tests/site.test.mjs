@@ -183,6 +183,17 @@ test('the content security policy allows the Cloudflare Web Analytics beacon wit
   assert.match(csp, /frame-ancestors 'none'/);
 });
 
+test('privacy and about disclose Cloudflare Web Analytics and do not claim the site has no analytics', () => {
+  for (const file of ['../web/privacy.html', '../web/about.html']) {
+    const html = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(html, /Cloudflare Web Analytics/);
+    assert.match(html, /static\.cloudflareinsights\.com/);
+    assert.match(html, /without cookies/);
+    assert.doesNotMatch(html, /no analytics/i);
+    assert.doesNotMatch(html, /no third-party scripts/i);
+  }
+});
+
 test('privacy lists all local data files and login explains how to find or reset the key', () => {
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   for (const file of [
