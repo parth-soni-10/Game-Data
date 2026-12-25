@@ -1102,6 +1102,13 @@ impl GameHoursApp {
         let summary = focus
             .as_deref()
             .map(|game| game_summary(game, &self.cache.all, today));
+        let live_ids: std::collections::HashSet<String> = self
+            .shared
+            .snapshot()
+            .live
+            .into_iter()
+            .map(|session| session.session_id)
+            .collect();
         let poster = focus
             .as_deref()
             .and_then(|game| self.poster(ui.ctx(), game));
@@ -1168,6 +1175,14 @@ impl GameHoursApp {
                     if game_summary_card(ui, summary, poster.as_ref(), icon.as_ref()) {
                         back_home = true;
                     }
+                    ui.add_space(GAP_MD);
+                    super::screenshots::gallery_card(
+                        ui,
+                        &summary.game,
+                        &self.shared.paths.root,
+                        &self.cache.all,
+                        &live_ids,
+                    );
                     ui.add_space(GAP_MD);
                 }
                 card_frame().show(ui, |ui| {

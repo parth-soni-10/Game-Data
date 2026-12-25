@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.igdb.com https://cdn.cloudflare.steamstatic.com; style-src 'self' 'unsafe-inline'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self'; connect-src 'self' https://api.github.com https://cloudflareinsights.com; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.igdb.com https://cdn.cloudflare.steamstatic.com; style-src 'self' 'unsafe-inline'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self'; connect-src 'self' https://api.github.com https://cloudflareinsights.com https://bdbmqbmhvqqjddweyvwh.supabase.co wss://bdbmqbmhvqqjddweyvwh.supabase.co; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'
   Referrer-Policy: same-origin
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

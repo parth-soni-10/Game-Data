@@ -458,6 +458,9 @@ fn stopping_manual_session_clears_its_live_snapshot_immediately() {
         snapshot.live = vec![LiveSession {
             game: manual.game.clone(),
             start: manual.start.clone(),
+            session_id: manual.id.clone(),
+            exe: String::new(),
+            exe_path: String::new(),
         }];
     }
     assert_eq!(shared.snapshot().live.len(), 1);
@@ -549,6 +552,9 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
         snapshot.live.push(crate::detector::LiveSession {
             game: "Hades II".into(),
             start: format_iso(first),
+            session_id: "test-session".into(),
+            exe: "hades2.exe".into(),
+            exe_path: String::new(),
         });
     }
     assert!(!restarted.tracking_idle());

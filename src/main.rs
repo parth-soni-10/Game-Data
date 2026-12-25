@@ -19,10 +19,12 @@ mod nongames;
 mod notify;
 mod picker;
 mod posters;
+mod presence;
 mod procs;
 mod qr;
 mod recap;
 mod scan;
+mod screenshots;
 mod shared;
 mod shortcut;
 mod snow;
@@ -163,6 +165,7 @@ fn main() {
     shared.refresh_leaderboard();
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
+    presence::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut
     // or an update restart opens the dashboard window.

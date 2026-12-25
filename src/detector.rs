@@ -143,6 +143,13 @@ pub struct TickResult {
 pub struct LiveSession {
     pub game: String,
     pub start: String,
+    /// The local session id, so a live screenshot can be grouped with it.
+    pub session_id: String,
+    /// The tracked process name or key. Empty for a manual session.
+    pub exe: String,
+    /// Full executable path when known. Used to check the foreground window
+    /// before a screenshot is taken.
+    pub exe_path: String,
 }
 
 /// The real executable path and install folder for a tracked key. New
@@ -533,6 +540,9 @@ impl DetectionEngine {
             .map(|session| LiveSession {
                 game: session.game.clone(),
                 start: format_iso(session.start),
+                session_id: session.id.clone(),
+                exe: session.exe.clone(),
+                exe_path: session.exe_path.clone(),
             })
             .collect::<Vec<_>>();
         sessions.sort_by_key(|a| a.game.to_lowercase());

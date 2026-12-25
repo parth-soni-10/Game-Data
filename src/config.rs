@@ -341,10 +341,11 @@ pub enum Setting {
     LongSessionNote,
     ShowCostPerHour,
     AutoUpdate,
+    ScreenshotCapture,
 }
 
 impl Setting {
-    const ALL: [Setting; 11] = [
+    const ALL: [Setting; 12] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -356,6 +357,7 @@ impl Setting {
         Setting::LongSessionNote,
         Setting::ShowCostPerHour,
         Setting::AutoUpdate,
+        Setting::ScreenshotCapture,
     ];
 
     /// The old bool key that held this setting. The serde name is the same.
@@ -372,6 +374,7 @@ impl Setting {
             Setting::LongSessionNote => "long_session_note",
             Setting::ShowCostPerHour => "show_cost_per_hour",
             Setting::AutoUpdate => "auto_update",
+            Setting::ScreenshotCapture => "screenshot_capture",
         }
     }
 
@@ -382,6 +385,7 @@ impl Setting {
                 | Setting::GlobalShortcut
                 | Setting::LongSessionNote
                 | Setting::ShowCostPerHour
+                | Setting::ScreenshotCapture
         )
     }
 
@@ -1153,6 +1157,7 @@ mod tests {
         assert!(config.removed_apps.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));
+        assert!(!config.enabled(Setting::ScreenshotCapture));
     }
 
     #[test]
