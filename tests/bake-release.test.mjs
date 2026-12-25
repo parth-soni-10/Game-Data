@@ -1,0 +1,114 @@
+// Tests for scripts/bake-release.mjs: the home page gets a real release line
+// baked at deploy time and keeps it when the release API cannot answer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  START,
+  END,
+  bakeHtml,
+  bakeReleaseFile,
+  readLatestRelease,
+  releaseText,
+} from '../scripts/bake-release.mjs';
+
+const release = {
+  tag_name: 'v2.19.0-build.240',
+  published_at: '2026-12-26T10:00:00Z',
+  body: 'Automated Windows build. Code signature: signed.',
+};
+
+test('the home page carries a real baked release fallback between the markers', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf(START);
+  const end = html.indexOf(END);
+  assert.ok(start !== -1 && end > start, 'release fallback markers must exist');
+  const value = html.slice(start + START.length, end);
+  assert.match(value, /^Version: v\d+\.\d+\.\d+-build\.\d+ · Release date: \d+ \w+ \d{4} · Signature: (signed|unsigned|not stated)$/);
+  assert.doesNotMatch(value, /unavailable/i);
+});
+
+test('the release text matches the home page wording and never invents a signature', () => {
+  assert.equal(
+    releaseText(release),
+    'Version: v2.19.0-build.240 · Release date: 26 Dec 2026 · Signature: signed',
+  );
+  assert.equal(
+    releaseText({ ...release, body: 'Automated Windows build.' }),
+    'Version: v2.19.0-build.240 · Release date: 26 Dec 2026 · Signature: not stated',
+  );
+  assert.equal(releaseText({ ...release, published_at: 'not a date' }), '');
+});
+
+test('bakeHtml replaces only the fallback text and rejects missing markers or unavailable text', () => {
+  const html = `<p id="release-info">${START}old${END}</p>`;
+  assert.equal(bakeHtml(html, 'Version: v2.19.0-build.240 · Release date: 26 Dec 2026 · Signature: signed'), `<p id="release-info">${START}Version: v2.19.0-build.240 · Release date: 26 Dec 2026 · Signature: signed${END}</p>`);
+  assert.equal(bakeHtml(html, 'Version: v1 · Release date: 1 Jan 2026'), `<p id="release-info">${START}Version: v1 · Release date: 1 Jan 2026${END}</p>`);
+  assert.throws(() => bakeHtml('<p id="release-info"></p>', 'Version: v1'), /markers/);
+  assert.throws(() => bakeHtml(html, 'Version: unavailable'), /unavailable/);
+});
+
+test('readLatestRelease uses the authenticated API first and falls back to the Atom feed', async () => {
+  const calls = [];
+  const api = await readLatestRelease({
+    token: 't',
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify(release), { status: 200 });
+    },
+  });
+  assert.equal(api.tag_name, 'v2.19.0-build.240');
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0], /atom$/);
+
+  const feedCalls = [];
+  const requested = [];
+  const feed = await readLatestRelease({
+    fetchImpl: async (url, init) => {
+      feedCalls.push({ url: String(url), headers: new Headers(init.headers) });
+      if (String(url).includes('api.github.com')) return new Response('limited', { status: 403 });
+      return new Response(`<?xml version="1.0"?><feed><entry>
+        <updated>${release.published_at}</updated>
+        <link rel="alternate" href="https://github.com/parth-soni-10/Game-Data/releases/tag/${release.tag_name}"/>
+        <content>${release.body}</content>
+      </entry></feed>`, { status: 200 });
+    },
+  });
+  assert.equal(feed.tag_name, release.tag_name);
+  assert.equal(feedCalls.length, 2);
+  assert.equal(requested.length, 0);
+  assert.match(feedCalls[1].url, /releases\.atom$/);
+});
+
+test('bakeReleaseFile writes the fresh fallback into index.html and keeps it unchanged when already current', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gamehours-bake-'));
+  try {
+    mkdirSync(join(root, 'web'), { recursive: true });
+    const file = join(root, 'web', 'index.html');
+    writeFileSync(file, `<p id="release-info">${START}Version: v2.18.0-build.230 · Release date: 25 Dec 2026 · Signature: unsigned${END}</p>`);
+    const logs = [];
+    const fetchImpl = async () => new Response(JSON.stringify(release), { status: 200 });
+    const first = await bakeReleaseFile({ root, fetchImpl, log: (line) => logs.push(line) });
+    assert.equal(first.changed, true);
+    const html = readFileSync(file, 'utf8');
+    assert.match(html, /v2\.19\.0-build\.240 · Release date: 26 Dec 2026 · Signature: signed/);
+    assert.doesNotMatch(html, /unavailable/i);
+    const second = await bakeReleaseFile({ root, fetchImpl, log: (line) => logs.push(line) });
+    assert.equal(second.changed, false);
+    assert.equal((html.match(/v2\.19\.0-build\.240/g) || []).length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the Web deploy workflow bakes the release before stamping the service worker', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/web-deploy.yml', import.meta.url), 'utf8');
+  const bake = workflow.indexOf('node scripts/bake-release.mjs');
+  const sw = workflow.indexOf('node scripts/stamp-sw.mjs', bake);
+  assert.ok(bake !== -1, 'deploy must run the release baker');
+  assert.ok(sw > bake, 'bake must run before the service worker stamp');
+  assert.match(workflow, /git add web\/sitemap\.xml web\/sw\.js web\/index\.html/);
+  assert.match(workflow, /scripts\/bake-release\.mjs/);
+});
