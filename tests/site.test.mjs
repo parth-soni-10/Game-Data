@@ -54,14 +54,16 @@ function deferred() {
   return { promise, resolve };
 }
 
-function runSite({ getFails = false, releaseFails = false, release = null } = {}) {
+const BAKED_RELEASE = 'Version: v2.18.0-build.230 · Release date: 25 Dec 2026 · Signature: unsigned';
+
+function runSite({ getFails = false, releaseFails = false, release = null, baked = BAKED_RELEASE } = {}) {
   const label = element({ textContent: 'Download for Windows' });
   const button = element({
     href: 'https://example.test/gamehours.exe',
     querySelector: () => label,
   });
   const counter = element({ hidden: false });
-  const releaseInfo = element({ hidden: false });
+  const releaseInfo = element({ hidden: false, textContent: baked });
   const releaseData = release || {
     tag_name: 'v2.7.0-build.155',
     published_at: '2026-12-19T23:17:13Z',
@@ -250,10 +252,18 @@ test('the release line reports a signed build when the release notes say signed'
 
 test('a release without a signature statement does not invent one', async () => {
   const page = runSite({
+    release: { tag_name: 'v2.7.0-build.155', published_at: '2026-12-20T01:05:00Z', body: 'Automated Windows build.' },
+  });
+  await page.settle();
+  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: 20 Dec 2026 · Signature: not stated');
+});
+
+test('a release answer with a bad date keeps the baked deploy-time fallback', async () => {
+  const page = runSite({
     release: { tag_name: 'v2.7.0-build.155', published_at: 'not a date', body: 'Automated Windows build.' },
   });
   await page.settle();
-  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: unavailable · Signature: not stated');
+  assert.equal(page.releaseInfo.textContent, BAKED_RELEASE);
 });
 
 test('a click starts the native download at once and counts it in the background', async () => {
@@ -285,12 +295,13 @@ test('a click starts the native download at once and counts it in the background
   assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 2);
 });
 
-test('failed counter and release requests say unavailable instead of showing fake values', async () => {
+test('a failed release request keeps the baked fallback while a failed count says unavailable', async () => {
   const page = runSite({ getFails: true, releaseFails: true });
   await page.settle();
   assert.equal(page.counter.textContent, 'Downloads: unavailable');
   assert.equal(page.counter.hidden, false);
-  assert.equal(page.releaseInfo.textContent, 'Version: unavailable · Release date: unavailable · Signature: not stated');
+  assert.equal(page.releaseInfo.textContent, BAKED_RELEASE);
+  assert.doesNotMatch(page.releaseInfo.textContent, /unavailable/i);
 });
 
 test('a count of one keeps the same labelled format', async () => {
