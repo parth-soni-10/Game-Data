@@ -16,7 +16,7 @@
 
 const FEED = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
 const LATEST_PAGE = 'https://github.com/parth-soni-10/Game-Data/releases/latest';
-const RELEASE_PROXY = 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases/latest';
+const RELEASE_PROXY = 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases';
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CACHE_MS = 10 * 60 * 1000;
 const CACHE_CONTROL = 'public, max-age=600, stale-while-revalidate=900';
@@ -129,22 +129,29 @@ async function readPage() {
 
 // GitHub rate-limits direct requests from many edge addresses. The public
 // ungh.cc GitHub reader is the last server-side try before reporting failure.
+// Read the release list instead of /releases/latest: ungh served the old
+// /latest answer (.227) for hours after newer releases, while the list stayed
+// fresh. Pick the newest published release so a stale list order cannot win.
 async function readProxy() {
-  const res = await fetch(RELEASE_PROXY, {
+  const res = await fetch(`${RELEASE_PROXY}?cb=${Date.now()}`, {
     method: 'GET',
     headers: { accept: 'application/json', 'user-agent': 'gamehours-site' },
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`proxy ${res.status}`);
   const payload = await res.json();
-  const release = payload && payload.release;
-  const data = cleanRelease({
-    tag_name: release && release.tag,
-    published_at: release && release.publishedAt,
-    body: release && release.markdown,
-  });
-  if (!data) throw new Error('proxy shape');
-  return data;
+  const list = payload && Array.isArray(payload.releases) ? payload.releases : [];
+  const releases = list
+    .filter((release) => release && !release.draft && !release.prerelease)
+    .map((release) => cleanRelease({
+      tag_name: release.tag,
+      published_at: release.publishedAt,
+      body: release.markdown,
+    }))
+    .filter(Boolean)
+    .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime());
+  if (!releases.length) throw new Error('proxy shape');
+  return releases[0];
 }
 
 async function readRelease() {
