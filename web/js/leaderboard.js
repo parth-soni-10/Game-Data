@@ -70,7 +70,6 @@
   const GAMES_PAGE_SIZE = 10;
   let gamesData = [];
   let gamesPage = 1;
-  let heatmapTipCleanup = null;
 
   // ---------- theme ----------
 
@@ -283,7 +282,6 @@
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
       const nameEl = span('ranked__name', name);
-      if (nameKey !== 'username') nameEl.title = name;
       const rank = Number(row.rank) || offset + index + 1;
       line.append(
         span('leaderboard-rank', String(rank)),
@@ -316,6 +314,7 @@
         });
       }
       const label = `${rank}. ${name}: ${formatFull(seconds)}`;
+      li.setAttribute('data-tooltip', label);
       li.setAttribute('aria-label', selectable ? `${label}. Open game leaderboard` : label);
       if (li.style && typeof li.style.setProperty === 'function') li.style.setProperty('--i', String(rendered));
       listEl.appendChild(li);
@@ -329,6 +328,7 @@
   function profileRow(row) {
     const li = document.createElement('li');
     li.className = 'ranked__item leaderboard-item';
+    li.setAttribute('data-tooltip', `${row.name}: ${formatFull(row.seconds)}`);
     const line = div('ranked__row');
     const url = typeof row.storeUrl === 'string' && /^https:\/\/[^\s]+$/i.test(row.storeUrl.trim())
       ? row.storeUrl.trim()
@@ -378,10 +378,7 @@
   }
 
   function renderHeatmap(profile) {
-    if (heatmapTipCleanup) {
-      heatmapTipCleanup();
-      heatmapTipCleanup = null;
-    }
+    if (window.GHTooltip && typeof window.GHTooltip.hide === 'function') window.GHTooltip.hide();
     const cells = heatmapCells(profile);
     const played = cells.filter((cell) => cell.seconds > 0).length;
     const section = div('leaderboard-profile__section');
@@ -394,78 +391,11 @@
       'aria-label',
       `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days, or tap a day for its play time.`,
     );
-    const tip = div('leaderboard-heatmap__tip');
-    tip.id = 'leaderboard-heatmap-tip';
-    tip.setAttribute('role', 'tooltip');
-    tip.hidden = true;
-
-    let tipCell = null;
-    let pinnedCell = null;
-    function hideTip(cell) {
-      if (!tip || tip.hidden) return;
-      if (cell && tipCell && tipCell !== cell) return;
-      if (pinnedCell) return;
-      if (tipCell && typeof tipCell.removeAttribute === 'function') {
-        tipCell.removeAttribute('aria-describedby');
-      }
-      tip.hidden = true;
-      tipCell = null;
-    }
-    function closeTip(cell) {
-      pinnedCell = null;
-      hideTip(cell);
-    }
-    function showTip(cell, text) {
-      if (!tip) return;
-      if (tipCell && tipCell !== cell && typeof tipCell.removeAttribute === 'function') {
-        tipCell.removeAttribute('aria-describedby');
-      }
-      tipCell = cell;
-      tip.textContent = text;
-      tip.hidden = false;
-      if (cell && typeof cell.setAttribute === 'function') cell.setAttribute('aria-describedby', tip.id);
-      if (cell && typeof cell.getBoundingClientRect === 'function' && tip.style) {
-        const rect = cell.getBoundingClientRect();
-        const width = typeof tip.offsetWidth === 'number' ? tip.offsetWidth : 0;
-        const height = typeof tip.offsetHeight === 'number' ? tip.offsetHeight : 0;
-        const viewport = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
-        let left = rect.left + rect.width / 2 - width / 2;
-        if (viewport > 0) left = Math.max(8, Math.min(left, viewport - width - 8));
-        let top = rect.top - height - 8;
-        if (top < 8) top = rect.bottom + 8;
-        tip.style.left = `${Math.round(left)}px`;
-        tip.style.top = `${Math.round(top)}px`;
-      }
-    }
     function focusCell(targetIndex) {
       const next = grid.children[targetIndex];
       if (!next) return;
-      pinnedCell = null;
       for (const child of grid.children) child.setAttribute('tabindex', child === next ? '0' : '-1');
       if (typeof next.focus === 'function') next.focus();
-    }
-    const onDocumentKey = (event) => {
-      if (event && event.key === 'Escape' && tip && !tip.hidden) {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        closeTip();
-      }
-    };
-    const onDocumentDown = (event) => {
-      if (!pinnedCell) return;
-      const target = event && event.target;
-      if (target === pinnedCell) return;
-      if (typeof grid.contains === 'function' && target && grid.contains(target)) return;
-      closeTip();
-    };
-    if (typeof document.addEventListener === 'function') {
-      document.addEventListener('keydown', onDocumentKey);
-      document.addEventListener('pointerdown', onDocumentDown);
-      heatmapTipCleanup = () => {
-        if (typeof document.removeEventListener === 'function') {
-          document.removeEventListener('keydown', onDocumentKey);
-          document.removeEventListener('pointerdown', onDocumentDown);
-        }
-      };
     }
 
     let focusIndex = cells.length - 1;
@@ -481,33 +411,9 @@
       if (cell.seconds > 0) node.classList.add('is-played');
       node.setAttribute('tabindex', index === focusIndex ? '0' : '-1');
       node.setAttribute('aria-label', text);
-      node.addEventListener('focus', () => showTip(node, text));
-      node.addEventListener('blur', () => {
-        if (pinnedCell !== node) hideTip(node);
-      });
-      node.addEventListener('mouseenter', () => showTip(node, text));
-      node.addEventListener('mouseleave', () => {
-        if (document.activeElement !== node && pinnedCell !== node) hideTip(node);
-      });
-      // A tap on a phone pins the same tooltip; a second tap closes it.
-      node.addEventListener('click', () => {
-        if (pinnedCell === node && tip && !tip.hidden) {
-          closeTip(node);
-          return;
-        }
-        pinnedCell = node;
-        showTip(node, text);
-      });
+      node.setAttribute('data-tooltip', text);
       node.addEventListener('keydown', (event) => {
         const key = event && event.key;
-        if (key === 'Escape') {
-          if (tip && !tip.hidden) {
-            if (typeof event.preventDefault === 'function') event.preventDefault();
-            if (typeof event.stopPropagation === 'function') event.stopPropagation();
-            closeTip(node);
-          }
-          return;
-        }
         let target = -1;
         if (key === 'ArrowRight') target = index + 7;
         else if (key === 'ArrowLeft') target = index - 7;
@@ -521,7 +427,7 @@
       });
       grid.appendChild(node);
     }
-    wrap.append(grid, tip);
+    wrap.append(grid);
     section.append(title, wrap);
     return section;
   }
@@ -544,10 +450,7 @@
   function closeProfile(restore = true) {
     if (!els.profile || els.profile.hidden) return;
     profileSeq += 1;
-    if (heatmapTipCleanup) {
-      heatmapTipCleanup();
-      heatmapTipCleanup = null;
-    }
+    if (window.GHTooltip && typeof window.GHTooltip.hide === 'function') window.GHTooltip.hide();
     els.profile.hidden = true;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) els.profileBody.textContent = '';
@@ -766,6 +669,7 @@
         span('ranked__value', formatFull(seconds)),
       );
       li.append(line);
+      li.setAttribute('data-tooltip', `${rank}. ${name}: ${formatFull(seconds)}`);
       li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
       list.appendChild(li);
     });
@@ -882,6 +786,7 @@
       const player = playerRow(name);
       player.append(line);
       li.append(player);
+      li.setAttribute('data-tooltip', `${Number(row.rank) || index + 1}. ${name}: ${formatFull(row.seconds)}`);
       els.searchResults.appendChild(li);
     });
   }

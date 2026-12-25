@@ -1058,6 +1058,9 @@ test('the game heading uses plural for several games and keeps the period order'
     tile.children.find((child) => child.className === 'poster-tile__name').textContent
   ));
   assert.deepEqual(names, ['Counter-Strike 2', 'Euro Truck Simulator 2 Latest', 'Steam Deck Check']);
+  assert.equal(page.els['recap-games'].children[0].getAttribute('data-tooltip'), 'Counter-Strike 2', 'poster tiles use the shared tooltip');
+  const topRow = page.els['top-games'] && page.els['top-games'].children[0];
+  if (topRow) assert.match(topRow.getAttribute('data-tooltip') || '', /Counter-Strike 2/, 'ranked rows use the shared tooltip');
 });
 
 test('a cover from the summary shows with alt text and no extra poster lookup', async () => {

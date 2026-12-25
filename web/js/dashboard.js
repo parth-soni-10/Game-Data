@@ -1467,7 +1467,6 @@ import { gameStoreUrl } from './store-links.js';
       const row = div('ranked__row');
       const nameText = String(game.name || 'Unnamed game');
       const nameEl = span('ranked__name', nameText);
-      nameEl.title = nameText;
       row.append(
         nameEl,
         span('ranked__value', formatDuration(game.seconds)),
@@ -1479,7 +1478,9 @@ import { gameStoreUrl } from './store-links.js';
       track.appendChild(fill);
       li.append(row, track);
       const share = total > 0 ? Math.round(((Number(game.seconds) || 0) / total) * 100) : 0;
-      li.setAttribute('aria-label', `${index + 1}. ${game.name}: ${formatDuration(game.seconds)}, ${share}% of play time`);
+      const label = `${index + 1}. ${game.name}: ${formatDuration(game.seconds)}, ${share}% of play time`;
+      li.setAttribute('aria-label', label);
+      li.setAttribute('data-tooltip', label);
       els.topGames.appendChild(li);
     });
     if (!games.length) {
@@ -1523,6 +1524,7 @@ import { gameStoreUrl } from './store-links.js';
         li.className = 'poster-tile';
         li.style.setProperty('--i', String(index));
         li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
+        li.setAttribute('data-tooltip', name);
         const storedPoster = safeImage(game.posterUrl);
         let cachedPoster = null;
         if (storedPoster) {
@@ -1540,7 +1542,6 @@ import { gameStoreUrl } from './store-links.js';
         const caption = document.createElement('p');
         caption.className = 'poster-tile__name';
         caption.textContent = name;
-        caption.title = name;
         li.appendChild(caption);
         if (game.source) {
           const source = document.createElement('p');
@@ -2074,7 +2075,6 @@ import { gameStoreUrl } from './store-links.js';
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
       const nameEl = span('ranked__name', name);
-      nameEl.title = name;
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         nameEl,
@@ -2086,7 +2086,9 @@ import { gameStoreUrl } from './store-links.js';
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
       li.append(line, track);
-      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
+      const label = `${index + 1}. ${name}: ${formatFull(seconds)}`;
+      li.setAttribute('aria-label', label);
+      li.setAttribute('data-tooltip', label);
       listEl.appendChild(li);
       rendered += 1;
     });
