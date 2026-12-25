@@ -4,12 +4,47 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even when fewer than 5 commits are waiting"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      count: ${{ steps.gate.outputs.count }}
+      latest: ${{ steps.gate.outputs.latest }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Full history and tags are needed to count commits since the last release.
+          fetch-depth: 0
+
+      - name: Count commits since the last release
+        id: gate
+        env:
+          FORCE_RELEASE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          latest="$(git describe --tags --abbrev=0 --match 'v*-build.*' 2>/dev/null || true)"
+          if [ -n "$latest" ]; then
+            count="$(git rev-list --count "$latest..HEAD")"
+          else
+            count="$(git rev-list --count HEAD)"
+          fi
+          node scripts/release-gate.mjs --count "$count" --latest "$latest" --force "${FORCE_RELEASE:-false}"
+
   windows-release:
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
     runs-on: windows-latest
     steps:
       - name: Check out repository
