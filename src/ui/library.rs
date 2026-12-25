@@ -435,14 +435,15 @@ pub(super) fn library_counts_label(
     in_library: usize,
 ) -> String {
     format!(
-        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} IN LIBRARY"
+        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} TRACKED TOTAL"
     )
 }
 
 /// Sidebar badge for the whole tracked library, named so it cannot be read as
-/// the number of games found on this PC.
+/// the number of games found on this PC. The word TRACKED matches the page's
+/// `TRACKED TOTAL` count.
 pub(super) fn library_nav_count(in_library: usize) -> String {
-    format!("{in_library} IN LIBRARY")
+    format!("{in_library} TRACKED")
 }
 
 impl GameHoursApp {
