@@ -8,6 +8,11 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../web/js/suggest.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../web/css/site.css', import.meta.url), 'utf8');
 const cargo = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+function ruleOf(selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.notEqual(start, -1, `missing ${selector}`);
+  return css.slice(start, css.indexOf('}', start));
+}
 
 class FakeClassList {
   constructor() {
@@ -89,7 +94,7 @@ function coreOnly({ pathname = '/dashboard', ua = 'TestBrowser/1.0' } = {}) {
   return sandbox.window.GameHoursSuggest;
 }
 
-function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {}, otherModals = [] }) {
+function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {}, otherModals = [], footer = null }) {
   const created = [];
   const documentListeners = new Map();
   const body = new FakeElement('body');
@@ -106,6 +111,10 @@ function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', ope
     getElementById(id) {
       const hit = created.find((node) => node.id === id);
       return hit || null;
+    },
+    querySelector(selector) {
+      if (footer && String(selector).includes('site-footer')) return footer;
+      return null;
     },
     querySelectorAll(selector) {
       if (!String(selector).includes('aria-modal')) return [];
@@ -144,6 +153,7 @@ function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', ope
     opened,
     location,
     documentListeners,
+    root: byClass('suggest-widget')[0],
     pill: byClass('suggest-pill')[0],
     dialog: byClass('suggest-dialog')[0],
     textarea: byClass('suggest-text')[0],
@@ -360,16 +370,20 @@ test('the suggestion box does not open on top of another modal dialog', () => {
   assert.equal(second.dialog.hidden, false, 'a hidden dialog does not block the suggestion box');
 });
 
-test('the pill stays clear of the bottom edge, safe areas and page footer', () => {
-  assert.match(css, /\.suggest-widget\s*\{[^}]*position:\s*fixed/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*right:\s*max\([^)]*env\(safe-area-inset-right\)/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*bottom:\s*max\([^)]*env\(safe-area-inset-bottom\)/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*max-width:\s*calc\(100vw - 1\.5rem/);
-  assert.match(css, /body\.has-suggest \.site-footer\s*\{[^}]*padding-bottom:/);
-  assert.match(css, /body\.has-suggest \.recap-footer\s*\{[^}]*padding-bottom:/);
+test('the pill sits in the page flow before the footer so it covers nothing', () => {
+  assert.match(css, /\.suggest-widget\s*\{[^}]*position:\s*static/);
+  assert.doesNotMatch(ruleOf('.suggest-widget'), /position:\s*fixed/);
+  assert.match(ruleOf('.suggest-widget'), /width:\s*min\(100% - 2 \* clamp\(1rem, 4vw, 2\.5rem\), 72rem\)/);
+  assert.doesNotMatch(css, /body\.has-suggest\.leaderboard-public > \.suggest-widget/);
   assert.match(css, /\.suggest-dialog__panel\s*\{[^}]*width:\s*min\(100%,\s*28rem\)/);
-  assert.match(css, /body\.has-suggest\.leaderboard-public > \.suggest-widget\s*\{[^}]*position:\s*static/);
   assert.match(source, /\.leaderboard-public__footbar/);
+  assert.match(source, /footer\.site-footer, footer\.recap-footer/);
+  const inserted = [];
+  const footer = { parentNode: { insertBefore(node, before) { inserted.push({ node, before }); } } };
+  const ui = runUi({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }), footer });
+  assert.equal(inserted.length, 1, 'the widget is placed before the page footer');
+  assert.equal(inserted[0].before, footer);
+  assert.equal(inserted[0].node, ui.root);
   const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'contact', 'privacy', '404'];
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}.html`, import.meta.url), 'utf8');

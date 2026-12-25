@@ -1832,15 +1832,14 @@ textarea {
 /* Suggest pill and dialog */
 
 .suggest-widget {
-  position: fixed;
-  right: max(0.75rem, env(safe-area-inset-right));
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
-  z-index: 60;
+  position: static;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 0.5rem;
-  max-width: calc(100vw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+  width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem);
+  max-width: none;
+  margin: 0 auto 1.25rem;
   pointer-events: none;
   font-family: var(--sans);
 }
@@ -2040,23 +2039,8 @@ body.suggest-dialog-open {
   overflow: hidden;
 }
 
-body.has-suggest .site-footer {
-  padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
-}
-
-body.has-suggest .recap-footer {
-  padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
-}
-
-/* On the public leaderboard the pill sits in the flow after the lists and
-   before the footer, so it never covers a leaderboard row while scrolling. */
-body.has-suggest.leaderboard-public > .suggest-widget {
-  position: static;
-  width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem);
-  max-width: none;
-  margin: 0 auto 1rem;
-}
-
+/* The pill sits in the page flow just before the footer, so it never covers
+   text, a leaderboard row or a form at any scroll position. */
 /* One loading style for every async part of the site: a small spinner with text. */
 
 .loading-spinner {

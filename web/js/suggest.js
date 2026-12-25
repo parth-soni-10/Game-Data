@@ -172,8 +172,14 @@
     typeof document.querySelector === 'function'
       ? document.querySelector('.leaderboard-public__footbar')
       : null;
+  const pageFooter =
+    typeof document.querySelector === 'function'
+      ? document.querySelector('footer.site-footer, footer.recap-footer')
+      : null;
   if (leaderboardFooter && leaderboardFooter.parentNode) {
     leaderboardFooter.parentNode.insertBefore(ui.root, leaderboardFooter);
+  } else if (pageFooter && pageFooter.parentNode) {
+    pageFooter.parentNode.insertBefore(ui.root, pageFooter);
   } else {
     document.body.appendChild(ui.root);
   }
