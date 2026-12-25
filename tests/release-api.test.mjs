@@ -14,6 +14,7 @@ let body;
 let fail;
 let failFeed;
 let failPage;
+let failProxy;
 
 function feed() {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -48,6 +49,7 @@ function reset() {
   fail = null;
   failFeed = false;
   failPage = false;
+  failProxy = false;
   tag = 'v2.18.0-build.224';
   date = '2026-12-25T15:15:50Z';
   body = '&lt;p&gt;Automated Windows build from main. Code signature: unsigned.&lt;/p&gt;';
@@ -63,6 +65,13 @@ async function fakeFetch(url, init = {}) {
     return new Response(feed(), {
       status: 200,
       headers: { 'content-type': 'application/atom+xml; charset=utf-8' },
+    });
+  }
+  if (target.startsWith('https://ungh.cc/')) {
+    if (failProxy) throw new Error('proxy down');
+    return new Response(JSON.stringify({ release: { tag, publishedAt: date, markdown: 'Automated Windows build. Code signature: unsigned.' } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
     });
   }
   if (target.endsWith('/releases/latest')) {
@@ -156,9 +165,10 @@ test('a failing upstream keeps the last good cached answer as stale', async () =
   assert.equal(stale.status, 200);
   assert.equal(stale.headers.get('x-release-cache'), 'stale');
   assert.equal((await stale.json()).tag_name, 'v2.18.0-build.224');
-  assert.equal(calls.length, 3, 'the feed and page calls were attempted before falling back');
+  assert.equal(calls.length, 4, 'feed, page and proxy were attempted before falling back');
   assert.match(calls[1].url, /releases\.atom$/);
-  assert.match(calls[2].url, /releases\/latest$/);
+  assert.match(calls[2].url, /github\.com\/parth-soni-10\/Game-Data\/releases\/latest$/);
+  assert.match(calls[3].url, /ungh\.cc/);
 });
 
 test('when the feed fails the latest release page is used as a fallback', async () => {
@@ -175,6 +185,21 @@ test('when the feed fails the latest release page is used as a fallback', async 
   assert.equal(calls.length, 2);
   assert.match(calls[0].url, /releases\.atom$/);
   assert.match(calls[1].url, /releases\/latest$/);
+});
+
+test('when both GitHub routes fail the public release reader is the last server-side try', async () => {
+  failFeed = true;
+  failPage = true;
+  const res = await get();
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    ok: true,
+    tag_name: 'v2.18.0-build.224',
+    published_at: '2026-12-25T15:15:50Z',
+    body: 'Automated Windows build. Code signature: unsigned.',
+  });
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].url, 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases/latest');
 });
 
 test('the release page parser reads the tag, date and signature and rejects bad input', () => {
@@ -200,11 +225,13 @@ test('a failing upstream with no cached answer returns 502 and is not cached', a
 test('a bad upstream shape is treated as a failure and never cached', async () => {
   tag = 'bad-xml';
   failPage = true;
+  failProxy = true;
   const res = await get();
   assert.equal(res.status, 502);
   assert.deepEqual(await res.json(), { error: 'unavailable' });
   assert.match(res.headers.get('x-release-error'), /feed shape/);
   failPage = false;
+  failProxy = false;
   tag = 'v2.18.0-build.224';
   failFeed = true;
   date = 'not a date';
