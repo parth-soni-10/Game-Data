@@ -1320,6 +1320,9 @@ pub struct ReviewDialog {
     pub exe_key: String,
     pub rating: Option<u8>,
     pub finished: bool,
+    /// Optional per-session counters (deaths and bosses), saved in extras.
+    pub deaths: i64,
+    pub bosses: i64,
     /// Local wall-clock start and end text, editable on saved sessions.
     pub start: String,
     pub end: String,
@@ -1345,6 +1348,8 @@ impl ReviewDialog {
             exe_key: crate::shared::session_exe_key(session),
             rating: session.rating(),
             finished: session.is_finished(),
+            deaths: session.deaths(),
+            bosses: session.bosses(),
             start: parse_iso(&session.start)
                 .map(local_text)
                 .unwrap_or_default(),
@@ -1374,6 +1379,8 @@ impl ReviewDialog {
             exe_key: crate::shared::session_exe_key(session),
             rating: session.rating(),
             finished: session.is_finished(),
+            deaths: session.deaths(),
+            bosses: session.bosses(),
             start: String::new(),
             end: String::new(),
             error: String::new(),
@@ -1580,6 +1587,39 @@ impl ReviewDialog {
                     });
                 });
             ui.add_space(GAP_MD);
+            section_icon(ui, "fire", "Counters · optional");
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_SM;
+                for (label, value) in [("Deaths", &mut self.deaths), ("Bosses", &mut self.bosses)] {
+                    Frame::NONE
+                        .fill(panel_soft())
+                        .stroke(Stroke::new(1.0_f32, line()))
+                        .corner_radius(RADIUS)
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(label)
+                                        .font(FontId::proportional(11.0))
+                                        .color(text_color()),
+                                );
+                                if secondary_button(ui, "−").clicked() {
+                                    *value = (*value - 1).max(0);
+                                }
+                                ui.label(
+                                    RichText::new(value.to_string())
+                                        .font(mono(11.0))
+                                        .color(text_color()),
+                                );
+                                if secondary_button(ui, "+").clicked() {
+                                    *value += 1;
+                                }
+                            });
+                        });
+                }
+            });
+            ui.add_space(GAP_MD);
             if self.confirm_delete {
                 Frame::NONE
                     .fill(with_alpha(bad(), 20))
@@ -1689,6 +1729,11 @@ impl ReviewDialog {
                         shared.answer_unknown_app(question.clone(), yes);
                         if yes {
                             shared.update_review(&question.session.id, self.rating, self.finished);
+                            shared.update_session_counters(
+                                &question.session.id,
+                                self.deaths,
+                                self.bosses,
+                            );
                         }
                         keep = false;
                     }
@@ -1705,7 +1750,9 @@ impl ReviewDialog {
                             &format_iso(end),
                         );
                         let review_ok = shared.update_review(&self.id, self.rating, self.finished);
-                        if times_ok && review_ok {
+                        let counters_ok =
+                            shared.update_session_counters(&self.id, self.deaths, self.bosses);
+                        if times_ok && review_ok && counters_ok {
                             keep = false;
                         } else {
                             self.error = "Could not save this entry. Try again.".into();

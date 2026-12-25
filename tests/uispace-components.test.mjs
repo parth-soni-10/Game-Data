@@ -133,7 +133,7 @@ test('the leaderboard period filter is a toggle group with a sliding pill and ro
   const group = leaderboard.match(/<div class="leaderboard-ranges"[^>]*>([\s\S]*?)<\/div>/)?.[0] || '';
   assert.match(group, /role="group" aria-label="Leaderboard period" data-active="all"/);
   assert.match(group, /<span class="leaderboard-ranges__pill" aria-hidden="true"><\/span>/);
-  const buttons = [...group.matchAll(/<button class="leaderboard-range[^"]*" type="button" data-range="(week|month|all)" aria-pressed="(true|false)" tabindex="(-?1|0)">([^<]+)<\/button>/g)];
+  const buttons = [...group.matchAll(/<button class="leaderboard-range[^"]*" type="button" data-range="(week|month|all)" aria-pressed="(true|false)" tabindex="(-?1|0)"[^>]*>([^<]+)<\/button>/g)];
   assert.deepEqual(buttons.map((m) => m[1]), ['week', 'month', 'all']);
   assert.deepEqual(buttons.map((m) => m[2]), ['false', 'false', 'true']);
   assert.deepEqual(buttons.map((m) => m[3]), ['-1', '-1', '0']);

@@ -8,6 +8,7 @@ mod confirm;
 mod covers;
 mod detector;
 mod dialogs;
+mod extras;
 mod format;
 mod gamedetect;
 mod hotkey;

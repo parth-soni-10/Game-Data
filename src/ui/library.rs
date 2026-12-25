@@ -180,10 +180,14 @@ pub(super) struct LibraryEntry<'a> {
 }
 
 /// Bulk-mode view options for one Library row.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct LibraryRowOptions {
     pub bulk: bool,
     pub selected: bool,
+    /// Imported past hours for this game, shown apart from tracked time.
+    pub imported_seconds: i64,
+    /// Platform tags recorded for this game.
+    pub platforms: Vec<String>,
 }
 
 pub(super) fn library_row(
@@ -195,7 +199,12 @@ pub(super) fn library_row(
     icon: Option<&egui::TextureHandle>,
     opts: LibraryRowOptions,
 ) -> LibraryAction {
-    let LibraryRowOptions { bulk, selected } = opts;
+    let LibraryRowOptions {
+        bulk,
+        selected,
+        imported_seconds,
+        platforms,
+    } = opts;
     let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
@@ -269,6 +278,21 @@ pub(super) fn library_row(
         format!("RUNNING NOW · {} · {}", game.source, game.install_dir)
     } else {
         format!("{} · {}", game.source, game.install_dir)
+    };
+    let mut extra_note = String::new();
+    if imported_seconds > 0 {
+        extra_note.push_str(&format!(
+            " · {} imported",
+            crate::format::fmt_duration(imported_seconds, false)
+        ));
+    }
+    if !platforms.is_empty() {
+        extra_note.push_str(&format!(" · {}", platforms.join(", ")));
+    }
+    let note = if extra_note.is_empty() {
+        note
+    } else {
+        format!("{note}{extra_note}")
     };
     let note_font = mono(10.0);
     let note_right = if wide {
@@ -658,6 +682,7 @@ impl GameHoursApp {
                             });
                         });
                     } else {
+                        let extras = self.shared.extras_snapshot();
                         for scan_game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(scan_game, &config, &manual, &detected);
@@ -681,6 +706,8 @@ impl GameHoursApp {
                                 LibraryRowOptions {
                                     bulk: lib_state.bulk,
                                     selected,
+                                    imported_seconds: extras.baseline_seconds(&scan_game.name),
+                                    platforms: extras.platforms_for(&scan_game.name),
                                 },
                             ) {
                                 LibraryAction::Toggle(on) => {

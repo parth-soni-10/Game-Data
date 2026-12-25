@@ -4016,6 +4016,64 @@ body.recap-dialog-open {
   padding-right: 0.2rem;
 }
 
+/* Per-game leaderboard dialog and clickable game rows */
+.leaderboard-game-row {
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.leaderboard-game-row:hover .ranked__row,
+.leaderboard-game-row:focus-visible .ranked__row {
+  color: var(--recap-accent);
+}
+
+.leaderboard-game-row:focus-visible {
+  outline: 2px solid var(--recap-accent);
+  outline-offset: 2px;
+}
+
+.leaderboard-game-dialog .leaderboard-game__panel {
+  width: min(100%, 30rem);
+  max-height: min(86vh, 44rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.leaderboard-game__name {
+  color: var(--recap-text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-game__note {
+  margin-top: 0.55rem;
+  color: var(--recap-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.leaderboard-game__body {
+  margin-top: 0.6rem;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.leaderboard-game__list {
+  margin-top: 0.2rem;
+}
+
+.leaderboard-game__list .ranked__name {
+  flex: 1 1 auto;
+}
+
+.leaderboard-game__state {
+  margin-top: 0.4rem;
+  color: var(--recap-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
 .leaderboard-heatmap__wrap {
   position: relative;
 }

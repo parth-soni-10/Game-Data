@@ -34,6 +34,7 @@
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <link rel="stylesheet" href="/css/recap.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
   <script src="/js/stats.js" defer></script>
@@ -88,9 +89,9 @@
       <span class="recap-brand__name">Game Hours</span>
     </a>
     <nav class="leaderboard-public__nav" aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/about">About</a>
-      <a href="/login">Sign in</a>
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/about" data-i18n="nav.about">About</a>
+      <a href="/login" data-i18n="nav.signin">Sign in</a>
       <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
         <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="4"></circle>
@@ -106,17 +107,17 @@
   <main id="main" class="leaderboard-public__wrap leaderboard-public__main" tabindex="-1">
     <nav class="crumbs" aria-label="Breadcrumb">
       <ol>
-        <li><a href="/">Home</a></li>
-        <li aria-current="page">Leaderboard</li>
+        <li><a href="/" data-i18n="nav.home">Home</a></li>
+        <li aria-current="page" data-i18n="leaderboard.crumb">Leaderboard</li>
       </ol>
     </nav>
     <h1 class="leaderboard-public__title">Most played</h1>
-    <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
+    <p class="recap-note" id="leaderboard-range" data-i18n="leaderboard.note">All time play time across Game Hours players. Only players who turned it on appear here.</p>
     <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period" data-active="all">
       <span class="leaderboard-ranges__pill" aria-hidden="true"></span>
-      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false" tabindex="-1">Week</button>
-      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false" tabindex="-1">Month</button>
-      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true" tabindex="0">All time</button>
+      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false" tabindex="-1" data-i18n="leaderboard.week">Week</button>
+      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false" tabindex="-1" data-i18n="leaderboard.month">Month</button>
+      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true" tabindex="0" data-i18n="leaderboard.all">All time</button>
     </div>
 
     <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
@@ -161,6 +162,23 @@
           </button>
         </div>
         <div class="leaderboard-profile__body" id="leaderboard-profile-body"></div>
+      </div>
+    </div>
+
+    <div class="recap-dialog leaderboard-game-dialog" id="leaderboard-game" hidden>
+      <div class="recap-dialog__backdrop" id="leaderboard-game-backdrop"></div>
+      <div class="recap-dialog__panel leaderboard-game__panel" role="dialog" aria-modal="true" aria-labelledby="leaderboard-game-title" aria-describedby="leaderboard-game-note">
+        <div class="recap-dialog__head">
+          <div class="recap-dialog__heading">
+            <h2 id="leaderboard-game-title">Game leaderboard</h2>
+            <p class="recap-note leaderboard-game__name" id="leaderboard-game-name"></p>
+          </div>
+          <button class="recap-icon-button" type="button" id="leaderboard-game-close" aria-label="Close game leaderboard">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#cancel-01"></use></svg>
+          </button>
+        </div>
+        <p class="recap-note leaderboard-game__note" id="leaderboard-game-note">Top players by tracked play time on this game, all time. Only players who turned it on appear here.</p>
+        <div class="leaderboard-game__body" id="leaderboard-game-body"></div>
       </div>
     </div>
 

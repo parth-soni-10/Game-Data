@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.17.0
+
+- **Plan screen: past hours, backlog, goals and milestones.** A new Plan item in the sidebar keeps imported past hours in `extras.json`, apart from tracked sessions. Add, edit or remove hours per game and platform, import Steam local play time with one click (re-import replaces the same rows, never doubles), and see tracked, imported and total time per game. Epic and GOG local files carry no play time, so they are not read. Backlog games have a status (backlog, playing, finished, dropped), an expected length and a finish date from your real 28-day pace, or a plain note when there is not enough recent play. Set a yearly goal for finished games. Milestones (first session, 1h, 10h and 100h per game, 7-day streak, finished games, completed year) come only from real data. Game notes and platform tags live in the same place, and platform tags and imported hours show in the Library rows. Per-game deaths and bosses totals show in Plan.
+- **Session counters in the review dialog.** Rate a session, mark it finished, and use minus and plus to count deaths and bosses. Counters are saved with the session and sync with it.
+- **Emulator detection.** Dolphin, PCSX2, PPSSPP, DuckStation, mGBA and Cemu sessions are named after the game in the window title or ROM path, not the emulator. The session is the game.
+- **macOS and Linux builds.** The portable jobs now build and test on macOS and Linux, including Steam Deck paths and Flatpak, Snap and `STEAM_ROOT` Steam libraries. Unix path handling, foreground window and idle detection use `xdotool`/`xprop` on Linux and `System Events` on macOS; tray, autostart and second-instance reveal have Unix paths. The Windows global shortcut is hidden on systems where it is not available, and the app says so in Settings. Wayland focus and idle detection are not available yet.
+- **Per-game leaderboards on the website.** Top games on the leaderboard open a board for that game with the same opt-in, visibility and delete rules. The API reads only opted-in profiles and positive sessions.
+- **Pause when idle** stays next to manual pause in Settings → Tracking, and now works on Linux too through real idle-time parsing.
+- **Icons and website basics.** English web strings now come from one shared catalogue, so more languages can be added without touching page scripts. Only English is checked and shipped so far.
+
 ## 2.16.0
 
 - **Graph colour setting.** Settings → Appearance has a colour wheel and a hex colour field that stay in sync. Pick any colour and every graph in the app uses it: the recap rhythm chart, top games and yearly bars, daily bars, weekday and hour charts, the leaderboard heatmap, goal bars, the sidebar week chart and the small KPI sparklines.

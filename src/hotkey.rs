@@ -1,7 +1,11 @@
 //! Global pause/resume hotkey (Ctrl+Alt+P) on Windows.
 //!
-//! On other systems this is a no-op stub, so the app ports stay simple. The
-//! hotkey only acts while the Global shortcut setting is on.
+//! Registering a system-wide key grab needs a platform API. Windows uses
+//! RegisterHotKey. Linux and macOS builds compile and run without it: Wayland
+//! has no portable global grab, and macOS needs an Accessibility permission
+//! the app does not request yet. `supported()` reports this honestly so the
+//! Settings row can be disabled instead of looking broken. The hotkey only
+//! acts while the Global shortcut setting is on.
 
 use std::sync::Arc;
 
@@ -11,6 +15,14 @@ use crate::shared::Shared;
 /// Shortcut shown in Settings.
 #[allow(dead_code)]
 pub const HOTKEY_LABEL: &str = "Ctrl+Alt+P";
+
+/// True when this build can register a system-wide hotkey. Windows only for
+/// now; Linux (X11/Wayland) and macOS report false instead of a silent no-op.
+/// Settings should hide or disable the shortcut row when this is false.
+#[allow(dead_code)]
+pub fn supported() -> bool {
+    cfg!(windows)
+}
 
 /// Toggle tracking pause using the shared pause switch. Returns true when
 /// tracking is paused after the toggle.
@@ -62,7 +74,11 @@ pub fn start(shared: Arc<Shared>) {
     }
     #[cfg(not(windows))]
     {
-        let _ = shared;
+        if shared.config().enabled(Setting::GlobalShortcut) {
+            log::warn!(
+                "global shortcut {HOTKEY_LABEL} is not available on this platform; use the tray or Pause button"
+            );
+        }
     }
 }
 
@@ -73,6 +89,11 @@ mod tests {
     #[test]
     fn hotkey_label_names_the_shortcut() {
         assert_eq!(HOTKEY_LABEL, "Ctrl+Alt+P");
+    }
+
+    #[test]
+    fn supported_matches_the_platform_build() {
+        assert_eq!(supported(), cfg!(windows));
     }
 
     #[test]
