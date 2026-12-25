@@ -6,9 +6,11 @@
 // REST API shares a small unauthenticated hourly limit across the edge
 // network. The answer is cached in memory for 10 minutes and also carries a
 // short public cache lifetime. If GitHub fails or returns a bad shape, the
-// last good answer is served as stale; when there is no good answer yet, this
-// endpoint answers 502 with { error: 'unavailable' } and the page shows a
-// plain unavailable line without a console error.
+// last good answer is served as stale. When all three sources fail, the
+// endpoint raises a loud alarm: it logs the full error, POSTs to the optional
+// RELEASE_ALARM_WEBHOOK Pages secret when set, and marks the response with
+// x-release-alarm. With no cached answer it answers 502 with
+// { error: 'unavailable', alarm: true } and the page keeps its baked fallback.
 //
 // Response: { ok: true, tag_name, published_at, body }
 
@@ -165,8 +167,42 @@ async function readRelease() {
   throw new Error(errors.join('; '));
 }
 
-function errorTag(error) {
-  return String((error && error.message) || 'failed').replace(/[^a-z0-9 .:;_-]/gi, ' ').slice(0, 160);
+function errorTag(error, max = 160) {
+  return String((error && error.message) || 'failed').replace(/[^a-z0-9 .:;_-]/gi, ' ').slice(0, max);
+}
+
+// Loud failure path: always write a clear server error, and call the alarm
+// webhook when RELEASE_ALARM_WEBHOOK (or RELEASE_ALARM_URL) is configured.
+async function raiseAlarm(context, error, hadCache) {
+  const message = errorTag(error, 500);
+  console.error(
+    `[api/release] ALARM: all three release sources failed${hadCache ? ' (serving stale cached value)' : ''}: ${message}`,
+  );
+  const env = (context && context.env) || {};
+  const webhook = String(env.RELEASE_ALARM_WEBHOOK || env.RELEASE_ALARM_URL || '').trim();
+  if (!webhook) return 'logged';
+  try {
+    const res = await fetch(webhook, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'gamehours-release-alarm' },
+      body: JSON.stringify({
+        event: 'release_sources_failed',
+        service: 'gamehours',
+        message,
+        hadCache: Boolean(hadCache),
+        at: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) {
+      console.error(`[api/release] alarm webhook failed: HTTP ${res.status}`);
+      return 'failed';
+    }
+    return 'sent';
+  } catch (alarmError) {
+    console.error(`[api/release] alarm webhook failed: ${errorTag(alarmError, 200)}`);
+    return 'failed';
+  }
 }
 
 export async function onRequest(context) {
@@ -183,9 +219,17 @@ export async function onRequest(context) {
     cached = { at: now, data };
     return json(data, 200, { 'cache-control': CACHE_CONTROL });
   } catch (error) {
+    const alarm = await raiseAlarm(context, error, Boolean(cached));
     if (cached) {
-      return json(cached.data, 200, { 'cache-control': CACHE_CONTROL, 'x-release-cache': 'stale' });
+      return json(cached.data, 200, {
+        'cache-control': CACHE_CONTROL,
+        'x-release-cache': 'stale',
+        'x-release-alarm': alarm,
+      });
     }
-    return json({ error: 'unavailable' }, 502, { 'x-release-error': errorTag(error) });
+    return json({ error: 'unavailable', alarm: true }, 502, {
+      'x-release-error': errorTag(error),
+      'x-release-alarm': alarm,
+    });
   }
 }

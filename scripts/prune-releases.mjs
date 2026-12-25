@@ -1,8 +1,11 @@
-// Keeps only the newest GitHub releases and deletes the rest, with their assets.
-// The release workflow runs this after each release with the built-in token:
-//   node scripts/prune-releases.mjs --keep 3 --protect-tag "$env:TAG"
-// Run it by hand with a token:
-//   GH_TOKEN=... node scripts/prune-releases.mjs --repo owner/name --keep 3
+// Keeps the newest five GitHub releases plus any protected tags and deletes
+// the rest, with their assets. The release workflow runs this after each
+// release with the built-in token:
+//   node scripts/prune-releases.mjs --keep 5 --protect-tag "$env:TAG"
+// Pass --protect-tag more than once to keep each listed release (for example
+// the build baked into the site, the latest release the site links to and the
+// build just made). Run it by hand with a token:
+//   GH_TOKEN=... node scripts/prune-releases.mjs --repo owner/name --keep 5
 // A dry run prints what would be deleted and deletes nothing: add --dry-run.
 // Draft releases are left alone. Deleting a release also deletes its assets;
 // the git tag stays.
@@ -13,12 +16,16 @@ const API = 'https://api.github.com';
 const PAGE_SIZE = 100;
 
 function parseArgs(argv) {
-  const options = { keep: 3, protectTag: '', dryRun: false, repo: '' };
+  const options = { keep: 5, protectTags: [], dryRun: false, repo: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--keep') options.keep = Number(argv[++i]);
-    else if (arg === '--protect-tag') options.protectTag = String(argv[++i] ?? '');
+    else if (arg === '--protect-tag') {
+      for (const tag of String(argv[++i] ?? '').split(',')) {
+        if (tag.trim()) options.protectTags.push(tag.trim());
+      }
+    }
     else if (arg === '--repo') options.repo = String(argv[++i] ?? '');
     else throw new Error(`Unknown option: ${arg}`);
   }
@@ -28,7 +35,18 @@ function parseArgs(argv) {
   return options;
 }
 
-export function chooseReleases(releases, { keep = 3, protectTag = '' } = {}) {
+export function protectedTagsOf({ protectTag = '', protectTags = [] } = {}) {
+  const tags = new Set();
+  for (const value of [protectTag, ...(Array.isArray(protectTags) ? protectTags : [protectTags])]) {
+    for (const tag of String(value || '').split(',')) {
+      const trimmed = tag.trim();
+      if (trimmed) tags.add(trimmed);
+    }
+  }
+  return tags;
+}
+
+export function chooseReleases(releases, { keep = 5, protectTag = '', protectTags = [] } = {}) {
   const live = releases.filter((release) => release && !release.draft);
   live.sort((a, b) => {
     const aTime = Date.parse(a.published_at || a.created_at || '') || 0;
@@ -37,9 +55,9 @@ export function chooseReleases(releases, { keep = 3, protectTag = '' } = {}) {
     return Number(b.id) - Number(a.id);
   });
   const keepIds = new Set(live.slice(0, keep).map((release) => release.id));
-  if (protectTag) {
-    const protectedRelease = live.find((release) => release.tag_name === protectTag);
-    if (protectedRelease) keepIds.add(protectedRelease.id);
+  const wanted = protectedTagsOf({ protectTag, protectTags });
+  for (const release of live) {
+    if (wanted.has(release.tag_name)) keepIds.add(release.id);
   }
   return {
     kept: live.filter((release) => keepIds.has(release.id)),
@@ -84,8 +102,9 @@ function assetsOf(release) {
 export async function pruneReleases({
   repo,
   token,
-  keep = 3,
+  keep = 5,
   protectTag = '',
+  protectTags = [],
   dryRun = false,
   fetchImpl = fetch,
   log = console.log,
@@ -93,7 +112,7 @@ export async function pruneReleases({
   if (!repo) throw new Error('Missing repository (owner/name)');
   if (!token) throw new Error('Missing GitHub token');
   const releases = await listReleases({ repo, token, fetchImpl });
-  const { kept, removed } = chooseReleases(releases, { keep, protectTag });
+  const { kept, removed } = chooseReleases(releases, { keep, protectTag, protectTags });
   let assetsRemoved = 0;
   let bytesFreed = 0;
   for (const release of removed) {
@@ -127,7 +146,7 @@ async function main() {
     repo,
     token,
     keep: options.keep,
-    protectTag: options.protectTag,
+    protectTags: options.protectTags,
     dryRun: options.dryRun,
   });
 }

@@ -15,6 +15,9 @@ let fail;
 let failFeed;
 let failPage;
 let failProxy;
+let failAlarm;
+let errors;
+const realConsoleError = console.error;
 
 function feed() {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -50,6 +53,7 @@ function reset() {
   failFeed = false;
   failPage = false;
   failProxy = false;
+  failAlarm = false;
   tag = 'v2.18.0-build.224';
   date = '2026-12-25T15:15:50Z';
   body = '&lt;p&gt;Automated Windows build from main. Code signature: unsigned.&lt;/p&gt;';
@@ -57,7 +61,11 @@ function reset() {
 
 async function fakeFetch(url, init = {}) {
   const target = String(url);
-  calls.push({ url: target, method: (init.method || 'GET').toUpperCase(), headers: new Headers(init.headers || {}) });
+  calls.push({ url: target, method: (init.method || 'GET').toUpperCase(), headers: new Headers(init.headers || {}), body: init.body || '' });
+  if (target.startsWith('https://hooks.test/')) {
+    if (failAlarm) return new Response('', { status: 500 });
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
   if (fail) throw fail;
   if (target.endsWith('/releases.atom')) {
     if (failFeed) throw new Error('feed down');
@@ -95,6 +103,8 @@ function get(env = {}) {
 
 beforeEach(() => {
   reset();
+  errors = [];
+  console.error = (...args) => errors.push(args.join(' '));
   resetReleaseCache();
   globalThis.fetch = fakeFetch;
   let now = 1_700_000_000_000;
@@ -105,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  console.error = realConsoleError;
   globalThis.fetch = realFetch;
   Date.now = realNow;
   delete globalThis.__advance;
@@ -164,11 +175,13 @@ test('a failing upstream keeps the last good cached answer as stale', async () =
   const stale = await get();
   assert.equal(stale.status, 200);
   assert.equal(stale.headers.get('x-release-cache'), 'stale');
+  assert.equal(stale.headers.get('x-release-alarm'), 'logged');
   assert.equal((await stale.json()).tag_name, 'v2.18.0-build.224');
   assert.equal(calls.length, 4, 'feed, page and proxy were attempted before falling back');
   assert.match(calls[1].url, /releases\.atom$/);
   assert.match(calls[2].url, /github\.com\/parth-soni-10\/Game-Data\/releases\/latest$/);
   assert.match(calls[3].url, /ungh\.cc/);
+  assert.ok(errors.some((line) => /ALARM: all three release sources failed/.test(line)), 'the loud alarm is logged even with a stale cache');
 });
 
 test('when the feed fails the latest release page is used as a fallback', async () => {
@@ -211,15 +224,49 @@ test('the release page parser reads the tag, date and signature and rejects bad 
   assert.equal(parseReleasePage('<html></html>', 'https://github.com/x/releases/tag/v1'), null);
 });
 
-test('a failing upstream with no cached answer returns 502 and is not cached', async () => {
+test('all three sources failing with no cached answer returns a loud 502 alarm and is not cached', async () => {
   fail = new Error('network down');
   const res = await get();
   assert.equal(res.status, 502);
-  assert.deepEqual(await res.json(), { error: 'unavailable' });
+  assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
+  assert.equal(res.headers.get('x-release-error'), 'feed: network down; page: network down; proxy: network down');
+  assert.equal(res.headers.get('x-release-alarm'), 'logged');
+  assert.ok(errors.some((line) => /\[api\/release\] ALARM: all three release sources failed: feed: network down/.test(line)));
   fail = null;
   const next = await get();
   assert.equal(next.status, 200);
   assert.equal((await next.json()).tag_name, 'v2.18.0-build.224');
+});
+
+test('the alarm webhook is called when all three release sources fail', async () => {
+  failFeed = true;
+  failPage = true;
+  failProxy = true;
+  const res = await get({ RELEASE_ALARM_WEBHOOK: 'https://hooks.test/release-alarm' });
+  assert.equal(res.status, 502);
+  assert.equal(res.headers.get('x-release-alarm'), 'sent');
+  assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
+  assert.equal(calls.length, 4);
+  const hook = calls[3];
+  assert.equal(hook.url, 'https://hooks.test/release-alarm');
+  assert.equal(hook.method, 'POST');
+  const body = JSON.parse(hook.body);
+  assert.equal(body.event, 'release_sources_failed');
+  assert.equal(body.service, 'gamehours');
+  assert.equal(body.hadCache, false);
+  assert.match(body.message, /feed: feed down; page: page down; proxy: proxy down/);
+  assert.ok(errors.some((line) => /ALARM: all three release sources failed/.test(line)));
+});
+
+test('a failed alarm webhook still reports a loud 502 and is marked failed', async () => {
+  failFeed = true;
+  failPage = true;
+  failProxy = true;
+  failAlarm = true;
+  const res = await get({ RELEASE_ALARM_WEBHOOK: 'https://hooks.test/release-alarm' });
+  assert.equal(res.status, 502);
+  assert.equal(res.headers.get('x-release-alarm'), 'failed');
+  assert.ok(errors.some((line) => /alarm webhook failed: HTTP 500/.test(line)));
 });
 
 test('a bad upstream shape is treated as a failure and never cached', async () => {
@@ -228,10 +275,12 @@ test('a bad upstream shape is treated as a failure and never cached', async () =
   failProxy = true;
   const res = await get();
   assert.equal(res.status, 502);
-  assert.deepEqual(await res.json(), { error: 'unavailable' });
+  assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
   assert.match(res.headers.get('x-release-error'), /feed shape/);
+  assert.equal(res.headers.get('x-release-alarm'), 'logged');
   failPage = false;
   failProxy = false;
+  failAlarm = false;
   tag = 'v2.18.0-build.224';
   failFeed = true;
   date = 'not a date';
