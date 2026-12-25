@@ -246,6 +246,14 @@
       return;
     }
     downloadBusy = true;
+    // Confirm the tap on the button itself with a short pulse.
+    if (button.classList) {
+      button.classList.remove('is-pulsing');
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => button.classList.remove('is-pulsing'), 280);
+      }
+      button.classList.add('is-pulsing');
+    }
     // The native download link starts now. Count the click in the background.
     refresh('POST', 4000, true).finally(() => { downloadBusy = false; });
   });

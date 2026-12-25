@@ -189,14 +189,23 @@
   let formClosed = false;
   let toastTimer = null;
 
+  function shakeText() {
+    if (!ui.textarea.classList) return;
+    ui.textarea.classList.remove('is-shaking');
+    if (typeof ui.textarea.offsetWidth === 'number') void ui.textarea.offsetWidth;
+    ui.textarea.classList.add('is-shaking');
+  }
+
   function showError(message) {
     ui.error.textContent = message;
     ui.error.hidden = false;
+    shakeText();
   }
 
   function clearError() {
     ui.error.textContent = '';
     ui.error.hidden = true;
+    if (ui.textarea.classList) ui.textarea.classList.remove('is-shaking');
   }
 
   function updateCount() {

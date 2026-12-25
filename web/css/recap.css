@@ -747,15 +747,44 @@
 }
 
 .recap-tabs {
-  display: inline-flex;
-  gap: 2px;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 3px;
   border: 1px solid color-mix(in srgb, var(--recap-line) 72%, transparent);
   border-radius: 999px;
   background: var(--recap-soft);
 }
 
+.recap-tabs__pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border: 1px solid var(--recap-line);
+  border-radius: 999px;
+  background: var(--recap-panel);
+  box-shadow: var(--recap-shadow-raised);
+  pointer-events: none;
+  transform: translateX(0);
+}
+
+.recap-tabs[data-active='week'] .recap-tabs__pill {
+  transform: translateX(0);
+}
+
+.recap-tabs[data-active='month'] .recap-tabs__pill {
+  transform: translateX(100%);
+}
+
+.recap-tabs[data-active='year'] .recap-tabs__pill {
+  transform: translateX(200%);
+}
+
 .recap-tabs button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -784,11 +813,17 @@
 }
 
 .recap-tabs button.is-active {
-  border-color: var(--recap-line);
-  background: var(--recap-panel);
+  border-color: transparent;
+  background: transparent;
   color: var(--recap-text);
   font-weight: 600;
-  box-shadow: var(--recap-shadow-raised);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recap-tabs__pill {
+    transition: transform 0.28s var(--ease);
+  }
 }
 
 .recap-tabs button.is-active .icon {
@@ -886,26 +921,46 @@
   color: var(--recap-text);
 }
 
+.recap-theme .icon {
+  grid-area: 1 / 1;
+  transition: opacity 0.16s var(--ease), filter 0.16s var(--ease), transform 0.16s var(--ease);
+}
+
 .recap-theme .icon-moon {
-  display: none;
+  opacity: 0;
+  filter: blur(4px);
+  transform: scale(0.78);
+  pointer-events: none;
 }
 
 :root[data-theme="dark"] .recap-theme .icon-sun {
-  display: none;
+  opacity: 0;
+  filter: blur(4px);
+  transform: scale(0.78);
+  pointer-events: none;
 }
 
 :root[data-theme="dark"] .recap-theme .icon-moon {
-  display: block;
+  opacity: 1;
+  filter: blur(0);
+  transform: none;
+  pointer-events: auto;
   color: var(--recap-accent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) .recap-theme .icon-sun {
-    display: none;
+    opacity: 0;
+    filter: blur(4px);
+    transform: scale(0.78);
+    pointer-events: none;
   }
 
   :root:not([data-theme]) .recap-theme .icon-moon {
-    display: block;
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+    pointer-events: auto;
     color: var(--recap-accent);
   }
 }
@@ -979,6 +1034,24 @@
   border-radius: 16px;
   background: var(--recap-panel);
   box-shadow: var(--recap-shadow-menu);
+  transform-origin: top right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recap-menu:not([hidden]) {
+    animation: recap-menu-in 0.14s var(--ease) both;
+  }
+}
+
+@keyframes recap-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .recap-menu__item {
@@ -2500,6 +2573,16 @@ body.recap-dialog-open {
   overflow: hidden;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .recap-canvas {
+    transition: transform 0.18s var(--ease), filter 0.18s var(--ease);
+  }
+  body.recap-dialog-open .recap-canvas {
+    transform: scale(0.985);
+    filter: brightness(0.94);
+  }
+}
+
 .recap-dialog {
   position: fixed;
   inset: 0;
@@ -3009,6 +3092,11 @@ body.recap-dialog-open {
   .recap-intro .rhythm__marker,
   .recap-intro .rhythm__dot {
     animation: recap-fade 0.45s var(--ease) 0.15s both;
+  }
+
+  #leaderboard-content.recap-intro .leaderboard-item {
+    animation: recap-rise 0.3s var(--ease) both;
+    animation-delay: calc(min(var(--i, 0), 12) * 28ms);
   }
 }
 
@@ -4201,4 +4289,43 @@ body.recap-dialog-open {
   color: var(--recap-text);
   font-size: 0.92rem;
   font-weight: 600;
+}
+
+/* Theme change wipes out from the toggle as a circle. JS sets --theme-x/y/r. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root.theme-wipe::view-transition-old(root) {
+    z-index: 1;
+    mix-blend-mode: normal;
+    animation: none;
+  }
+  :root.theme-wipe::view-transition-new(root) {
+    z-index: 2;
+    mix-blend-mode: normal;
+    animation: theme-wipe 0.24s var(--ease) both;
+  }
+}
+
+@keyframes theme-wipe {
+  from {
+    clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--theme-r, 120vmax) at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.theme-wipe::view-transition-old(root),
+  :root.theme-wipe::view-transition-new(root) {
+    animation: none;
+  }
+  .recap-theme .icon {
+    transition: none;
+  }
+  body.recap-dialog-open .recap-canvas {
+    transform: none;
+    filter: none;
+    transition: none;
+  }
 }
