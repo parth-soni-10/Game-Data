@@ -483,7 +483,7 @@ textarea {
 }
 
 .hero__lede {
-  margin-top: 1.5rem;
+  margin-top: -1.75rem;
   max-width: 34rem;
   font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.25rem);
   line-height: 1.5;
@@ -689,7 +689,7 @@ textarea {
   }
   .hero__lede {
     grid-column: 1 / span 6;
-    margin-top: 2.75rem;
+    margin-top: 0.25rem;
   }
   .hero__actions {
     grid-column: 1 / span 6;
@@ -1206,7 +1206,7 @@ textarea {
   text-wrap: balance;
 }
 .auth__intro p {
-  margin-top: 0.5rem;
+  margin-top: 0.25rem;
   max-width: 28rem;
 }
 .auth__intro p + p {
