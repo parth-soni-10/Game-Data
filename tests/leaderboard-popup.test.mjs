@@ -182,6 +182,8 @@ test('clicking a top player opens the popup with details and the play-day heatma
   assert.match(grid.children[180].className, /is-level-0/, 'a day without play time is level 0');
   assert.match(playedToday.getAttribute('aria-label'), /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · 1h$/);
   assert.match(grid.children[180].getAttribute('aria-label'), /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · 0m$/);
+  assert.equal(playedToday.getAttribute('data-tooltip'), playedToday.getAttribute('aria-label'), 'heatmap cells use the shared tooltip');
+  assert.equal(nodes.some((n) => n.className === 'leaderboard-heatmap__tip'), false, 'the old heatmap-only tip is gone');
   assert.equal(page.els['leaderboard-profile-close'].focused, true, 'focus moves into the popup');
 });
 

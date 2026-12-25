@@ -4202,43 +4202,6 @@ body.recap-dialog-open {
 .leaderboard-heatmap__cell.is-level-3 { background: color-mix(in srgb, var(--recap-accent) 70%, var(--recap-panel-2)); }
 .leaderboard-heatmap__cell.is-level-4 { background: var(--recap-accent); }
 
-.leaderboard-heatmap__tip {
-  position: fixed;
-  z-index: 90;
-  max-width: min(16rem, calc(100vw - 1rem));
-  padding: 0.4rem 0.55rem;
-  border: 1px solid var(--recap-line-strong);
-  border-radius: 8px;
-  background: var(--recap-text);
-  color: var(--recap-panel);
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  line-height: 1.35;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
-  pointer-events: none;
-}
-
-.leaderboard-heatmap__tip[hidden] {
-  display: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .leaderboard-heatmap__tip:not([hidden]) {
-    animation: leaderboard-tip-in 0.14s var(--ease) both;
-  }
-}
-
-@keyframes leaderboard-tip-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 
 /* Store link overlays: the tile or row stays the same, only real links get one */
 .poster-tile {

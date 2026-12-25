@@ -14,6 +14,7 @@ const siteCss = read('css/site.css');
 const recapCss = read('css/recap.css');
 const siteJs = read('js/site.js');
 const leaderboardJs = read('js/leaderboard.js');
+const tooltipJs = read('js/tooltip.js');
 
 function makeEl(tag = 'div') {
   let text = '';
@@ -174,11 +175,13 @@ test('the new components use the site colours, 44px targets and reduced motion',
   assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*border-color:\s*var\(--recap-accent\)/);
   assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*opacity:/);
 
-  const tip = recapCss.slice(recapCss.indexOf('.leaderboard-heatmap__tip {'), recapCss.indexOf('/* Store link overlays'));
+  const tip = siteCss.slice(siteCss.indexOf('.gh-tooltip {'));
   assert.match(tip, /position:\s*fixed/);
-  assert.match(tip, /z-index:\s*90/);
-  assert.match(tip, /\.leaderboard-heatmap__tip\[hidden\]\s*\{[^}]*display:\s*none/);
-  assert.match(tip, /@media \(prefers-reduced-motion: no-preference\)/);
+  assert.match(tip, /z-index:\s*95/);
+  assert.match(tip, /pointer-events:\s*none/);
+  assert.match(tip, /transition:[^;]*160ms/);
+  assert.match(tip, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.gh-tooltip\s*\{[^}]*transition:\s*none/);
+  assert.doesNotMatch(recapCss, /\.leaderboard-heatmap__tip/);
   assert.match(recapCss, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.recap-page \*,\s*\n\s*\.recap-page \*::before,\s*\n\s*\.recap-page \*::after\s*\{[^}]*animation:\s*none !important;[^}]*transition:\s*none !important/);
 });
 
@@ -363,7 +366,7 @@ test('the period toggle group moves with arrow, Home and End keys and keeps one 
   assert.equal(requests.length, before, 'the active filter does not refetch');
 });
 
-test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, and arrow keys move between days', async () => {
+test('heatmap days use the shared tooltip and arrow keys move between days', async () => {
   const today = new Date().toISOString().slice(0, 10);
   const threeAgo = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
   const page = runLeaderboard(async (url) => {
@@ -390,66 +393,26 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
   await page.settle();
   const nodes = walk(page.els['leaderboard-profile-body']);
   const grid = nodes.find((n) => n.classList.contains('leaderboard-heatmap'));
-  const tip = nodes.find((n) => n.classList.contains('leaderboard-heatmap__tip'));
   assert.ok(grid, 'heatmap grid exists');
-  assert.ok(tip, 'one shared tooltip exists');
+  assert.equal(nodes.some((n) => n.classList.contains('leaderboard-heatmap__tip')), false, 'the heatmap no longer has its own tooltip');
   assert.equal(grid.getAttribute('role'), 'group');
   assert.match(grid.getAttribute('aria-label'), /Use arrow keys to move between days/);
-  assert.equal(tip.getAttribute('role'), 'tooltip');
-  assert.equal(tip.id, 'leaderboard-heatmap-tip');
-  assert.equal(tip.hidden, true);
   assert.equal(grid.children.length, 182);
   const playedToday = grid.children[181];
   const dayWords = '(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
   assert.equal(playedToday.getAttribute('tabindex'), '0', 'the last played day is the single tab stop');
   assert.equal(playedToday.getAttribute('title'), null, 'no native title tooltip');
+  assert.equal(playedToday.getAttribute('data-tooltip'), playedToday.getAttribute('aria-label'), 'the day tooltip uses the shared site tooltip');
   assert.match(playedToday.getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h$`));
   assert.match(grid.children[178].getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h 38m$`), 'played day shows date and time');
   assert.match(grid.children[180].getAttribute('aria-label'), /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · 0m$/, 'empty day shows a plain zero line');
   assert.equal(grid.children[180].getAttribute('tabindex'), '-1');
-
-  playedToday.dispatch('focus');
-  assert.equal(tip.hidden, false);
-  assert.equal(tip.textContent, playedToday.getAttribute('aria-label'));
-  assert.equal(playedToday.getAttribute('aria-describedby'), 'leaderboard-heatmap-tip');
-
-  let prevented = false;
-  let stopped = false;
-  playedToday.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
-  assert.equal(prevented, true, 'Escape is handled by the tooltip');
-  assert.equal(stopped, true, 'the open tooltip consumes Escape before the dialog');
-  assert.equal(tip.hidden, true);
-  assert.equal(playedToday.getAttribute('aria-describedby'), null);
-  let secondPrevented = false;
-  playedToday.dispatch('keydown', { key: 'Escape', preventDefault() { secondPrevented = true; } });
-  assert.equal(secondPrevented, false, 'a second Escape with the tooltip closed bubbles to close the dialog');
-
-  playedToday.dispatch('mouseenter');
-  assert.equal(tip.hidden, false, 'hover opens the tooltip');
-  playedToday.dispatch('mouseleave');
-  assert.equal(tip.hidden, true, 'leaving closes the tooltip');
-
-  playedToday.dispatch('click');
-  assert.equal(tip.hidden, false, 'a tap opens the same tooltip');
-  playedToday.dispatch('mouseleave');
-  assert.equal(tip.hidden, false, 'a pinned tap tooltip stays open until a second tap');
-  playedToday.dispatch('click');
-  assert.equal(tip.hidden, true, 'a second tap closes the tooltip');
-  assert.equal(playedToday.getAttribute('aria-describedby'), null);
-
-  playedToday.dispatch('focus');
-  playedToday.dispatch('blur');
-  assert.equal(tip.hidden, true, 'blur closes the tooltip');
 
   playedToday.dispatch('keydown', { key: 'ArrowLeft', preventDefault() {} });
   const earlier = grid.children[174];
   assert.equal(earlier.focused, true, 'ArrowLeft moves a week back and focuses that day');
   assert.equal(earlier.getAttribute('tabindex'), '0');
   assert.equal(playedToday.getAttribute('tabindex'), '-1');
-  earlier.dispatch('focus');
-  assert.equal(tip.hidden, false);
-  assert.match(tip.textContent, /· 0m$|· 1h$/);
-
   earlier.dispatch('keydown', { key: 'Home', preventDefault() {} });
   assert.equal(grid.children[0].focused, true);
   assert.equal(grid.children[0].getAttribute('tabindex'), '0');
@@ -462,13 +425,14 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
 test('the heatmap markup and script never inject names or dates as HTML', () => {
   assert.doesNotMatch(leaderboardJs, /innerHTML/);
   assert.match(leaderboardJs, /node\.setAttribute\('aria-label', text\)/);
-  assert.match(leaderboardJs, /tip\.textContent = text/);
-  assert.match(leaderboardJs, /role', 'tooltip'/);
-  assert.match(leaderboardJs, /aria-describedby/);
+  assert.match(leaderboardJs, /node\.setAttribute\('data-tooltip', text\)/);
 });
 
-test('the tooltip is not trapped off screen and clamps to the viewport on real layout', () => {
-  assert.match(leaderboardJs, /Math\.max\(8, Math\.min\(left, viewport - width - 8\)\)/);
-  assert.match(leaderboardJs, /rect\.top - height - 8/);
-  assert.match(leaderboardJs, /rect\.bottom \+ 8/);
+test('the shared tooltip sets text safely and clamps to the viewport on real layout', () => {
+  assert.match(tooltipJs, /el\.textContent = value/);
+  assert.match(tooltipJs, /role', 'tooltip'/);
+  assert.match(tooltipJs, /aria-describedby/);
+  assert.match(tooltipJs, /Math\.max\(GAP, Math\.min\(left, viewportW - width - GAP\)\)/);
+  assert.match(tooltipJs, /rect\.top - height - GAP/);
+  assert.match(tooltipJs, /rect\.bottom \+ GAP/);
 });
