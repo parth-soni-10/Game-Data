@@ -108,6 +108,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $signature = if ($env:SIGNATURE) { $env:SIGNATURE } else { 'not stated' }
+          $notesPath = Join-Path $PWD 'dist/release-notes.md'
+          node scripts/release-notes.mjs --sha "${{ github.sha }}" --signature "$signature" --output $notesPath
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the release notes from CHANGELOG.md' }
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG `
@@ -125,7 +128,7 @@ jobs:
               dist/install.ps1 `
               dist/uninstall.ps1 `
               --title "Game Hours $env:TAG" `
-              --notes "Automated Windows build from main at commit ${{ github.sha }}. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: $signature."
+              --notes-file $notesPath
           }
 
       - name: Prune old releases
