@@ -7,7 +7,7 @@ use super::*;
 use crate::ui_theme::danger_icon_button;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
-const LIB_ROW_EXTRA_H: f32 = 34.0;
+pub(super) const LIB_ROW_EXTRA_H: f32 = 34.0;
 const LIB_ACTION_W: f32 = 380.0;
 const LIB_POSTER_W: f32 = 32.0;
 const LIB_POSTER_H: f32 = 48.0;
