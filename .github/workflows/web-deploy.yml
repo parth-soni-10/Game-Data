@@ -10,6 +10,13 @@ on:
       - 'scripts/check-supabase-schema.mjs'
       - 'Cargo.toml'
       - '.github/workflows/web-deploy.yml'
+  # A successful Release workflow publishes a new GitHub release after the
+  # push deploy above has already baked the previous fallback. Run the deploy
+  # again so the baked home page fallback matches the release just published.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +30,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
