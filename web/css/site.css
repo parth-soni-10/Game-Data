@@ -2328,14 +2328,22 @@ body.suggest-dialog-open {
   color: var(--muted);
   font-size: var(--text-body);
 }
+/* Fixed notice: GitHub status updates never push the release list down. */
 .changelog__status {
+  position: fixed;
+  z-index: 30;
+  right: var(--space-4);
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  left: var(--space-4);
+  width: auto;
   max-width: 44rem;
-  margin-top: var(--space-4);
+  margin: 0 auto;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line-strong);
   border-left: 4px solid var(--error);
   border-radius: var(--radius);
   background: var(--panel);
+  box-shadow: var(--shadow-toast);
   color: var(--ink);
   font-size: var(--text-sm);
   line-height: 1.5;

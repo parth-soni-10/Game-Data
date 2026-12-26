@@ -2891,6 +2891,12 @@ body.recap-dialog-open {
     align-items: flex-start;
   }
 
+  /* Keep the subtitle on its own row whether it is a placeholder or loaded
+     data, so the header height never changes and the page below stays put. */
+  .recap-top__sub {
+    flex-basis: 100%;
+  }
+
   .recap-top__actions {
     width: 100%;
     justify-content: space-between;

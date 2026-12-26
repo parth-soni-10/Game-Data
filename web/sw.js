@@ -5,10 +5,9 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.19.0-b1eb82ff80a0';
+const VERSION = '2.19.0-bc0eb855f8a8';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
-  '/',
   '/index.html',
   '/login.html',
   '/dashboard.html',
@@ -19,6 +18,7 @@ const SHELL = [
   '/changelog.html',
   '/css/site.css',
   '/css/recap.css',
+  '/css/leaderboard.css',
   '/js/site.js',
   '/js/suggest.js',
   '/js/tooltip.js',
@@ -42,8 +42,6 @@ const SHELL = [
   '/favicon.ico',
   '/apple-touch-icon.png',
   '/assets/icon-256.png',
-  '/assets/img/shots/dashboard-desktop-light-2026-12-20.webp',
-  '/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp',
   '/assets/video/gamehours-film-poster-720.webp',
   '/assets/video/gamehours-film-poster.webp',
   '/assets/fonts/space-grotesk.woff2',
@@ -136,5 +134,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
+  // Cache static files fetched after the worker takes control (responsive
+  // images, fonts, later-page styles), so a second visit works offline too.
+  // Video stays out of the cache: it streams with range requests and is large.
+  const cacheable = !url.pathname.startsWith('/assets/video/');
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        if (cacheable && response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      });
+    }),
+  );
 });

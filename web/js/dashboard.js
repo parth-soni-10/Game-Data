@@ -1684,8 +1684,22 @@ import { gameStoreUrl } from './store-links.js';
     applyHideZeroFilter();
   }
 
+  let weekSideSignature = null;
+
   function renderWeekSide(summaryData) {
     const allDays = Array.isArray(summaryData.days) ? summaryData.days : [];
+    let signature = null;
+    try {
+      signature = JSON.stringify([
+        summaryData.weekStart, summaryData.today, summaryData.weekSeconds,
+        allDays.map((day) => [day && day.date, day && day.seconds]),
+        summaryData.profile && summaryData.profile.name,
+      ]);
+    } catch (_) {
+      signature = null;
+    }
+    if (signature && signature === weekSideSignature) return;
+    weekSideSignature = signature;
     const weekStart = String(summaryData.weekStart || '');
     const today = String(summaryData.today || '');
     let days = allDays.filter((day) => {
@@ -1755,6 +1769,8 @@ import { gameStoreUrl } from './store-links.js';
     }
   }
 
+  let freshnessSignature = null;
+
   function renderFreshness(summaryData) {
     const raw = summaryData && summaryData.lastUpdated;
     const ms = typeof raw === 'string' ? Date.parse(raw) : NaN;
@@ -1763,6 +1779,8 @@ import { gameStoreUrl } from './store-links.js';
       [els.emptyFreshness, els.emptyLastUpdated, els.emptyStaleNote],
     ];
     if (!Number.isFinite(ms)) {
+      if (freshnessSignature === 'none') return;
+      freshnessSignature = 'none';
       for (const [group, label, stale] of groups) {
         if (group) group.hidden = true;
         if (stale) stale.hidden = true;
@@ -1776,12 +1794,17 @@ import { gameStoreUrl } from './store-links.js';
       label = new Date(ms).toISOString();
     }
     const stale = Date.now() - ms > STALE_AFTER_MS;
+    const signature = JSON.stringify([ms, label, stale]);
+    if (signature === freshnessSignature) return;
+    freshnessSignature = signature;
     for (const [group, text, note] of groups) {
       setText(text, `Last updated ${label}`);
       if (note) note.hidden = !stale;
       if (group) group.hidden = false;
     }
   }
+
+  let goalSignature = null;
 
   function renderGoal(summaryData) {
     const rawGoal = summaryData && summaryData.dailyGoalMinutes !== undefined
@@ -1790,6 +1813,8 @@ import { gameStoreUrl } from './store-links.js';
     const goalNumber = Number(rawGoal);
     const goal = Number.isFinite(goalNumber) ? Math.max(0, Math.min(1440, Math.round(goalNumber))) : 0;
     if (goal <= 0) {
+      if (goalSignature === 'none') return;
+      goalSignature = 'none';
       if (els.sideGoal) els.sideGoal.hidden = true;
       if (els.mobileGoal) els.mobileGoal.hidden = true;
       if (els.goalCard) els.goalCard.hidden = true;
@@ -1809,6 +1834,9 @@ import { gameStoreUrl } from './store-links.js';
       ? `${played} of ${target} — goal met`
       : `${played} of ${target} · ${formatDuration(leftMinutes * 60)} left`;
     const status = met ? 'Goal met' : 'In progress';
+    const signature = JSON.stringify([goal, seconds, met, pct, note, status]);
+    if (signature === goalSignature) return;
+    goalSignature = signature;
     for (const el of [els.sideGoalStatus, els.goalStatus, els.mobileGoalStatus]) setText(el, status);
     for (const el of [els.sideGoalNote, els.goalNote, els.mobileGoalNote]) setText(el, note);
     for (const el of [els.goalStatus]) {
