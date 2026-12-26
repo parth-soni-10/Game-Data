@@ -242,11 +242,14 @@ mod tests {
         assert!(!notes.is_empty());
         assert!(notes
             .iter()
-            .any(|note| note.title.contains("Local-only mode")));
+            .any(|note| note.title.contains("Copied sessions")));
+        assert!(notes
+            .iter()
+            .any(|note| note.title.contains("Leaderboard sharing banner")));
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);
         assert!(releases.len() > 10, "{} releases", releases.len());
-        assert_eq!(releases[0].version, "2.18.0");
+        assert_eq!(releases[0].version, "2.19.0");
     }
 
     #[test]

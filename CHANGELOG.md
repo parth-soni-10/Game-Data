@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.19.0
+
+- **Copied sessions no longer land on a new account.** When a reinstall or a new key uploads old local sessions, the server now drops a new session when the same game, start time, end time and length already exist under another profile. Old play time no longer appears on the new account. Sessions already owned by the account are kept as they are.
+- **Leaderboard sharing banner.** The public leaderboard page now shows signed-in players a banner that says whether leaderboard sharing is off or on, with one button to turn it on or off. The change saves through the existing account endpoint and refreshes the public lists in place. A failed request shows a real error and keeps the previous state. Signed-out visitors see no banner, and only opted-in players appear on the leaderboard.
+
 ## 2.18.0
 
 - **UI details pass.** The account menu opens from the click point, the theme toggle wipes the theme change out as a circle where View Transitions exist, and theme and film icons blur-swap. Dashboard period tabs slide, download clicks pulse, leaderboard rows stagger in, the Suggest toast draws a checkmark, and the sign-in and Suggest fields shake on error. Every motion is short and turns off with reduced motion.
