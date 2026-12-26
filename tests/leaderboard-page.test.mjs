@@ -44,7 +44,7 @@ function makeEl(tag = 'div') {
   return el;
 }
 
-function runPage(fetchImpl, { search = '', key = '' } = {}) {
+function runPage(fetchImpl, { search = '', key = '', startViewTransition = null } = {}) {
   const ids = [
     'leaderboard-status', 'leaderboard-content', 'leaderboard-games',
     'leaderboard-users', 'leaderboard-games-empty', 'leaderboard-users-empty',
@@ -70,6 +70,7 @@ function runPage(fetchImpl, { search = '', key = '' } = {}) {
     createElement(tag) { return makeEl(tag); },
     querySelectorAll(selector) { return selector === 'meta[name="theme-color"]' ? [meta] : []; },
   };
+  if (startViewTransition) document.startViewTransition = startViewTransition;
   const window = { matchMedia: () => ({ matches: false, addEventListener() {} }), location: { search } };
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
@@ -88,7 +89,7 @@ function runPage(fetchImpl, { search = '', key = '' } = {}) {
   const settle = async () => {
     for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, storage, meta, settle };
+  return { els, storage, meta, root: document.documentElement, settle };
 }
 
 test('the public page is read only, keyless for visitors and linked from the site', () => {
@@ -373,6 +374,53 @@ test('the theme button switches the public page and remembers the choice', async
   assert.equal(page.storage.get('gamehours.theme'), 'dark');
   assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
   assert.equal(page.meta.getAttribute('content'), '#0d1117');
+});
+
+test('the theme wipe turns off transitions until the view transition finishes and ignores extra clicks', async () => {
+  let release;
+  const finished = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, games: [], players: [] }),
+  }), {
+    startViewTransition(commit) {
+      calls += 1;
+      commit();
+      return { finished };
+    },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click', { clientX: 20, clientY: 20 });
+  assert.equal(calls, 1);
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  assert.equal(page.root.classList.contains('theme-wipe'), true);
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(calls, 1, 'a second click during the wipe is ignored');
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  release();
+  await page.settle();
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+test('a thrown view transition still switches theme and clears the switching class', async () => {
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, games: [], players: [] }),
+  }), {
+    startViewTransition() { throw new Error('view transition failed'); },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
 });
 
 function boardReply() {

@@ -397,6 +397,16 @@ test('game icons sit inside the placeholder and avatar without changing their si
   assert.match(rule(recapCss, '.game__avatar__icon[hidden]'), /display:\s*none/);
 });
 
+test('the theme wipe turns off transitions for the whole tree while switching', () => {
+  const start = recapCss.indexOf(':root.theme-switching,');
+  assert.notEqual(start, -1, 'missing theme-switching transition rule');
+  const block = blockAfter(recapCss, start);
+  assert.match(block, /transition:\s*none !important/);
+  assert.match(recapCss, /:root\.theme-switching \*/);
+  assert.match(recapCss, /:root\.theme-switching \*::before/);
+  assert.match(recapCss, /:root\.theme-switching \*::after/);
+});
+
 test('hero and sign-in titles sit about 4px above their subtitles', () => {
   assert.match(rule(css, '.hero'), /row-gap:\s*0/);
   assert.match(rule(css, '.hero__lede'), /margin-top:\s*0\.25rem/);
