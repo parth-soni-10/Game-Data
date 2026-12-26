@@ -111,12 +111,7 @@
   }
 
   const releaseInfo = document.getElementById('release-info');
-  const releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  let releaseDateFormat = null;
   // The deploy bakes a real release line into the HTML. It stays in place when
   // /api/release fails, so the line never reads "unavailable".
   const bakedRelease = releaseInfo ? releaseInfo.textContent.trim() : '';
@@ -126,6 +121,14 @@
     if (!value) return null;
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return null;
+    if (!releaseDateFormat) {
+      releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    }
     return releaseDateFormat.format(date);
   }
 
@@ -176,7 +179,14 @@
     releaseInfo.append(...nodes);
   }
 
-  renderRelease(bakedRelease);
+  // The deploy usually bakes the three item spans already; avoid replacing
+  // that markup on load. Plain fallback text and test mocks still get built.
+  const bakedItems = releaseInfo && releaseInfo.children
+    ? [...releaseInfo.children]
+    : [];
+  const hasBakedItems = bakedItems.length === 3
+    && bakedItems.every((child) => String(child.className || '').includes('hero__release-item'));
+  if (!hasBakedItems) renderRelease(bakedRelease);
 
   async function loadRelease() {
     if (!releaseInfo) return;
@@ -204,16 +214,21 @@
   const counter = document.getElementById('download-count');
   if (!button || !counter) return;
 
-  const numberFormat = new Intl.NumberFormat();
+  let numberFormat = null;
   let known = null;
   let tickFrame = 0;
 
   function counterText(value) {
+    if (!numberFormat) numberFormat = new Intl.NumberFormat();
     return `Downloads: ${numberFormat.format(value)}`;
   }
 
   function paint(value) {
-    counter.textContent = counterText(value);
+    const text = counterText(value);
+    // Count-up frames often repeat the same rounded total. Skip the DOM write
+    // and the layout it would dirty when the text has not changed.
+    if (counter.textContent === text) return;
+    counter.textContent = text;
   }
 
   // Count from the last shown value to the new one. The first value counts up

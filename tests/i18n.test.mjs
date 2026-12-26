@@ -73,3 +73,32 @@ test("the live pages load the shared layer and use its keys", () => {
     for (const key of keys) assert.ok(catalogue[key], `${page}: ${key} is in en.json`);
   }
 });
+
+test("English pages skip the catalogue fetch and the text rewrite", async () => {
+  const vm = await import("node:vm");
+  const source = readFileSync(new URL("../web/js/i18n.js", import.meta.url), "utf8");
+  let fetches = 0;
+  let scans = 0;
+  const document = {
+    readyState: "complete",
+    documentElement: { lang: "en" },
+    querySelectorAll() { scans += 1; return []; },
+  };
+  const window = {
+    document,
+    navigator: { language: "en-US" },
+    localStorage: { getItem: () => null },
+    fetch: async () => {
+      fetches += 1;
+      return { ok: true, json: async () => catalogue };
+    },
+  };
+  vm.runInNewContext(source, { window, document, fetch: window.fetch, console }, { filename: "i18n.js" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(fetches, 0, "English must not download en.json");
+  assert.equal(scans, 0, "English must not rewrite every data-i18n element");
+  const dict = await window.GH_I18N.load("en");
+  assert.equal(fetches, 1, "an explicit load still fetches");
+  assert.equal(dict["nav.home"], "Home");
+  assert.ok(scans >= 2, "an explicit load still applies the catalogue");
+});

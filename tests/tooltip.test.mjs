@@ -177,3 +177,17 @@ test('heatmap cells, poster tiles and ranked rows use data-tooltip instead of na
   assert.doesNotMatch(dashboard, /caption\.title\s*=/);
   assert.doesNotMatch(dashboard, /nameEl\.title = nameText/);
 });
+
+test('the tooltip DOM node is created lazily on the first show', () => {
+  const page = runTooltip();
+  assert.equal(page.body.children.length, 0, 'no tooltip node before the first hover or focus');
+  const target = makeEl('li');
+  target._rect = { left: 20, top: 40, width: 100, height: 20, right: 120, bottom: 60 };
+  target.setAttribute('data-tooltip', 'Hades II');
+  page.window.GHTooltip.show(target, 'Hades II');
+  assert.equal(page.body.children.length, 1, 'the first show appends the tooltip');
+  assert.equal(page.window.GHTooltip.tip.id, 'gh-tooltip');
+  assert.equal(page.window.GHTooltip.visible, true);
+  page.window.GHTooltip.hide();
+  assert.equal(page.body.children.length, 1, 'the node is reused after hiding');
+});
