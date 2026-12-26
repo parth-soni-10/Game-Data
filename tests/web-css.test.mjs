@@ -288,6 +288,17 @@ test('the site resets form controls, keeps touch targets and respects reduced mo
   assert.match(blockAfter(css, revealReduce), /\.reveal\s*\{[^}]*opacity:\s*1/);
 });
 
+test('the manage games filter button wraps cleanly on phone widths', () => {
+  const phoneStart = recapCss.indexOf('@media (max-width: 40rem)');
+  assert.ok(phoneStart >= 0, 'phone media block exists');
+  const phone = blockAfter(recapCss, phoneStart);
+  const actions = rule(phone, '.recap-manage__actions');
+  assert.match(actions, /width:\s*100%/);
+  assert.match(actions, /justify-content:\s*flex-start/);
+  const button = rule(phone, '.recap-manage__actions .recap-button');
+  assert.match(button, /width:\s*100%/);
+});
+
 test('the dashboard shell uses 44px targets and reduced motion', () => {
   assert.match(rule(recapCss, '.recap-tabs button'), /min-height:\s*2\.75rem/);
   assert.match(rule(recapCss, '.recap-button'), /min-height:\s*2\.75rem/);

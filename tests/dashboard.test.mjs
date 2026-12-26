@@ -107,7 +107,7 @@ function runDashboard({
     'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
     'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'game-count-word', 'recap-games',
-    'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
+    'games', 'games-title', 'games-empty', 'hide-zero-games', 'nav-manage-count', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
     'confirm-backdrop',
@@ -127,6 +127,7 @@ function runDashboard({
   els['recap-view'].hidden = true;
   els['recap-controls'].hidden = true;
   els['truncated-note'].hidden = true;
+  els['games-empty'].hidden = true;
   els['action-note'].hidden = true;
   els['account-menu'].hidden = true;
   els['confirm-dialog'].hidden = true;
@@ -578,6 +579,82 @@ test('game rows describe the game, confirm both actions and announce success', a
   await page.settle();
   const deleteCall = page.calls.fetch.filter((call) => call.url === '/api/app-rule').at(-1);
   assert.equal(deleteCall.body.action, 'delete');
+});
+
+test('the hide zero play time button starts off and keeps every manage row visible', async () => {
+  const games = [
+    { name: 'Hades II', source: 'Steam', seconds: 3600, days: [0, 600, 0, 0, 900, 300, 600], exe: 'hades2.exe', pathPattern: '*\\hades2.exe' },
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Zero Play App', source: '', seconds: 0, days: [], exe: 'zeroapp.exe', pathPattern: '*\\zeroapp.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'Hide games with 0 play time');
+  const rows = page.els.games.children;
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.hidden), [false, false, false], 'all rows are visible by default');
+  assert.equal(page.els['games-empty'].hidden, true);
+  assert.equal(page.els['nav-manage-count'].textContent, '3', 'the manage count includes every game');
+});
+
+test('the hide zero play time button hides zero rows, keeps actions and turns back off', async () => {
+  const games = [
+    { name: 'Hades II', source: 'Steam', seconds: 3600, days: [600], exe: 'hades2.exe', pathPattern: '*\\hades2.exe' },
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Second Played Game', source: 'Steam', seconds: 120, days: [60], exe: 'second.exe', pathPattern: '*\\second.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'Show all games');
+  const rows = page.els.games.children;
+  assert.deepEqual(rows.map((row) => row.hidden), [false, true, false], 'only the zero-play-time row is hidden');
+  assert.equal(page.els['games-empty'].hidden, true, 'there are still played games to show');
+  assert.equal(page.els['nav-manage-count'].textContent, '3', 'the game count still counts all games');
+  const names = rows.map((row) => {
+    const main = row.children.find((child) => child.className === 'game__main');
+    const text = main.children.find((child) => child.className === 'game__text');
+    return text.children[0].textContent;
+  });
+  assert.deepEqual(names, ['Hades II', 'Zero Play Game', 'Second Played Game'], 'row order is unchanged');
+
+  const actions = rows[0].children.find((child) => child.className === 'game__actions');
+  actions.children[0].click();
+  assert.equal(page.els['confirm-dialog'].hidden, false, 'visible row actions still work while filtering');
+  assert.equal(page.els['confirm-title'].textContent, 'Hide Hades II?');
+  page.els['confirm-cancel'].click();
+  assert.equal(page.els['confirm-dialog'].hidden, true);
+
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'Hide games with 0 play time');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [false, false, false], 'turning it off restores every row');
+  assert.equal(page.els['games-empty'].hidden, true);
+  assert.equal(page.els['nav-manage-count'].textContent, '3');
+});
+
+test('the hide zero play time button shows an empty note when every game has no play time', async () => {
+  const games = [
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Another Zero Game', source: '', seconds: 0, days: [], exe: 'another.exe', pathPattern: '*\\another.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'Show all games');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [true, true], 'every zero-play-time row is hidden');
+  assert.equal(page.els['games-empty'].hidden, false, 'the empty note is shown when no played games remain');
+  assert.equal(page.els['nav-manage-count'].textContent, '2', 'the count still includes hidden games');
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [false, false]);
+  assert.equal(page.els['games-empty'].hidden, true);
 });
 
 test('a rule action keeps the period the visitor is looking at', async () => {
