@@ -1768,7 +1768,7 @@ textarea {
 }
 .crumbs li + li::before {
   content: '/';
-  color: var(--line-strong);
+  color: var(--muted);
 }
 .crumbs a {
   display: inline-flex;
@@ -1800,7 +1800,7 @@ textarea {
   text-decoration-color: var(--recap-line-strong);
 }
 .recap-page .crumbs li + li::before {
-  color: var(--recap-line-strong);
+  color: var(--recap-muted);
 }
 @media (hover: hover) {
   .recap-page .crumbs a:hover {

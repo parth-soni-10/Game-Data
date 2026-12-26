@@ -173,7 +173,9 @@ test('the new components use the site colours, 44px targets and reduced motion',
   assert.match(pager, /\.leaderboard-pager__btn,\s*\n\.leaderboard-pager__page\s*\{[^}]*min-height:\s*2\.75rem/);
   assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*background:\s*var\(--recap-accent-soft\)/);
   assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*border-color:\s*var\(--recap-accent\)/);
-  assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*opacity:/);
+  assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*background:\s*var\(--recap-soft\)/);
+  assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*color:\s*var\(--recap-muted\)/);
+  assert.doesNotMatch(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*opacity:/);
 
   const tip = siteCss.slice(siteCss.indexOf('.gh-tooltip {'));
   assert.match(tip, /position:\s*fixed/);
