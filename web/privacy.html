@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Game Hours privacy: what stays on your PC and what syncs</title>
-  <meta name="description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta name="description" content="How Game Hours handles your data: sessions are stored on your PC, uploads go to your private web profile, and the dashboard keeps your key in this browser.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://gamehours.pages.dev/privacy">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Game Hours privacy: what stays on your PC and what syncs">
-  <meta property="og:description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta property="og:description" content="How Game Hours handles your data: sessions are stored on your PC, uploads go to your private web profile, and the dashboard keeps your key in this browser.">
   <meta property="og:url" content="https://gamehours.pages.dev/privacy">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/privacy-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="Game Hours privacy social card: what stays on your PC and what syncs to the dashboard, beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Game Hours privacy: what stays on your PC and what syncs">
-  <meta name="twitter:description" content="How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.">
+  <meta name="twitter:description" content="How Game Hours handles your data: sessions are stored on your PC, uploads go to your private web profile, and the dashboard keeps your key in this browser.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/privacy-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="Game Hours privacy social card: what stays on your PC and what syncs to the dashboard, beside a phone showing the Game Hours dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -45,7 +45,7 @@
         "@id": "https://gamehours.pages.dev/privacy#webpage",
         "url": "https://gamehours.pages.dev/privacy",
         "name": "Game Hours privacy: what stays on your PC and what syncs",
-        "description": "How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.",
+        "description": "How Game Hours handles your data: sessions are stored on your PC, uploads go to your private web profile, and the dashboard keeps your key in this browser.",
         "inLanguage": "en",
         "dateModified": "2026-12-26",
         "isPartOf": {
@@ -111,7 +111,7 @@
       <h2>The Windows app</h2>
       <p>Game Hours keeps its data on your PC in its data folder. <code>sessions.db</code> is the main session ledger, and <code>sessions.json</code> is a JSON copy of the same sessions. <code>config.json</code>, <code>games.json</code>, <code>posters.json</code> and <code>window.json</code> hold settings, manual game names, poster choices and window position. <code>active_sessions.json</code> from earlier versions is read once at startup for recovery and then removed; automatic sessions now stay in memory while the app runs and save when a session ends or the app exits. <code>active_manual.json</code> holds an open manual session, so it can be recovered after a crash or restart. <code>backups/</code> holds one daily copy of <code>sessions.json</code> (the newest 30 are kept) and safety copies made before a restore. <code>covers/</code> caches Steam cover art, title posters and posters or artwork you choose. <code>logs/</code> holds the app debug log.</p>
       <p>On first run the app makes a key and saves it in <code>identity.json</code> with a device id and device name. You can see, copy or reset this key in Settings → Web sign-in when local-only mode is off.</p>
-      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is off, the app uploads data to this site as described below. You can turn local-only mode on in Settings; turning it on stops uploads to this site. When local-only mode is on, the app sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes. The leaderboard, web sign-in and poster search are off. Tracking, library, stats, charts, reviews, goals and export keep working on local data. A config from an older version that already synced keeps syncing until you turn local-only mode on.</p>
+      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is off, the app uploads data to this site as described below. You can turn local-only mode on in Settings; turning it on stops uploads to this site. When local-only mode is on, the app sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes. The leaderboard, web sign-in and poster search are off. Tracking, library, stats, charts, session ratings and finished marks, goals and export keep working on local data. A config from an older version that already synced keeps syncing until you turn local-only mode on.</p>
       <p>When local-only mode is off, at launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and deleted game names, app rules and your daily goal setting to this site. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Deleted game names waiting to sync stay in <code>upload_deleted_games.json</code>. Local tracking works offline.</p>
       <p>When local-only mode is off and your profile is public, the app sends a small heartbeat with your key hash and the name of the game being tracked, so accepted friends can see what you are playing now. It sends an offline update when no tracked game is active or the app closes. A private profile never keeps or shares this live status.</p>
       <p><strong>Screenshots stay on your PC.</strong> Screenshot capture is off by default. When you turn it on in Settings, pressing <code>Ctrl+Alt+S</code> captures only the foreground window when its process belongs to the tracked game. It does not capture the desktop or other windows. The PNG is saved in <code>screenshots/&lt;game&gt;/</code> in the data folder, grouped by game and session. Screenshots are never uploaded and can be deleted from the game summary in Sessions.</p>
@@ -133,7 +133,7 @@
 
       <h2>Where the data lives</h2>
       <p>The dashboard data is held in a Supabase database. The site is hosted on Cloudflare Pages. The source code is on <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>.</p>
-      <p>The upload, download and poster endpoints keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
+      <p>Several API endpoints, including upload, download and poster search, keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
 
       <h2>Questions</h2>
       <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there. You can also use that issue link to ask for removal of your profile, device row and key hash.</p>

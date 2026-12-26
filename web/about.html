@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>About Game Hours: how automatic play time tracking works</title>
-  <meta name="description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta name="description" content="How Game Hours detects games on Windows, what stays on your PC, what syncs to the private dashboard, and how the opt-in leaderboard works. FAQ inside.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://gamehours.pages.dev/about">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="About Game Hours: how automatic play time tracking works">
-  <meta property="og:description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta property="og:description" content="How Game Hours detects games on Windows, what stays on your PC, what syncs to the private dashboard, and how the opt-in leaderboard works. FAQ inside.">
   <meta property="og:url" content="https://gamehours.pages.dev/about">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/about-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="About Game Hours social card: how detection works and what stays on your PC, beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="About Game Hours: how automatic play time tracking works">
-  <meta name="twitter:description" content="How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.">
+  <meta name="twitter:description" content="How Game Hours detects games on Windows, what stays on your PC, what syncs to the private dashboard, and how the opt-in leaderboard works. FAQ inside.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/about-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="About Game Hours social card: how detection works and what stays on your PC, beside a phone showing the Game Hours dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -46,9 +46,9 @@
         "@id": "https://gamehours.pages.dev/about#webpage",
         "url": "https://gamehours.pages.dev/about",
         "name": "About Game Hours: how automatic play time tracking works",
-        "description": "How Game Hours detects games on Windows, keeps your play data local, syncs with your private dashboard, and stays free. Answers to common questions.",
+        "description": "How Game Hours detects games on Windows, what stays on your PC, what syncs to the private dashboard, and how the opt-in leaderboard works. FAQ inside.",
         "inLanguage": "en",
-        "dateModified": "2026-12-24",
+        "dateModified": "2026-12-26",
         "isPartOf": {
           "@type": "WebSite",
           "@id": "https://gamehours.pages.dev/#website",
@@ -132,24 +132,27 @@
 
     <article class="prose" data-reveal>
       <h1>About Game Hours</h1>
-      <p class="prose__updated">Last updated 24 December 2026</p>
+      <p class="prose__updated">Last updated 26 December 2026</p>
 
-      <p>Game Hours is a free Windows tray app that records how long you play each game without start or stop buttons. It was built by Parth Soni and Aaradhya (Aarson13). The desktop app keeps your play data on your PC, and a private web dashboard lets you see your hours from a browser.</p>
+      <p>Game Hours is a free Windows tray app that records how long you play each game automatically. Automatic sessions need no start or stop button; the Track screen also has a Start a session by hand form. It was built by Parth Soni and Aaradhya (Aarson13). The desktop app keeps your play data on your PC, and a private web dashboard lets you see your hours from a browser.</p>
 
       <h2>How detection works</h2>
-      <p>Game Hours checks running processes every second by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
-      <p>Browsers, media players, chat apps, launchers and other non-game tools are not tracked. If a title is missed, <strong>Add a game</strong> lets you pick the running <code>.exe</code> or its install folder. <strong>Hide any title</strong> in Settings and <strong>This is not a game</strong> on the dashboard stop an app from counting.</p>
+      <p>Game Hours checks running processes every second by default. It reads installed games from Steam, Epic, GOG, Xbox, Ubisoft and EA records, scans for game folders, watches the folders you add with <strong>Add a game</strong>, and uses window and game-file signals to catch games that a store does not list. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch.</p>
+      <p>Browsers, media players, chat apps, launchers and other non-game tools are not tracked. If a title is missed, <strong>Add a game</strong> lets you pick the running <code>.exe</code> or its install folder. Settings → Titles hides a title and stops tracking it; its sessions are kept. <strong>This is not a game</strong> on the dashboard hides an app from the library, search and totals and sends the rule to the desktop app.</p>
+
+      <h2>What else the app does</h2>
+      <p>After a session, the app can ask you to rate it from 1 to 5 stars or mark it finished. The recap and the dashboard use only the entries you add. Settings includes focus-only tracking, pause when idle, an aggressive fallback for 2D and unusual games, daily and weekly playtime goals, optional cost per hour, screenshot capture with <code>Ctrl+Alt+S</code> (off by default, saved on your PC, never uploaded), title rules, and backup or restore. The Plan screen keeps imported Steam past hours (kept apart from tracked totals), platform tags, a backlog, a yearly goal, milestones and notes. <strong>Local-only mode</strong> turns off uploads, web sign-in, leaderboard and poster search.</p>
 
       <h2>What stays on your PC</h2>
-      <p>Sessions and settings live in <code>sessions.db</code> and <code>config.json</code> next to the app, or in <code>%APPDATA%\GameHours</code> when that folder is not writable. Local tracking works offline. On first run the app makes a private key and saves it in <code>identity.json</code>; you do not need an account or a sign-up.</p>
-      <p>At launch and when a session ends, the app uploads your data to this site. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. The <a href="/privacy">privacy page</a> lists every field.</p>
+      <p>Sessions and settings live in <code>sessions.db</code> and <code>config.json</code> next to the app, or in <code>%APPDATA%\GameHours</code> when that folder is not writable. A per-user install keeps its data next to the exe in <code>%LOCALAPPDATA%\GameHours</code>. Local tracking works offline. On first run the app makes a private key and saves it in <code>identity.json</code>; you do not need an account or a sign-up.</p>
+      <p>When local-only mode is off, the app uploads your data to this site at launch and when a session ends. If an upload fails, it stays in <code>upload_queue.json</code> and is sent again later. The <a href="/privacy">privacy page</a> lists every field.</p>
 
       <h2>What syncs to the dashboard</h2>
-      <p>The app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and game names, app rules and your daily goal setting. On <a href="/login">the sign-in page</a> you enter the key from the app to open your private dashboard. The browser keeps the key in local storage and removes it when you sign out.</p>
-      <p>Profiles are private by default. When you make yours public, the <a href="/leaderboard">public leaderboard</a> and your profile page show your username (or a neutral Player name with a short id), your all-time play time, your session count, your top games by hours and a short recent-activity list. Public accounts also add game names and total time to the combined public top-games list. A private profile shows only a short notice that its stats are hidden. The site never shows your key hash. The site sets no cookies and has no ads. Cloudflare Web Analytics measures page views with one script from <code>static.cloudflareinsights.com</code>, without cookies. The site adds no other third-party scripts.</p>
+      <p>When local-only mode is off, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and game names, app rules and your daily goal setting. On <a href="/login">the sign-in page</a> you enter the key from the app to open your private dashboard. The browser keeps the key in local storage and removes it when you sign out.</p>
+      <p>Profiles are private by default. When you make yours public, the <a href="/leaderboard">public leaderboard</a> and your profile page show your username (or a neutral Player name with a short id), your all-time play time, your session count, your top games by hours and a short recent-activity list. The public leaderboard lets you switch between Week, Month and All time. Public accounts also add game names and total time to the combined public top-games list. A private profile shows only a short notice that its stats are hidden. The site never shows your key hash. The site sets no cookies and has no ads. Cloudflare Web Analytics measures page views with one script from <code>static.cloudflareinsights.com</code>, without cookies. The site adds no other third-party scripts.</p>
 
       <h2>Free, open source, for Windows</h2>
-      <p>Game Hours is free and open source under the <a href="https://github.com/parth-soni-10/Game-Data">Game-Data repository on GitHub</a>. It runs on Windows 10 and 11. The download is a portable <code>gamehours-windows-x64.exe</code>: no installer, no service and no admin rights are needed. Release notes and the SHA-256 checksum are on the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest">latest release page</a>.</p>
+      <p>Game Hours is free and open source under the <a href="https://github.com/parth-soni-10/Game-Data">Game-Data repository on GitHub</a>. It runs on Windows. The main download is a portable <code>gamehours-windows-x64.exe</code>: no installer, no service and no admin rights are needed to run it. The release zip also includes <code>install.ps1</code> and <code>uninstall.ps1</code> for a per-user install under <code>%LOCALAPPDATA%\GameHours</code>, with Start menu and desktop shortcuts and an optional Start with Windows entry. Release notes and the SHA-256 checksum are on the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest">latest release page</a>.</p>
 
       <h2>Questions</h2>
 
@@ -163,7 +166,7 @@
           </h3>
           <div class="faq__panel" id="faq-a1" role="region" aria-labelledby="faq-q1">
             <div class="faq__panel-inner">
-              <p>Yes. Game Hours is a free Windows app with no account and no sign-up. The source code is on GitHub.</p>
+              <p>Yes. Game Hours is free and open source under the MIT License. It needs no account and no sign-up. The source code is on GitHub.</p>
             </div>
           </div>
         </div>
@@ -176,7 +179,7 @@
           </h3>
           <div class="faq__panel" id="faq-a2" role="region" aria-labelledby="faq-q2">
             <div class="faq__panel-inner">
-              <p>No for local tracking. The app records sessions on your PC and works offline. The web dashboard needs a connection, and failed uploads wait in a queue and are sent again later.</p>
+              <p>No for local tracking. The app records sessions on your PC and works offline. With local-only mode on, the app sends nothing to this site. The web dashboard needs a connection, and failed uploads wait in a queue and are sent again later.</p>
             </div>
           </div>
         </div>
@@ -189,7 +192,7 @@
           </h3>
           <div class="faq__panel" id="faq-a3" role="region" aria-labelledby="faq-q3">
             <div class="faq__panel-inner">
-              <p>It checks running processes every second by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records plus any folder you add with <strong>Add a game</strong>. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked.</p>
+              <p>It checks running processes every second by default, using Steam, Epic, GOG, Xbox, Ubisoft and EA records, game folder scans, any folder you add with <strong>Add a game</strong>, and window and game-file signals. A session ends at the last sighting after the game closes, with a 60-second grace period for a relaunch. Browsers, launchers and other non-game tools are not tracked.</p>
             </div>
           </div>
         </div>
@@ -202,7 +205,7 @@
           </h3>
           <div class="faq__panel" id="faq-a4" role="region" aria-labelledby="faq-q4">
             <div class="faq__panel-inner">
-              <p>At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and game names, app rules and your daily goal setting. Your raw key stays on your PC until you enter it to sign in, and the web dashboard keeps it in this browser. The leaderboard is off by default.</p>
+              <p>When local-only mode is off, at launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and game names, app rules and your daily goal setting. Your raw key stays on your PC until you enter it to sign in, and the web dashboard keeps it in this browser. The leaderboard is off by default.</p>
             </div>
           </div>
         </div>
@@ -215,7 +218,7 @@
           </h3>
           <div class="faq__panel" id="faq-a5" role="region" aria-labelledby="faq-q5">
             <div class="faq__panel-inner">
-              <p>Delete from library in the app removes an app and its sessions, and the same action on the web removes them from your web profile. Your profile, device row and key hash stay in the database until you ask for removal through the <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub issue link</a> on the privacy page.</p>
+              <p>Delete from library in the app removes an app and its sessions, and the same action on the web removes them from your web profile while the desktop app keeps its local copy. Your profile, device row and key hash stay in the database until you ask for removal through the <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub issue link</a> on the privacy page.</p>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 {
   "name": "Game Hours",
   "short_name": "Game Hours",
-  "description": "See this week’s play time from your Game Hours dashboard.",
+  "description": "Your Game Hours recap: weekly, monthly and yearly play time, top games, daily bars and poster wall.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
