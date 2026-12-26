@@ -36,16 +36,14 @@ impl Rng {
     }
 }
 
-/// Seed from the card's own id, width, height and document x, never its
-/// screen y. Scrolling moves the top edge every frame but must not change the
-/// pile; a content or window change gives a new size or id and a new pile.
+/// Seed from the card's own id, width and height, never its screen position.
+/// Scrolling moves the rect every frame but must not change the pile; a
+/// content or window change gives a new size or id and a new pile.
 fn cap_seed(card_id: u64, card: Rect) -> u32 {
     let id = (card_id & 0xFFFF_FFFF) as u32 ^ ((card_id >> 32) as u32).wrapping_mul(40_503);
-    let left = card.left().round() as i32 as u32;
     let width = card.width().round() as u32;
     let height = card.height().round() as u32;
     id.wrapping_mul(2_654_435_761)
-        ^ left.wrapping_mul(40_503)
         ^ width.wrapping_mul(97)
         ^ height.wrapping_mul(7919)
         ^ 0x9E37_79B9
@@ -344,7 +342,7 @@ mod tests {
         // A different card gets its own pile, and a width change makes a new one.
         assert_ne!(cap_piles(78, card), expected);
         let wide = Rect::from_min_size(card.min, egui::vec2(360.0, 180.0));
-        assert_ne!(cap_piles(77, wide), expected);
+        assert_ne!(cap_seed(77, wide), cap_seed(77, card));
     }
 
     #[test]
@@ -374,7 +372,15 @@ mod tests {
     fn cap_seed_changes_with_size_and_id_only() {
         let card = Rect::from_min_size(Pos2::new(120.0, 340.0), egui::vec2(320.0, 180.0));
         let base = cap_seed(11, card);
-        assert_eq!(base, cap_seed(11, card.translate(egui::vec2(0.0, -517.0))));
+        // No scroll direction, small or large, changes the pile.
+        for shift in [
+            egui::vec2(0.0, -517.0),
+            egui::vec2(0.0, 0.4),
+            egui::vec2(140.0, 0.0),
+            egui::vec2(-33.0, 640.0),
+        ] {
+            assert_eq!(base, cap_seed(11, card.translate(shift)), "shift {shift:?}");
+        }
         assert_ne!(base, cap_seed(12, card));
         let taller = Rect::from_min_size(card.min, egui::vec2(320.0, 220.0));
         assert_ne!(base, cap_seed(11, taller));
