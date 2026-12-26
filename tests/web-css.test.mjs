@@ -146,6 +146,9 @@ test('dashboard error and action notes use the error colour', () => {
   assert.match(rule(css, '#state-error .state__title'), /color:\s*var\(--error\)/);
   assert.match(rule(css, '.hero__count'), /min-height:\s*1\.2em/);
   assert.match(rule(css, '.hero__release'), /min-height:\s*1\.2em/);
+  const releaseItem = rule(css, '.hero__release-item');
+  assert.match(releaseItem, /display:\s*inline-block/);
+  assert.match(releaseItem, /white-space:\s*nowrap/);
 });
 
 test('dashboard full play time totals wrap and stay readable at 390, 768 and 1280 widths', () => {
