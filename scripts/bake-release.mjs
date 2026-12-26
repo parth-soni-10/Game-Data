@@ -38,26 +38,52 @@ export function releaseSignature(body) {
   return match ? match[1].toLowerCase() : 'not stated';
 }
 
-export function releaseText(release) {
-  if (!release || typeof release !== 'object') return '';
+export function releaseParts(release) {
+  if (!release || typeof release !== 'object') return [];
   const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
   const date = new Date(release.published_at || '');
-  if (!tag || Number.isNaN(date.getTime())) return '';
-  return `Version: ${tag} · Release date: ${dateFormat.format(date)} · Signature: ${releaseSignature(release.body)}`;
+  if (!tag || Number.isNaN(date.getTime())) return [];
+  return [
+    `Version: ${tag}`,
+    `Release date: ${dateFormat.format(date)}`,
+    `Signature: ${releaseSignature(release.body)}`,
+  ];
 }
 
-export function bakeHtml(html, text) {
+export function releaseText(release) {
+  return releaseParts(release).join(' · ');
+}
+
+// Match the runtime markup from web/js/site.js: one unbreakable span per item,
+// with the separator dot inside the span before it.
+export function releaseMarkup(release) {
+  const parts = releaseParts(release);
+  if (!parts.length) return '';
+  return parts.map((part, index) => {
+    const separator = index < parts.length - 1
+      ? '<span class="hero__release-sep" aria-hidden="true"> ·</span>'
+      : '';
+    return `<span class="hero__release-item">${escapeHtml(part)}${separator}</span>`;
+  }).join(' ');
+}
+
+const RELEASE_MARKUP = /^<span class="hero__release-item">[^<]+<span class="hero__release-sep" aria-hidden="true"> ·<\/span><\/span> <span class="hero__release-item">[^<]+<span class="hero__release-sep" aria-hidden="true"> ·<\/span><\/span> <span class="hero__release-item">[^<]+<\/span>$/;
+
+export function bakeHtml(html, markup) {
   const source = String(html || '');
   const start = source.indexOf(START);
   const end = source.indexOf(END);
   if (start === -1 || end === -1 || end < start) {
     throw new Error('release fallback markers are missing from web/index.html');
   }
-  const value = String(text || '').trim();
+  const value = String(markup || '').trim();
   if (!value || /unavailable/i.test(value)) {
     throw new Error('release fallback text is empty or unavailable');
   }
-  return source.slice(0, start + START.length) + escapeHtml(value) + source.slice(end);
+  if (!RELEASE_MARKUP.test(value)) {
+    throw new Error('release fallback markup must have three grouped spans with dots inside the first two');
+  }
+  return source.slice(0, start + START.length) + value + source.slice(end);
 }
 
 export async function readLatestRelease({ token = '', fetchImpl = fetch } = {}) {
@@ -99,7 +125,8 @@ export async function bakeReleaseFile({ root = ROOT, token = '', fetchImpl = fet
   const previousJson = existsSync(jsonFile) ? readFileSync(jsonFile, 'utf8') : '';
   const release = await readLatestRelease({ token, fetchImpl });
   const text = releaseText(release);
-  const updated = bakeHtml(source, text);
+  const markup = releaseMarkup(release);
+  const updated = bakeHtml(source, markup);
   const payload = {
     ok: true,
     tag_name: String(release.tag_name).trim().slice(0, 100),
@@ -111,7 +138,7 @@ export async function bakeReleaseFile({ root = ROOT, token = '', fetchImpl = fet
   if (nextJson !== previousJson) writeFileSync(jsonFile, nextJson);
   const changed = updated !== source || nextJson !== previousJson;
   log(`${changed ? 'Baked' : 'Unchanged'} home release fallback: ${text}`);
-  return { text, changed, release: payload };
+  return { text, markup, changed, release: payload };
 }
 
 async function main() {
