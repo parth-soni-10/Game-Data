@@ -15,7 +15,7 @@
   --recap-field: #ffffff;
   --recap-text: #1b1d24;
   --recap-muted: #626878;
-  --recap-faint: #686e7e;
+  --recap-faint: #666c7c;
   --recap-line: #e8e9f0;
   --recap-line-strong: #d7d9e4;
   --recap-radius-frame: 32px;
@@ -4229,8 +4229,16 @@ body.recap-dialog-open {
 }
 
 .leaderboard-pager__btn:disabled {
-  opacity: 0.45;
   cursor: default;
+  border-color: var(--recap-line);
+  background: var(--recap-soft);
+  color: var(--recap-muted);
+}
+
+.leaderboard-pager__btn:disabled:hover,
+.leaderboard-pager__btn:disabled:focus-visible {
+  border-color: var(--recap-line);
+  color: var(--recap-muted);
 }
 
 .leaderboard-pager__status {
