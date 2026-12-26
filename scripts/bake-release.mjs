@@ -8,7 +8,7 @@
 // Run by the Web deploy workflow before the service worker stamp, or by hand:
 //   GH_TOKEN=... node scripts/bake-release.mjs
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseReleaseFeed } from '../web/functions/api/release.js';
@@ -94,13 +94,24 @@ export async function readLatestRelease({ token = '', fetchImpl = fetch } = {}) 
 
 export async function bakeReleaseFile({ root = ROOT, token = '', fetchImpl = fetch, log = console.log } = {}) {
   const file = join(root, 'web', 'index.html');
+  const jsonFile = join(root, 'web', 'release.json');
   const source = readFileSync(file, 'utf8');
+  const previousJson = existsSync(jsonFile) ? readFileSync(jsonFile, 'utf8') : '';
   const release = await readLatestRelease({ token, fetchImpl });
   const text = releaseText(release);
   const updated = bakeHtml(source, text);
+  const payload = {
+    ok: true,
+    tag_name: String(release.tag_name).trim().slice(0, 100),
+    published_at: String(release.published_at).trim(),
+    body: String(release.body || '').slice(0, 20000),
+  };
+  const nextJson = `${JSON.stringify(payload)}\n`;
   if (updated !== source) writeFileSync(file, updated);
-  log(`${updated === source ? 'Unchanged' : 'Baked'} home release fallback: ${text}`);
-  return { text, changed: updated !== source };
+  if (nextJson !== previousJson) writeFileSync(jsonFile, nextJson);
+  const changed = updated !== source || nextJson !== previousJson;
+  log(`${changed ? 'Baked' : 'Unchanged'} home release fallback: ${text}`);
+  return { text, changed, release: payload };
 }
 
 async function main() {

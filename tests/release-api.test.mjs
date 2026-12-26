@@ -15,6 +15,10 @@ let fail;
 let failFeed;
 let failPage;
 let failProxy;
+let failBaked;
+let bakedTag;
+let bakedDate;
+let bakedBody;
 let failAlarm;
 let errors;
 const realConsoleError = console.error;
@@ -53,6 +57,10 @@ function reset() {
   failFeed = false;
   failPage = false;
   failProxy = false;
+  failBaked = false;
+  bakedTag = '';
+  bakedDate = '';
+  bakedBody = '';
   failAlarm = false;
   tag = 'v2.18.0-build.224';
   date = '2026-12-25T15:15:50Z';
@@ -73,6 +81,13 @@ async function fakeFetch(url, init = {}) {
     return new Response(feed(), {
       status: 200,
       headers: { 'content-type': 'application/atom+xml; charset=utf-8' },
+    });
+  }
+  if (target.startsWith('https://gamehours.pages.dev/release.json')) {
+    if (failBaked || !bakedTag) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify({ ok: true, tag_name: bakedTag, published_at: bakedDate, body: bakedBody }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
     });
   }
   if (target.startsWith('https://ungh.cc/')) {
@@ -185,11 +200,12 @@ test('a failing upstream keeps the last good answer as stale with no-store', asy
   assert.equal(stale.headers.get('x-release-cache'), 'stale');
   assert.equal(stale.headers.get('x-release-alarm'), 'logged');
   assert.equal((await stale.json()).tag_name, 'v2.18.0-build.224');
-  assert.equal(calls.length, 4, 'feed, page and proxy were attempted before falling back');
+  assert.equal(calls.length, 5, 'feed, baked, page and proxy were attempted before falling back');
   assert.match(calls[1].url, /releases\.atom$/);
-  assert.match(calls[2].url, /github\.com\/parth-soni-10\/Game-Data\/releases\/latest$/);
-  assert.match(calls[3].url, /ungh\.cc/);
-  assert.ok(errors.some((line) => /ALARM: all three release sources failed/.test(line)), 'the loud alarm is logged even with a stale cache');
+  assert.match(calls[2].url, /^https:\/\/gamehours\.pages\.dev\/release\.json\?cb=\d+$/);
+  assert.match(calls[3].url, /github\.com\/parth-soni-10\/Game-Data\/releases\/latest$/);
+  assert.match(calls[4].url, /ungh\.cc/);
+  assert.ok(errors.some((line) => /ALARM: all release sources failed/.test(line)), 'the loud alarm is logged even with a stale cache');
 });
 
 test('when the feed fails the latest release page is used as a fallback', async () => {
@@ -203,14 +219,34 @@ test('when the feed fails the latest release page is used as a fallback', async 
     published_at: '2026-12-25T15:15:50Z',
     body: 'Code signature: unsigned',
   });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.match(calls[0].url, /releases\.atom$/);
-  assert.match(calls[1].url, /releases\/latest$/);
+  assert.match(calls[1].url, /^https:\/\/gamehours\.pages\.dev\/release\.json\?cb=\d+$/);
+  assert.match(calls[2].url, /releases\/latest$/);
 });
 
-test('when both GitHub routes fail the public release reader is the last server-side try and picks the newest release', async () => {
+test('when the GitHub feed fails the baked release asset is used before the stale proxy', async () => {
+  failFeed = true;
+  bakedTag = 'v2.19.0-build.248';
+  bakedDate = '2026-12-26T13:36:39Z';
+  bakedBody = 'Automated Windows build. Code signature: unsigned.';
+  const res = await get();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('x-release-cache'), null);
+  const data = await res.json();
+  assert.equal(data.tag_name, 'v2.19.0-build.248');
+  assert.equal(data.published_at, '2026-12-26T13:36:39Z');
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].url, /releases\.atom$/);
+  assert.match(calls[1].url, /^https:\/\/gamehours\.pages\.dev\/release\.json\?cb=\d+$/);
+  assert.equal(calls.some((call) => call.url.includes('ungh.cc')), false, 'the stale proxy is not used when the baked release exists');
+});
+
+test('when GitHub and the baked fallback fail the public release reader is the last try and picks the newest release', async () => {
   failFeed = true;
   failPage = true;
+  failBaked = true;
   const res = await get();
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
@@ -219,8 +255,8 @@ test('when both GitHub routes fail the public release reader is the last server-
     published_at: '2026-12-25T15:15:50Z',
     body: 'Automated Windows build. Code signature: unsigned.',
   });
-  assert.equal(calls.length, 3);
-  assert.match(calls[2].url, /^https:\/\/ungh\.cc\/repos\/parth-soni-10\/Game-Data\/releases\?cb=\d+$/);
+  assert.equal(calls.length, 4);
+  assert.match(calls[3].url, /^https:\/\/ungh\.cc\/repos\/parth-soni-10\/Game-Data\/releases\?cb=\d+$/);
 });
 
 test('the release page parser reads the tag, date and signature and rejects bad input', () => {
@@ -232,22 +268,22 @@ test('the release page parser reads the tag, date and signature and rejects bad 
   assert.equal(parseReleasePage('<html></html>', 'https://github.com/x/releases/tag/v1'), null);
 });
 
-test('all three sources failing with no cached answer returns a loud 502 alarm and is not cached', async () => {
+test('all release sources failing with no cached answer returns a loud 502 alarm and is not cached', async () => {
   fail = new Error('network down');
   const res = await get();
   assert.equal(res.status, 502);
   assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
-  assert.equal(res.headers.get('x-release-error'), 'feed: network down; page: network down; proxy: network down');
+  assert.equal(res.headers.get('x-release-error'), 'feed: network down; baked: network down; page: network down; proxy: network down');
   assert.equal(res.headers.get('x-release-alarm'), 'logged');
-  assert.ok(errors.some((line) => /\[api\/release\] ALARM: all three release sources failed: feed: network down/.test(line)));
+  assert.ok(errors.some((line) => /\[api\/release\] ALARM: all release sources failed: feed: network down/.test(line)));
   fail = null;
   const next = await get();
   assert.equal(next.status, 200);
   assert.equal((await next.json()).tag_name, 'v2.18.0-build.224');
 });
 
-test('the alarm webhook is called when all three release sources fail', async () => {
+test('the alarm webhook is called when all release sources fail', async () => {
   failFeed = true;
   failPage = true;
   failProxy = true;
@@ -255,16 +291,16 @@ test('the alarm webhook is called when all three release sources fail', async ()
   assert.equal(res.status, 502);
   assert.equal(res.headers.get('x-release-alarm'), 'sent');
   assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
-  assert.equal(calls.length, 4);
-  const hook = calls[3];
+  assert.equal(calls.length, 5);
+  const hook = calls[4];
   assert.equal(hook.url, 'https://hooks.test/release-alarm');
   assert.equal(hook.method, 'POST');
   const body = JSON.parse(hook.body);
   assert.equal(body.event, 'release_sources_failed');
   assert.equal(body.service, 'gamehours');
   assert.equal(body.hadCache, false);
-  assert.match(body.message, /feed: feed down; page: page down; proxy: proxy down/);
-  assert.ok(errors.some((line) => /ALARM: all three release sources failed/.test(line)));
+  assert.match(body.message, /feed: feed down; baked: baked 404; page: page down; proxy: proxy down/);
+  assert.ok(errors.some((line) => /ALARM: all release sources failed/.test(line)));
 });
 
 test('a failed alarm webhook still reports a loud 502 and is marked failed', async () => {
