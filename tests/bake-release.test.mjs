@@ -103,6 +103,15 @@ test('bakeReleaseFile writes the fresh fallback into index.html and keeps it unc
   }
 });
 
+test('the Web deploy workflow also runs after a successful Release to refresh the baked fallback', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/web-deploy.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /workflow_run:\s*\n\s*workflows:\s*\[Release\]\s*\n\s*types:\s*\[completed\]\s*\n\s*branches:\s*\[main\]/);
+  assert.match(
+    workflow,
+    /if:\s*github\.event_name != 'workflow_run' \|\| github\.event\.workflow_run\.conclusion == 'success'/,
+  );
+});
+
 test('the Web deploy workflow bakes the release before stamping the service worker', () => {
   const workflow = readFileSync(new URL('../.github/workflows/web-deploy.yml', import.meta.url), 'utf8');
   const bake = workflow.indexOf('node scripts/bake-release.mjs');

@@ -127,10 +127,10 @@ afterEach(() => {
   delete globalThis.__advance;
 });
 
-test('release returns the real tag, date and notes from the server-side GitHub feed with a ten minute cache', async () => {
+test('release reads the latest tag on every request with a no-store response', async () => {
   const res = await get();
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('cache-control'), 'public, max-age=600, stale-while-revalidate=900');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(res.headers.get('x-release-cache'), null);
   const data = await res.json();
@@ -145,22 +145,24 @@ test('release returns the real tag, date and notes from the server-side GitHub f
   assert.match(calls[0].headers.get('accept'), /application\/atom\+xml/);
   assert.equal(calls[0].url.includes('api.github.com'), false, 'the rate-limited REST API is not used');
 
-  const second = await get();
-  assert.equal(second.status, 200);
-  assert.equal(second.headers.get('x-release-cache'), 'fresh');
-  assert.deepEqual(await second.json(), data);
-  assert.equal(calls.length, 1, 'a fresh cached answer does not call GitHub again');
+  tag = 'v2.19.0-build.249';
+  date = '2026-12-26T17:00:00Z';
+  const next = await get();
+  assert.equal(next.status, 200);
+  assert.equal(next.headers.get('cache-control'), 'no-store');
+  assert.equal(next.headers.get('x-release-cache'), null);
+  assert.equal((await next.json()).tag_name, 'v2.19.0-build.249');
+  assert.equal(calls.length, 2, 'the next request reads GitHub again and serves the newer release');
 });
 
-test('the cache refreshes after ten minutes and takes the newest entry only', async () => {
+test('a newer release is served immediately without waiting for an old cache window', async () => {
   await get();
   tag = 'v2.18.1-build.225';
   date = '2026-12-26T10:00:00Z';
-  globalThis.__advance(10 * 60 * 1000);
   const res = await get();
   assert.equal(res.status, 200);
   assert.equal((await res.json()).tag_name, 'v2.18.1-build.225');
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 2, 'no in-memory release cache hides the new tag');
   assert.equal(parseReleaseFeed(feed()).tag_name, 'v2.18.1-build.225');
 });
 
@@ -174,12 +176,12 @@ test('the feed parser decodes the tag and notes and rejects a missing or bad dat
   assert.equal(parseReleaseFeed(feed().replace('/releases/tag/v2.18.0-build.224', '/releases')), null);
 });
 
-test('a failing upstream keeps the last good cached answer as stale', async () => {
+test('a failing upstream keeps the last good answer as stale with no-store', async () => {
   await get();
-  globalThis.__advance(11 * 60 * 1000);
   fail = new Error('network down');
   const stale = await get();
   assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
   assert.equal(stale.headers.get('x-release-cache'), 'stale');
   assert.equal(stale.headers.get('x-release-alarm'), 'logged');
   assert.equal((await stale.json()).tag_name, 'v2.18.0-build.224');
@@ -234,6 +236,7 @@ test('all three sources failing with no cached answer returns a loud 502 alarm a
   fail = new Error('network down');
   const res = await get();
   assert.equal(res.status, 502);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await res.json(), { error: 'unavailable', alarm: true });
   assert.equal(res.headers.get('x-release-error'), 'feed: network down; page: network down; proxy: network down');
   assert.equal(res.headers.get('x-release-alarm'), 'logged');

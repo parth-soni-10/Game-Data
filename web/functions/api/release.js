@@ -4,13 +4,17 @@
 // server so the browser never calls GitHub and hits an API rate limit.
 // The public releases Atom feed is used instead of the REST API because the
 // REST API shares a small unauthenticated hourly limit across the edge
-// network. The answer is cached in memory for 10 minutes and also carries a
-// short public cache lifetime. If GitHub fails or returns a bad shape, the
-// last good answer is served as stale. When all three sources fail, the
-// endpoint raises a loud alarm: it logs the full error, POSTs to the optional
-// RELEASE_ALARM_WEBHOOK Pages secret when set, and marks the response with
-// x-release-alarm. With no cached answer it answers 502 with
-// { error: 'unavailable', alarm: true } and the page keeps its baked fallback.
+// network. The endpoint reads GitHub on every request and answers with
+// Cache-Control: no-store, so a browser, a shared cache or an edge isolate
+// cannot keep serving an older release after a new one is published. Each
+// isolate keeps only its last good answer as a failure fallback; it is never
+// served while a source is healthy. If GitHub fails or returns a bad shape,
+// the last good answer is served as stale with no-store and an alarm. When
+// all three sources fail, the endpoint raises a loud alarm: it logs the full
+// error, POSTs to the optional RELEASE_ALARM_WEBHOOK Pages secret when set,
+// and marks the response with x-release-alarm. With no cached answer it
+// answers 502 with { error: 'unavailable', alarm: true } and the page keeps
+// its baked fallback.
 //
 // Response: { ok: true, tag_name, published_at, body }
 
@@ -18,14 +22,12 @@ const FEED = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
 const LATEST_PAGE = 'https://github.com/parth-soni-10/Game-Data/releases/latest';
 const RELEASE_PROXY = 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases';
 const UPSTREAM_TIMEOUT_MS = 8000;
-const CACHE_MS = 10 * 60 * 1000;
-const CACHE_CONTROL = 'public, max-age=600, stale-while-revalidate=900';
 const BODY_MAX = 20000;
 
-let cached = null;
+let lastGood = null;
 
 export function resetReleaseCache() {
-  cached = null;
+  lastGood = null;
 }
 
 function json(data, status = 200, extra = {}) {
@@ -217,19 +219,14 @@ export async function onRequest(context) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return json({ error: 'method_not_allowed' }, 405, { allow: 'GET' });
   }
-  const now = Date.now();
-  if (cached && now - cached.at < CACHE_MS) {
-    return json(cached.data, 200, { 'cache-control': CACHE_CONTROL, 'x-release-cache': 'fresh' });
-  }
   try {
     const data = await readRelease();
-    cached = { at: now, data };
-    return json(data, 200, { 'cache-control': CACHE_CONTROL });
+    lastGood = data;
+    return json(data);
   } catch (error) {
-    const alarm = await raiseAlarm(context, error, Boolean(cached));
-    if (cached) {
-      return json(cached.data, 200, {
-        'cache-control': CACHE_CONTROL,
+    const alarm = await raiseAlarm(context, error, Boolean(lastGood));
+    if (lastGood) {
+      return json(lastGood, 200, {
         'x-release-cache': 'stale',
         'x-release-alarm': alarm,
       });

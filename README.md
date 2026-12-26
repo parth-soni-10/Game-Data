@@ -420,10 +420,13 @@ older releases and their assets. The newest five releases stay, plus the
 release just made and the build baked into the site fallback that the site and
 its what's-new link point to, so those downloads are never deleted.
 
-When all three `/api/release` sources fail, the endpoint logs a loud alarm and
-returns a 502 marked `alarm: true` (or serves the stale cached build with
-`x-release-alarm`). Set the optional `RELEASE_ALARM_WEBHOOK` Pages secret to a
-webhook URL to also POST the failure there.
+`GET /api/release` reads the latest release on every request and answers with
+`Cache-Control: no-store`, so a browser, shared cache or edge isolate cannot
+keep serving an older build after a new release is published. When all three
+sources fail, the endpoint logs a loud alarm and returns a 502 marked
+`alarm: true` (or serves the last good build as stale with `x-release-alarm`,
+also with `no-store`). Set the optional `RELEASE_ALARM_WEBHOOK` Pages secret to
+a webhook URL to also POST the failure there.
 
 ## Web deploy
 
@@ -431,7 +434,9 @@ Pushes to `main` that change `web/`, `scripts/stamp-sw.mjs`,
 `scripts/check-supabase-schema.mjs` or `Cargo.toml` run
 `.github/workflows/web-deploy.yml`. It triggers the Cloudflare Pages deploy in
 `parth-soni-10/Irish-Visa-Tracker` and fails if the live `sw.js` VERSION does
-not match the version and stamp built from `main`.
+not match the version and stamp built from `main`. It also runs when the
+Release workflow completes successfully on `main`, so a new GitHub release
+refreshes the baked home page fallback without a manual step.
 
 Migration checklist (run in the Supabase SQL editor before the first deploy or
 when a file changes):
