@@ -247,6 +247,12 @@ struct WindowInfo {
     visible: bool,
 }
 
+struct ProcessContext<'a, 'b> {
+    windows: &'a HashMap<u32, WindowInfo>,
+    children: &'a HashMap<u32, Vec<&'b ProcEntry>>,
+    suppressed_children: &'a HashSet<u32>,
+}
+
 pub struct AutoDetector {
     recent: HashMap<String, Recent>,
     modules: HashMap<(u32, u64), (Instant, HashSet<String>)>,
@@ -277,6 +283,18 @@ impl AutoDetector {
         ignored_paths: &[String],
         aggressive: bool,
     ) -> Vec<AutoGame> {
+        let windows = collect_windows();
+        self.games_with_windows(snapshot, &windows, ignored_names, ignored_paths, aggressive)
+    }
+
+    fn games_with_windows(
+        &mut self,
+        snapshot: &Snapshot,
+        windows: &HashMap<u32, WindowInfo>,
+        ignored_names: &[String],
+        ignored_paths: &[String],
+        aggressive: bool,
+    ) -> Vec<AutoGame> {
         let ignored_names = ignored_names
             .iter()
             .map(|name| name.to_lowercase())
@@ -286,12 +304,23 @@ impl AutoDetector {
             .map(|path| norm_path(path))
             .filter(|path| !path.is_empty())
             .collect::<Vec<_>>();
-        let windows = collect_windows();
+        let mut children: HashMap<u32, Vec<&ProcEntry>> = HashMap::new();
+        for entry in &snapshot.entries {
+            if let Some(parent) = entry.parent_pid {
+                children.entry(parent).or_default().push(entry);
+            }
+        }
+        let suppressed_children = launcher_suppressed_children(snapshot, windows, &children);
+        let context = ProcessContext {
+            windows,
+            children: &children,
+            suppressed_children: &suppressed_children,
+        };
         let now = Instant::now();
         for entry in &snapshot.entries {
             self.evaluate(
                 entry,
-                &windows,
+                &context,
                 &ignored_names,
                 &ignored_paths,
                 aggressive,
@@ -308,12 +337,15 @@ impl AutoDetector {
     fn evaluate(
         &mut self,
         proc: &ProcEntry,
-        windows: &HashMap<u32, WindowInfo>,
+        context: &ProcessContext<'_, '_>,
         ignored_names: &HashSet<String>,
         ignored_paths: &[String],
         aggressive: bool,
         now: Instant,
     ) {
+        let windows = context.windows;
+        let children = context.children;
+        let suppressed_children = context.suppressed_children;
         let name_lower = proc.name.to_lowercase();
         if ignored_names.contains(&name_lower)
             || ignored_names.contains(&crate::nongames::stem(&proc.name))
@@ -329,9 +361,20 @@ impl AutoDetector {
         if !norm.is_empty() && ignored_paths.iter().any(|prefix| norm.starts_with(prefix)) {
             return;
         }
+        let launcher_layer = launcher_family(&proc.name);
+        if launcher_layer.is_none() && suppressed_children.contains(&proc.pid) {
+            // The compatible game child is recorded through its launcher
+            // process, so one game is not counted twice.
+            return;
+        }
         // Name, app type and known vendor folder all decide here. A known
         // non-game cannot reach the score, whatever the folder or window says.
-        if let Some(reason) = crate::nongames::reason_for_install(&proc.name, "", &path) {
+        // The curated launcher map is the one exception: VODKA is also on the
+        // non-game list, but its process can carry a real game.
+        if let (None, Some(reason)) = (
+            launcher_layer,
+            crate::nongames::reason_for_install(&proc.name, "", &path),
+        ) {
             crate::nongames::note_skipped(&proc.name, reason);
             return;
         }
@@ -373,12 +416,32 @@ impl AutoDetector {
                 || windows_game);
         let path_hint = !path.is_empty() && (path_hint(&path) || windows_game);
         let crack_hint = !path.is_empty() && crack_hint(&path);
-        if !path.is_empty() && self.is_chromium(&path) && !(path_hint || crack_hint) {
+        if !path.is_empty()
+            && self.is_chromium(&path)
+            && !(path_hint || crack_hint)
+            && launcher_layer.is_none()
+        {
             return;
         }
         if !has_window {
             return;
         }
+        let raw_window_title = window.map(|w| w.title.as_str()).unwrap_or("");
+        let launcher_game = launcher_layer.and_then(|_| launcher_game_for(proc, windows, children));
+        if let (Some(family), None) = (launcher_layer, launcher_game.as_ref()) {
+            let prefix = format!("auto:launcher:{family}:");
+            self.recent.retain(|key, _| !key.starts_with(&prefix));
+            return;
+        }
+        let window_title = launcher_game
+            .as_ref()
+            .map(|game| game.window_title.clone())
+            .unwrap_or_else(|| raw_window_title.to_string());
+        let exe_game = if launcher_layer.is_none() {
+            known_game_for_process(&path, &proc.name, &window_title)
+        } else {
+            None
+        };
         let has_title = window
             .map(|w| {
                 !w.title.trim().is_empty()
@@ -389,7 +452,13 @@ impl AutoDetector {
         let game_class = window
             .map(|w| GAME_WINDOW_CLASSES.contains(&w.class_name.to_lowercase().as_str()))
             .unwrap_or(false);
-        if !has_title && !path_hint && !fullscreen && !game_class {
+        if !has_title
+            && launcher_game.is_none()
+            && exe_game.is_none()
+            && !path_hint
+            && !fullscreen
+            && !game_class
+        {
             return;
         }
 
@@ -406,6 +475,8 @@ impl AutoDetector {
             && !crack_hint
             && !fullscreen
             && !(aggressive && uwp)
+            && launcher_game.is_none()
+            && exe_game.is_none()
             && NON_GAME_COMPANIES.contains(&company.as_str())
         {
             return;
@@ -419,6 +490,8 @@ impl AutoDetector {
             .iter()
             .any(|module| crate::nongames::module_is_non_game(module))
             && !(path_hint || crack_hint)
+            && launcher_game.is_none()
+            && exe_game.is_none()
         {
             return;
         }
@@ -458,6 +531,8 @@ impl AutoDetector {
             }
             if crate::nongames::window_class_is_non_game(&class)
                 && !(path_hint || crack_hint || fullscreen)
+                && launcher_game.is_none()
+                && exe_game.is_none()
             {
                 return;
             }
@@ -543,6 +618,14 @@ impl AutoDetector {
         // Keep the heuristic when no launcher is present, but downweight it:
         // only a strong score from other evidence passes without a launcher.
         score = downweight_without_launcher(score, launcher);
+        if let Some(game) = &exe_game {
+            score += 8;
+            reasons.push(format!("known game executable: {game}"));
+        }
+        if let Some(game) = &launcher_game {
+            score += 8;
+            reasons.push(format!("launcher game: {}", game.name));
+        }
         // The six supported console emulators are tracked as the game inside
         // them, never as the emulator window itself. Menu titles with no game
         // are skipped, so idle emulator time is not recorded as a game.
@@ -622,6 +705,11 @@ impl AutoDetector {
                 .map(str::to_string)
                 .unwrap_or_else(|| game.name.clone());
             key = emulator_session_key(game);
+        } else if let Some(game) = &launcher_game {
+            display = game.name.clone();
+            key = launcher_session_key(launcher_layer.unwrap_or("vodka"), &game.name);
+        } else if let Some(game) = &exe_game {
+            display = game.clone();
         } else if EMULATORS.contains(&crate::nongames::stem(&proc.name).as_str()) {
             if let Some(window) = window {
                 if !window.title.trim().is_empty() {
@@ -671,10 +759,7 @@ impl AutoDetector {
                 }
             }
         }
-        let window_title = window
-            .map(|window| window.title.clone())
-            .unwrap_or_default();
-        if emulated.is_none() {
+        if emulated.is_none() && launcher_game.is_none() && exe_game.is_none() {
             if let Some(known) = crate::known_games::canonical_for_title(&window_title) {
                 display = known.to_string();
             }
@@ -703,6 +788,13 @@ impl AutoDetector {
             self.recent.retain(|old_key, recent| {
                 old_key == &key || norm_path(&recent.game.exe_path) != current
             });
+        }
+        if let (Some(family), Some(_)) = (launcher_layer, launcher_game.as_ref()) {
+            // The launcher and compatibility layer share one key per game, so
+            // two VODKA processes cannot count the same game twice.
+            let prefix = format!("auto:launcher:{family}:");
+            self.recent
+                .retain(|old_key, _| old_key == &key || !old_key.starts_with(&prefix));
         }
         self.recent
             .entry(key)
@@ -1098,6 +1190,135 @@ fn emulator_game_for(
 /// the same game in two emulators stays separate.
 fn emulator_session_key(game: &EmulatedGame) -> String {
     format!("auto:emu:{}:{}", game.emulator, short_hash(&game.id))
+}
+
+/// A game started through a curated launcher or compatibility layer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LauncherGame {
+    name: String,
+    /// The window title the game came from, so the known-game screen sees it.
+    window_title: String,
+}
+
+/// Curated launcher map. VODKA has no Discord executable entry; its public
+/// setup guide names `vodka.exe` (compatibility layer) and `vodka-launcher.exe`
+/// (desktop launcher). The game title comes from the window or a child process,
+/// never from the launcher name itself.
+fn launcher_family(process_name: &str) -> Option<&'static str> {
+    match crate::nongames::stem(process_name).to_lowercase().as_str() {
+        "vodka" | "vodka-launcher" => Some("vodka"),
+        _ => None,
+    }
+}
+
+fn launcher_game_from_title(title: &str) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    if let Some(known) = crate::known_games::canonical_for_title(title) {
+        if known.eq_ignore_ascii_case("VODKA") {
+            return None;
+        }
+        return Some(known.to_string());
+    }
+    if title
+        .split_whitespace()
+        .next()
+        .is_some_and(|first| first.eq_ignore_ascii_case("vodka"))
+    {
+        return None;
+    }
+    let cleaned = clean_name(title);
+    if cleaned.chars().count() < 2 || !meaningful(&cleaned) {
+        return None;
+    }
+    if crate::nongames::is_non_game_title(&cleaned) {
+        return None;
+    }
+    Some(cleaned)
+}
+
+fn launcher_game_for(
+    proc: &ProcEntry,
+    windows: &HashMap<u32, WindowInfo>,
+    children: &HashMap<u32, Vec<&ProcEntry>>,
+) -> Option<LauncherGame> {
+    if let Some(window) = windows.get(&proc.pid) {
+        if let Some(name) = launcher_game_from_title(&window.title) {
+            return Some(LauncherGame {
+                window_title: window.title.trim().to_string(),
+                name,
+            });
+        }
+    }
+    for child in children.get(&proc.pid).into_iter().flatten() {
+        let child_title = windows
+            .get(&child.pid)
+            .map(|window| window.title.as_str())
+            .unwrap_or("");
+        if let Some(name) = known_game_for_process(&child.exe, &child.name, child_title) {
+            return Some(LauncherGame {
+                window_title: name.clone(),
+                name,
+            });
+        }
+        if let Some(name) = launcher_game_from_title(child_title) {
+            return Some(LauncherGame {
+                window_title: child_title.trim().to_string(),
+                name,
+            });
+        }
+    }
+    None
+}
+
+fn launcher_session_key(family: &str, game: &str) -> String {
+    format!(
+        "auto:launcher:{family}:{}",
+        short_hash(&game.to_lowercase())
+    )
+}
+
+fn known_game_for_process(
+    exe_path: &str,
+    process_name: &str,
+    window_title: &str,
+) -> Option<String> {
+    let path = if exe_path.trim().is_empty() {
+        process_name
+    } else {
+        exe_path
+    };
+    crate::known_games::canonical_for_executable(path, window_title).map(str::to_string)
+}
+
+/// A non-VODKA child of a visible VODKA process is recorded through that
+/// launcher process using the child's game title, so it is skipped here.
+fn launcher_suppressed_children(
+    snapshot: &Snapshot,
+    windows: &HashMap<u32, WindowInfo>,
+    children: &HashMap<u32, Vec<&ProcEntry>>,
+) -> HashSet<u32> {
+    let mut suppressed = HashSet::new();
+    for entry in &snapshot.entries {
+        if launcher_family(&entry.name).is_none() {
+            continue;
+        }
+        if !windows
+            .get(&entry.pid)
+            .map(|window| window.visible)
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        for child in children.get(&entry.pid).into_iter().flatten() {
+            if launcher_family(&child.name).is_none() {
+                suppressed.insert(child.pid);
+            }
+        }
+    }
+    suppressed
 }
 
 fn process_cmdline(pid: u32) -> Option<String> {
@@ -1992,5 +2213,185 @@ mod tests {
         assert_eq!(emulator_family("Cemu.exe"), Some("cemu"));
         assert_eq!(emulator_family("retroarch.exe"), None);
         assert_eq!(emulator_family("notepad.exe"), None);
+    }
+
+    fn test_window(title: &str) -> WindowInfo {
+        WindowInfo {
+            title: title.into(),
+            visible: true,
+            foreground: true,
+            width: 1280,
+            height: 720,
+            ..WindowInfo::default()
+        }
+    }
+
+    fn test_process(pid: u32, name: &str, exe: &str, parent: Option<u32>) -> ProcEntry {
+        ProcEntry {
+            pid,
+            name: name.into(),
+            exe: exe.into(),
+            memory: 512 * 1024 * 1024,
+            cpu: 10.0,
+            start_time: 1,
+            parent_pid: parent,
+        }
+    }
+
+    fn detected_with_windows(
+        processes: Vec<ProcEntry>,
+        windows: Vec<(u32, &str)>,
+    ) -> Vec<AutoGame> {
+        let snapshot = Snapshot {
+            entries: processes,
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = windows
+            .into_iter()
+            .map(|(pid, title)| (pid, test_window(title)))
+            .collect();
+        let mut detector = AutoDetector::new();
+        detector.games_with_windows(&snapshot, &windows, &[], &[], false)
+    }
+
+    #[test]
+    fn n_plus_plus_launched_from_cmd_is_tracked_by_its_real_executable() {
+        let games = detected_with_windows(
+            vec![
+                test_process(10, "cmd.exe", r"C:\Windows\System32\cmd.exe", None),
+                test_process(11, "n++.exe", r"D:\Tools\n++\n++.exe", Some(10)),
+            ],
+            vec![(11, "Untitled Window")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "N++");
+        assert_eq!(games[0].exe_path, r"D:\Tools\n++\n++.exe");
+        assert!(games[0]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("known game executable")));
+    }
+
+    #[test]
+    fn similar_process_name_is_not_matched_as_n_plus_plus() {
+        assert_eq!(
+            known_game_for_process(r"D:\Tools\NotN++\n++.exe", "n++.exe", "Untitled Window"),
+            None
+        );
+        let games = detected_with_windows(
+            vec![test_process(
+                12,
+                "n++.exe",
+                r"D:\Tools\NotN++\n++.exe",
+                None,
+            )],
+            vec![(12, "Untitled Window")],
+        );
+        assert!(
+            games.iter().all(|game| {
+                game.name != "N++"
+                    && !game
+                        .reasons
+                        .iter()
+                        .any(|reason| reason.contains("known game executable"))
+            }),
+            "{games:?}"
+        );
+    }
+
+    #[test]
+    fn n_plus_plus_matched_by_title_and_executable_is_one_game() {
+        let games = detected_with_windows(
+            vec![test_process(13, "n++.exe", r"D:\Tools\n++\n++.exe", None)],
+            vec![(13, "N++")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "N++");
+    }
+
+    #[test]
+    fn vodka_layer_tracks_the_real_game_not_vodka() {
+        let games = detected_with_windows(
+            vec![test_process(
+                20,
+                "vodka.exe",
+                r"C:\Games\VODKA\vodka.exe",
+                None,
+            )],
+            vec![(20, "Grand Theft Auto VI")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Grand Theft Auto VI");
+        assert_eq!(games[0].window_title, "Grand Theft Auto VI");
+        assert!(games[0].key.starts_with("auto:launcher:vodka:"));
+    }
+
+    #[test]
+    fn vodka_launcher_without_a_game_is_not_tracked() {
+        for (pid, name) in [(30, "vodka-launcher.exe"), (31, "vodka.exe")] {
+            let exe = format!(r"C:\Program Files\VODKA\{name}");
+            let games = detected_with_windows(
+                vec![test_process(pid, name, &exe, None)],
+                vec![(pid, "VODKA")],
+            );
+            assert!(
+                games.is_empty(),
+                "{name} with only a launcher title: {games:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn vodka_launcher_takes_game_from_child_without_double_counting() {
+        let games = detected_with_windows(
+            vec![
+                test_process(
+                    40,
+                    "vodka-launcher.exe",
+                    r"C:\Program Files\VODKA\vodka-launcher.exe",
+                    None,
+                ),
+                test_process(
+                    41,
+                    "vodka.exe",
+                    r"C:\Program Files\VODKA\vodka.exe",
+                    Some(40),
+                ),
+            ],
+            vec![(40, "VODKA"), (41, "Grand Theft Auto VI")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Grand Theft Auto VI");
+        assert!(games[0].key.starts_with("auto:launcher:vodka:"));
+    }
+
+    #[test]
+    fn emulator_flow_still_tracks_the_game_inside_the_window() {
+        let games = detected_with_windows(
+            vec![test_process(
+                50,
+                "dolphin.exe",
+                r"C:\Program Files\Dolphin\Dolphin.exe",
+                None,
+            )],
+            vec![(50, "Dolphin | The Legend of Zelda: The Wind Waker")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "The Legend of Zelda: The Wind Waker");
+        assert!(games[0].key.starts_with("auto:emu:dolphin:"));
+
+        let menu = detected_with_windows(
+            vec![test_process(
+                51,
+                "dolphin.exe",
+                r"C:\Program Files\Dolphin\Dolphin.exe",
+                None,
+            )],
+            vec![(51, "Dolphin")],
+        );
+        assert!(
+            menu.is_empty(),
+            "emulator menu must not be a game: {menu:?}"
+        );
     }
 }
