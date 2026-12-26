@@ -1658,3 +1658,18 @@ test('a thrown dashboard view transition still switches theme and clears the swi
   assert.equal(page.root.classList.contains('theme-switching'), false);
   assert.equal(page.root.classList.contains('theme-wipe'), false);
 });
+
+test('switching the period reuses the manage games rows instead of rebuilding them', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  const rows = page.els.games.children;
+  assert.ok(rows.length > 0, 'the manage list has rows');
+  const firstRow = rows[0];
+  const before = rows.length;
+  page.els['period-prev'].click();
+  await page.settle();
+  const summaryCalls = page.calls.fetch.filter((call) => call.url === '/api/summary').length;
+  assert.ok(summaryCalls >= 2, 'the period switch loaded fresh summary data');
+  assert.equal(page.els.games.children.length, before);
+  assert.equal(page.els.games.children[0], firstRow, 'the existing row element is reused');
+});

@@ -139,7 +139,6 @@
   function init() {
     if (initialized || typeof document.addEventListener !== 'function') return;
     initialized = true;
-    ensureTip();
     document.addEventListener('pointerover', onPointerOver);
     document.addEventListener('pointerout', onPointerOut);
     document.addEventListener('mouseover', onPointerOver);
@@ -159,7 +158,9 @@
     duration: DURATION_MS,
     attribute: ATTRIBUTE,
     get visible() { return Boolean(activeTarget); },
-    get tip() { return tip; },
+    // Created lazily on first show; the getter keeps the element available
+    // for callers and tests that ask for it directly.
+    get tip() { return tip || ensureTip(); },
   };
 
   if (document.readyState === 'loading' && typeof document.addEventListener === 'function') {

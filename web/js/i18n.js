@@ -61,7 +61,10 @@
 
   if (typeof document !== "undefined" && typeof fetch === "function") {
     var run = function () {
-      load(chosenLanguage()).catch(function () {});
+      // English is already in the markup. Skip the catalogue fetch and the
+      // full-page text rewrite until a non-base language is added.
+      var picked = chosenLanguage();
+      if (picked !== BASE) load(picked).catch(function () {});
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
     else run();

@@ -1587,11 +1587,29 @@ import { gameStoreUrl } from './store-links.js';
     }
   }
 
+  let manageSignature = null;
+
   function renderManageGames(games) {
     if (!els.gameList) return;
-    els.gameList.textContent = '';
     setText(els.navManageCount, String(games.length));
     setNavCount('manage', games.length);
+    // Period switches return the same library. Reuse the existing rows and
+    // their listeners instead of rebuilding the full manage list each time.
+    let signature = '';
+    try {
+      signature = JSON.stringify(games.map((game) => [
+        game && game.name, game && game.source, game && game.seconds, game && game.days,
+        game && game.posterUrl, game && game.iconUrl, game && game.exe, game && game.pathPattern,
+      ]));
+    } catch (_) {
+      signature = null;
+    }
+    if (signature && signature === manageSignature) {
+      applyHideZeroFilter();
+      return;
+    }
+    manageSignature = signature;
+    els.gameList.textContent = '';
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');
