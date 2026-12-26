@@ -47,7 +47,7 @@
         "name": "Game Hours privacy: what stays on your PC and what syncs",
         "description": "How Game Hours handles your data: sessions stay on your PC, uploads go to your private dashboard, and the web dashboard keeps your key in your browser.",
         "inLanguage": "en",
-        "dateModified": "2026-12-23",
+        "dateModified": "2026-12-26",
         "isPartOf": {
           "@type": "WebSite",
           "@id": "https://gamehours.pages.dev/#website",
@@ -104,14 +104,14 @@
     </nav>
     <article class="prose" data-reveal>
       <h1>Privacy</h1>
-      <p class="prose__updated">Last updated 25 December 2026</p>
+      <p class="prose__updated">Last updated 26 December 2026</p>
 
       <p>Game Hours is a small play-time tracker for Windows, with a web dashboard. This page says what each part stores.</p>
 
       <h2>The Windows app</h2>
       <p>Game Hours keeps its data on your PC in its data folder. <code>sessions.db</code> is the main session ledger, and <code>sessions.json</code> is a JSON copy of the same sessions. <code>config.json</code>, <code>games.json</code>, <code>posters.json</code> and <code>window.json</code> hold settings, manual game names, poster choices and window position. <code>active_sessions.json</code> from earlier versions is read once at startup for recovery and then removed; automatic sessions now stay in memory while the app runs and save when a session ends or the app exits. <code>active_manual.json</code> holds an open manual session, so it can be recovered after a crash or restart. <code>backups/</code> holds one daily copy of <code>sessions.json</code> (the newest 30 are kept) and safety copies made before a restore. <code>covers/</code> caches Steam cover art, title posters and posters or artwork you choose. <code>logs/</code> holds the app debug log.</p>
       <p>On first run the app makes a key and saves it in <code>identity.json</code> with a device id and device name. You can see, copy or reset this key in Settings → Web sign-in when local-only mode is off.</p>
-      <p><strong>Local-only mode is on by default for new installs.</strong> When local-only mode is on, the app sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes. The leaderboard, web sign-in and poster search are off. Tracking, library, stats, charts, reviews, goals and export keep working on local data. You can turn local-only mode off in Settings; turning it off lets the app sync to this site again. A config from an older version that already synced keeps syncing until you turn local-only mode on.</p>
+      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is off, the app uploads data to this site as described below. You can turn local-only mode on in Settings; turning it on stops uploads to this site. When local-only mode is on, the app sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes. The leaderboard, web sign-in and poster search are off. Tracking, library, stats, charts, reviews, goals and export keep working on local data. A config from an older version that already synced keeps syncing until you turn local-only mode on.</p>
       <p>When local-only mode is off, at launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and deleted game names, app rules and your daily goal setting to this site. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Deleted game names waiting to sync stay in <code>upload_deleted_games.json</code>. Local tracking works offline.</p>
       <p>When local-only mode is off and your profile is public, the app sends a small heartbeat with your key hash and the name of the game being tracked, so accepted friends can see what you are playing now. It sends an offline update when no tracked game is active or the app closes. A private profile never keeps or shares this live status.</p>
       <p><strong>Screenshots stay on your PC.</strong> Screenshot capture is off by default. When you turn it on in Settings, pressing <code>Ctrl+Alt+S</code> captures only the foreground window when its process belongs to the tracked game. It does not capture the desktop or other windows. The PNG is saved in <code>screenshots/&lt;game&gt;/</code> in the data folder, grouped by game and session. Screenshots are never uploaded and can be deleted from the game summary in Sessions.</p>

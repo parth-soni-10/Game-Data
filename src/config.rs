@@ -484,7 +484,7 @@ pub struct Config {
     /// Chosen UI language. Only checked catalogues are offered.
     pub language: String,
     /// Local-only mode: send nothing to the Game Hours server. New installs
-    /// start with this on; an older config without the field keeps syncing.
+    /// start with this off; an older config without the field keeps syncing.
     pub local_only: bool,
     /// True while tracking is paused until the user resumes.
     pub paused: bool,
@@ -547,7 +547,7 @@ impl Default for Config {
             graph_color: String::new(),
             ui_scale: 1.0,
             language: "en".into(),
-            local_only: true,
+            local_only: false,
             paused: false,
             pause_until: None,
             game_prices: BTreeMap::new(),
@@ -614,7 +614,7 @@ impl Config {
                 };
                 migrate_legacy_settings(&mut value);
                 // A config written before local-only mode existed keeps its
-                // current sync behaviour. Only new installs start local-only.
+                // current sync behaviour. Only new installs get the default.
                 if let Some(object) = value.as_object_mut() {
                     if !object.contains_key("local_only") {
                         object.insert("local_only".into(), Value::Bool(false));
@@ -1069,13 +1069,21 @@ mod tests {
     }
 
     #[test]
-    fn local_only_is_on_for_new_installs_and_old_configs_keep_syncing() {
-        assert!(Config::default().local_only);
+    fn local_only_is_off_for_new_installs_and_saved_values_are_kept() {
+        assert!(!Config::default().local_only);
         let dir = std::env::temp_dir().join(format!("gh-local-only-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("temp dir");
         let fresh = dir.join("fresh.json");
         let created = Config::load(&fresh);
-        assert!(created.local_only, "a new config starts local-only");
+        assert!(
+            !created.local_only,
+            "a new config starts with local-only off"
+        );
+        let created_text = fs::read_to_string(&fresh).expect("fresh config file");
+        assert!(
+            created_text.contains("\"local_only\": false"),
+            "a new config file saves local-only as false"
+        );
         let old = dir.join("old.json");
         fs::write(&old, r#"{"theme_mode":"dark","daily_goal_minutes":60}"#).expect("old config");
         let loaded = Config::load(&old);
@@ -1084,9 +1092,18 @@ mod tests {
             "a config from before this setting keeps its current sync"
         );
         assert_eq!(loaded.daily_goal_minutes, 60);
-        let explicit = dir.join("explicit.json");
-        fs::write(&explicit, r#"{"local_only":true}"#).expect("explicit config");
-        assert!(Config::load(&explicit).local_only);
+        let explicit_true = dir.join("explicit-true.json");
+        fs::write(&explicit_true, r#"{"local_only":true}"#).expect("explicit true config");
+        assert!(
+            Config::load(&explicit_true).local_only,
+            "an existing local-only true config stays true"
+        );
+        let explicit_false = dir.join("explicit-false.json");
+        fs::write(&explicit_false, r#"{"local_only":false}"#).expect("explicit false config");
+        assert!(
+            !Config::load(&explicit_false).local_only,
+            "an existing local-only false config stays false"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
