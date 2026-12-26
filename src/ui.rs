@@ -29,10 +29,11 @@ use crate::ui_theme::{
     accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, equal_icon_buttons,
     faint_color, hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium,
     mono_semibold, muted, muted_color, on_accent, panel, panel_soft, pill_button_width,
-    primary_button, primary_icon_button, quiet_button, quiet_icon_button, rail_fill, search_field,
-    secondary_button, secondary_icon_button, section, section_icon, soft_frame, status_chip,
-    store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
-    GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
+    primary_button, primary_icon_button, quiet_button, quiet_button_sized, quiet_icon_button,
+    rail_fill, search_field, secondary_button, secondary_icon_button, section, section_icon,
+    soft_frame, status_chip, store_chip, switch, switch_sized, text_color, text_field,
+    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
+    PILL, RADIUS, SWITCH_W,
 };
 
 mod home;

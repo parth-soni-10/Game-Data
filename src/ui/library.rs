@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::posters::*;
-use super::sessions::{icon_action, text_action};
+use super::sessions::{action_width, icon_action, text_action, ACTION_H};
 use super::widgets::*;
 use super::*;
 use crate::ui_theme::danger_icon_button;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
+const LIB_ROW_EXTRA_H: f32 = 34.0;
 const LIB_ACTION_W: f32 = 380.0;
 const LIB_POSTER_W: f32 = 32.0;
 const LIB_POSTER_H: f32 = 48.0;
@@ -208,7 +209,11 @@ pub(super) fn library_row(
     let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
-    let row_h = if wide { LIB_ROW_H } else { LIB_ROW_H + 34.0 };
+    let row_h = if wide {
+        LIB_ROW_H
+    } else {
+        LIB_ROW_H + LIB_ROW_EXTRA_H
+    };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
     if selected {
         ui.painter()
@@ -355,38 +360,59 @@ pub(super) fn library_row(
             faint_color(),
         );
     }
-    let mut switch_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(metrics.switch)
-            .layout(Layout::right_to_left(Align::Center)),
-    );
-    if switch(&mut switch_ui, &format!("Track {}", game.name), tracked).changed() {
-        action = LibraryAction::Toggle(*tracked);
-    }
     // One "This is not a game" button and a Delete from library action on
     // every app row. On a narrow window they sit on their own line.
     let actions_rect = if wide {
         Rect::from_min_size(
             egui::pos2(
                 rect.right() - 56.0 - GAP_MD - LIB_ACTION_W,
-                rect.top() + 20.0,
+                rect.top() + (LIB_ROW_H - ACTION_H) * 0.5,
             ),
-            Vec2::new(LIB_ACTION_W, 24.0),
+            Vec2::new(LIB_ACTION_W, ACTION_H),
         )
     } else {
         // Both labels use the full row width at 640, so the pair never runs
-        // past the left edge of the card.
+        // past the left edge of the card. The action line is centred in the
+        // extra strip under the game details.
         Rect::from_min_size(
-            egui::pos2(rect.left(), rect.top() + LIB_ROW_H),
-            Vec2::new(rect.width().max(120.0), 28.0),
+            egui::pos2(
+                rect.left(),
+                rect.top() + LIB_ROW_H + (LIB_ROW_EXTRA_H - ACTION_H) * 0.5,
+            ),
+            Vec2::new(rect.width().max(120.0), ACTION_H),
         )
     };
+    // On a narrow row, keep the switch on the action line when all five
+    // controls fit there so they share one height and one centre line. Very
+    // narrow cards keep the switch in its own top-right cell.
+    let all_action_w = pill_button_width(ui, None, "Hide")
+        + ACTION_H
+        + action_width(ui, "THIS IS NOT A GAME")
+        + action_width(ui, "DELETE FROM LIBRARY")
+        + SWITCH_W
+        + GAP_SM * 4.0;
+    let switch_in_actions = !wide && all_action_w <= actions_rect.width();
+    let track_label = format!("Track {}", game.name);
+    if !switch_in_actions {
+        let mut switch_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(metrics.switch)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        if switch_sized(&mut switch_ui, &track_label, tracked, ACTION_H).changed() {
+            action = LibraryAction::Toggle(*tracked);
+        }
+    }
     let mut actions_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(actions_rect)
             .layout(Layout::right_to_left(Align::Center)),
     );
     actions_ui.spacing_mut().item_spacing.x = GAP_SM;
+    if switch_in_actions && switch_sized(&mut actions_ui, &track_label, tracked, ACTION_H).changed()
+    {
+        action = LibraryAction::Toggle(*tracked);
+    }
     if text_action(
         &mut actions_ui,
         "trash",
@@ -413,7 +439,7 @@ pub(super) fn library_row(
     ) {
         action = LibraryAction::Rename;
     }
-    if quiet_button(&mut actions_ui, "Hide").clicked() {
+    if quiet_button_sized(&mut actions_ui, "Hide", ACTION_H).clicked() {
         action = LibraryAction::Hide;
     }
     ui.painter().line_segment(

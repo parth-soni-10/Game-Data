@@ -33,7 +33,7 @@ pub(super) const COL_ACTIONS: f32 = 164.0;
 /// compact row gives the name, store and times the full card width.
 pub(super) const COL_GAME_MIN: f32 = 240.0;
 
-const ACTION_H: f32 = 26.0;
+pub(super) const ACTION_H: f32 = 26.0;
 const ACTION_FONT_SIZE: f32 = 11.0;
 /// Same idle gap as `shared::extras::SPLIT_GAP_SECONDS` (15 minutes).
 const SPLIT_GAP: i64 = 900;
