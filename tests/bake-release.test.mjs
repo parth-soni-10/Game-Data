@@ -95,6 +95,13 @@ test('bakeReleaseFile writes the fresh fallback into index.html and keeps it unc
     const html = readFileSync(file, 'utf8');
     assert.match(html, /v2\.19\.0-build\.240 · Release date: 26 Dec 2026 · Signature: signed/);
     assert.doesNotMatch(html, /unavailable/i);
+    const bakedJson = JSON.parse(readFileSync(join(root, 'web', 'release.json'), 'utf8'));
+    assert.deepEqual(bakedJson, {
+      ok: true,
+      tag_name: 'v2.19.0-build.240',
+      published_at: '2026-12-26T10:00:00Z',
+      body: release.body,
+    });
     const second = await bakeReleaseFile({ root, fetchImpl, log: (line) => logs.push(line) });
     assert.equal(second.changed, false);
     assert.equal((html.match(/v2\.19\.0-build\.240/g) || []).length, 1);
@@ -118,6 +125,8 @@ test('the Web deploy workflow bakes the release before stamping the service work
   const sw = workflow.indexOf('node scripts/stamp-sw.mjs', bake);
   assert.ok(bake !== -1, 'deploy must run the release baker');
   assert.ok(sw > bake, 'bake must run before the service worker stamp');
-  assert.match(workflow, /git add web\/sitemap\.xml web\/sw\.js web\/index\.html/);
+  assert.match(workflow, /git add web\/sitemap\.xml web\/sw\.js web\/index\.html web\/release\.json/);
   assert.match(workflow, /scripts\/bake-release\.mjs/);
+  const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
+  assert.match(headers, /\/release\.json\s*\n\s*Cache-Control:\s*no-store/);
 });

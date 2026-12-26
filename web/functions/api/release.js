@@ -6,21 +6,23 @@
 // REST API shares a small unauthenticated hourly limit across the edge
 // network. The endpoint reads GitHub on every request and answers with
 // Cache-Control: no-store, so a browser, a shared cache or an edge isolate
-// cannot keep serving an older release after a new one is published. Each
-// isolate keeps only its last good answer as a failure fallback; it is never
-// served while a source is healthy. If GitHub fails or returns a bad shape,
-// the last good answer is served as stale with no-store and an alarm. When
-// all three sources fail, the endpoint raises a loud alarm: it logs the full
-// error, POSTs to the optional RELEASE_ALARM_WEBHOOK Pages secret when set,
-// and marks the response with x-release-alarm. With no cached answer it
-// answers 502 with { error: 'unavailable', alarm: true } and the page keeps
-// its baked fallback.
+// cannot keep serving an older release after a new one is published. If the
+// feed times out or fails, the deploy-baked /release.json (refreshed by the
+// deploy workflow and after every successful Release workflow) is used before
+// the third-party proxy, whose cached list can lag for hours. Each isolate
+// keeps only its last good answer as a failure fallback; it is never served
+// while a source is healthy. If all sources fail, the endpoint logs a loud
+// alarm and POSTs to the optional RELEASE_ALARM_WEBHOOK Pages secret when set.
+// With a last good answer it serves that stale value with no-store and
+// x-release-alarm; otherwise it answers 502 with { error: 'unavailable',
+// alarm: true } and the page keeps its baked fallback.
 //
 // Response: { ok: true, tag_name, published_at, body }
 
 const FEED = 'https://github.com/parth-soni-10/Game-Data/releases.atom';
 const LATEST_PAGE = 'https://github.com/parth-soni-10/Game-Data/releases/latest';
 const RELEASE_PROXY = 'https://ungh.cc/repos/parth-soni-10/Game-Data/releases';
+const FEED_TIMEOUT_MS = 2000;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const BODY_MAX = 20000;
 
@@ -105,7 +107,7 @@ async function readAtom() {
       accept: 'application/atom+xml, application/xml;q=0.9, text/xml;q=0.8',
       'user-agent': 'gamehours-site',
     },
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`feed ${res.status}`);
   const data = parseReleaseFeed(await res.text());
@@ -129,11 +131,29 @@ async function readPage() {
   return data;
 }
 
-// GitHub rate-limits direct requests from many edge addresses. The public
-// ungh.cc GitHub reader is the last server-side try before reporting failure.
-// Read the release list instead of /releases/latest: ungh served the old
-// /latest answer (.227) for hours after newer releases, while the list stayed
-// fresh. Pick the newest published release so a stale list order cannot win.
+// The deploy writes web/release.json with the same release that is baked into
+// the home page. The deploy workflow refreshes it from main and after every
+// successful Release workflow, so this fallback is fast and never older than
+// the deployed home page, unlike the third-party proxy list.
+async function readBaked(request) {
+  const url = new URL('/release.json', request.url);
+  url.searchParams.set('cb', String(Date.now()));
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { accept: 'application/json', 'user-agent': 'gamehours-site' },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`baked ${res.status}`);
+  const data = cleanRelease(await res.json());
+  if (!data) throw new Error('baked shape');
+  return data;
+}
+
+// GitHub rate-limits direct requests from many edge addresses, and the public
+// ungh.cc GitHub reader can serve a stale list (observed at .239 after .248
+// was published). It is the last server-side try before reporting failure.
+// Read the release list instead of /releases/latest so a stale /latest answer
+// cannot win, and keep the request cache-buster.
 async function readProxy() {
   const res = await fetch(`${RELEASE_PROXY}?cb=${Date.now()}`, {
     method: 'GET',
@@ -156,12 +176,17 @@ async function readProxy() {
   return releases[0];
 }
 
-async function readRelease() {
+async function readRelease(request) {
   const errors = [];
   try {
     return await readAtom();
   } catch (error) {
     errors.push(`feed: ${error && error.message}`);
+  }
+  try {
+    return await readBaked(request);
+  } catch (error) {
+    errors.push(`baked: ${error && error.message}`);
   }
   try {
     return await readPage();
@@ -185,7 +210,7 @@ function errorTag(error, max = 160) {
 async function raiseAlarm(context, error, hadCache) {
   const message = errorTag(error, 500);
   console.error(
-    `[api/release] ALARM: all three release sources failed${hadCache ? ' (serving stale cached value)' : ''}: ${message}`,
+    `[api/release] ALARM: all release sources failed${hadCache ? ' (serving stale cached value)' : ''}: ${message}`,
   );
   const env = (context && context.env) || {};
   const webhook = String(env.RELEASE_ALARM_WEBHOOK || env.RELEASE_ALARM_URL || '').trim();
@@ -220,7 +245,7 @@ export async function onRequest(context) {
     return json({ error: 'method_not_allowed' }, 405, { allow: 'GET' });
   }
   try {
-    const data = await readRelease();
+    const data = await readRelease(request);
     lastGood = data;
     return json(data);
   } catch (error) {

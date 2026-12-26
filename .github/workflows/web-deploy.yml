@@ -53,10 +53,10 @@ jobs:
           node scripts/bake-release.mjs
           node scripts/stamp-sw.mjs
           sha="${GITHUB_SHA}"
-          if ! git diff --quiet -- web/sitemap.xml web/sw.js web/index.html; then
+          if ! git diff --quiet -- web/sitemap.xml web/sw.js web/index.html web/release.json; then
             git config user.name "Parth Soni"
             git config user.email "76111886+parth-soni-10@users.noreply.github.com"
-            git add web/sitemap.xml web/sw.js web/index.html
+            git add web/sitemap.xml web/sw.js web/index.html web/release.json
             git commit -m "Stamp sitemap dates, release fallback and service worker for deploy ${GITHUB_SHA}"
             sha=$(git rev-parse HEAD)
             git push --force origin "HEAD:refs/heads/deploy/web"

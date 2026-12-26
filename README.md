@@ -422,11 +422,13 @@ its what's-new link point to, so those downloads are never deleted.
 
 `GET /api/release` reads the latest release on every request and answers with
 `Cache-Control: no-store`, so a browser, shared cache or edge isolate cannot
-keep serving an older build after a new release is published. When all three
-sources fail, the endpoint logs a loud alarm and returns a 502 marked
-`alarm: true` (or serves the last good build as stale with `x-release-alarm`,
-also with `no-store`). Set the optional `RELEASE_ALARM_WEBHOOK` Pages secret to
-a webhook URL to also POST the failure there.
+keep serving an older build after a new release is published. If GitHub fails,
+it uses the deploy-baked `web/release.json` before the third-party reader,
+whose cached list can lag. When all sources fail, the endpoint logs a loud
+alarm and returns a 502 marked `alarm: true` (or serves the last good build as
+stale with `x-release-alarm`, also with `no-store`). Set the optional
+`RELEASE_ALARM_WEBHOOK` Pages secret to a webhook URL to also POST the failure
+there.
 
 ## Web deploy
 
