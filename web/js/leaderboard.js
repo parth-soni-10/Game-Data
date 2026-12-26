@@ -139,7 +139,9 @@
 
   // Theme changes wipe out from the toggle as a circle where View Transitions
   // are supported. Other browsers switch at once, and reduced motion never wipes.
+  let themeSwitchInFlight = false;
   function switchTheme(event) {
+    if (themeSwitchInFlight) return;
     const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
     const commit = () => {
       try {
@@ -171,13 +173,22 @@
     themeRoot.style.setProperty('--theme-x', `${x}px`);
     themeRoot.style.setProperty('--theme-y', `${y}px`);
     themeRoot.style.setProperty('--theme-r', `${radius}px`);
-    if (themeRoot.classList) themeRoot.classList.add('theme-wipe');
+    themeSwitchInFlight = true;
+    if (themeRoot.classList) themeRoot.classList.add('theme-wipe', 'theme-switching');
     const finish = () => {
-      if (themeRoot.classList) themeRoot.classList.remove('theme-wipe');
+      themeSwitchInFlight = false;
+      if (themeRoot.classList) themeRoot.classList.remove('theme-wipe', 'theme-switching');
     };
-    const transition = document.startViewTransition(commit);
-    if (transition && transition.finished && typeof transition.finished.finally === 'function') {
-      transition.finished.finally(finish);
+    let transition;
+    try {
+      transition = document.startViewTransition(commit);
+    } catch (_) {
+      commit();
+      finish();
+      return;
+    }
+    if (transition && transition.finished && typeof transition.finished.then === 'function') {
+      transition.finished.then(finish, finish);
     } else {
       setTimeout(finish, 320);
     }

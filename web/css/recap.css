@@ -4433,6 +4433,15 @@ body.recap-dialog-open {
 
 /* Theme change wipes out from the toggle as a circle. JS sets --theme-x/y/r. */
 
+/* While a theme wipe runs, capture final theme colours at once. Without this,
+   buttons, cards and the theme icon fade during the snapshot and show as grey. */
+:root.theme-switching,
+:root.theme-switching *,
+:root.theme-switching *::before,
+:root.theme-switching *::after {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :root.theme-wipe::view-transition-old(root) {
     z-index: 1;

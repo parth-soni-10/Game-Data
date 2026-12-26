@@ -92,6 +92,8 @@ function runDashboard({
   initialStorage = null,
   pathname = '/dashboard',
   hash = '',
+  reduceMotion = true,
+  startViewTransition = null,
 } = {}) {
   const ids = [
     'main', 'recap-page-title', 'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
@@ -114,7 +116,7 @@ function runDashboard({
     'leaderboard', 'username-form', 'leaderboard-username', 'save-username',
     'leaderboard-account-note', 'leaderboard-lock-note', 'leaderboard-opt-in', 'leaderboard-current',
     'leaderboard-games', 'leaderboard-games-empty', 'leaderboard-users',
-    'leaderboard-users-empty', 'leaderboard-status',
+    'leaderboard-users-empty', 'leaderboard-status', 'theme-toggle',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
@@ -238,10 +240,16 @@ function runDashboard({
     createElement(tag) { return makeEl(tag); },
     createElementNS(_ns, tag) { return makeEl(tag); },
   };
+  if (startViewTransition) document.startViewTransition = startViewTransition;
   const winListeners = new Map();
   const window = {
     history,
-    matchMedia: () => ({ matches: true }),
+    matchMedia(query) {
+      const q = String(query || '');
+      if (q.includes('prefers-reduced-motion')) return { matches: reduceMotion, addEventListener() {} };
+      if (q.includes('prefers-color-scheme: dark')) return { matches: true, addEventListener() {} };
+      return { matches: true, addEventListener() {} };
+    },
     confirm(message) {
       calls.confirm.push(message);
       return confirmResult;
@@ -380,6 +388,7 @@ function runDashboard({
     storage,
     bodyClasses,
     menuItems,
+    root: document.documentElement,
     settle,
     document,
     accountState,
@@ -1602,4 +1611,50 @@ test('an old Steam row gets a capsule icon and an unsafe icon value is ignored',
   assert.equal(placeholderIcon(unsafeTile), undefined, 'unsafe icon URL must not make an image');
   const unsafePlaceholder = art(unsafeTile).children.find((child) => child.className === 'poster-placeholder');
   assert.equal(unsafePlaceholder.textContent, 'UG');
+});
+
+test('the dashboard theme wipe disables transitions until the view transition finishes and ignores extra clicks', async () => {
+  let release;
+  const finished = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  const page = runDashboard({
+    summary: SUMMARY,
+    reduceMotion: false,
+    initialStorage: { 'gamehours.theme': 'dark' },
+    startViewTransition(commit) {
+      calls += 1;
+      commit();
+      return { finished };
+    },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click', { clientX: 20, clientY: 20 });
+  assert.equal(calls, 1);
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  assert.equal(page.root.classList.contains('theme-wipe'), true);
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to dark theme');
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(calls, 1, 'a second click during the wipe is ignored');
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  release();
+  await page.settle();
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+test('a thrown dashboard view transition still switches theme and clears the switching class', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    reduceMotion: false,
+    initialStorage: { 'gamehours.theme': 'dark' },
+    startViewTransition() { throw new Error('view transition failed'); },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(page.storage.get('gamehours.theme'), 'light');
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
 });
