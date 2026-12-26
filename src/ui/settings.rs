@@ -318,7 +318,7 @@ pub(super) fn pause_state_label(paused: bool) -> &'static str {
 pub(super) const PRIVACY_URL: &str = "https://gamehours.pages.dev/privacy";
 pub(super) const PRIVACY_LINES: [&str; 4] = [
     "Sessions, games and settings stay on this PC in the Game Hours data folder.",
-    "Local-only mode (on by default for new installs) sends nothing to the Game Hours server. With it off, sessions go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
+    "Local-only mode (off by default for new installs) sends nothing to the Game Hours server when it is on. With it off, sessions go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
     "An update check asks GitHub, and a poster search sends the game name to Steam. Nothing else leaves this PC.",
     "Delete games in Library or remove sessions, or delete the folder in Settings → Data & maintenance. The full note is on the website privacy page.",
 ];
