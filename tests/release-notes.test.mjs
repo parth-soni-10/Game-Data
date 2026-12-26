@@ -1,4 +1,4 @@
-// Tests for scripts/release-notes.mjs and the real 2.18.0 changelog notes.
+// Tests for scripts/release-notes.mjs and the real 2.19.0 changelog notes.
 // Run with: node --test tests/release-notes.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,19 +17,18 @@ const toml = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
 const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
 const version = cargoVersion(toml);
 
-test('the current Cargo version has real CHANGELOG notes for UI details, friends and screenshots', () => {
-  assert.equal(version, '2.18.0');
+test('the current Cargo version has real CHANGELOG notes for copied sessions and the leaderboard banner', () => {
+  assert.equal(version, '2.19.0');
   const section = versionSection(changelog, version);
-  assert.match(section, /UI details pass/);
-  assert.match(section, /account menu opens from the click point/);
-  assert.match(section, /theme toggle wipes/);
-  assert.match(section, /Friends and live presence/);
-  assert.match(section, /adds friends by public username/);
-  assert.match(section, /presence heartbeat|sends a heartbeat/);
-  assert.match(section, /Local game screenshots/);
-  assert.match(section, /Ctrl\+Alt\+S/);
-  assert.match(section, /never uploaded/);
-  assert.ok((section.match(/^- /gm) || []).length >= 4, 'older local-only notes stay in the same section');
+  assert.match(section, /Copied sessions no longer land on a new account/);
+  assert.match(section, /same game, start time, end time and length/);
+  assert.match(section, /another profile/);
+  assert.match(section, /Leaderboard sharing banner/);
+  assert.match(section, /Turn sharing|turn it on or off/);
+  assert.match(section, /refreshes the public lists in place/);
+  assert.match(section, /keeps the previous state/);
+  assert.match(section, /only opted-in players appear on the leaderboard/);
+  assert.ok((section.match(/^- /gm) || []).length >= 2, 'both shipped changes have notes');
 });
 
 test('releaseNotes keeps the real section and adds the build, credit and signature footer', () => {
@@ -38,9 +37,9 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
     sha: 'abc123',
     signature: 'unsigned',
   });
-  assert.match(notes, /^- \*\*UI details pass\.\*\*/);
-  assert.match(notes, /Friends and live presence/);
-  assert.match(notes, /Local game screenshots/);
+  assert.match(notes, /^- \*\*Copied sessions no longer land on a new account\.\*\*/);
+  assert.match(notes, /Leaderboard sharing banner/);
+  assert.match(notes, /same game, start time, end time and length/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);
   assert.match(notes, /Parth Soni \(parth-soni-10\)/);
@@ -49,8 +48,8 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
 });
 
 test('missing or empty changelog sections fail loudly and signatures normalize', () => {
-  assert.throws(() => versionSection('## 1.0.0\n\n- Old\n', '2.18.0'), /no section for 2\.18\.0/);
-  assert.throws(() => versionSection('## 2.18.0\n\n## 2.17.0\n- Old\n', '2.18.0'), /section for 2\.18\.0 is empty/);
+  assert.throws(() => versionSection('## 1.0.0\n\n- Old\n', '2.19.0'), /no section for 2\.19\.0/);
+  assert.throws(() => versionSection('## 2.19.0\n\n## 2.18.0\n- Old\n', '2.19.0'), /section for 2\.19\.0 is empty/);
   assert.throws(() => cargoVersion('name = "x"'), /no package version/);
   assert.equal(normalizeSignature('Signed'), 'signed');
   assert.equal(normalizeSignature('weird'), 'not stated');
