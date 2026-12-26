@@ -165,6 +165,8 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
   assert.ok(ignored.includes("docs/**"));
   assert.ok(ignored.includes("*.md"));
   assert.ok(ignored.includes("tests/**"));
+  assert.ok(ignored.includes("scripts/stamp-sitemap.mjs"));
+  assert.ok(ignored.includes(".github/workflows/web-deploy.yml"));
   assert.ok(ignored.includes(".github/workflows/release.yml"));
 
   for (const files of [
@@ -174,6 +176,8 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
     ["README.md", "CHANGELOG.md"],
     ["docs/release.md"],
     ["tests/site.test.mjs", "tests/web-css.test.mjs"],
+    ["scripts/stamp-sitemap.mjs"],
+    [".github/workflows/web-deploy.yml"],
     ["web/index.html", "docs/release.md", "tests/site.test.mjs"],
     [".github/workflows/release.yml", "tests/release-gate.test.mjs", "README.md"],
   ]) {

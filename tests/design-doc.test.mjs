@@ -85,6 +85,7 @@ test('DESIGN.md names the official Fluent 2 sources and real files', () => {
     'web/about.html',
     'web/contact.html',
     'web/privacy.html',
+    'web/changelog.html',
     'web/leaderboard.html',
     'web/login.html',
     'web/dashboard.html',

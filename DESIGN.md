@@ -10,9 +10,9 @@ radii.
 The site and the dashboard/leaderboard are two surfaces of the same product:
 
 - **Public site** (`web/css/site.css`): `/`, `/about`, `/contact`, `/privacy`,
-  `/login`, `/404`, and the shared header, footer and suggest dialog. Warm
-  paper and olive neutrals with one lime accent. Light and dark follow the
-  system setting only.
+  `/changelog`, `/login`, `/404`, and the shared header, footer and suggest
+  dialog. Warm paper and olive neutrals with one lime accent. Light and dark
+  follow the system setting only.
 - **Recap app** (`web/css/recap.css`): `/dashboard` and `/leaderboard`. The
   stylesheet is scoped to `.recap-page` and adds a calm near-white app shell in
   light and a Primer-dark charcoal shell with an amber accent in dark. These
@@ -20,8 +20,8 @@ The site and the dashboard/leaderboard are two surfaces of the same product:
   `recap.css`.
 
 Relevant pages are `web/index.html`, `web/about.html`, `web/contact.html`,
-`web/privacy.html`, `web/leaderboard.html`, `web/login.html`,
-`web/dashboard.html` and `web/404.html`. Theme scripts are
+`web/privacy.html`, `web/changelog.html`, `web/leaderboard.html`,
+`web/login.html`, `web/dashboard.html` and `web/404.html`. Theme scripts are
 `web/js/dashboard.js` and
 `web/js/leaderboard.js`. Screenshot evidence lives in `ui-check-shots/`.
 

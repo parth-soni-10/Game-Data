@@ -384,7 +384,7 @@ test('the pill sits in the page flow before the footer so it covers nothing', ()
   assert.equal(inserted.length, 1, 'the widget is placed before the page footer');
   assert.equal(inserted[0].before, footer);
   assert.equal(inserted[0].node, ui.root);
-  const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'contact', 'privacy', '404'];
+  const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'contact', 'privacy', 'changelog', '404'];
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}.html`, import.meta.url), 'utf8');
     assert.match(html, /<script src="\/js\/suggest\.js" defer><\/script>/, `${page}.html`);
