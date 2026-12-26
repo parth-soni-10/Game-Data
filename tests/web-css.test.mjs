@@ -188,7 +188,7 @@ test('dashboard game names wrap on phones instead of hiding behind an ellipsis',
 
 test('the dashboard uses the soft reference palette in light and dark themes', () => {
   const light = recapCss.slice(0, recapCss.indexOf(':root[data-theme="dark"]'));
-  assert.match(light, /--recap-accent:\s*#4c5fe6/);
+  assert.match(light, /--recap-accent:\s*#4053d6/);
   assert.match(light, /--recap-glow-a:/);
   assert.match(light, /--recap-glow-b:/);
   assert.match(light, /--recap-hero-bg:/);

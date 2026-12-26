@@ -135,7 +135,7 @@ Declared on `.recap-page` in `web/css/recap.css`; dark values are repeated in
 | Faint metadata text | `--recap-faint` | `#666c7c` | `#b1bac4` |
 | Inverted ink surface | `--recap-ink` | `#1c1e26` | `#e6edf3` |
 | Text on inverted ink | `--recap-on-ink` | `#fbfbfd` | `#0d1117` |
-| Accent | `--recap-accent` | `#4c5fe6` | `#e9b25d` |
+| Accent | `--recap-accent` | `#4053d6` | `#e9b25d` |
 | Accent soft background | `--recap-accent-soft` | `#eef0ff` | `rgba(233, 178, 93, 0.13)` |
 | Text on accent | `--recap-on-accent` | `#ffffff` | `#1b1305` |
 | Success | `--recap-good` | `#2e7a59` | `#b9d38a` |
@@ -419,8 +419,14 @@ existing durations to avoid changing the feel.
   `tests/web-css.test.mjs` and `tests/uispace-components.test.mjs` guard the
   related CSS rules. CI runs the web tests with `node --test tests/*.test.mjs`.
 - The breadcrumb separator uses `--muted`/`--recap-muted` (text roles), not a
-  line token. Disabled pager buttons use `--recap-soft` and `--recap-muted`
-  without opacity dimming. These rules keep text readable in both themes.
+  line token. Disabled pager buttons, disabled dashboard buttons, disabled
+  game actions and read-only fields use `--recap-soft` and `--recap-muted`
+  without opacity dimming. Busy content keeps full text contrast and uses a
+  progress cursor only. Recap form fields use a `--recap-muted` border; public
+  quiet controls (`.suggest-pill`, `.suggest-close`) use `--line-control` so
+  their boundaries meet 3:1. Text on the tinted hero gradient uses
+  `--recap-text`; the light accent `#4053d6` keeps chart labels at 4.5:1 over
+  the blended gradient overlays. These rules keep text readable in both themes.
 - **Target size:** interactive controls use 44px/`2.75rem` minimums where
   applicable (44px on skip link, nav links, stats/CTA controls, footer links,
   suggest pill/close and leaderboard controls; `.btn` uses `min-height: 3rem`;

@@ -1903,7 +1903,7 @@ textarea {
   justify-content: center;
   min-height: 44px;
   padding: 0 0.9rem;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: 999px;
   background: var(--panel);
   color: var(--muted);
@@ -2020,7 +2020,7 @@ textarea {
   width: 36px;
   height: 36px;
   flex: none;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
