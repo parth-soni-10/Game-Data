@@ -325,6 +325,37 @@ test('static shell files come from cache and pages fall back to cache when offli
   assert.ok(!worker.cacheStore.get(cacheName).has('/api/downloads'));
 });
 
+test('static files fetched under the worker are cached for the next offline visit', async () => {
+  const worker = runWorker();
+  await worker.dispatchEvent('install').waited;
+  const image = `${ORIGIN}/assets/img/shots/dynamic-720w.webp`;
+  worker.sandbox.fetch = async () => new Response('image bytes', { status: 200 });
+
+  const first = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: image, mode: 'no-cors' },
+  });
+  assert.equal(await (await first.responded).text(), 'image bytes');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const cacheName = [...worker.cacheStore.keys()][0];
+  assert.ok(worker.cacheStore.get(cacheName).has(new URL(image).pathname), 'the fetched image is cached');
+
+  worker.sandbox.fetch = async () => {
+    throw new Error('offline');
+  };
+  const offline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: image, mode: 'no-cors' },
+  });
+  assert.equal(await (await offline.responded).text(), 'image bytes', 'the cached image loads offline');
+
+  worker.sandbox.fetch = async () => new Response('video bytes', { status: 200 });
+  const video = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/assets/video/gamehours-film.mp4`, mode: 'no-cors' },
+  });
+  assert.equal(await (await video.responded).text(), 'video bytes');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(!worker.cacheStore.get(cacheName).has('/assets/video/gamehours-film.mp4'), 'video is not cached');
+});
+
 function runPwa({ controller, input, formStore, install = false, installStore = new Map(), standalone = false }) {
   const swListeners = new Map();
   const winListeners = new Map();

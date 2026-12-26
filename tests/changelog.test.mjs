@@ -337,3 +337,14 @@ test('changelog styles use the shared tokens and no hard-coded palette colours',
   assert.match(block, /\.changelog-release__notes\s*\{[^}]*overflow-wrap:\s*anywhere/s);
   assert.match(block, /\.changelog-release__version\s*\{[^}]*overflow-wrap:\s*anywhere/s);
 });
+
+test('the changelog GitHub status notice floats without moving the release list', () => {
+  const css = readWeb('/css/site.css');
+  const start = css.indexOf('.changelog__status {');
+  assert.ok(start !== -1, 'status style exists');
+  const rule = css.slice(start, css.indexOf('}', start) + 1);
+  assert.match(rule, /position:\s*fixed/);
+  assert.match(rule, /bottom:\s*max\(var\(--space-4\), env\(safe-area-inset-bottom\)\)/);
+  assert.match(rule, /box-shadow:\s*var\(--shadow-toast\)/);
+  assert.doesNotMatch(rule, /margin-top:/);
+});

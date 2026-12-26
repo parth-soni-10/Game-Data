@@ -22,6 +22,11 @@ const BUDGETS = {
   "/js/dashboard.js": 25500,
   "/css/site.css": 10200,
   "/css/recap.css": 15500,
+  "/css/leaderboard.css": 10000,
+  "/assets/icons/hugeicons.svg": 7000,
+  "/assets/icons/lucide.svg": 400,
+  "/assets/icons/phosphor.svg": 300,
+  "/assets/icons/solar.svg": 900,
 };
 
 test("critical scripts and styles stay inside their gzip budgets", () => {
@@ -45,7 +50,7 @@ function pageBytes(page) {
 test("public pages keep their critical JS and CSS inside the gzip budget", () => {
   const pageBudgets = {
     "index.html": 24000,
-    "leaderboard.html": 46500,
+    "leaderboard.html": 32000,
     "dashboard.html": 64500,
   };
   for (const [page, max] of Object.entries(pageBudgets)) {
@@ -67,7 +72,43 @@ test("the service worker precache stays under its byte budget", () => {
     total += text.has(extname(rel)) ? gzipSync(bytes, { level: 9 }).length : bytes.length;
   }
   assert.ok(paths.length <= 45, `SHELL has ${paths.length} entries; budget is 45`);
-  assert.ok(total <= 423500, `SHELL is ${total} gzip-equivalent bytes; budget is 423500`);
+  assert.ok(total <= 330000, `SHELL is ${total} gzip-equivalent bytes; budget is 330000`);
+});
+
+test("the leaderboard loads one compact stylesheet instead of the public and dashboard sheets", () => {
+  const leaderboard = read("/leaderboard.html").toString("utf8");
+  assert.match(leaderboard, /<link rel="stylesheet" href="\/css\/leaderboard\.css">/);
+  assert.doesNotMatch(leaderboard, /href="\/css\/(?:site|recap)\.css"/);
+  const css = read("/css/leaderboard.css").toString("utf8");
+  assert.match(css, /--paper:/, "keeps the shared site tokens");
+  assert.match(css, /\.leaderboard-player-row\s*\{/, "keeps the leaderboard rules");
+  assert.doesNotMatch(css, /\.weekbars\s*\{/, "does not ship dashboard-only charts");
+});
+
+test("icon sprites keep only symbols that pages and scripts reference", () => {
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    return entry.isDirectory() ? walk(full) : [full];
+  });
+  const used = new Map();
+  for (const file of walk(web)) {
+    if (!/\.(?:html|js|css)$/.test(file) || /[\\/]assets[\\/]/.test(file)) continue;
+    const text = readFileSync(file, "utf8");
+    for (const match of text.matchAll(/\/assets\/icons\/([a-z]+)\.svg#([\w-]+)/g)) {
+      if (!used.has(match[1])) used.set(match[1], new Set());
+      used.get(match[1]).add(match[2]);
+    }
+    for (const match of text.matchAll(/makeIcon\('([a-z]+)',\s*'([\w-]+)'\)/g)) {
+      if (!used.has(match[1])) used.set(match[1], new Set());
+      used.get(match[1]).add(match[2]);
+    }
+  }
+  for (const name of ["hugeicons", "lucide", "phosphor", "solar"]) {
+    const svg = read(`/assets/icons/${name}.svg`).toString("utf8");
+    const symbols = new Set([...svg.matchAll(/<symbol\b[^>]*\bid="([^"]+)"/g)].map((m) => m[1]));
+    const referenced = used.get(name) || new Set();
+    assert.deepEqual([...symbols].sort(), [...referenced].sort(), `${name}.svg matches its references`);
+  }
 });
 
 test("the service worker no longer precaches the unused tabler sprite", () => {

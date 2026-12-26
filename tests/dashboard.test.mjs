@@ -1106,6 +1106,7 @@ test('the dashboard reserves the loading, header and mobile week space to avoid 
   assert.match(css, /#recap-subtitle:empty::before\s*\{[^}]*visibility:\s*hidden/);
   assert.match(css, /\.recap-page\.recap-loading\s+\.recap-footer,\s*\n\.recap-page\.recap-loading\s+#gh-suggest\s*\{[^}]*visibility:\s*hidden/);
   assert.match(css, /\.recap-mobile-week\s+\.recap-side__bars\s*\{[^}]*min-height:\s*3\.3rem/);
+  assert.match(css, /\.recap-top__sub\s*\{[^}]*flex-basis:\s*100%/);
 });
 
 test('leaderboard rows with blank names show the empty note', async () => {
@@ -1672,4 +1673,18 @@ test('switching the period reuses the manage games rows instead of rebuilding th
   assert.ok(summaryCalls >= 2, 'the period switch loaded fresh summary data');
   assert.equal(page.els.games.children.length, before);
   assert.equal(page.els.games.children[0], firstRow, 'the existing row element is reused');
+});
+
+test('switching the period keeps week bars, freshness and goal nodes when the summary is unchanged', async () => {
+  const page = runDashboard({ summary: { ...SUMMARY, dailyGoalMinutes: 30 } });
+  await page.settle();
+  const weekBars = page.els['side-week-bars'].children[0];
+  const mobileBars = page.els['mobile-week-bars'].children[0];
+  assert.ok(weekBars && mobileBars, 'week bars rendered');
+  page.els['period-prev'].click();
+  await page.settle();
+  assert.equal(page.els['side-week-bars'].children[0], weekBars, 'desktop week bars are reused');
+  assert.equal(page.els['mobile-week-bars'].children[0], mobileBars, 'mobile week bars are reused');
+  assert.equal(page.els['side-goal'].hidden, false);
+  assert.equal(page.els['mobile-goal'].hidden, false);
 });
