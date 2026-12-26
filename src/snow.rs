@@ -342,7 +342,7 @@ mod tests {
         // A different card gets its own pile, and a width change makes a new one.
         assert_ne!(cap_piles(78, card), expected);
         let wide = Rect::from_min_size(card.min, egui::vec2(360.0, 180.0));
-        assert_ne!(cap_piles(77, wide), expected);
+        assert_ne!(cap_seed(77, wide), cap_seed(77, card));
     }
 
     #[test]
