@@ -37,6 +37,14 @@
   --band-bg: #1c2215;
   --band-ink: #f4f1e8;
   --error: #962913;
+  /* Approved footer pixel strip ramp: seven flat bands, light to dark. */
+  --footer-pixel-1: #eae7da;
+  --footer-pixel-2: #c9c5b0;
+  --footer-pixel-3: #b5b29e;
+  --footer-pixel-4: #e8a15c;
+  --footer-pixel-5: #c6ee4a;
+  --footer-pixel-6: #8fae3a;
+  --footer-pixel-7: #535b46;
   --sans: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -88,6 +96,14 @@
     --band-bg: #1b2014;
     --band-ink: #f0efe4;
     --error: #ff9f88;
+    /* Approved footer pixel strip ramp: seven flat bands, dark to light. */
+    --footer-pixel-1: #191d13;
+    --footer-pixel-2: #3d4a2c;
+    --footer-pixel-3: #535b46;
+    --footer-pixel-4: #8fae3a;
+    --footer-pixel-5: #c6ee4a;
+    --footer-pixel-6: #e8a15c;
+    --footer-pixel-7: #fff6d8;
   }
 }
 
@@ -1076,6 +1092,22 @@ textarea {
   font-size: 0.75rem;
   letter-spacing: 0.02em;
   color: var(--muted);
+}
+.site-footer--pixels {
+  padding-bottom: var(--space-4);
+}
+.site-footer__strip {
+  margin-top: var(--space-6);
+}
+.site-footer__pixels {
+  display: block;
+  width: 100%;
+  max-width: 60rem;
+  height: auto;
+  aspect-ratio: 4 / 1;
+  margin-inline: auto;
+  background: var(--paper);
+  image-rendering: pixelated;
 }
 @media (min-width: 56rem) {
   .site-footer__row {
