@@ -3,6 +3,14 @@ name: Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      # Website, docs and website tests do not change the desktop app.
+      - 'web/**'
+      - 'docs/**'
+      - '*.md'
+      - 'tests/**'
+      # A workflow-only change must not publish a desktop build either.
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       force:

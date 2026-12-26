@@ -400,8 +400,12 @@ node --test tests/*.test.mjs
 
 ## Releases
 
-Pushes to `main` run `.github/workflows/release.yml`, which tests and builds the
-Windows release, then publishes a GitHub Release with:
+Pushes to `main` that change the desktop app run `.github/workflows/release.yml`,
+which tests and builds the Windows release, then publishes a GitHub Release.
+Website, docs and website-test-only pushes do not start this workflow. A manual
+`workflow_dispatch` run with `force=true` can publish an urgent fix.
+
+A release includes:
 
 - `gamehours-windows-x64.exe`
 - `gamehours-windows-x64.zip` (exe plus `install.ps1` and `uninstall.ps1`)
@@ -410,7 +414,7 @@ Windows release, then publishes a GitHub Release with:
 - `uninstall.ps1`
 
 The release tag is based on the `Cargo.toml` version and the workflow run
-number, so every update to `main` gets its own downloadable release. After a
+number, so each published release gets its own tag and download. After a
 release is published, the workflow runs `scripts/prune-releases.mjs` to delete
 older releases and their assets. The newest five releases stay, plus the
 release just made and the build baked into the site fallback that the site and
