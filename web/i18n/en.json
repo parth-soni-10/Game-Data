@@ -4,7 +4,7 @@
   "nav.signin": "Sign in",
   "nav.dashboard": "Dashboard",
   "index.skip": "Skip to content",
-  "index.lede": "Game Hours is a free tray app for Windows, macOS and Linux. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.",
+  "index.lede": "Game Hours is a free tray app for Windows. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.",
   "index.download": "Download for Windows",
   "index.notes": "Release notes",
   "index.sha": "SHA-256",

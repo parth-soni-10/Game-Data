@@ -34,6 +34,8 @@
   --panel: #eae7da;
   --accent: #c6ee4a;
   --accent-ink: #161a0f;
+  --band-bg: #1c2215;
+  --band-ink: #f4f1e8;
   --error: #962913;
   --sans: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -76,6 +78,8 @@
     --panel: #191d13;
     --accent: #c6ee4a;
     --accent-ink: #14180c;
+    --band-bg: #1b2014;
+    --band-ink: #f0efe4;
     --error: #ff9f88;
   }
 }
@@ -531,8 +535,9 @@ textarea {
   max-width: 34rem;
   color: var(--muted);
 }
-/* Hold the pair's space while the counts load, so the hero never moves. */
-.site-stats[hidden] {
+/* Hold the pair's space while the counts load, so the hero never moves.
+   After a failed request the strip collapses instead of leaving a blank gap. */
+.site-stats[hidden]:not([data-settled]) {
   display: grid !important;
   visibility: hidden;
   pointer-events: none;
@@ -664,6 +669,9 @@ textarea {
   color: var(--muted);
 }
 .hero__note a {
+  display: inline-block;
+  padding-block: 0.55rem;
+  margin-block: -0.55rem;
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -851,8 +859,8 @@ textarea {
 
 .band {
   padding-block: clamp(4.5rem, 9vw, 7.5rem);
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--band-bg);
+  color: var(--band-ink);
 }
 .band__inner {
   display: grid;
@@ -870,12 +878,12 @@ textarea {
   max-width: 34rem;
 }
 .band .btn {
-  --btn-hover-bg: var(--paper);
-  --btn-hover-ink: var(--ink);
+  --btn-hover-bg: var(--band-ink);
+  --btn-hover-ink: var(--band-bg);
   justify-self: start;
 }
 .band :focus-visible {
-  outline-color: var(--paper);
+  outline-color: var(--band-ink);
 }
 @media (min-width: 56rem) {
   .band__inner {

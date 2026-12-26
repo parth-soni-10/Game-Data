@@ -186,7 +186,7 @@ test('every JSON-LD page node matches the served title, description and canonica
 
 test('public pages carry their main text in the served HTML, not only in JavaScript', () => {
   const index = readWeb('/index.html');
-  assert.match(index, /Game Hours is a free tray app for Windows, macOS and Linux\. It sees which game is running/);
+  assert.match(index, /Game Hours is a free tray app for Windows\. It sees which game is running/);
   assert.match(index, /By default, every second it looks at which games are running\./);
   assert.doesNotMatch(index, /every five seconds/i);
   assert.doesNotMatch(readWeb('/about.html'), /every five seconds/i);

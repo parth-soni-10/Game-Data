@@ -153,8 +153,11 @@ test('the public page draws both lists for anonymous visitors and shows the all 
   assert.equal(page.els['leaderboard-users-empty'].hidden, true);
   assert.match(page.els['leaderboard-range'].textContent, /^All time play time across Game Hours players/);
   const second = page.els['leaderboard-games'].children[1];
-  assert.equal(second.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
-  assert.equal(second.children[0].children[1].children.length, 0, 'the name is text, not HTML');
+  assert.equal(second.getAttribute('role'), null, 'the game row is a list item, not a button');
+  const secondButton = second.children[0];
+  assert.equal(secondButton.tagName, 'BUTTON');
+  assert.equal(secondButton.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(secondButton.children[0].children[1].children.length, 0, 'the name is text, not HTML');
   const firstPlayer = page.els['leaderboard-users'].children[0];
   const playerRow = firstPlayer.children[0];
   assert.equal(playerRow.className, 'leaderboard-player-row');
