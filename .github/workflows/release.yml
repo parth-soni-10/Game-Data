@@ -9,6 +9,10 @@ on:
       - 'docs/**'
       - '*.md'
       - 'tests/**'
+      # The sitemap stamper only writes website sitemap dates.
+      - 'scripts/stamp-sitemap.mjs'
+      # The Web deploy workflow only deploys the website.
+      - '.github/workflows/web-deploy.yml'
       # A workflow-only change must not publish a desktop build either.
       - '.github/workflows/release.yml'
   workflow_dispatch:

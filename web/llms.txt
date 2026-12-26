@@ -11,6 +11,7 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Contact](https://gamehours.pages.dev/contact): Report a bug, ask a question or request data removal through GitHub issues.
 - [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.
 - [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by play time for the week, month or all time.
+- [Changelog](https://gamehours.pages.dev/changelog): Every Game Hours release, newest first, with its version, date and release notes.
 
 ## Optional
 
