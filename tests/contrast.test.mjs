@@ -219,6 +219,107 @@ test('disabled leaderboard pager buttons keep readable text without opacity dimm
   }
 });
 
+test('disabled dashboard controls and busy content keep readable text without opacity dimming', () => {
+  const button = recapCss.match(/\.recap-button:disabled,\s*\n\.recap-button:disabled:hover,\s*\n\.recap-button:disabled:active\s*\{([^}]*)\}/);
+  assert.ok(button, 'disabled button rule exists');
+  assert.doesNotMatch(button[1], /opacity\s*:/, 'disabled buttons must not dim text with opacity');
+  assert.match(button[1], /background:\s*var\(--recap-soft\)/);
+  assert.match(button[1], /color:\s*var\(--recap-muted\)/);
+  assert.match(button[1], /border-color:\s*var\(--recap-line\)/);
+
+  const action = recapCss.match(/\.recap-page \.game__action:disabled,\s*\n\.recap-page \.game__action:disabled:hover\s*\{([^}]*)\}/);
+  assert.ok(action, 'disabled game action rule exists');
+  assert.doesNotMatch(action[1], /opacity\s*:/, 'disabled game actions must not dim text with opacity');
+  assert.match(action[1], /background:\s*var\(--recap-soft\)/);
+  assert.match(action[1], /color:\s*var\(--recap-muted\)/);
+
+  const input = recapCss.match(/\.leaderboard-input:disabled,\s*\n\.leaderboard-input\[readonly\]\s*\{([^}]*)\}/);
+  assert.ok(input, 'disabled and read-only input rule exists');
+  assert.doesNotMatch(input[1], /opacity\s*:/, 'read-only inputs must not dim their value with opacity');
+  assert.match(input[1], /background:\s*var\(--recap-soft\)/);
+  assert.match(input[1], /color:\s*var\(--recap-muted\)/);
+
+  const busy = recapCss.match(/#recap-content\[aria-busy="true"\]\s*\{([^}]*)\}/);
+  assert.ok(busy, 'busy content rule exists');
+  assert.doesNotMatch(busy[1], /opacity\s*:/, 'busy content must stay at full text contrast');
+
+  for (const theme of ['light', 'dark']) {
+    const t = recapTokens(theme);
+    assertPair(token(t, 'recap-muted'), token(t, 'recap-soft'), `${theme} disabled control text`);
+  }
+});
+
+test('tinted hero text uses the primary text token and the accent passes the chart gradient', () => {
+  const who = recapCss.match(/\.recap-who\s*\{([^}]*)\}/);
+  assert.ok(who, 'recap-who rule exists');
+  assert.match(who[1], /color:\s*var\(--recap-text\)/);
+  const freshness = recapCss.match(/\.recap-hero \.recap-freshness\s*\{([^}]*)\}/);
+  assert.ok(freshness, 'hero freshness rule exists');
+  assert.match(freshness[1], /color:\s*var\(--recap-text\)/);
+  const change = recapCss.match(/\.recap-change\s*\{([^}]*)\}/);
+  assert.ok(change, 'recap-change rule exists');
+  assert.match(change[1], /color:\s*var\(--recap-text\)/);
+  const legend = recapCss.match(/\.share__legend-item\s*\{([^}]*)\}/);
+  assert.ok(legend, 'share legend rule exists');
+  assert.match(legend[1], /color:\s*var\(--recap-text\)/);
+
+  for (const theme of ['light', 'dark']) {
+    const t = recapTokens(theme);
+    const accent = token(t, 'recap-accent');
+    const bg = token(t, 'recap-chart-bg');
+    const stops = [...bg.matchAll(/rgba?\([^)]+\)|#[0-9a-fA-F]{6}/g)].map((m) => ({ raw: m[0], color: parseColor(m[0]) }));
+    const bases = stops.filter((s) => s.raw.startsWith('#') && s.color);
+    const overlays = stops.filter((s) => s.raw.startsWith('rgb') && s.color && s.color[3] > 0 && s.color[3] < 1);
+    assert.ok(bases.length && overlays.length, `${theme} chart gradient has base and overlay stops`);
+    for (const base of bases) {
+      for (const overlay of overlays) {
+        const blended = composite(overlay.color, base.color);
+        const blendedHex = `rgb(${blended.slice(0, 3).map((v) => Math.round(v)).join(' ')})`;
+        assertPair(accent, blendedHex, `${theme} chart accent on ${overlay.raw} over ${base.raw}`);
+        assertPair(token(t, 'recap-muted'), blendedHex, `${theme} chart muted text on ${overlay.raw} over ${base.raw}`);
+      }
+    }
+  }
+});
+
+test('form field and quiet-button boundaries meet 3:1 with existing stroke tokens', () => {
+  const input = recapCss.match(/\.leaderboard-input\s*\{([^}]*)\}/);
+  assert.ok(input, 'leaderboard-input rule exists');
+  assert.match(input[1], /border:\s*1px solid var\(--recap-muted\)/);
+  assert.doesNotMatch(input[1], /--recap-line-strong/);
+  for (const theme of ['light', 'dark']) {
+    const t = recapTokens(theme);
+    const stroke = token(t, 'recap-muted');
+    for (const surface of ['recap-field', 'recap-panel', 'recap-bg', 'recap-canvas']) {
+      const ratio = contrast(stroke, token(t, surface));
+      assert.ok(ratio >= 3, `${theme} input stroke on ${surface}: ${ratio.toFixed(2)} < 3`);
+    }
+  }
+
+  for (const selector of ['.suggest-pill', '.suggest-close']) {
+    const rule = siteCss.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} rule exists`);
+    assert.match(rule[1], /border:\s*1px solid var\(--line-control\)/);
+    assert.doesNotMatch(rule[1], /--line-strong/);
+  }
+  for (const theme of ['light', 'dark']) {
+    const site = siteTokens(theme);
+    const recap = recapTokens(theme);
+    const stroke = token(site, 'line-control');
+    const surfaces = [
+      ['site paper', token(site, 'paper')],
+      ['site panel', token(site, 'panel')],
+      ['recap canvas', token(recap, 'recap-canvas')],
+      ['recap frame', token(recap, 'recap-frame')],
+      ['recap panel', token(recap, 'recap-panel')],
+    ];
+    for (const [name, surface] of surfaces) {
+      const ratio = contrast(stroke, surface);
+      assert.ok(ratio >= 3, `${theme} ${stroke} on ${name}: ${ratio.toFixed(2)} < 3`);
+    }
+  }
+});
+
 test('the CI web job runs the contrast test on every pull request and main push', () => {
   assert.match(ci, /on:\s*\n\s+pull_request:/);
   assert.match(ci, /push:\s*\n\s+branches:\s*\[main\]/);
