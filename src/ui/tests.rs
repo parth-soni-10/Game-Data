@@ -518,6 +518,93 @@ fn with_test_ui<R>(f: impl FnOnce(&mut egui::Ui) -> R) -> R {
 }
 
 #[test]
+fn sidebar_search_pill_has_even_padding_even_gaps_and_a_roomy_keycap() {
+    let text_w = 92.0_f32;
+    let cap_text_w = 31.0_f32;
+    for width in [208.0_f32, 180.0, 140.0, 100.0] {
+        let rect = Rect::from_min_size(egui::pos2(20.0, 40.0), Vec2::new(width, CONTROL_H));
+        let layout = sidebar_search_layout(rect, text_w, cap_text_w);
+        let left_pad = layout.icon.left() - rect.left();
+        let right_pad = rect.right() - layout.cap.right();
+        assert!(
+            (left_pad - right_pad).abs() < 0.01,
+            "width {width}: left pad {left_pad}, right pad {right_pad}"
+        );
+        assert!(left_pad >= SIDEBAR_SEARCH_PAD_MIN - 0.01);
+        assert!((layout.icon.width() - SIDEBAR_SEARCH_ICON).abs() < 0.01);
+        assert!((layout.icon.center().y - rect.center().y).abs() < 0.01);
+        assert!((layout.cap.center().y - rect.center().y).abs() < 0.01);
+        assert!((layout.cap.height() - SIDEBAR_SEARCH_CAP_H).abs() < 0.01);
+        let expected_cap_w = sidebar_search_cap_width(cap_text_w);
+        assert!((layout.cap.width() - expected_cap_w).abs() < 0.01);
+        assert!(
+            layout.cap.width() >= cap_text_w + SIDEBAR_SEARCH_CAP_PAD_X * 2.0 - 0.01,
+            "width {width}: keycap leaves no side padding for its text"
+        );
+        let icon_gap = layout.text_left - layout.icon.right();
+        let text_end = layout.text_left + layout.text_room;
+        let cap_gap = layout.cap.left() - text_end;
+        assert!(
+            (icon_gap - cap_gap).abs() <= 0.01,
+            "width {width}: icon gap {icon_gap}, keycap gap {cap_gap}"
+        );
+        assert!(
+            layout.text_room > 0.0,
+            "width {width}: label loses all room"
+        );
+        assert!(layout.icon.left() >= rect.left() - 0.01);
+        assert!(layout.text_left >= layout.icon.right() - 0.01);
+        assert!(text_end <= layout.cap.left() + 0.01);
+        assert!(layout.cap.right() <= rect.right() + 0.01);
+    }
+
+    let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(208.0, CONTROL_H));
+    let layout = sidebar_search_layout(rect, text_w, cap_text_w);
+    assert!(
+        (layout.text_room - text_w).abs() < 0.01,
+        "the full label fits"
+    );
+    assert!(layout.text_left - layout.icon.right() <= SIDEBAR_SEARCH_GAP + 0.01);
+    assert!(layout.cap.left() - (layout.text_left + layout.text_room) <= SIDEBAR_SEARCH_GAP + 0.01);
+}
+
+#[test]
+fn sidebar_search_pill_clears_snow_and_uses_computed_keycap_markup() {
+    let source = include_str!("../ui.rs");
+    let start = source
+        .find("fn sidebar(&mut self")
+        .expect("sidebar function");
+    let end = source[start..]
+        .find("section(ui, \"Recap\")")
+        .map(|offset| start + offset)
+        .expect("sidebar search block");
+    let block = &source[start..end];
+    assert!(block.contains("crate::snow::keep_clear(ui, rect)"));
+    assert!(block.contains("sidebar_search_layout(rect"));
+    assert!(block.contains("crate::ui_theme::fit_label(ui, label"));
+    assert!(block.contains("\"Ctrl F\""));
+    assert!(block.contains("let cap = layout.cap;"));
+    assert!(block.contains("Stroke::new(1.0_f32, with_alpha(line(), 230))"));
+    assert!(block.contains("panel()"));
+    assert!(block.contains("panel_soft()"));
+    assert!(block.contains("muted_color()"));
+    assert!(block.contains("faint_color()"));
+    assert!(block.contains("line()"));
+    assert!(
+        !block.contains("Vec2::new(38.0, 18.0)"),
+        "old tight keycap must be gone"
+    );
+    assert!(
+        !block.contains("rect.right() - 10.0"),
+        "old right cramped pad must be gone"
+    );
+    assert!(
+        !block.contains("circle_filled"),
+        "the pill itself must not draw a dot"
+    );
+}
+
+#[test]
 fn period_tabs_keep_a_three_px_inset_on_every_side() {
     let outer = Rect::from_min_size(
         egui::pos2(10.0, 20.0),

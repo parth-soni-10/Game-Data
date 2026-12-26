@@ -1150,7 +1150,7 @@ pub fn choice_row(
     response
 }
 
-fn fit_label(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> String {
+pub(crate) fn fit_label(ui: &Ui, text: &str, font: &FontId, max_width: f32) -> String {
     let painter = ui.painter();
     if painter
         .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)

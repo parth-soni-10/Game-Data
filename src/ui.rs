@@ -164,6 +164,66 @@ fn suggest_toast_offset() -> [f32; 2] {
     [-GAP_MD, -(GAP_MD + SUGGEST_PILL_H + GAP_SM)]
 }
 
+/// Sidebar search pill geometry. The icon, label and keycap sit in one centered
+/// row with equal side padding and equal gaps. A narrow pill shortens the label
+/// before the keycap loses its padding.
+const SIDEBAR_SEARCH_ICON: f32 = 15.0;
+const SIDEBAR_SEARCH_GAP: f32 = 8.0;
+const SIDEBAR_SEARCH_PAD_MIN: f32 = 12.0;
+const SIDEBAR_SEARCH_CAP_H: f32 = 20.0;
+const SIDEBAR_SEARCH_CAP_PAD_X: f32 = 7.0;
+const SIDEBAR_SEARCH_CAP_MIN_W: f32 = 36.0;
+
+#[derive(Clone, Copy, Debug)]
+struct SidebarSearchLayout {
+    icon: Rect,
+    text_left: f32,
+    text_room: f32,
+    cap: Rect,
+}
+
+fn sidebar_search_cap_width(cap_text_width: f32) -> f32 {
+    (cap_text_width + SIDEBAR_SEARCH_CAP_PAD_X * 2.0).max(SIDEBAR_SEARCH_CAP_MIN_W)
+}
+
+fn sidebar_search_layout(rect: Rect, text_width: f32, cap_text_width: f32) -> SidebarSearchLayout {
+    let cap_w = sidebar_search_cap_width(cap_text_width);
+    let content = SIDEBAR_SEARCH_ICON + SIDEBAR_SEARCH_GAP * 2.0 + text_width + cap_w;
+    let (pad, gap, text_room) = if content + SIDEBAR_SEARCH_PAD_MIN * 2.0 <= rect.width() {
+        (
+            (rect.width() - content) / 2.0,
+            SIDEBAR_SEARCH_GAP,
+            text_width,
+        )
+    } else {
+        let free =
+            (rect.width() - SIDEBAR_SEARCH_PAD_MIN * 2.0 - SIDEBAR_SEARCH_ICON - cap_w).max(0.0);
+        let min_gap = GAP_XS.min(free / 2.0);
+        let gap = ((free - text_width) / 2.0).clamp(min_gap, SIDEBAR_SEARCH_GAP);
+        (SIDEBAR_SEARCH_PAD_MIN, gap, (free - gap * 2.0).max(0.0))
+    };
+    let icon = Rect::from_center_size(
+        egui::pos2(
+            rect.left() + pad + SIDEBAR_SEARCH_ICON / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(SIDEBAR_SEARCH_ICON),
+    );
+    let cap = Rect::from_min_size(
+        egui::pos2(
+            rect.right() - pad - cap_w,
+            rect.center().y - SIDEBAR_SEARCH_CAP_H / 2.0,
+        ),
+        Vec2::new(cap_w, SIDEBAR_SEARCH_CAP_H),
+    );
+    SidebarSearchLayout {
+        icon,
+        text_left: icon.right() + gap,
+        text_room,
+        cap,
+    }
+}
+
 enum UndoKind {
     Session(String),
     AppRule(crate::apprules::AppRule),
@@ -1150,6 +1210,9 @@ impl GameHoursApp {
                     )
                 });
                 if ui.is_rect_visible(rect) {
+                    // Keep drifting winter flakes out of the pill, so a flake
+                    // cannot sit on its edge like a status dot.
+                    crate::snow::keep_clear(ui, rect);
                     let painter = ui.painter();
                     painter.rect(
                         rect,
@@ -1166,32 +1229,45 @@ impl GameHoursApp {
                             StrokeKind::Inside,
                         );
                     }
-                    paint_icon(
-                        ui,
-                        Rect::from_center_size(
-                            egui::pos2(rect.left() + 21.0, rect.center().y),
-                            Vec2::splat(15.0),
-                        ),
-                        "search-01",
-                        muted_color(),
-                    );
+                    let label = "Search sessions…";
+                    let cap_label = "Ctrl F";
+                    let label_font = FontId::proportional(10.5);
+                    let cap_font = mono(10.0);
+                    let label_w = painter
+                        .layout_no_wrap(label.to_owned(), label_font.clone(), muted_color())
+                        .size()
+                        .x;
+                    let cap_w = painter
+                        .layout_no_wrap(cap_label.to_owned(), cap_font.clone(), faint_color())
+                        .size()
+                        .x;
+                    let layout = sidebar_search_layout(rect, label_w, cap_w);
+                    paint_icon(ui, layout.icon, "search-01", muted_color());
                     painter.text(
-                        egui::pos2(rect.left() + 35.0, rect.center().y),
+                        egui::pos2(layout.text_left, rect.center().y),
                         Align2::LEFT_CENTER,
-                        "Search sessions…",
-                        FontId::proportional(10.5),
+                        crate::ui_theme::fit_label(ui, label, &label_font, layout.text_room),
+                        label_font,
                         muted_color(),
                     );
-                    let cap = Rect::from_min_size(
-                        egui::pos2(rect.right() - 10.0 - 38.0, rect.center().y - 9.0),
-                        Vec2::new(38.0, 18.0),
+                    let cap = layout.cap;
+                    let shadow = Rect::from_min_max(
+                        egui::pos2(cap.left(), cap.top() + 1.5),
+                        egui::pos2(cap.right(), cap.bottom() + 1.5),
                     );
-                    painter.rect_filled(cap, 6.0, panel());
+                    painter.rect_filled(shadow, 6.0, with_alpha(line(), 110));
+                    painter.rect(
+                        cap,
+                        6.0,
+                        panel(),
+                        Stroke::new(1.0_f32, with_alpha(line(), 230)),
+                        StrokeKind::Inside,
+                    );
                     painter.text(
                         cap.center(),
                         Align2::CENTER_CENTER,
-                        "Ctrl F",
-                        mono(10.0),
+                        cap_label,
+                        cap_font,
                         faint_color(),
                     );
                 }
