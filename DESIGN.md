@@ -1,0 +1,551 @@
+# Game Hours design system
+
+Game Hours uses **Microsoft Fluent 2** as its official design-system model. This
+document records how that model maps to the real stylesheets and templates in
+the repository. It is descriptive first: the values below are the values in
+`web/css/site.css` and `web/css/recap.css`. Fluent 2 supplies the token layers
+and rules; it does not replace the existing Game Hours palette, typefaces or
+radii.
+
+The site and the dashboard/leaderboard are two surfaces of the same product:
+
+- **Public site** (`web/css/site.css`): `/`, `/about`, `/contact`, `/privacy`,
+  `/login`, `/404`, and the shared header, footer and suggest dialog. Warm
+  paper and olive neutrals with one lime accent. Light and dark follow the
+  system setting only.
+- **Recap app** (`web/css/recap.css`): `/dashboard` and `/leaderboard`. The
+  stylesheet is scoped to `.recap-page` and adds a calm near-white app shell in
+  light and a Primer-dark charcoal shell with an amber accent in dark. These
+  pages also load `site.css`, so their site-level overrides live in
+  `recap.css`.
+
+Relevant pages are `web/index.html`, `web/about.html`, `web/contact.html`,
+`web/privacy.html`, `web/leaderboard.html`, `web/login.html`,
+`web/dashboard.html` and `web/404.html`. Theme scripts are
+`web/js/dashboard.js` and
+`web/js/leaderboard.js`. Screenshot evidence lives in `ui-check-shots/`.
+
+## Fluent 2 sources used
+
+Accessed 2026-12-26. Fluent 2 uses global tokens for raw values and alias
+tokens for semantic roles, then maps those roles to light and dark themes.
+
+- Design tokens: <https://fluent2.microsoft.design/design-tokens>
+- Color: <https://fluent2.microsoft.design/color>
+- Web alias color tokens: <https://fluent2.microsoft.design/color-tokens> and
+  <https://fluent2.microsoft.design/color-tokens2>
+- Typography: <https://fluent2.microsoft.design/typography>
+- Layout and spacing: <https://fluent2.microsoft.design/layout>
+- Shapes and corner radius: <https://fluent2.microsoft.design/shapes>
+- Elevation: <https://fluent2.microsoft.design/elevation>
+- Motion: <https://fluent2.microsoft.design/motion>
+- Accessibility, focus and contrast: <https://fluent2.microsoft.design/accessibility>
+
+### Fluent 2 model applied here
+
+- **Two layers.** In `site.css`, the raw `:root` values (`--paper`, `--ink`,
+  `--accent`, and so on) are the global layer. `--surface-page`,
+  `--surface-card`, `--surface-field` and `--focus-ring` are alias tokens
+  that point at those raw values. `recap.css` combines both layers in one
+  scoped token block because the values belong to `.recap-page` only.
+- **Semantic roles, not borrowed colors.** Fluent 2 role names such as neutral
+  surfaces, text, stroke, brand, status and focus guided the tables below. The
+  actual hex/rgba values remain Game Hours values because replacing them with
+  Fluent palette values would visibly change the approved site.
+- **Theme mapping is explicit.** Each role has a light and dark value where
+  the two themes differ. Shared values (the lime accent, overlay scrims and
+  poster scrims) are declared once. No new dark override is added for a token
+  whose value does not change.
+- **Accessibility is part of the system.** Text contrast of at least 4.5:1 is
+  enforced by `tests/contrast.test.mjs`; focus visibility, reduced motion and
+  target sizes are CSS rules described below.
+
+## Color roles
+
+### Public site palette
+
+Declared in `:root` in `web/css/site.css`; dark values are in the
+`@media (prefers-color-scheme: dark)` `:root` block.
+
+| Role | Token | Light | Dark | Why it stays |
+| --- | --- | --- | --- | --- |
+| Page surface | `--paper` | `#f4f1e8` | `#12150e` | Warm paper is the public-site canvas; it is also the text color on ink surfaces (`--band-ink`, toast, skip link). |
+| Card, field surface | `--panel` | `#eae7da` | `#191d13` | Existing quiet panel tone for cards, menu panels and fields. |
+| Primary text | `--ink` | `#1c2215` | `#f0efe4` | Olive-black in light, warm off-white in dark; also the focus-ring source and the inverted toast background. |
+| Muted text | `--muted` | `#535b46` | `#a9af98` | Secondary copy, breadcrumb separators, labels and footer links. |
+| Heading and strong accent text | `--accent` | `#c6ee4a` | `#c6ee4a` | The lime from the app icon; the single brand accent in both themes. |
+| Text on accent | `--accent-ink` | `#161a0f` | `#14180c` | Dark ink on lime for primary buttons and selection. |
+| Hairline stroke | `--line` | `#d8d4c3` | `#2b3122` | Card borders, dividers and decorative rules. |
+| Strong stroke | `--line-strong` | `#b5b29e` | `#5a6150` | Hover borders, button outlines, accordion rules and underlines. |
+| Control stroke | `--line-control` | `#7e846f` | `#6e7563` | Form field and quiet-button borders. |
+| Dark band surface | `--band-bg` | `#1c2215` | `#1b2014` | The landing-page dark band; uses light band ink in both themes. |
+| Dark band text | `--band-ink` | `#f4f1e8` | `#f0efe4` | Text on the dark band and its inverted focus ring. |
+| Error text | `--error` | `#962913` | `#ff9f88` | Error copy and invalid-field messaging; checked against all site surfaces. |
+
+Alias tokens in the same `:root` block:
+
+| Alias | Value | Used by |
+| --- | --- | --- |
+| `--surface-page` | `var(--paper)` | `body` background and page-level surfaces. |
+| `--surface-card` | `var(--panel)` | Shared card/panel role; existing rules may still use `--panel` directly. |
+| `--surface-field` | `var(--panel)` | Shared field surface role; form rules also reference `--panel`/`--paper`. |
+| `--focus-ring` | `var(--ink)` | Alias for the default focus color; the global focus rule currently uses `--ink` directly and the band overrides it to `--band-ink`. |
+
+Derived surface and state colors use `color-mix()` with these tokens rather
+than new literals:
+
+- `.site-stats__item` mixes `--panel` with 12% `--accent` at the top of a
+  gradient, and its inset highlight and drop shadow mix `--paper` and `--ink`.
+- `.site-stats__icon` mixes `--accent` (24%) into `--panel` and mixes `--accent`
+  into `--line` for its border.
+- `.btn--primary` uses `--accent` background, `--accent-ink` text and border.
+  Its local component variables `--btn-hover-bg: var(--ink)` and
+  `--btn-hover-ink: var(--paper)` drive the hover/focus fill. `.btn--quiet`
+  hovers to `--ink`/`--paper`.
+- `.band .btn` overrides the same component variables to
+  `--btn-hover-bg: var(--band-ink)` and `--btn-hover-ink: var(--band-bg)` so
+  the button inverts correctly on the dark band.
+
+**Fluent 2 comparison.** Fluent's neutral and brand palettes are not copied
+in. The warm paper/olive pair and lime accent are Game Hours' established
+colors; swapping them for Fluent brand blue or Fluent neutral greys would be a
+redesign. Fluent's semantic role structure is followed instead, and the
+existing values are checked for contrast.
+
+### Recap dashboard and leaderboard palette
+
+Declared on `.recap-page` in `web/css/recap.css`; dark values are repeated in
+`:root[data-theme="dark"] body.recap-page` and in the system-dark block
+`:root:not([data-theme]) body.recap-page` under
+`@media (prefers-color-scheme: dark)`.
+
+| Role | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Outer canvas | `--recap-canvas` | `#f1f1f5` | `#0d1117` |
+| App frame | `--recap-frame` | `#fbfbfd` | `#0d1117` |
+| Sidebar | `--recap-side` | `#f5f5f8` | `#0d1117` |
+| App background | `--recap-bg` | `#fafafd` | `#0d1117` |
+| Panel surface | `--recap-panel` | `#ffffff` | `#161b22` |
+| Secondary panel | `--recap-panel-2` | `#f6f6fa` | `#1f242c` |
+| Soft inset surface | `--recap-soft` | `#f1f1f6` | `#1f242c` |
+| Field surface | `--recap-field` | `#ffffff` | `#0d1117` |
+| Hover surface | `--recap-hover` | `#eef0f6` | `#1f242c` |
+| Primary text | `--recap-text` | `#1b1d24` | `#e6edf3` |
+| Muted text | `--recap-muted` | `#626878` | `#8b949e` |
+| Faint metadata text | `--recap-faint` | `#666c7c` | `#b1bac4` |
+| Inverted ink surface | `--recap-ink` | `#1c1e26` | `#e6edf3` |
+| Text on inverted ink | `--recap-on-ink` | `#fbfbfd` | `#0d1117` |
+| Accent | `--recap-accent` | `#4c5fe6` | `#e9b25d` |
+| Accent soft background | `--recap-accent-soft` | `#eef0ff` | `rgba(233, 178, 93, 0.13)` |
+| Text on accent | `--recap-on-accent` | `#ffffff` | `#1b1305` |
+| Success | `--recap-good` | `#2e7a59` | `#b9d38a` |
+| Error / bad | `--recap-bad` | `#b14034` | `#f08a7a` |
+| Text on bad | `--recap-on-bad` | `#ffffff` | `#1f0a06` |
+| Warning | `--recap-warn` | `#9a6b1f` | `#e9b25d` |
+| Hairline stroke | `--recap-line` | `#e8e9f0` | `#30363d` |
+| Strong stroke | `--recap-line-strong` | `#d7d9e4` | `#484f58` |
+| Canvas dot grid | `--recap-dots` | `rgba(34, 38, 64, 0.09)` | `rgba(255, 255, 255, 0.055)` |
+| Chart grid line | `--recap-grid-line` | `rgba(34, 38, 64, 0.055)` | `rgba(255, 255, 255, 0.055)` |
+| Hero/card RGB channels | `--recap-card-rgb` | `255, 255, 255` | `22, 27, 34` |
+| Glow A | `--recap-glow-a` | `rgba(139, 148, 244, 0.22)` | `rgba(233, 178, 93, 0.1)` |
+| Glow B | `--recap-glow-b` | `rgba(244, 178, 138, 0.22)` | `rgba(233, 178, 93, 0.08)` |
+
+Gradient and pattern tokens in the same block:
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--recap-hero-bg` | Warm/cool radials over `#f9f8fd`, `#f5f1f8`, `#f3f0f7` | Amber radial over `#161b22`, `#1f242c`, `#0d1117` | Hero panel background. |
+| `--recap-chart-bg` | Warm/cool radials over `#f7f7fd`, `#faf6f9`, `#f4f4fb` | Amber radial over `#161b22`, `#0d1117` | Chart panel background. |
+| `--recap-sidecard-bg` | `#f3f2fc`, `#f7f2f5`, `#fbf4ef` | `#1f242c`, `#161b22`, `#0d1117` | Sidebar/side card gradient. |
+| `--recap-hatch-opacity` | `0` | `1` | Hides or shows the hero hatch. |
+| `--recap-hatch-line` | `rgba(233, 178, 93, 0.16)` | same (shared) | Line color in the `.recap-hero__hatch` repeating gradient. |
+
+Recap overlays and poster/elevation values shared by both themes, declared
+once on `.recap-page`:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--recap-poster-scrim` | `rgba(14, 15, 13, 0.78)` | `.poster-tile__time` background behind the play-time chip. |
+| `--recap-poster-scrim-ink` | `#f4f3ec` | `.poster-tile__time` text. |
+| `--recap-dialog-scrim` | `rgba(10, 11, 9, 0.5)` | `.recap-dialog__backdrop` background. |
+| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | Drop shadow on `.leaderboard-public .site-stats__item`. |
+
+**Fluent 2 comparison.** The recap surface uses a blue accent in light and an
+amber accent in dark over Primer-dark neutrals. This is the existing approved
+dashboard look; it is not replaced with Fluent Web alias colors. The token
+split still follows Fluent's neutral/surface/text/stroke/brand/status roles.
+The leaderboard reuses public site stat markup and overrides it in
+`web/css/recap.css` with `--recap-panel`, `--recap-text`, `--recap-muted`,
+`--recap-line` and `--recap-shadow-stats`.
+
+### Status colors
+
+- **Public site:** `--error` is the only status text token (`#962913` light,
+  `#ff9f88` dark) and must pass 4.5:1 on `--paper`, `--panel` and the mixed
+  stats-card top surface.
+- **Recap:** `--recap-good` (success), `--recap-bad` (error) and `--recap-warn`
+  (warning). Status chips usually tint a surface with `color-mix()` from the
+  status token and `--recap-panel` (for example 10% for good/bad chips) and
+  keep status text in the status token. `--recap-on-bad` is the text color on
+  solid bad fills. `--recap-accent` is also the warning color in dark.
+- Status is always paired with text or a label; color is not the only signal.
+  Status token values are fixed by the contrast tests rather than by Fluent's
+  semantic red/green defaults.
+
+## Typography
+
+Fluent 2 defines a type ramp by role (caption, body, subtitle, title, display).
+Game Hours keeps its own two families and sizes so existing layouts do not
+shift.
+
+Fonts in `web/css/site.css` (files under `web/assets/fonts/`):
+
+- `--sans`: `'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif`.
+  Variable font weight 400–700 from `web/assets/fonts/space-grotesk.woff2`.
+- `--mono`: `'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace`.
+  Weights 400 and 500 from `web/assets/fonts/plex-mono-400.woff2` and
+  `web/assets/fonts/plex-mono-500.woff2`.
+- Body text uses `--sans`, `--text-body`, weight 400, line-height 1.5.
+
+Public site ramp tokens (in `:root`):
+
+| Token | Value | Role |
+| --- | --- | --- |
+| `--text-2xs` | `0.75rem` (12px) | Small mono metadata, dates, eyebrow-style labels. |
+| `--text-xs` | `0.8125rem` (13px) | Compact text where the token is used. |
+| `--text-sm` | `0.875rem` (14px) | Small supporting text, toast copy, labels. |
+| `--text-base` | `0.9375rem` (15px) | Form hints and compact interface copy. |
+| `--text-md` | `1rem` (16px) | Field labels and medium UI text. |
+| `--text-body` | `1.0625rem` (17px) | Default body size. |
+| `--text-lg` | `1.25rem` (20px) | Larger UI text where the token is used. |
+| `--text-xl` | `clamp(1.375rem, 1.1rem + 1vw, 1.75rem)` (22–28px) | Prose section headings (`.prose h2`). |
+
+Display and heading recipes are intentionally still responsive `clamp()`
+expressions rather than ramp tokens, because they were tuned for the existing
+layout:
+
+- `.hero__title`: `clamp(3.2rem, 0.9rem + 11vw, 9rem)`, weight 500,
+  line-height 0.92, letter-spacing -0.045em.
+- `.prose h1`: `clamp(2.5rem, 1.3rem + 5vw, 4.5rem)`, weight 500,
+  line-height 0.98.
+- `.facts .fact__num`: `clamp(3rem, 1.6rem + 6vw, 6rem)`, tabular numerals.
+- `.band h2`: `clamp(2.25rem, 1rem + 5vw, 5rem)`, weight 500, line-height 0.98.
+- `.site-stats strong`: `clamp(1.75rem, 1.35rem + 1.4vw, 2.35rem)`, weight
+  600, tabular numerals.
+- `.hero__lede`: `clamp(1.0625rem, 0.95rem + 0.4vw, 1.25rem)`, line-height 1.5.
+- Mono metadata commonly uses `--mono` at 0.75–0.8125rem with positive
+  letter-spacing (0.02em–0.04em).
+
+Recap ramp tokens (on `.recap-page`; base font is `1rem`/1.5):
+
+| Token | Value | Role |
+| --- | --- | --- |
+| `--recap-text-2xs` | `0.76rem` (12.16px) | Notes and small metadata (`.recap-note`). |
+| `--recap-text-xs` | `0.8rem` (12.8px) | Compact UI labels where used. |
+| `--recap-text-sm` | `0.84rem` (13.44px) | Small supporting copy where used. |
+| `--recap-text-base` | `0.95rem` (15.2px) | Default compact recap text where used. |
+| `--recap-text-lg` | `1.05rem` (16.8px) | Panel/section headings (`.recap-panel h2`, `.recap-section h2`) and matching title copy. |
+
+Recap display recipes stay as real CSS expressions: `.recap-hero__total` is
+`clamp(3.1rem, 7.5vw, 4.9rem)` weight 600 with tabular numerals, and the
+sidebar total uses `1.65rem` weight 600. Many dashboard component sizes are
+still literal rem values for layout reasons; new work should prefer the ramp
+where a token fits.
+
+**Fluent 2 comparison.** Fluent's default Segoe UI stack is a fallback only in
+`--sans`; Game Hours keeps Space Grotesk and IBM Plex Mono as the brand
+typefaces. The local ramp values differ from Fluent's global type steps and
+remain unchanged to avoid visual drift.
+
+## Spacing, layout and radius
+
+### Spacing
+
+The site and recap use a 4px base step, consistent with Fluent 2's 4px global
+spacing ramp.
+
+| Token | Value | Token | Value |
+| --- | --- | --- | --- |
+| `--space-1` | `0.25rem` (4px) | `--recap-space-1` | `0.25rem` (4px) |
+| `--space-2` | `0.5rem` (8px) | `--recap-space-2` | `0.5rem` (8px) |
+| `--space-3` | `0.75rem` (12px) | `--recap-space-3` | `0.75rem` (12px) |
+| `--space-4` | `1rem` (16px) | `--recap-space-4` | `1rem` (16px) |
+| `--space-5` | `1.5rem` (24px) | `--recap-space-5` | `1.5rem` (24px) |
+| `--space-6` | `2rem` (32px) | `--recap-space-6` | `2rem` (32px) |
+| `--space-7` | `2.5rem` (40px) |  |  |
+| `--space-8` | `3rem` (48px) |  |  |
+
+Layout tokens and containers:
+
+- Site: `--max` is `75rem` and `--pad` is `clamp(1rem, 4vw, 2.5rem)`. `.wrap` uses
+  `width: min(100% - 2 * var(--pad), var(--max))`. `.prose` is capped at
+  `44rem`. The suggest widget uses the same fluid gutter with a `72rem` cap.
+- Recap: `--recap-frame` is `width: min(100%, 92rem)` with a 264px sidebar at
+  desktop; `--recap-pad-card` is `1.6rem` and `--recap-gap` is `1.25rem` for
+  card rhythm. `.leaderboard-public__wrap` uses
+  `min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 72rem)`.
+- Breakpoints in use are `22rem`, `30rem`, `40rem`, `48rem`, `56rem`,
+  `63.9rem`, `64rem`, `72rem` and `86rem` (plus combined ranges in
+  `recap.css`). Existing rules use these literal media queries; no new
+  breakpoint token is invented here.
+- Spacing is only partially tokenized today. The audit moved matching values
+  in `.site-stats` (`gap: var(--space-3)`, `margin-top: var(--space-5)`),
+  `.site-stats__head` (`gap: var(--space-2)`) and `.site-footer__row`
+  (`gap: var(--space-4)`, desktop `gap: var(--space-6)`). Other raw spacing
+  stays as-is because there is no matching token or changing it would alter
+  the layout; use the existing token scale for new work.
+
+### Radius
+
+Fluent 2 shapes use a corner-radius scale, with circular/pill controls for
+fully rounded elements. Game Hours keeps larger card radii and pill controls
+than Fluent's default UI corner tokens; the values are recorded, not replaced.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--radius` | `10px` | Shared site control radius (buttons, toast, text fields, panel controls; 11 uses). |
+| `--recap-radius-frame` | `32px` | Outer `.recap-frame` app shell. |
+| `--recap-radius-card` | `26px` | `.recap-panel` and matching recap cards. |
+| `--recap-radius-inner` | `18px` | Inner recap surfaces where used. |
+
+Existing raw radius values stay for visual parity: site `999px` pills,
+`16px` suggest panel, `14px` `.site-stats__item`, `9px` stats icon, `8px`
+tooltip, `6px` FAQ focus ring, `3px` focus outline radius, `50%` loading
+spinner and `4px 4px 0 0`; recap `999px` pills, `24px`, `20px`, `16px`, `14px`,
+`12px`, `10px`, `9px`, `8px`, `4px`, `3px`, `2px`, `0` and small rem radii.
+Do not convert these blindly, because changing a radius changes the rendered
+look. New shared radii should become tokens with a visual check.
+
+## Elevation and depth
+
+Fluent 2 separates elevation into subtle resting, raised and overlay layers.
+The site and recap use different elevation recipes and keep them as tokens.
+
+### Public site
+
+Shared in `:root` and identical in light and dark (black alpha shadows and
+scrims read the same on both canvases):
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--overlay-scrim` | `rgba(0, 0, 0, 0.45)` | `.suggest-dialog__backdrop`. |
+| `--shadow-pill` | `0 2px 10px rgba(0, 0, 0, 0.12)` | `.suggest-pill`. |
+| `--shadow-toast` | `0 6px 20px rgba(0, 0, 0, 0.22)` | `.suggest-toast`. |
+| `--shadow-dialog` | `0 18px 48px rgba(0, 0, 0, 0.28)` | `.suggest-dialog__panel`. |
+| `--shadow-tooltip` | `0 4px 14px rgba(0, 0, 0, 0.22)` | `.gh-tooltip`. |
+
+Public cards are mostly flat: they get depth from `--line`/`--line-strong`
+borders and, on `.site-stats__item`, a token-derived `color-mix()` inset and
+drop shadow rather than a named shadow token.
+
+### Recap app
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--recap-shadow` | `0 1px 2px rgba(28, 32, 60, 0.05), 0 18px 48px -24px rgba(28, 32, 60, 0.3)` | `0 1px 2px rgba(0, 0, 0, 0.35)` | `.recap-frame` outer shell. |
+| `--recap-shadow-raised` | `0 1px 2px rgba(28, 32, 60, 0.05), 0 2px 8px rgba(28, 32, 60, 0.05)` | `0 1px 2px rgba(0, 0, 0, 0.4)` | Panels and raised controls (`.recap-panel`, cards, buttons). |
+| `--recap-shadow-menu` | `0 18px 44px -12px rgba(28, 32, 60, 0.24), 0 2px 8px rgba(28, 32, 60, 0.07)` | `0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4)` | Menus and dialogs, including `.recap-dialog__panel`. |
+| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | same (shared) | `.leaderboard-public .site-stats__item`. |
+
+Recap light shadows use a blue-grey shadow color (`rgba(28, 32, 60, ...)`);
+dark shadows use deeper black alpha. `.suggest-dialog` and the public overlay
+tokens continue to apply where recap pages use the shared suggest widget.
+Fluent's elevation guidance is the layer model (flat, raised, overlay,
+dialog); these local shadow recipes remain because copying Fluent shadow
+values would change depth.
+
+## Motion
+
+All transitions use `--ease: cubic-bezier(0.2, 0.7, 0.2, 1)` unless noted.
+Recap inherits `--ease` from `site.css`, so both surfaces share one easing
+curve. Fluent 2 motion uses role-based durations and curves for micro
+interactions and larger transitions; Game Hours keeps one custom curve and its
+existing durations to avoid changing the feel.
+
+- **Micro feedback (about 0.12–0.18s):** hover, focus, color, border, opacity
+  and small transform changes (for example 0.15s on `.suggest-pill`, menu
+  items and recap controls; 160ms on `.gh-tooltip`; 0.18s on icon/state
+  changes). `#recap-content[aria-busy="true"]` fades at 0.12s ease.
+- **Standard movement (about 0.24–0.35s):** button fills and icon nudges
+  (0.35s button `translate`, 0.25s skip link, 0.28s `.recap-menu` entry,
+  0.32s stats entry, 0.35s recap tiles).
+- **Entrance and data drawing (about 0.4–1.1s):** hero rise 0.7s, reveal
+  text 0.55s, FAQ open 0.28s, chart bar/line growth 0.6–0.9s, loading
+  spinners 1.1s linear infinite.
+- **Named keyframes:** site `rise`, `stats-in`, `nudge`, `icon-swap`,
+  `faq-open`, `field-shake`, `grow`, `row-in`, `draw`, `dot-in`,
+  `check-draw`, `loading-spin`, `vt-out`, `vt-in`, `pulse-confirm`; recap
+  `recap-menu-in`, `recap-spin`, `recap-tile`, `recap-rise`, `recap-draw`,
+  `recap-grow-y`, `recap-grow-x`, `recap-fade`, `theme-wipe`.
+- **Reduced motion:** decorative entrance/keyframe animations are gated by
+  `@media (prefers-reduced-motion: no-preference)` where practical. Under
+  `@media (prefers-reduced-motion: reduce)`, site rules set animations and
+  transitions to none for reveals, stats, buttons, nav, FAQ, loading,
+  tooltips and view-transition effects; recap disables menu/tile/spinner and
+  theme-wipe motion, and `.reveal` is shown without translate. Theme-switch
+  JS in `dashboard.js`/`leaderboard.js` skips the view-transition wipe when
+  reduced motion is active.
+
+## Focus and accessibility
+
+### Focus rings
+
+- **Public site:** global `:focus-visible` is `outline: 2.5px solid var(--ink)`
+  with `outline-offset: 3px` and `border-radius: 3px`. On `.band`, the outline
+  color changes to `--band-ink`. Component-specific rules repeat the 2.5px ink
+  outline for `.faq__trigger`, `.field__input` and `.field__toggle`; nav and
+  footer links, suggest controls and buttons also strengthen text/border
+  colors on focus. `.skip` is a fixed skip link (translated off-screen until
+  focused) with a 44px minimum height.
+- **Recap:** `.recap-page :focus-visible` is
+  `outline: 2.5px solid var(--recap-accent)` with `outline-offset: 2px`.
+  Compact chart and grid controls (`.rhythm__zone`, `.leaderboard-heatmap__cell`,
+  `.leaderboard-game-button`, `.poster-tile__link`, `.game__link`) use a 2px
+  accent outline. `.leaderboard-player-row:focus-visible` highlights the name.
+  Programmatic focus targets (`main`, `.state__title`, `#action-note`,
+  `#games-title`, `#manage-title`) intentionally remove the outline because
+  they are not interactive controls.
+- Focus is never removed without a replacement indicator; visible outlines are
+  kept outside the control so they remain readable on cards and dark surfaces.
+
+### Contrast and targets
+
+- **4.5:1 text contrast** is a hard rule in `tests/contrast.test.mjs`. It
+  computes WCAG relative luminance and checks every real text/background pair
+  from the site and recap token blocks, including muted text, error text,
+  accent text, band text, status chips, the disabled leaderboard pager and
+  breadcrumb separators. `tests/dashboard-a11y.test.mjs` covers additional
+  dashboard/leaderboard token and component accessibility checks.
+  `tests/web-css.test.mjs` and `tests/uispace-components.test.mjs` guard the
+  related CSS rules. CI runs the web tests with `node --test tests/*.test.mjs`.
+- The breadcrumb separator uses `--muted`/`--recap-muted` (text roles), not a
+  line token. Disabled pager buttons use `--recap-soft` and `--recap-muted`
+  without opacity dimming. These rules keep text readable in both themes.
+- **Target size:** interactive controls use 44px/`2.75rem` minimums where
+  applicable (44px on skip link, nav links, stats/CTA controls, footer links,
+  suggest pill/close and leaderboard controls; `.btn` uses `min-height: 3rem`;
+  many recap buttons use `min-height: 2.75rem` or `44px`). Form controls use
+  `touch-action: manipulation` on `.btn` and a visible focus ring.
+- **Text/focus alternatives:** the skip link (`aria`/`.skip`) and hidden
+  `sr-only` helper are available in `site.css`; focusable controls keep native
+  button/link semantics in the templates. Dark and light values are tested,
+  not inferred.
+
+## Light and dark theme mapping
+
+| Surface | Light | Dark | Selector/file |
+| --- | --- | --- | --- |
+| Public site | `:root` tokens | `@media (prefers-color-scheme: dark)` `:root` tokens | `web/css/site.css`; `color-scheme: light dark`; no manual switch. |
+| Recap light | `.recap-page` tokens | — | `web/css/recap.css` baseline; `color-scheme: light`. |
+| Recap explicit dark | — | `:root[data-theme="dark"] body.recap-page` | Set by `web/js/dashboard.js` and `web/js/leaderboard.js`; stored in `localStorage` as `gamehours.theme`; `color-scheme: dark`. |
+| Recap system dark | — | `@media (prefers-color-scheme: dark)` `:root:not([data-theme]) body.recap-page` | Used only when no explicit `data-theme` is set. Its values must match the explicit dark block (asserted by `tests/contrast.test.mjs`). |
+
+Additional mapping rules:
+
+- The site accent `--accent` (`#c6ee4a`) is the same in light and dark; only
+  `--accent-ink` changes from `#161a0f` to `#14180c` because both stay dark
+  enough on lime.
+- The site's page background is `--surface-page` (`body` rule); the recap page
+  paints `--recap-canvas` on `.recap-canvas` and the app shell on
+  `.recap-frame`. Both set `color-scheme` to keep native controls and
+  scrollbars aligned.
+- New tokens that are identical in both themes (`--overlay-scrim`,
+  `--shadow-pill`, `--shadow-toast`, `--shadow-dialog`, `--shadow-tooltip`,
+  `--recap-poster-scrim`, `--recap-poster-scrim-ink`, `--recap-dialog-scrim`,
+  `--recap-hatch-line`, `--recap-shadow-stats`) are declared once and are not
+  repeated in dark blocks.
+- HTML `meta[name="theme-color"]` values in the templates remain the existing
+  browser-chrome colors: `#f4f1e8`/`#12150e` on public pages and
+  `#f1f1ee`/`#0d1117` on dashboard/leaderboard.
+- Theme switches on recap pages toggle `data-theme`, `theme-dark`/`theme-light`
+  classes and a `theme-switching`/`theme-wipe` view-transition state. Reduced
+  motion skips the wipe; CSS disables transitions while switching.
+
+## Reusable token rules
+
+These rules apply to every new or edited component.
+
+### What a new component must use
+
+1. **Use the right scope.** Public-page components use tokens from
+   `web/css/site.css` (`:root`). Dashboard/leaderboard components inside
+   `.recap-page` use `--recap-*` tokens; shared site components overridden on
+   recap pages keep the override in `web/css/recap.css`.
+2. **Use role tokens for every color decision:** `--surface-page`,
+   `--surface-card`, `--surface-field`, `--ink`, `--muted`, `--line`,
+   `--line-strong`, `--line-control`, `--accent`, `--accent-ink`, `--error` on
+   the site; `--recap-panel`, `--recap-text`, `--recap-muted`,
+   `--recap-faint`, `--recap-line`, `--recap-line-strong`, `--recap-accent`,
+   `--recap-accent-soft`, `--recap-on-accent`, `--recap-good`, `--recap-bad`,
+   `--recap-warn` in the recap app. For derived tints use `color-mix()` with
+   these tokens instead of a new literal color.
+3. **Use the scales:** `--text-*`/`--recap-text-*` for type, `--space-*`/
+   `--recap-space-*` for spacing where a matching step exists, `--radius`/
+   `--recap-radius-*` for shared radii, `--recap-shadow*` and the site shadow
+   tokens for elevation, `--ease` for transitions, `--sans`/`--mono` for
+   families, and `--focus-ring` or the documented focus tokens.
+4. **Keep themes complete.** A semantic token that differs between light and
+   dark must be added to the light block and both dark blocks for that scope
+   (`:root` dark media, explicit recap dark and system recap dark). A token
+   with the same value in both themes is declared once and documented here.
+5. **Preserve accessibility:** keep a visible `:focus-visible` outline, keep
+   interactive target size at 44px/`2.75rem` or larger, gate decorative motion
+   behind `prefers-reduced-motion: no-preference` and disable it under reduce,
+   and run `tests/contrast.test.mjs` (or add a real pair check) for new text and
+   background combinations.
+6. **Use semantic state attributes and existing markup hooks** (for example
+   `.recap-page`, `.site-stats`, `.btn--primary`, `.suggest-pill`) rather
+   than inventing a parallel component token set. If a component needs local
+   variables, define them from shared tokens (as `.btn--primary` does with
+   `--btn-hover-bg` and `--btn-hover-ink`).
+
+### What a component must never hard-code
+
+- Never hard-code hex, rgb/rgba, hsl or named palette colors for text,
+  backgrounds, borders, statuses, focus rings, overlays or shadows in a
+  component rule. This includes one-off shadows and scrims; add a shared token
+  in the real token block instead. Use `transparent`/`currentColor` where
+  appropriate, and keep `#000` only inside mask-image grayscale stops where it
+  is an alpha mask, not a palette color.
+- Never copy Fluent 2 palette values or Fluent Web alias values directly into
+  a component unless the design owner approves a visual change. Fluent supplies
+  the role structure, not replacement colors for the existing brand.
+- Never add a raw shadow, poster scrim, dialog scrim or overlay color directly
+  in `site.css`/`recap.css`; use `--shadow-pill`, `--shadow-toast`,
+  `--shadow-dialog`, `--shadow-tooltip`, `--overlay-scrim`,
+  `--recap-poster-scrim`, `--recap-poster-scrim-ink`,
+  `--recap-dialog-scrim`, `--recap-shadow`, `--recap-shadow-raised`,
+  `--recap-shadow-menu` or `--recap-shadow-stats`.
+- Never hard-code font-family strings outside `@font-face` and `--sans`/`--mono`;
+  components use the tokens.
+- Never duplicate dark-theme values in a new selector when the existing dark
+  blocks can carry the override; never put an explicit dark value only in one
+  of the two recap dark blocks.
+- Never mass-replace spacing or radius literals with a token if the computed
+  value differs. If a literal does not match an existing token, either leave
+  it for a dedicated visual change or add a documented token and prove the
+  computed value is unchanged.
+- Never use color alone to communicate status, and never remove a focus outline
+  or dim disabled text with opacity when a readable token pair is required.
+- Never introduce a new breakpoint or layout constant for a one-off component
+  without documenting it here and checking the existing responsive rules.
+
+## Token audit notes
+
+The small token move paired with this document keeps the rendered look
+identical:
+
+- In `web/css/site.css`, the suggest pill, suggest toast, suggest dialog
+  backdrop/panel and tooltip now use `--shadow-pill`, `--shadow-toast`,
+  `--overlay-scrim`, `--shadow-dialog` and `--shadow-tooltip` with the exact
+  previous values. `.site-stats`, `.site-stats__head` and `.site-footer__row`
+  now use existing spacing tokens for exact-value 0.75rem/1.5rem, 0.5rem and
+  1rem/2rem gaps.
+- In `web/css/recap.css`, `.poster-tile__time` uses `--recap-poster-scrim` and
+  `--recap-poster-scrim-ink`, `.recap-dialog__backdrop` uses
+  `--recap-dialog-scrim`, `.recap-hero__hatch` uses `--recap-hatch-line`, and
+  `.leaderboard-public .site-stats__item` uses `--recap-shadow-stats` with the
+  exact previous values.
+- `ui-check-shots/before/` and `ui-check-shots/after/` hold the tracked
+  representative screenshots used to compare the pages before and after this
+  move (`home`, `leaderboard`, `about`; 390px and 1280px; light and dark).

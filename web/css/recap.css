@@ -23,6 +23,12 @@
   --recap-radius-inner: 18px;
   --recap-pad-card: 1.6rem;
   --recap-gap: 1.25rem;
+  /* Overlay, poster and elevation values. Same in light and dark. */
+  --recap-poster-scrim: rgba(14, 15, 13, 0.78);
+  --recap-poster-scrim-ink: #f4f3ec;
+  --recap-dialog-scrim: rgba(10, 11, 9, 0.5);
+  --recap-hatch-line: rgba(233, 178, 93, 0.16);
+  --recap-shadow-stats: 0 12px 26px -20px rgba(0, 0, 0, 0.5);
   /* Type and spacing scale. Values match the existing design. */
   --recap-text-2xs: 0.76rem;
   --recap-text-xs: 0.8rem;
@@ -1303,7 +1309,7 @@
   inset: 0 0 0 auto;
   z-index: -1;
   width: 55%;
-  background: repeating-linear-gradient(118deg, rgba(233, 178, 93, 0.16) 0 1px, transparent 1px 8px);
+  background: repeating-linear-gradient(118deg, var(--recap-hatch-line) 0 1px, transparent 1px 8px);
   opacity: var(--recap-hatch-opacity);
   -webkit-mask-image: radial-gradient(90% 100% at 80% 40%, #000 0%, transparent 78%);
   mask-image: radial-gradient(90% 100% at 80% 40%, #000 0%, transparent 78%);
@@ -2256,8 +2262,8 @@
   padding: 0.18rem 0.42rem;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(14, 15, 13, 0.78);
-  color: #f4f3ec;
+  background: var(--recap-poster-scrim);
+  color: var(--recap-poster-scrim-ink);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.35;
@@ -2659,7 +2665,7 @@ body.recap-dialog-open {
 .recap-dialog__backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(10, 11, 9, 0.5);
+  background: var(--recap-dialog-scrim);
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
 }
@@ -3710,7 +3716,7 @@ body.recap-dialog-open {
     linear-gradient(180deg, color-mix(in srgb, var(--recap-panel) 86%, var(--recap-accent) 14%), var(--recap-panel) 62%, var(--recap-bg));
   box-shadow:
     0 1px 0 color-mix(in srgb, var(--recap-panel-2) 70%, transparent) inset,
-    0 12px 26px -20px rgba(0, 0, 0, 0.5);
+    var(--recap-shadow-stats);
 }
 
 .leaderboard-public .site-stats__item::before {
