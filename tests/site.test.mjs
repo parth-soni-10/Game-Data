@@ -223,6 +223,9 @@ test('privacy and about disclose Cloudflare Web Analytics and do not claim the s
     assert.doesNotMatch(html, /no analytics/i);
     assert.doesNotMatch(html, /no third-party scripts/i);
   }
+  const llms = readFileSync(new URL('../web/llms.txt', import.meta.url), 'utf8');
+  assert.match(llms, /Cloudflare Web Analytics/);
+  assert.doesNotMatch(llms, /no analytics/i);
 });
 
 test('privacy lists all local data files and login explains how to find or reset the key', () => {

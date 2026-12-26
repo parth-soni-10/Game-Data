@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Game Hours: automatic play time tracker for Windows</title>
-  <meta name="description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
+  <meta name="description" content="Game Hours is a free Windows tray app that tracks each game automatically. Sessions stay on your PC and sync to a private dashboard with recaps and charts.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="google-site-verification" content="HkazW2pbKNbaIJp901Sa-uoQz8MDAvnu9Sk01uhfFCo" />
   <link rel="canonical" href="https://gamehours.pages.dev/">
@@ -14,7 +14,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Game Hours: automatic play time tracker for Windows">
-  <meta property="og:description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
+  <meta property="og:description" content="Game Hours is a free Windows tray app that tracks each game automatically. Sessions stay on your PC and sync to a private dashboard with recaps and charts.">
   <meta property="og:url" content="https://gamehours.pages.dev/">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
   <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Game Hours: automatic play time tracker for Windows">
-  <meta name="twitter:description" content="Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.">
+  <meta name="twitter:description" content="Game Hours is a free Windows tray app that tracks each game automatically. Sessions stay on your PC and sync to a private dashboard with recaps and charts.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -75,7 +75,7 @@
         "@id": "https://gamehours.pages.dev/#website",
         "name": "Game Hours",
         "url": "https://gamehours.pages.dev/",
-        "description": "Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.",
+        "description": "Game Hours is a free Windows tray app that tracks each game automatically. Sessions stay on your PC and sync to a private dashboard with recaps and charts.",
         "inLanguage": "en",
         "publisher": {"@id": "https://gamehours.pages.dev/#organization"}
       },
@@ -84,7 +84,7 @@
         "@id": "https://gamehours.pages.dev/#webpage",
         "url": "https://gamehours.pages.dev/",
         "name": "Game Hours: automatic play time tracker for Windows",
-        "description": "Game Hours is a free Windows tray app that tracks how long you play each game automatically and shows your hours on a private web dashboard.",
+        "description": "Game Hours is a free Windows tray app that tracks each game automatically. Sessions stay on your PC and sync to a private dashboard with recaps and charts.",
         "inLanguage": "en",
         "isPartOf": {"@id": "https://gamehours.pages.dev/#website"},
         "about": {"@id": "https://gamehours.pages.dev/#software"},
@@ -102,17 +102,18 @@
         "url": "https://gamehours.pages.dev/",
         "downloadUrl": "https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe",
         "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "Windows 10, Windows 11",
+        "operatingSystem": "Windows",
         "description": "Free Windows tray app that records how long you play each game automatically.",
         "isAccessibleForFree": true,
         "featureList": [
-          "Automatic game detection every second",
-          "Play time tracking with no start or stop buttons",
-          "Private web dashboard with weekly and monthly totals",
-          "Games wall with real cover art",
-          "Daily play time rhythm and top games",
-          "Opt-in public leaderboard",
-          "Local session storage with optional web sync"
+          "Automatic game detection every second by default",
+          "Play time tracking from game start to close",
+          "Optional manual sessions on the Track screen",
+          "Private web dashboard with weekly, monthly and yearly recaps",
+          "Daily play time rhythm, top games and cover art when matched",
+          "Opt-in leaderboard with week, month and all-time views",
+          "Friends and live status for accepted friends",
+          "Local sessions with local-only mode"
         ],
         "screenshot": [
           "https://gamehours.pages.dev/assets/img/shots/dashboard-desktop-light-2026-12-20.webp",
@@ -152,7 +153,7 @@
         <span class="hero__line"><span class="hero__w">You</span> <span class="hero__w">play.</span></span>
         <span class="hero__line"><span class="hero__w">It</span> <span class="hero__w"><span class="mark">counts.</span></span></span>
       </h1>
-      <p class="hero__lede" data-i18n="index.lede">Game Hours is a free tray app for Windows. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.</p>
+      <p class="hero__lede" data-i18n="index.lede">Game Hours is a free tray app for Windows. It sees which game is running, writes down the time, and stops when the game closes. Automatic tracking needs no start or stop button.</p>
       <div class="hero__actions">
         <a class="btn btn--primary" id="download" href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe" download>
           <span class="btn__text" data-i18n="index.download">Download for Windows</span>
@@ -162,13 +163,13 @@
         <p class="hero__release" id="release-info"><!-- release-fallback:start --><span class="hero__release-item">Version: v2.19.0-build.248<span class="hero__release-sep" aria-hidden="true"> ·</span></span> <span class="hero__release-item">Release date: 26 Dec 2026<span class="hero__release-sep" aria-hidden="true"> ·</span></span> <span class="hero__release-item">Signature: unsigned</span><!-- release-fallback:end --></p>
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest" data-i18n="index.notes">Release notes</a><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256" data-i18n="index.sha">SHA-256</a></p>
       </div>
-      <p class="hero__meta" data-i18n="index.meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
+      <p class="hero__meta" data-i18n="index.meta">Windows. Free. Open source. No sign-up. Key from the app.</p>
       <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
         <div class="site-stats__item">
           <dt>
             <span class="site-stats__head">
               <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-              <span>Players active this week</span>
+              <span>Players active</span>
             </span>
           </dt>
           <dd><strong id="stat-active"></strong><span class="site-stats__period">last 7 days</span></dd>
@@ -183,7 +184,7 @@
           <dd><strong id="stat-total"></strong><span class="site-stats__period">all time</span></dd>
         </div>
       </dl>
-      <p class="hero__note">Portable app: no installer or admin rights needed. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>.</p>
+      <p class="hero__note">Portable app: the .exe runs without an installer or admin rights. The release zip also includes install.ps1 and uninstall.ps1 for an optional per-user install with Start menu and desktop shortcuts. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>.</p>
       <figure class="hero__shot">
         <picture>
           <source media="(prefers-color-scheme: dark) and (max-width: 55.999rem)" srcset="/assets/img/shots/dashboard-phone-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-phone-dark-2026-12-20.webp 780w" sizes="calc(100vw - 2rem)">
@@ -197,7 +198,7 @@
     <section class="shots wrap" aria-labelledby="shots-title" data-reveal>
       <div class="section-head">
         <h2 id="shots-title">Your week, on one screen.</h2>
-        <p>The web dashboard shows monthly and weekly totals, daily bars, per-game totals and the games you played. Sign in from any browser or phone.</p>
+        <p>The web dashboard shows weekly, monthly and yearly totals, daily bars, per-game totals and a poster wall of the games you played. Sign in with the key from the app on any browser or phone.</p>
       </div>
       <div class="shots__wall">
         <figure class="shot">
@@ -219,7 +220,7 @@
           </figure>
           <figure class="shot">
             <img src="/assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp" srcset="/assets/img/shots/dashboard-library-desktop-light-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-library-desktop-light-2026-12-20-720w.webp 720w, /assets/img/shots/dashboard-library-desktop-light-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-library-desktop-light-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard in light theme showing the Your 12 games poster wall: eleven real game covers with play times, and a letter tile for Euro Truck Simulator 2 Latest." loading="lazy" decoding="async">
-            <figcaption>Your games: every title in the period, with real box art when a match is found.</figcaption>
+            <figcaption>Your games: every title in the period, with cover art when a match is found.</figcaption>
           </figure>
           <figure class="shot">
             <img src="/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp" srcset="/assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20-720w.webp 720w, /assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-rhythm-desktop-dark-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard in dark theme showing the Play time rhythm chart for December 2026, with Dec 8 as the busiest day at 2h 25m, beside the Top games list and above the games wall." loading="lazy" decoding="async">
@@ -232,13 +233,13 @@
     <section class="shots shots--app wrap" aria-labelledby="app-shots-title" data-reveal>
       <div class="section-head">
         <h2 id="app-shots-title">Real screens from the app.</h2>
-        <p>The dashboard widgets, the manual session form, Settings and the phone sign-in QR code.</p>
+        <p>Recap widgets, the manual session form on Track, Settings and the QR code that signs a phone in.</p>
       </div>
       <div class="appshots">
         <div class="appshots__row appshots__row--split">
           <figure class="appshot">
             <img src="/assets/img/app/settings-2026-12.webp" srcset="/assets/img/app/settings-2026-12-480w.webp 480w, /assets/img/app/settings-2026-12-800w.webp 800w, /assets/img/app/settings-2026-12.webp 1440w" sizes="(min-width: 75rem) 779px, (min-width: 56rem) calc((100vw - 8rem) * 2 / 3), calc(100vw - 2rem)" width="1440" height="900" alt="Game Hours Settings screen in light theme: appearance, stores, hidden titles, alerts, keyboard shortcuts and updates." loading="lazy" decoding="async">
-            <figcaption>Settings: appearance, stores, hidden titles, alerts and updates.</figcaption>
+            <figcaption>Settings: appearance, stores, hidden titles, alerts, shortcuts and updates.</figcaption>
           </figure>
           <figure class="appshot">
             <img src="/assets/img/app/phone-signin-qr-2026-12.webp" width="448" height="552" alt="Sign in on your phone dialog in Game Hours with a QR code and a Close button." loading="lazy" decoding="async">
@@ -301,7 +302,7 @@
           </div>
           <div class="fact">
             <dt class="fact__num"><span class="tick" data-to="0" aria-hidden="true">0</span><span class="sr-only">0</span></dt>
-            <dd>Buttons to press. A session starts and ends with the game.</dd>
+            <dd>Buttons to press for automatic tracking. Automatic sessions start and end with the game.</dd>
           </div>
         </dl>
       </div>
@@ -311,7 +312,7 @@
       <div class="wrap band__inner">
         <div class="band__copy">
           <h2 id="web-title">Your hours, on your phone.</h2>
-          <p>Sign in with your key to see this week’s time, your total, a 7-day trend and every game. You can also mark an app as not a game or delete it from your library.</p>
+          <p>Sign in with the key from the app to see weekly, monthly and yearly totals, daily bars, top games and a poster wall. On the web profile you can mark an app as not a game or delete a game.</p>
         </div>
         <a class="btn btn--primary" href="/login">
           <span class="btn__text">Open the dashboard</span>

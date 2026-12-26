@@ -51,7 +51,7 @@ test('both public pages carry the hidden counts strip with the period and total 
     assert.match(html, /<script src="\/js\/stats\.js" defer><\/script>/);
     assert.match(html, /<dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>/);
     assert.match(html, /class="site-stats__icon" aria-hidden="true"><svg /);
-    assert.match(html, /<span>Players active this week<\/span>/);
+    assert.match(html, /<span>Players active<\/span>/);
     assert.match(html, /<dd><strong id="stat-active"><\/strong><span class="site-stats__period">last 7 days<\/span><\/dd>/);
     assert.match(html, /<span>Total accounts<\/span>/);
     assert.match(html, /<dd><strong id="stat-total"><\/strong><span class="site-stats__period">all time<\/span><\/dd>/);

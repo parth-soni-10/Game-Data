@@ -143,8 +143,7 @@ test('the homepage has Organization, WebSite and SoftwareApplication JSON-LD wit
     assert.ok(types.includes(type), `homepage JSON-LD missing ${type}`);
   }
   const app = collect(blocks, 'operatingSystem')[0];
-  assert.match(app, /Windows 10/);
-  assert.match(app, /Windows 11/);
+  assert.equal(app, 'Windows');
   const offers = collect(blocks, 'offers')[0];
   assert.equal(offers.price, '0');
   assert.equal(collect(blocks, 'isAccessibleForFree')[0], true);
