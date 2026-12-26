@@ -36,22 +36,26 @@ impl Rng {
     }
 }
 
-/// Seed from the card's place and width, rounded so a half pixel of scroll
-/// does not change the pile.
-fn cap_seed(card: Rect) -> u32 {
-    let left = card.left().round() as i32 as u32;
-    let top = card.top().round() as i32 as u32;
+/// Seed from the card's own id and width. The screen position is left out on
+/// purpose: it changes on every scroll step, so a pile seeded from it would
+/// change shape, move or vanish while the page scrolls. The id comes from the
+/// widget, so each card keeps its own pile for the whole run.
+fn cap_seed(card_id: u64, card: Rect) -> u32 {
     let width = card.width().round() as u32;
-    (left.wrapping_mul(2_654_435_761))
-        ^ (top.wrapping_mul(40_503))
+    let low = card_id as u32;
+    let high = (card_id >> 32) as u32;
+    (low.wrapping_mul(2_654_435_761))
+        ^ (high.wrapping_mul(40_503))
         ^ width.wrapping_mul(97)
         ^ 0x9E37_79B9
 }
 
 /// Settled snow: a short lumpy pile on the card's top edge, with icy drips that
 /// hang below it. Some cards get one to three piles, others get none. Piles
-/// stay on the flat edge, away from the rounded corners.
-pub fn paint_cap(painter: &egui::Painter, card: Rect) {
+/// stay on the flat edge, away from the rounded corners. `card_id` is the
+/// card's widget id, so the pile stays fixed to the card while the page
+/// scrolls.
+pub fn paint_cap(painter: &egui::Painter, card: Rect, card_id: u64) {
     if !crate::ui_theme::is_winter() {
         return;
     }
@@ -61,7 +65,7 @@ pub fn paint_cap(painter: &egui::Painter, card: Rect) {
     if !card.is_positive() || !painter.clip_rect().intersects(card) {
         return;
     }
-    let mut rng = Rng(cap_seed(card));
+    let mut rng = Rng(cap_seed(card_id, card));
     if rng.next() > CAP_SKIP {
         return;
     }
@@ -262,12 +266,16 @@ mod tests {
     }
 
     #[test]
-    fn a_card_keeps_the_same_seed() {
+    fn a_card_keeps_the_same_seed_while_the_page_scrolls() {
         let card = Rect::from_min_size(Pos2::new(120.0, 340.0), egui::vec2(320.0, 180.0));
-        // A tiny scroll shift gives the same seed, so piles do not flicker.
-        let moved = card.translate(egui::vec2(0.0, 0.4));
-        assert_eq!(cap_seed(card), cap_seed(moved));
-        assert_eq!(cap_seed(card), cap_seed(card));
+        // Any scroll step, small or large, gives the same seed, so the pile
+        // does not change shape, move or vanish.
+        for shift in [0.4, 8.0, 37.5, 640.0, -220.0] {
+            let scrolled = card.translate(egui::vec2(0.0, shift));
+            assert_eq!(cap_seed(11, card), cap_seed(11, scrolled), "shift {shift}");
+        }
+        // Two cards with the same size still get different piles.
+        assert_ne!(cap_seed(11, card), cap_seed(12, card));
     }
 
     #[test]

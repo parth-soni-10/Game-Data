@@ -627,7 +627,10 @@ impl Card {
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> egui::InnerResponse<R> {
         let inner = self.0.show(ui, add_contents);
-        crate::snow::paint_cap(ui.painter(), inner.response.rect);
+        // Seed the pile from the card's widget id, not its screen rect, so the
+        // pile stays fixed to the card while the page scrolls.
+        let card_id = inner.response.id.value();
+        crate::snow::paint_cap(ui.painter(), inner.response.rect, card_id);
         inner
     }
 
@@ -1299,7 +1302,7 @@ pub fn hero_panel(ui: &mut Ui, size: Vec2) -> egui::Response {
         Stroke::new(1.0_f32, with_alpha(palette.line, 200)),
         StrokeKind::Inside,
     );
-    crate::snow::paint_cap(ui.painter(), rect);
+    crate::snow::paint_cap(ui.painter(), rect, response.id.value());
     response
 }
 
