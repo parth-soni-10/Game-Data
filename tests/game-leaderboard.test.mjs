@@ -361,9 +361,11 @@ test('clicking or pressing Enter on a top game opens its board and lists players
     return { ok: true, status: 200, json: async () => boardPayload };
   });
   await page.settle();
-  const firstGame = page.els['leaderboard-games'].children[0];
-  assert.equal(firstGame.getAttribute('role'), 'button');
-  assert.equal(firstGame.getAttribute('tabindex'), '0');
+  const firstRow = page.els['leaderboard-games'].children[0];
+  assert.equal(firstRow.getAttribute('role'), null, 'the list item stays a plain list item');
+  const firstGame = firstRow.children[0];
+  assert.equal(firstGame.tagName, 'BUTTON');
+  assert.equal(firstGame.getAttribute('type'), 'button');
   assert.match(firstGame.getAttribute('aria-label'), /Open game leaderboard/);
   firstGame.dispatch('click');
   await page.settle();
@@ -391,7 +393,7 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   assert.equal(firstGame.focused, true, 'focus returns to the trigger row');
 
   // Keyboard Enter opens the second game too.
-  const secondGame = page.els['leaderboard-games'].children[1];
+  const secondGame = page.els['leaderboard-games'].children[1].children[0];
   let keyPrevented = false;
   secondGame.dispatch('keydown', { key: 'Enter', preventDefault() { keyPrevented = true; } });
   await page.settle();
@@ -412,7 +414,7 @@ test('the game board shows loading, empty and error states and never fake rows',
     return { ok: true, status: 200, json: async () => boardPayload };
   });
   await page.settle();
-  page.els['leaderboard-games'].children[0].dispatch('click');
+  page.els['leaderboard-games'].children[0].children[0].dispatch('click');
   assert.equal(page.els['leaderboard-game'].hidden, false);
   assert.match(textOf(page.els['leaderboard-game-body']), /Loading the game leaderboard/);
   resolveBoard({ ok: true, status: 200, json: async () => ({ ok: true, game: 'Hades II', players: [] }) });
@@ -425,7 +427,7 @@ test('the game board shows loading, empty and error states and never fake rows',
     return { ok: true, status: 200, json: async () => boardPayload };
   });
   await failed.settle();
-  failed.els['leaderboard-games'].children[0].dispatch('click');
+  failed.els['leaderboard-games'].children[0].children[0].dispatch('click');
   await failed.settle();
   assert.match(textOf(failed.els['leaderboard-game-body']), /Could not load this game leaderboard right now/);
   assert.doesNotMatch(textOf(failed.els['leaderboard-game-body']), /Parth_7|1h|2h/);
@@ -439,7 +441,7 @@ test('the game board shows loading, empty and error states and never fake rows',
     return { ok: true, status: 200, json: async () => boardPayload };
   });
   await badShape.settle();
-  badShape.els['leaderboard-games'].children[0].dispatch('click');
+  badShape.els['leaderboard-games'].children[0].children[0].dispatch('click');
   await badShape.settle();
   assert.match(textOf(badShape.els['leaderboard-game-body']), /Could not load this game leaderboard right now/);
   assert.doesNotMatch(textOf(badShape.els['leaderboard-game-body']), /Fake/);

@@ -12,7 +12,13 @@ const siteCss = readFileSync(new URL('../web/css/site.css', import.meta.url), 'u
 const recapCss = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
 
 function makeEl() {
-  return { hidden: false, textContent: '' };
+  const attrs = {};
+  return {
+    hidden: false,
+    textContent: '',
+    setAttribute(name, value) { attrs[name] = String(value); },
+    getAttribute(name) { return name in attrs ? attrs[name] : null; },
+  };
 }
 
 function runStats(fetchImpl) {
@@ -101,6 +107,7 @@ test('the strip fills the two counts from /api/stats and stays hidden on failure
     const failed = runStats(reply);
     await failed.settle();
     assert.equal(failed.els['site-stats'].hidden, true, 'a failed count shows nothing');
+    assert.equal(failed.els['site-stats'].getAttribute('data-settled'), '', 'a failed strip collapses instead of holding blank space');
     assert.equal(failed.els['stat-active'].textContent, '');
     assert.equal(failed.els['stat-total'].textContent, '');
   }

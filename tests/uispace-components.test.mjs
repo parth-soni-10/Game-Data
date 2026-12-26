@@ -271,8 +271,8 @@ test('the Top games pager shows ten real rows at a time and pages through the re
   assert.equal(second.getAttribute('aria-current'), 'page');
   assert.equal(first.getAttribute('aria-current'), null);
   const lastRow = page.els['leaderboard-games'].children[3];
-  assert.match(lastRow.getAttribute('aria-label'), /^14\. Game 14:/);
-  const ranks = page.els['leaderboard-games'].children.map((row) => row.children[0].children[0].textContent);
+  assert.match(lastRow.children[0].getAttribute('aria-label'), /^14\. Game 14:/);
+  const ranks = page.els['leaderboard-games'].children.map((row) => row.children[0].children[0].children[0].textContent);
   assert.deepEqual(ranks, ['11', '12', '13', '14']);
 
   first.click();

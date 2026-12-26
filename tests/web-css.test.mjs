@@ -361,7 +361,8 @@ test('the UI check pass keeps rows clickable, loading consistent and text lean',
   assert.match(dashboard, /class="loading-spinner loading-spinner--lg"/);
   assert.match(leaderboard, /<p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*><span class="loading-spinner" aria-hidden="true"><\/span>Loading the leaderboard…<\/p>/);
   assert.match(rule(css, '.loading-spinner'), /border-radius:\s*50%/);
-  assert.match(css, /\.site-stats\[hidden\]\s*\{[^}]*display:\s*grid !important;[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.site-stats\[hidden\]:not\(\[data-settled\]\)\s*\{[^}]*display:\s*grid !important;[^}]*visibility:\s*hidden/);
+  assert.match(css, /\[hidden\]\s*\{\s*display:\s*none !important;/, 'a settled hidden strip collapses');
   const row = rule(recapCss, '.leaderboard-player-row');
   assert.match(row, /display:\s*block/);
   assert.match(row, /min-height:\s*44px/);

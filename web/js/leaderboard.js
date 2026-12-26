@@ -431,29 +431,36 @@
       const width = top > 0 ? Math.max(4, Math.min(100, (seconds / top) * 100)) : 0;
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
+      const selectable = nameKey === 'name' && typeof onSelect === 'function';
       if (nameKey === 'username') {
         const row = playerRow(name);
         row.append(line, track);
         li.append(row);
-      } else {
-        li.append(line, track);
-      }
-      const selectable = nameKey === 'name' && typeof onSelect === 'function';
-      if (selectable) {
+      } else if (selectable) {
         li.classList.add('leaderboard-game-row');
-        li.setAttribute('role', 'button');
-        li.setAttribute('tabindex', '0');
-        li.addEventListener('click', () => onSelect(name, li));
-        li.addEventListener('keydown', (event) => {
+        const button = document.createElement('button');
+        button.setAttribute('type', 'button');
+        button.className = 'leaderboard-game-button';
+        button.append(line, track);
+        button.addEventListener('click', () => onSelect(name, button));
+        button.addEventListener('keydown', (event) => {
           const key = event && event.key;
           if (key !== 'Enter' && key !== ' ') return;
           if (typeof event.preventDefault === 'function') event.preventDefault();
-          onSelect(name, li);
+          onSelect(name, button);
         });
+        li.append(button);
+      } else {
+        li.append(line, track);
       }
       const label = `${rank}. ${name}: ${formatFull(seconds)}`;
       li.setAttribute('data-tooltip', label);
-      li.setAttribute('aria-label', selectable ? `${label}. Open game leaderboard` : label);
+      if (selectable) {
+        const button = li.children[0];
+        button.setAttribute('aria-label', `${label}. Open game leaderboard`);
+      } else {
+        li.setAttribute('aria-label', label);
+      }
       if (li.style && typeof li.style.setProperty === 'function') li.style.setProperty('--i', String(rendered));
       listEl.appendChild(li);
       rendered += 1;

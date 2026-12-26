@@ -3899,6 +3899,9 @@ body.recap-dialog-open {
 }
 
 .leaderboard-public__foot a {
+  display: inline-block;
+  padding-block: 0.55rem;
+  margin-block: -0.55rem;
   color: var(--recap-text);
   font-weight: 600;
 }
@@ -4254,18 +4257,44 @@ body.recap-dialog-open {
 
 /* Per-game leaderboard dialog and clickable game rows */
 .leaderboard-game-row {
-  cursor: pointer;
   border-radius: 8px;
 }
 
+.leaderboard-game-button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease);
+}
+
 .leaderboard-game-row:hover .ranked__row,
-.leaderboard-game-row:focus-visible .ranked__row {
+.leaderboard-game-row:focus-within .ranked__row {
   color: var(--recap-accent);
 }
 
-.leaderboard-game-row:focus-visible {
+.leaderboard-game-button:hover,
+.leaderboard-game-button:focus-visible {
+  background: var(--recap-soft);
+}
+
+.leaderboard-game-button:focus-visible {
   outline: 2px solid var(--recap-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaderboard-game-button {
+    transition: none;
+  }
 }
 
 .leaderboard-game-dialog .leaderboard-game__panel {
