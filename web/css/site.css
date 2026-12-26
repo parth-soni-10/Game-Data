@@ -518,6 +518,10 @@ textarea {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.hero__release-item {
+  display: inline-block;
+  white-space: nowrap;
+}
 .hero__meta {
   margin-top: 1.25rem;
   font-family: var(--mono);

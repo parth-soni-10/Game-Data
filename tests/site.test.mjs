@@ -46,6 +46,29 @@ function element(extra = {}) {
   };
 }
 
+function richElement(extra = {}) {
+  const attrs = new Map();
+  const el = {
+    className: '',
+    hidden: false,
+    children: [],
+    _text: '',
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.children.push(node); return node; },
+    ...extra,
+  };
+  Object.defineProperty(el, 'textContent', {
+    get() { return el._text + el.children.map((child) => child.textContent).join(''); },
+    set(value) {
+      el._text = String(value);
+      if (value === '') el.children = [];
+    },
+  });
+  return el;
+}
+
 function deferred() {
   let resolve;
   const promise = new Promise((done) => {
@@ -56,14 +79,16 @@ function deferred() {
 
 const BAKED_RELEASE = 'Version: v2.18.0-build.230 · Release date: 25 Dec 2026 · Signature: unsigned';
 
-function runSite({ getFails = false, releaseFails = false, release = null, baked = BAKED_RELEASE } = {}) {
+function runSite({ getFails = false, releaseFails = false, release = null, baked = BAKED_RELEASE, releaseDom = false } = {}) {
   const label = element({ textContent: 'Download for Windows' });
   const button = element({
     href: 'https://example.test/gamehours.exe',
     querySelector: () => label,
   });
   const counter = element({ hidden: false });
-  const releaseInfo = element({ hidden: false, textContent: baked });
+  const releaseInfo = releaseDom
+    ? richElement({ hidden: false, textContent: baked })
+    : element({ hidden: false, textContent: baked });
   const releaseData = release || {
     tag_name: 'v2.7.0-build.155',
     published_at: '2026-12-19T23:17:13Z',
@@ -84,6 +109,10 @@ function runSite({ getFails = false, releaseFails = false, release = null, baked
       return [];
     },
   };
+  if (releaseDom) {
+    document.createElement = (tag) => richElement({ tagName: String(tag).toUpperCase() });
+    document.createTextNode = (text) => ({ nodeType: 3, textContent: String(text) });
+  }
   const window = {
     matchMedia: () => ({ matches: true }),
   };
@@ -237,6 +266,26 @@ test('the hero shows a labelled download count and the latest release line', asy
   assert.equal(releaseCall.method, 'GET');
   assert.equal(releaseCall.headers.accept, 'application/json');
   assert.equal(page.fetches.some((call) => String(call.url).includes('api.github.com')), false, 'the browser never calls GitHub directly');
+});
+
+test('the release line keeps each item and its dot in one unbreakable span', async () => {
+  const page = runSite({ releaseDom: true });
+  await page.settle();
+  const el = page.releaseInfo;
+  assert.equal(el.textContent, 'Version: v2.7.0-build.155 · Release date: 19 Dec 2026 · Signature: unsigned');
+  const items = el.children.filter((child) => child.className === 'hero__release-item');
+  assert.equal(items.length, 3, 'version, release date and signature are separate items');
+  assert.equal(items[0].textContent, 'Version: v2.7.0-build.155 ·');
+  assert.equal(items[1].textContent, 'Release date: 19 Dec 2026 ·');
+  assert.equal(items[2].textContent, 'Signature: unsigned');
+  for (const item of items.slice(0, 2)) {
+    const dot = item.children.find((child) => child.className === 'hero__release-sep');
+    assert.ok(dot, 'the separator dot lives inside the item before it');
+    assert.equal(dot.textContent, ' ·');
+    assert.equal(dot.getAttribute('aria-hidden'), 'true');
+  }
+  assert.equal(items[2].children.length, 0, 'the last item has no trailing dot');
+  assert.equal(el.children.filter((child) => child.nodeType === 3 && child.textContent === ' ').length, 2, 'spaces between items are the only break points');
 });
 
 test('the release line reports a signed build when the release notes say signed', async () => {
