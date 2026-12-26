@@ -113,6 +113,14 @@
       </ol>
     </nav>
     <h1 class="leaderboard-public__title">Most played</h1>
+    <section class="leaderboard-sharing" id="leaderboard-sharing" aria-labelledby="leaderboard-sharing-title" hidden>
+      <div class="leaderboard-sharing__text">
+        <h2 class="leaderboard-sharing__title" id="leaderboard-sharing-title">Your sharing is off</h2>
+        <p class="leaderboard-sharing__note" id="leaderboard-sharing-note">Your profile is not on the leaderboard. Turn sharing on to show your name and play time.</p>
+      </div>
+      <button class="recap-button recap-button--primary" type="button" id="leaderboard-sharing-toggle">Turn sharing on</button>
+      <p class="leaderboard-sharing__error" id="leaderboard-sharing-error" role="alert" hidden></p>
+    </section>
     <p class="recap-note" id="leaderboard-range" data-i18n="leaderboard.note">All time play time across Game Hours players. Only players who turned it on appear here.</p>
     <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period" data-active="all">
       <span class="leaderboard-ranges__pill" aria-hidden="true"></span>

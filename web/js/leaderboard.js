@@ -3,7 +3,9 @@
 // players by name. /leaderboard?player=<name> shows that player's public
 // profile, or a short privacy notice when the profile is private. All names
 // are set with textContent, never as HTML. The theme toggle works like the
-// dashboard one.
+// dashboard one. A signed-in player can also turn leaderboard sharing on or
+// off from the banner at the top of the page, using the same account key and
+// endpoint as the dashboard.
 
 (() => {
   'use strict';
@@ -36,6 +38,11 @@
     gamesNote: document.getElementById('leaderboard-games-note'),
     usersNote: document.getElementById('leaderboard-users-note'),
     foot: document.getElementById('leaderboard-foot'),
+    sharing: document.getElementById('leaderboard-sharing'),
+    sharingTitle: document.getElementById('leaderboard-sharing-title'),
+    sharingNote: document.getElementById('leaderboard-sharing-note'),
+    sharingToggle: document.getElementById('leaderboard-sharing-toggle'),
+    sharingError: document.getElementById('leaderboard-sharing-error'),
     themeToggle: document.getElementById('theme-toggle'),
     searchForm: document.getElementById('leaderboard-search'),
     searchInput: document.getElementById('leaderboard-search-input'),
@@ -61,6 +68,9 @@
     all: { label: 'All time', games: 'Most played, all time.', players: 'Most play time, all time.' },
   };
   let range = 'all';
+  let sharingOptIn = null;
+  let sharingBusy = false;
+  let sharingSeq = 0;
   let loadFailed = false;
   let loadSeq = 0;
   let profileSeq = 0;
@@ -180,6 +190,134 @@
     darkQuery.addEventListener('change', () => {
       if (!storedTheme()) applyTheme(resolvedTheme());
     });
+  }
+
+  // ---------- sharing banner ----------
+
+  const SHARING_KEY = 'gamehours.key';
+
+  function storedKey() {
+    try {
+      return localStorage.getItem(SHARING_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function setSharingError(message) {
+    if (!els.sharingError) return;
+    els.sharingError.textContent = message || '';
+    els.sharingError.hidden = !message;
+  }
+
+  function renderSharing() {
+    if (!els.sharing) return;
+    if (sharingOptIn === null) {
+      els.sharing.hidden = true;
+      setSharingError('');
+      return;
+    }
+    const on = sharingOptIn === true;
+    els.sharing.hidden = false;
+    if (els.sharing.dataset) els.sharing.dataset.state = on ? 'on' : 'off';
+    else els.sharing.setAttribute('data-state', on ? 'on' : 'off');
+    if (els.sharingTitle) els.sharingTitle.textContent = on ? 'Your sharing is on' : 'Your sharing is off';
+    if (els.sharingNote) {
+      els.sharingNote.textContent = on
+        ? 'You are on the leaderboard.'
+        : 'Your profile is not on the leaderboard. Turn sharing on to show your name and play time.';
+    }
+    if (els.sharingToggle) {
+      els.sharingToggle.textContent = on ? 'Turn sharing off' : 'Turn sharing on';
+      els.sharingToggle.className = on ? 'recap-button' : 'recap-button recap-button--primary';
+      els.sharingToggle.disabled = sharingBusy;
+      els.sharingToggle.setAttribute('aria-busy', sharingBusy ? 'true' : 'false');
+    }
+  }
+
+  async function loadSharing() {
+    const key = storedKey();
+    if (!key) {
+      sharingOptIn = null;
+      renderSharing();
+      return;
+    }
+    const seq = (sharingSeq += 1);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ key, action: 'get' }),
+      });
+      if (seq !== sharingSeq) return;
+      if (!res.ok) {
+        sharingOptIn = null;
+        renderSharing();
+        return;
+      }
+      const data = await res.json();
+      if (seq !== sharingSeq) return;
+      const account = data && data.account;
+      if (!account || typeof account.leaderboardOptIn !== 'boolean') {
+        sharingOptIn = null;
+        renderSharing();
+        return;
+      }
+      sharingOptIn = account.leaderboardOptIn === true;
+      renderSharing();
+    } catch (_) {
+      if (seq !== sharingSeq) return;
+      sharingOptIn = null;
+      renderSharing();
+    }
+  }
+
+  async function toggleSharing() {
+    if (sharingBusy || sharingOptIn === null) return;
+    const key = storedKey();
+    if (!key) {
+      sharingOptIn = null;
+      renderSharing();
+      return;
+    }
+    const previous = sharingOptIn;
+    const wanted = !previous;
+    sharingBusy = true;
+    setSharingError('');
+    renderSharing();
+    try {
+      const res = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ key, action: 'leaderboard', leaderboardOptIn: wanted }),
+      });
+      let body = {};
+      try {
+        body = await res.json();
+      } catch (_) {
+        body = {};
+      }
+      if (!res.ok || !body || !body.account || body.account.leaderboardOptIn !== wanted) {
+        sharingOptIn = previous;
+        if (res.status === 401) {
+          setSharingError('Your sign-in has expired. Sign in again to change leaderboard sharing.');
+        } else if (res.status === 429) {
+          setSharingError('Too many requests. Try again in a moment.');
+        } else {
+          setSharingError('Could not update leaderboard sharing. Try again.');
+        }
+        return;
+      }
+      sharingOptIn = body.account.leaderboardOptIn === true;
+      setSharingError('');
+      load();
+    } catch (_) {
+      sharingOptIn = previous;
+      setSharingError('Could not reach Game Hours. Check your connection and try again.');
+    } finally {
+      sharingBusy = false;
+      renderSharing();
+    }
   }
 
   // ---------- rendering ----------
@@ -1079,7 +1217,11 @@
     });
   }
 
+  if (els.sharingToggle) {
+    els.sharingToggle.addEventListener('click', toggleSharing);
+  }
   load();
+  loadSharing();
   const initial = initialPlayer();
   if (initial) openProfile(initial, null);
 })();
