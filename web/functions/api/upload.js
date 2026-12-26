@@ -31,6 +31,14 @@
 // same local session always maps to the same row, and two accounts can never
 // land on each other's row.
 //
+// A reinstall or a fresh key keeps the local sessions.db but makes a new
+// profile id. Without a guard, every old local session would land in the new
+// profile as a second row of the same play time. So a new row is not stored
+// when another profile already holds a session with the same game name,
+// started_at, ended_at and seconds. Existing rows of this profile still
+// update in place (edits, ratings, retries), so a full sync stays fast and an
+// account key reset (same profile id) keeps its history.
+//
 // The downloads counter is not touched here. It counts button clicks only.
 //
 // Uses the same two Cloudflare Pages environment variables as the other
@@ -468,6 +476,72 @@ async function existingReviews(env, profileId, ids) {
   return found;
 }
 
+// One key for the content a copied session repeats. Timestamps are compared
+// as times, because PostgREST can return the same instant with a different
+// offset spelling.
+function sessionContentKey(gameName, startedAt, endedAt, seconds) {
+  const game = typeof gameName === 'string' ? gameName : '';
+  const start = Date.parse(startedAt);
+  const end = Date.parse(endedAt);
+  const secs = Math.round(Number(seconds));
+  if (!game || !Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(secs)) {
+    return null;
+  }
+  return `${game}\u001f${start}\u001f${end}\u001f${secs}`;
+}
+
+// Content keys of sessions already stored under any other profile, limited to
+// the start times of the new rows. A reinstall repeats old sessions with the
+// same times, so this is small in normal use and covers every copy in one
+// pass when it is not.
+const DUPLICATE_START_CHUNK = 80;
+const DUPLICATE_MAX_PAGES = 20;
+async function otherProfileSessionKeys(env, profileId, rows, gameNames) {
+  const starts = [...new Set(rows.map((row) => row.started_at))];
+  const keys = new Set();
+  for (let index = 0; index < starts.length; index += DUPLICATE_START_CHUNK) {
+    const chunk = starts.slice(index, index + DUPLICATE_START_CHUNK);
+    const list = chunk.map(encodeURIComponent).join(',');
+    const candidates = [];
+    for (let page = 0; page < DUPLICATE_MAX_PAGES; page++) {
+      const from = page * PAGE_SIZE;
+      const res = await rest(
+        env,
+        `sessions?select=profile_id,started_at,ended_at,seconds,game_id&profile_id=neq.${encodeURIComponent(profileId)}&started_at=in.(${list})&order=id.asc`,
+        { headers: { range: `${from}-${from + PAGE_SIZE - 1}` } },
+      );
+      if (!res.ok) throw new HttpError(502);
+      const batch = await res.json();
+      if (!Array.isArray(batch)) throw new HttpError(502);
+      for (const row of batch) candidates.push(row);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    if (candidates.length === 0) continue;
+    const gameNamesById = new Map(gameNames);
+    const missing = [...new Set(
+      candidates
+        .map((row) => String(row.game_id || ''))
+        .filter((id) => id && !gameNamesById.has(id)),
+    )];
+    for (let offset = 0; offset < missing.length; offset += 100) {
+      const ids = missing.slice(offset, offset + 100).map(encodeURIComponent).join(',');
+      const res = await rest(env, `games?select=id,name&id=in.(${ids})&limit=1000`);
+      if (!res.ok) throw new HttpError(502);
+      const batch = await res.json();
+      if (!Array.isArray(batch)) throw new HttpError(502);
+      for (const game of batch) {
+        gameNamesById.set(String(game.id), String(game.name ?? ''));
+      }
+    }
+    for (const row of candidates) {
+      const name = gameNamesById.get(String(row.game_id || ''));
+      const key = sessionContentKey(name, row.started_at, row.ended_at, row.seconds);
+      if (key) keys.add(key);
+    }
+  }
+  return keys;
+}
+
 // One rule in API shape. Keeps the fields small and rejects empty junk.
 function cleanRule(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -633,6 +707,7 @@ async function removeDeletedGames(env, profileId, rawNames) {
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   const byId = new Map();
   const reviewKeys = new Map();
+  const gameNames = new Map();
   for (const item of sessions) {
     if (!item || typeof item !== 'object') continue;
     const localId = cleanText(item.id, 200);
@@ -668,26 +743,44 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
       rating: cleanRating(item.rating),
       finished: item.finished === true,
     });
+    gameNames.set(id, game);
   }
 
-  const rows = [...byId.values()];
+  let rows = [...byId.values()];
+  // One read of the rows this profile already owns serves both the review
+  // merge and the copied-row check below.
+  const previous = rows.length > 0
+    ? await existingReviews(env, profileId, rows.map((row) => row.id))
+    : new Map();
+  const fresh = rows.filter((row) => !previous.has(row.id));
+  let copied = 0;
+  if (fresh.length > 0) {
+    const taken = await otherProfileSessionKeys(env, profileId, fresh, gameNames);
+    rows = rows.filter((row) => {
+      if (previous.has(row.id)) return true;
+      const key = sessionContentKey(
+        gameNames.get(row.id),
+        row.started_at,
+        row.ended_at,
+        row.seconds,
+      );
+      if (key && taken.has(key)) {
+        copied += 1;
+        return false;
+      }
+      return true;
+    });
+  }
   const partial = rows.filter((row) => {
     const keys = reviewKeys.get(row.id);
     return keys && (!keys.rating || !keys.finished);
   });
-  if (partial.length > 0) {
-    const previous = await existingReviews(
-      env,
-      profileId,
-      partial.map((row) => row.id),
-    );
-    for (const row of partial) {
-      const keys = reviewKeys.get(row.id);
-      const old = previous.get(row.id);
-      if (!old) continue;
-      if (!keys.rating) row.rating = old.rating ?? null;
-      if (!keys.finished) row.finished = old.finished === true;
-    }
+  for (const row of partial) {
+    const keys = reviewKeys.get(row.id);
+    const old = previous.get(row.id);
+    if (!old) continue;
+    if (!keys.rating) row.rating = old.rating ?? null;
+    if (!keys.finished) row.finished = old.finished === true;
   }
   for (let index = 0; index < rows.length; index += 200) {
     const chunk = rows.slice(index, index + 200);
@@ -701,7 +794,7 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
     });
     if (!res.ok) throw new HttpError(502);
   }
-  return rows.length;
+  return { saved: rows.length, copied };
 }
 
 // A full sync sends every live local session and its id list. Remove rows
@@ -913,7 +1006,8 @@ export async function onRequest(context) {
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);
     const gamesByName = await ensureGames(env, profileId, games);
-    const saved = await pushSessions(env, profileId, deviceId, rawSessions, gamesByName);
+    const pushed = await pushSessions(env, profileId, deviceId, rawSessions, gamesByName);
+    const saved = pushed.saved;
     const removed = await removeSessions(env, profileId, rawDeleted);
     const synced = await syncIgnoredApps(env, profileId, rawIgnored);
     const deletedGames = await removeDeletedGames(env, profileId, rawDeletedGames);
@@ -926,6 +1020,7 @@ export async function onRequest(context) {
       deviceId,
       games: games.length,
       sessions: saved,
+      duplicateSessionsSkipped: pushed.copied,
       deleted: removed,
       pruned,
       deletedGames,
