@@ -10,6 +10,7 @@ pub struct ProcEntry {
     pub memory: u64,
     pub cpu: f32,
     pub start_time: u64,
+    pub parent_pid: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,6 +60,7 @@ pub fn scan(system: &mut System) -> Snapshot {
             memory: process.memory(),
             cpu: process.cpu_usage(),
             start_time: process.start_time(),
+            parent_pid: process.parent().map(|pid| pid.as_u32()),
         });
     }
     snapshot.idle_seconds = system_idle_seconds();
