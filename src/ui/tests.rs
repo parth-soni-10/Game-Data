@@ -1135,6 +1135,119 @@ fn library_narrow_actions_fit_the_card_at_640() {
     );
 }
 
+#[test]
+fn library_row_controls_share_height_and_centre_line_at_wide_and_narrow_widths() {
+    let game = crate::scan::ScannedGame {
+        name: "Hades II".into(),
+        store: "Steam".into(),
+        source: "Steam",
+        install_dir: r"C:\Games\Hades II".into(),
+        exe_path: r"C:\Games\Hades II\hades2.exe".into(),
+        appid: None,
+        kind: crate::scan::ScanKind::Steam,
+        running: false,
+    };
+    let entry = LibraryEntry {
+        game: &game,
+        suggestion: None,
+    };
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    for (card_width, wide) in [(900.0_f32, true), (520.0_f32, false)] {
+        let (texts, rects) = render_shapes(&ctx, card_width, |ui| {
+            let mut tracked = true;
+            let _ = library_row(
+                ui,
+                &entry,
+                false,
+                &mut tracked,
+                None,
+                None,
+                LibraryRowOptions::default(),
+            );
+        });
+        let mut controls: Vec<Rect> = Vec::new();
+        for rect in rects {
+            if (rect.height() - ACTION_H).abs() <= 0.75 && rect.width() >= 24.0 {
+                let duplicate = controls.iter().any(|seen: &Rect| {
+                    (seen.min.x - rect.min.x).abs() <= 0.5
+                        && (seen.min.y - rect.min.y).abs() <= 0.5
+                        && (seen.width() - rect.width()).abs() <= 0.5
+                        && (seen.height() - rect.height()).abs() <= 0.5
+                });
+                if !duplicate {
+                    controls.push(rect);
+                }
+            }
+        }
+        let find_labeled = |label: &str| -> Rect {
+            let label_rect = texts
+                .iter()
+                .find(|(text, _, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} label missing at {card_width}"))
+                .1;
+            controls
+                .iter()
+                .copied()
+                .find(|rect| rect_inside(label_rect, *rect, 0.75))
+                .unwrap_or_else(|| {
+                    panic!("{label} has no {ACTION_H}px control at {card_width}: {controls:?}")
+                })
+        };
+        let hide = find_labeled("Hide");
+        let not_a_game = find_labeled("THIS IS NOT A GAME");
+        let delete = find_labeled("DELETE FROM LIBRARY");
+        let labeled = [hide, not_a_game, delete];
+        let mut unlabeled: Vec<Rect> = controls
+            .iter()
+            .copied()
+            .filter(|rect| {
+                !labeled.iter().any(|known| {
+                    (known.min.x - rect.min.x).abs() <= 0.5
+                        && (known.min.y - rect.min.y).abs() <= 0.5
+                        && (known.width() - rect.width()).abs() <= 0.5
+                })
+            })
+            .collect();
+        unlabeled.sort_by(|a, b| a.center().x.total_cmp(&b.center().x));
+        assert_eq!(
+            unlabeled.len(),
+            2,
+            "expected pencil and switch at {card_width}: {unlabeled:?}"
+        );
+        let pencil = unlabeled[0];
+        let toggle = unlabeled[1];
+        let all = [hide, pencil, not_a_game, delete, toggle];
+        for (index, rect) in all.iter().enumerate() {
+            assert!(
+                (rect.height() - ACTION_H).abs() <= 0.75,
+                "control {index} height {} differs from {ACTION_H} at {card_width}",
+                rect.height()
+            );
+            assert!(
+                (rect.center().y - all[0].center().y).abs() <= 0.75,
+                "control {index} centre {} differs from {} at {card_width}",
+                rect.center().y,
+                all[0].center().y
+            );
+        }
+        let expected_center = if wide {
+            LIB_ROW_H * 0.5
+        } else {
+            LIB_ROW_H + (LIB_ROW_EXTRA_H - ACTION_H) * 0.5 + ACTION_H * 0.5
+        };
+        assert!(
+            (all[0].center().y - expected_center).abs() <= 0.75,
+            "controls at {card_width} are centred at {}, expected {expected_center}",
+            all[0].center().y
+        );
+        assert!(
+            hide.left() >= 0.0 && toggle.right() <= card_width + 0.75,
+            "controls leave the row at {card_width}: {all:?}"
+        );
+    }
+}
+
 fn collect_rendered_shapes(
     shape: &egui::Shape,
     clip: Rect,
