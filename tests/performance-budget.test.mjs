@@ -13,6 +13,7 @@ const gz = (path) => gzipSync(read(path), { level: 9 }).length;
 
 const BUDGETS = {
   "/js/site.js": 4050,
+  "/js/footer-pixels.js": 2200,
   "/js/pwa.js": 2700,
   "/js/suggest.js": 3700,
   "/js/tooltip.js": 1850,
@@ -20,7 +21,7 @@ const BUDGETS = {
   "/js/i18n.js": 1200,
   "/js/leaderboard.js": 10500,
   "/js/dashboard.js": 25500,
-  "/css/site.css": 10200,
+  "/css/site.css": 10300,
   "/css/recap.css": 15500,
   "/css/leaderboard.css": 10000,
   "/assets/icons/hugeicons.svg": 7000,
@@ -49,7 +50,7 @@ function pageBytes(page) {
 
 test("public pages keep their critical JS and CSS inside the gzip budget", () => {
   const pageBudgets = {
-    "index.html": 24000,
+    "index.html": 26000,
     "leaderboard.html": 32000,
     "dashboard.html": 64500,
   };
