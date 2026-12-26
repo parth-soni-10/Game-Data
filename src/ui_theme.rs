@@ -153,14 +153,20 @@ static FONTS_READY: AtomicBool = AtomicBool::new(false);
 /// The user's graph colour as 0x0100_0000 | RGB. Zero means the theme accent.
 static GRAPH_COLOR: AtomicU32 = AtomicU32::new(0);
 
-pub fn colors() -> Palette {
-    let light = LIGHT_MODE.load(Ordering::Relaxed);
-    match (light, WINTER_MODE.load(Ordering::Relaxed)) {
+pub fn palette_for(light: bool, winter: bool) -> Palette {
+    match (light, winter) {
         (true, true) => WINTER_LIGHT,
         (false, true) => WINTER_DARK,
         (true, false) => LIGHT,
         (false, false) => DARK,
     }
+}
+
+pub fn colors() -> Palette {
+    palette_for(
+        LIGHT_MODE.load(Ordering::Relaxed),
+        WINTER_MODE.load(Ordering::Relaxed),
+    )
 }
 
 pub fn is_light() -> bool {

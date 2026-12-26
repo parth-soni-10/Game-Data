@@ -70,6 +70,128 @@ pub(super) fn escape_clears_search(dialog_open: bool, search: &str) -> bool {
 pub(super) const KEY_NOTICE_HELP: &str =
     "Type this key on gamehours.pages.dev to see your hours on your phone. Keep it safe. You can copy it again in Settings → Web sign-in.";
 
+const TRACKING_PILL_H: f32 = 30.0;
+const TRACKING_PILL_RADIUS: f32 = TRACKING_PILL_H * 0.5;
+const TRACKING_PILL_PAD_X: f32 = 12.0;
+const TRACKING_PILL_DOT: f32 = 14.0;
+const TRACKING_PILL_GAP: f32 = 8.0;
+
+/// Tinted surface and accent border for the tracking-now badge. The fill sits
+/// between the page and the panel, so the pill reads as one object in both
+/// themes.
+fn tracking_pill_colors_for(light: bool, palette: crate::ui_theme::Palette) -> (Color32, Color32) {
+    let fill = blend(
+        palette.panel,
+        palette.accent,
+        if light { 0.14 } else { 0.18 },
+    );
+    let border = with_alpha(palette.accent, if light { 140 } else { 120 });
+    (fill, border)
+}
+
+fn tracking_pill_colors() -> (Color32, Color32) {
+    tracking_pill_colors_for(crate::ui_theme::is_light(), crate::ui_theme::colors())
+}
+
+/// Darker indigo on light and lighter amber on dark keeps the 10 px label
+/// above AA contrast on the tinted pill.
+fn tracking_pill_label_color_for(light: bool, palette: crate::ui_theme::Palette) -> Color32 {
+    blend(
+        palette.accent,
+        palette.text,
+        if light { 0.35 } else { 0.20 },
+    )
+}
+
+fn tracking_pill_label_color() -> Color32 {
+    tracking_pill_label_color_for(crate::ui_theme::is_light(), crate::ui_theme::colors())
+}
+
+/// Split the tracking line before its trailing " · time today" suffix, so a
+/// long game name truncates while today's total stays readable.
+fn split_tracking_line(line: &str) -> (&str, &str) {
+    match line.rsplit_once(" · ") {
+        Some((head, _)) => (head, &line[head.len()..]),
+        None => (line, ""),
+    }
+}
+
+fn tracking_text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font.clone(), text_color())
+        .size()
+        .x
+}
+
+/// One pill badge in the page header with the live dot, the tracking label and
+/// the game line. The game name shortens with an ellipsis when space is tight;
+/// the pill never grows past the page width.
+fn tracking_now_pill(ui: &mut Ui, line: &str) -> egui::Response {
+    let label = "TRACKING NOW";
+    let label_font = mono_semibold(10.0);
+    let body_font = mono(10.0);
+    let max_width = ui.available_width().max(0.0);
+    let label_w = tracking_text_width(ui, label, &label_font);
+    let (head, suffix) = split_tracking_line(line);
+    let suffix_w = tracking_text_width(ui, suffix, &body_font);
+    let base = TRACKING_PILL_PAD_X * 2.0
+        + TRACKING_PILL_DOT
+        + TRACKING_PILL_GAP
+        + label_w
+        + TRACKING_PILL_GAP;
+    let natural = base + tracking_text_width(ui, head, &body_font) + suffix_w;
+    let width = natural.min(max_width);
+    let head_max = (width - base - suffix_w).max(0.0);
+    let head_shown = if head_max >= 4.0 {
+        fit_text(ui, head, &body_font, head_max)
+    } else {
+        String::new()
+    };
+    let body = format!("{head_shown}{suffix}");
+    let actual = (base + tracking_text_width(ui, &head_shown, &body_font) + suffix_w).min(width);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(actual, TRACKING_PILL_H), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), line));
+    if ui.is_rect_visible(rect) {
+        let (fill, border) = tracking_pill_colors();
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            rect,
+            TRACKING_PILL_RADIUS,
+            fill,
+            Stroke::new(1.0_f32, border),
+            StrokeKind::Inside,
+        );
+        let center_y = rect.center().y;
+        let dot = egui::pos2(
+            rect.left() + TRACKING_PILL_PAD_X + TRACKING_PILL_DOT * 0.5,
+            center_y,
+        );
+        painter.circle_filled(dot, 6.0, with_alpha(accent(), 48));
+        painter.circle_filled(dot, 3.4, accent());
+        let label_x = rect.left() + TRACKING_PILL_PAD_X + TRACKING_PILL_DOT + TRACKING_PILL_GAP;
+        painter.text(
+            egui::pos2(label_x, center_y),
+            Align2::LEFT_CENTER,
+            label,
+            label_font,
+            tracking_pill_label_color(),
+        );
+        let body_x = label_x + label_w + TRACKING_PILL_GAP;
+        painter.text(
+            egui::pos2(body_x, center_y),
+            Align2::LEFT_CENTER,
+            body,
+            body_font,
+            text_color(),
+        );
+    }
+    response
+}
+
 /// Copies the key and returns the error text when the clipboard fails.
 pub(super) fn copy_key_with(
     key: &str,
@@ -1511,15 +1633,7 @@ impl GameHoursApp {
             }
             if let Some(line) = self.tracking_now_line() {
                 ui.add_space(GAP_SM);
-                ui.horizontal(|ui| {
-                    live_dot(ui, true);
-                    ui.label(mono_label("TRACKING NOW", 10.0));
-                    ui.add_space(GAP_XS);
-                    ui.add(
-                        egui::Label::new(RichText::new(line).font(mono(10.0)).color(muted_color()))
-                            .truncate(),
-                    );
-                });
+                tracking_now_pill(ui, &line);
             }
         });
     }
