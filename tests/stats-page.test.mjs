@@ -8,6 +8,8 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../web/js/stats.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
 const leaderboard = readFileSync(new URL('../web/leaderboard.html', import.meta.url), 'utf8');
+const siteCss = readFileSync(new URL('../web/css/site.css', import.meta.url), 'utf8');
+const recapCss = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
 
 function makeEl() {
   return { hidden: false, textContent: '' };
@@ -42,13 +44,37 @@ test('both public pages carry the hidden counts strip with the period and total 
   for (const html of [index, leaderboard]) {
     assert.match(html, /<script src="\/js\/stats\.js" defer><\/script>/);
     assert.match(html, /<dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>/);
-    assert.match(html, /<dt>Players active this week<\/dt>/);
-    assert.match(html, /<dd><strong id="stat-active"><\/strong> <span class="site-stats__period">last 7 days<\/span><\/dd>/);
-    assert.match(html, /<dt>Total accounts<\/dt>/);
-    assert.match(html, /<dd><strong id="stat-total"><\/strong><\/dd>/);
+    assert.match(html, /class="site-stats__icon" aria-hidden="true"><svg /);
+    assert.match(html, /<span>Players active this week<\/span>/);
+    assert.match(html, /<dd><strong id="stat-active"><\/strong><span class="site-stats__period">last 7 days<\/span><\/dd>/);
+    assert.match(html, /<span>Total accounts<\/span>/);
+    assert.match(html, /<dd><strong id="stat-total"><\/strong><span class="site-stats__period">all time<\/span><\/dd>/);
+    assert.equal((html.match(/class="site-stats__item"/g) || []).length, 2, 'one card per count');
+    const stats = html.match(/<dl class="site-stats"[\s\S]*?<\/dl>/)[0];
+    assert.doesNotMatch(stats, /sparkline|trend|\+\d+%/i, 'no invented trend or sparkline data');
   }
   assert.doesNotMatch(source, /innerHTML/);
   assert.doesNotMatch(source, /username|displayName|profile/i);
+});
+
+test('the KPI pair is two plain cards that work in both themes, at 390 and with reduced motion', () => {
+  const block = siteCss.match(/\.site-stats \{([^}]*)\}/);
+  assert.ok(block, 'missing .site-stats rule');
+  assert.match(block[1], /display:\s*grid/);
+  assert.match(block[1], /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  const item = siteCss.match(/\.site-stats__item \{([^}]*)\}/);
+  assert.ok(item, 'missing .site-stats__item rule');
+  assert.match(item[1], /border:\s*1px solid var\(--line\)/);
+  assert.match(item[1], /border-radius:\s*14px/);
+  assert.match(item[1], /var\(--panel\)/);
+  assert.match(item[1], /var\(--paper\)/);
+  assert.match(siteCss, /\.site-stats strong \{[^}]*color:\s*var\(--ink\)/);
+  assert.match(siteCss, /\.site-stats__period \{[^}]*color:\s*var\(--muted\)/);
+  assert.match(siteCss, /@media \(max-width: 22rem\) \{\s*\.site-stats \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(siteCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\.site-stats \{\s*animation:\s*none/);
+  assert.doesNotMatch(siteCss, /\.site-stats[^{]*\{[^}]*(spark|trend)/i);
+  assert.match(recapCss, /\.leaderboard-public \.site-stats__item \{[^}]*var\(--recap-panel\)/s);
+  assert.match(recapCss, /\.leaderboard-public \.site-stats dd,\s*\.leaderboard-public \.site-stats strong \{[^}]*var\(--recap-text\)/s);
 });
 
 test('the strip fills the two counts from /api/stats and stays hidden on failure', async () => {

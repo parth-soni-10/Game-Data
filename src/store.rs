@@ -164,6 +164,35 @@ impl Session {
             .unwrap_or(false)
     }
 
+    /// Manual per-session counters saved in `extra` (for example deaths and
+    /// bosses). Zero is not stored, so empty sessions keep the old shape.
+    pub fn deaths(&self) -> i64 {
+        self.counter("deaths")
+    }
+
+    pub fn bosses(&self) -> i64 {
+        self.counter("bosses")
+    }
+
+    fn counter(&self, key: &str) -> i64 {
+        self.extra
+            .get(key)
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .max(0)
+    }
+
+    pub fn set_counters(&mut self, deaths: i64, bosses: i64) {
+        for (key, value) in [("deaths", deaths.max(0)), ("bosses", bosses.max(0))] {
+            if value == 0 {
+                self.extra.remove(key);
+            } else {
+                self.extra.insert(key.into(), Value::from(value));
+            }
+        }
+        self.touch();
+    }
+
     /// Write only what the person chose. An empty rating and a false
     /// finished flag are removed, never stored as fake defaults.
     pub fn set_review(&mut self, rating: Option<u8>, finished: bool) {
@@ -559,6 +588,26 @@ impl SessionStore {
             }
             let mut next = record.clone();
             next.set_review(rating, finished);
+            *record = next;
+            self.save_locked(&mut guard);
+            return true;
+        }
+        false
+    }
+
+    /// Save optional per-session counters, keeping the rating and finished
+    /// mark as they are.
+    pub fn update_counters(&self, id: &str, deaths: i64, bosses: i64) -> bool {
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        for record in guard.iter_mut() {
+            if record.id != id {
+                continue;
+            }
+            let mut next = record.clone();
+            next.set_counters(deaths, bosses);
             *record = next;
             self.save_locked(&mut guard);
             return true;

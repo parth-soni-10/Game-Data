@@ -10,6 +10,7 @@ use super::copy_key_with;
 use super::*;
 use crate::aggregate::{period_bounds, Bucket, PeriodKind};
 use crate::timeutil::{format_iso, local_midnight};
+use crate::ui_theme::equal_button_width;
 
 #[test]
 fn tray_open_commands_maximize_even_when_the_saved_window_is_normal() {
@@ -224,7 +225,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
     assert_eq!(RECAP_NAV[0].0, Screen::Home);
     assert_eq!(RECAP_NAV[1].0, Screen::Leaderboard);
     let library_labels: Vec<&str> = LIBRARY_NAV.iter().map(|(_, label, _)| *label).collect();
-    assert_eq!(library_labels, ["Library", "Settings"]);
+    assert_eq!(library_labels, ["Library", "Plan", "Settings"]);
     let mut screens: Vec<Screen> = RECAP_NAV
         .iter()
         .chain(LIBRARY_NAV.iter())
@@ -232,7 +233,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
         .collect();
     screens.sort_by_key(|screen| *screen as u8);
     screens.dedup();
-    assert_eq!(screens.len(), 6, "every sidebar page is listed once");
+    assert_eq!(screens.len(), 7, "every sidebar page is listed once");
     assert_eq!(super::TRACKED_APPS_LABEL, "Tracked apps");
 }
 
@@ -297,15 +298,118 @@ fn suggest_dialog_starts_neither_sent_nor_closed() {
 }
 
 #[test]
-fn settings_columns_fit_the_page_at_1280() {
-    let page = page_content_width(1280.0);
-    assert!(page >= 720.0, "1280 window uses the two-column layout");
+fn settings_cards_use_one_full_width_column_at_every_size() {
+    for window in [640.0, 1024.0, 1280.0, 1920.0] {
+        let page = page_content_width(window);
+        assert!(page >= 240.0, "window {window} leaves room for a card");
+        assert_eq!(settings_card_width(page), page);
+    }
+    let source = include_str!("settings.rs");
     assert!(
-        page_content_width(640.0) < 720.0,
-        "640 window stacks to one column"
+        !source.contains("horizontal_top"),
+        "Settings must not split into two columns"
     );
-    let column = settings_column_width(page);
-    assert!(column * 2.0 + GAP_LG <= page + 0.5);
+}
+
+#[test]
+fn pause_block_has_one_heading_a_chip_and_equal_buttons() {
+    assert_eq!(pause_state_label(false), "Not paused");
+    assert_eq!(pause_state_label(true), "Paused");
+    let width_640 = page_content_width(640.0) - 32.0;
+    let each = equal_button_width(width_640, 2);
+    assert_eq!(each, equal_button_width(width_640, 2));
+    assert!(
+        each * 2.0 + GAP_SM <= width_640 + 0.5,
+        "two buttons fit at 640x600"
+    );
+    let source = include_str!("settings.rs");
+    assert!(!source.contains("Pause tracking ·"));
+    assert!(source.contains("\"Pause tracking\""));
+    assert!(source.contains("keep_clear"));
+    assert!(source.contains("equal_icon_buttons"));
+    let widths = [
+        ("pause", "Pause for 1 hour"),
+        ("pause", "Until I turn it on"),
+    ];
+    let each = equal_button_width(width_640, widths.len());
+    for (icon, text) in widths {
+        for kind in ["light", "dark"] {
+            let needed = with_test_ui(|ui| {
+                crate::ui_theme::apply_theme(ui.ctx(), kind, false);
+                pill_button_width(ui, Some(icon), text)
+            });
+            assert!(
+                needed <= each + 0.5,
+                "{text:?} needs {needed}px but its equal share is {each}px"
+            );
+        }
+    }
+}
+
+#[test]
+fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
+    assert_eq!(
+        library_counts_label(2, 2, 12),
+        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 TRACKED TOTAL"
+    );
+    assert_eq!(library_nav_count(12), "12 TRACKED");
+    // The sidebar badge must use the same word as the page total so the
+    // Library count can never read as the number of games found on this PC.
+    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
+    assert_eq!(
+        library_counts_label(0, 0, 0),
+        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
+    );
+    let source = include_str!("library.rs");
+    assert!(source.contains("library_counts_label("));
+    let sidebar = include_str!("../ui.rs");
+    assert!(sidebar.contains("library_nav_count("));
+    assert!(sidebar.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("library_counts_inline("));
+}
+
+#[test]
+fn library_counts_wrap_instead_of_clipping_on_a_narrow_card() {
+    let (counts_width, heading_width) = with_test_ui(|ui| {
+        let counts = library_counts_label(2, 2, 12);
+        let counts_width = ui
+            .painter()
+            .layout_no_wrap(counts, mono_medium(8.0), muted_color())
+            .size()
+            .x;
+        let heading_width = 15.0
+            + 6.0
+            + ui.painter()
+                .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                .size()
+                .x;
+        (counts_width, heading_width)
+    });
+    let narrow = page_content_width(640.0) - 32.0;
+    assert!(
+        !library_counts_inline(narrow, counts_width, heading_width),
+        "the full counts line must stack at the 640px window"
+    );
+    let wide = page_content_width(900.0) - 32.0;
+    assert!(
+        library_counts_inline(wide, counts_width, heading_width),
+        "the counts line can stay inline at 900px"
+    );
+}
+
+#[test]
+fn privacy_card_lines_cover_storage_uploads_delete_and_the_website_link() {
+    assert_eq!(PRIVACY_URL, "https://gamehours.pages.dev/privacy");
+    let all = PRIVACY_LINES.join(" ");
+    assert!(all.contains("stay on this PC"));
+    assert!(all.contains("public leaderboard"));
+    assert!(all.contains("update check"));
+    assert!(all.contains("Delete"));
+    assert!(all.contains("privacy page"));
+    assert!(all.contains("Local-only mode"));
+    let source = include_str!("settings.rs");
+    assert!(source.contains("open::that(PRIVACY_URL)"));
 }
 
 #[test]
@@ -666,6 +770,11 @@ fn session_rows_and_actions_name_the_game_and_date_for_screen_readers() {
 fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
     assert_eq!(storage_status_label("Local only"), "LOCAL + DASHBOARD");
     assert_eq!(storage_status_label("Synced 17:30"), "SYNC SYNCED 17:30");
+    assert_eq!(storage_status_label_with("Local only", true), "LOCAL ONLY");
+    assert_eq!(
+        storage_status_label_with("Synced 17:30", false),
+        "SYNC SYNCED 17:30"
+    );
 }
 
 #[test]

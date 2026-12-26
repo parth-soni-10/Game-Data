@@ -186,7 +186,7 @@ test('every JSON-LD page node matches the served title, description and canonica
 
 test('public pages carry their main text in the served HTML, not only in JavaScript', () => {
   const index = readWeb('/index.html');
-  assert.match(index, /Game Hours is a free Windows tray app\. It sees which game is running/);
+  assert.match(index, /Game Hours is a free tray app for Windows, macOS and Linux\. It sees which game is running/);
   assert.match(index, /By default, every second it looks at which games are running\./);
   assert.doesNotMatch(index, /every five seconds/i);
   assert.doesNotMatch(readWeb('/about.html'), /every five seconds/i);
@@ -201,6 +201,9 @@ test('public pages carry their main text in the served HTML, not only in JavaScr
   const privacy = readWeb('/privacy.html');
   assert.match(privacy, /Game Hours is a small play-time tracker for Windows, with a web dashboard\./);
   assert.match(privacy, /The Windows app/);
+  assert.match(privacy, /Local-only mode is on by default for new installs\./);
+  assert.match(privacy, /sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes/);
+  assert.match(privacy, /turning it off lets the app sync to this site again/);
   const leaderboard = readWeb('/leaderboard.html');
   assert.match(leaderboard, /All time play time across Game Hours players\. Only players who turned it on appear here\./);
   assert.match(leaderboard, /<h1 class="leaderboard-public__title">Most played<\/h1>/);
@@ -372,11 +375,30 @@ test('favicon set, hero image, image alt text and the social card are real and c
     for (const img of html.matchAll(/<img\b[^>]*>/g)) {
       const alt = img[0].match(/\balt="([^"]*)"/);
       assert.ok(alt, `${page.file} image needs an alt attribute: ${img[0].slice(0, 80)}`);
-      if (page.file !== '/dashboard.html') {
+      const decorativeLogo = /class="(?:brand__mark|recap-brand__mark)"/.test(img[0]);
+      if (page.file !== '/dashboard.html' && !decorativeLogo) {
         assert.ok(alt[1].trim().length > 0, `${page.file} image needs alt text: ${img[0].slice(0, 80)}`);
       }
     }
     assert.doesNotMatch(html, /2 downloads/i, `${page.file} must not hardcode a download count in metadata or markup`);
+  }
+});
+
+test('the main nav marks the current page, including Sign in on the login page', () => {
+  for (const [file, route, label] of [
+    ['/about.html', '/about', 'About'],
+    ['/contact.html', '/contact', 'Contact'],
+    ['/privacy.html', '/privacy', 'Privacy'],
+    ['/login.html', '/login', 'Sign in'],
+  ]) {
+    const html = readWeb(file);
+    const header = html.match(/<header class="site-header">([\s\S]*?)<\/header>/)?.[1] ?? '';
+    const nav = header.match(/<nav class="nav" aria-label="Main">([\s\S]*?)<\/nav>/)?.[1] ?? '';
+    const links = [...nav.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
+    const current = links.filter((match) => /\baria-current="page"/.test(match[1]));
+    assert.equal(current.length, 1, `${file} has one current main nav link`);
+    assert.equal(current[0][2].trim(), label, `${file} current main nav label`);
+    assert.match(current[0][1], new RegExp(`\\bhref="${route}"`), `${file} current main nav href`);
   }
 });
 
@@ -406,7 +428,7 @@ test('the Contact page has a working GitHub issue form, real labels and no third
   assert.match(html, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"/);
   assert.match(html, /href="\/privacy"/);
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(scripts, ['/js/pwa.js', '/js/suggest.js']);
+  assert.deepEqual(scripts, ['/js/pwa.js', '/js/suggest.js', '/js/tooltip.js']);
   assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
   assert.match(html, /<nav class="crumbs" aria-label="Breadcrumb">/);
 });

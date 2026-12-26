@@ -33,11 +33,14 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
   <link rel="stylesheet" href="/css/recap.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
+  <script src="/js/friends.js" defer></script>
   <script type="module" src="/js/dashboard.js"></script>
 </head>
-<body class="recap-page">
+<body class="recap-page recap-loading">
   <a class="skip" href="#main">Skip to content</a>
 
   <div class="recap-canvas">
@@ -83,6 +86,10 @@
           <a class="recap-nav__row" href="/dashboard/leaderboard" data-nav="leaderboard">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Leaderboard</span>
+          </a>
+          <a class="recap-nav__row" href="/dashboard/friends" data-nav="friends">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#user-circle"></use></svg>
+            <span class="recap-nav__text">Friends</span>
           </a>
 
           <p class="recap-nav__label">Library</p>
@@ -163,6 +170,10 @@
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Leaderboard</span>
           </a>
+          <a class="recap-mobilenav__row" href="/dashboard/friends" data-nav="friends">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#user-circle"></use></svg>
+            <span class="recap-nav__text">Friends</span>
+          </a>
           <a class="recap-mobilenav__row" href="/dashboard/manage" data-nav="manage">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sliders-horizontal"></use></svg>
             <span class="recap-nav__text">Manage games</span>
@@ -173,7 +184,7 @@
         <header class="recap-top">
           <div class="recap-top__row">
             <div class="recap-top__heading">
-              <h1 class="recap-top__title" id="recap-page-title">Your recap</h1>
+              <h1 class="recap-top__title" id="recap-page-title" data-i18n="dashboard.recap">Your recap</h1>
               <p class="recap-top__sub" id="recap-subtitle"></p>
             </div>
             <div class="recap-top__actions">
@@ -187,7 +198,8 @@
                     <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chevron-right"></use></svg>
                   </button>
                 </div>
-                <div class="recap-tabs" role="group" aria-label="Recap period">
+                <div class="recap-tabs" role="group" aria-label="Recap period" data-active="month">
+                  <span class="recap-tabs__pill" aria-hidden="true"></span>
                   <button type="button" data-period="week" aria-pressed="false">
                     <span>Weekly</span>
                   </button>
@@ -248,7 +260,7 @@
           </div>
         </header>
 
-        <aside class="recap-mobile-week" id="mobile-week" aria-labelledby="mobile-week-label" hidden>
+        <aside class="recap-mobile-week" id="mobile-week" aria-labelledby="mobile-week-label" aria-busy="true">
           <div class="recap-side__card">
             <div class="recap-side__card-head">
               <span class="recap-side__card-title">
@@ -282,8 +294,8 @@
             </div>
           </div>
           <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
-            <span class="recap-state__icon recap-state__icon--spin" aria-hidden="true">
-              <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/solar.svg#loader-linear"></use></svg>
+            <span class="recap-state__icon">
+              <span class="loading-spinner loading-spinner--lg" aria-hidden="true"></span>
             </span>
             <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
             <p class="state__text">Reading your play time and games from your private key.</p>
@@ -331,13 +343,6 @@
                 <div class="recap-hero__shade" aria-hidden="true"></div>
                 <div class="recap-hero__hatch" aria-hidden="true"></div>
                 <div class="recap-hero__body">
-                  <div class="recap-hero__meta">
-                    <p class="recap-eyebrow">
-                      <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
-                      <span>Total play time</span>
-                    </p>
-                    <span class="recap-chip recap-chip--muted" id="hero-kind-chip">Recap</span>
-                  </div>
                   <p class="recap-who" id="profile-name"></p>
                   <p class="recap-freshness" id="recap-freshness" hidden>
                     <span id="last-updated"></span>
@@ -357,10 +362,9 @@
               <article class="recap-panel recap-glance" aria-labelledby="glance-title">
                 <div class="recap-panel__head">
                   <div>
-                    <h2 id="glance-title">Period at a glance</h2>
+                    <h2 id="glance-title" data-i18n="dashboard.glance">Period at a glance</h2>
                     <p class="recap-note" id="glance-period"></p>
                   </div>
-                  <span class="recap-chip recap-chip--good" id="glance-chip">Sessions</span>
                 </div>
                 <dl class="recap-glance__rows">
                   <div class="recap-glance__row">
@@ -443,7 +447,7 @@
                 <section class="recap-section recap-bars" id="rhythm" aria-labelledby="bars-title">
                   <div class="recap-bars__head">
                     <div>
-                      <h2 id="bars-title">Play time rhythm</h2>
+                      <h2 id="bars-title" data-i18n="dashboard.bars">Play time rhythm</h2>
                       <p class="recap-note" id="bars-note">Time played across the period.</p>
                     </div>
                     <p class="recap-busiest" id="busiest-label"></p>
@@ -454,7 +458,7 @@
                 <section class="recap-panel recap-ranked" aria-labelledby="ranked-title">
                   <div class="recap-panel__head">
                     <div>
-                      <h2 id="ranked-title">Top games</h2>
+                      <h2 id="ranked-title" data-i18n="dashboard.top_games">Top games</h2>
                       <p class="recap-note" id="ranked-note">Share of play time</p>
                     </div>
                   </div>
@@ -469,7 +473,6 @@
                     <h2 id="games-title" tabindex="-1">Your <span id="game-count">0</span> <span id="game-count-word">games</span></h2>
                     <p class="recap-note">Sorted by time in this period</p>
                   </div>
-                  <span class="recap-chip recap-chip--muted" id="games-chip">Library</span>
                 </div>
                 <ul class="poster-grid" id="recap-games"></ul>
               </section>
@@ -478,10 +481,9 @@
               <section class="recap-section recap-manage" id="manage" data-page-section="insights manage" aria-labelledby="manage-title">
                 <div class="recap-section__head">
                   <div>
-                    <h2 id="manage-title" tabindex="-1">Manage games</h2>
+                    <h2 id="manage-title" tabindex="-1" data-i18n="dashboard.manage">Manage games</h2>
                     <p class="recap-note">Hide apps that are not games, or delete a game from your web profile.</p>
                   </div>
-                  <span class="recap-chip recap-chip--muted" id="manage-chip">Library</span>
                 </div>
                 <p class="games__note" id="action-note" role="status" tabindex="-1" hidden></p>
                 <div class="recap-table__head" aria-hidden="true">
@@ -501,16 +503,15 @@
           <section class="recap-section recap-leaderboard" id="leaderboard" data-page-section="insights leaderboard" aria-labelledby="leaderboard-title" hidden>
             <div class="recap-section__head">
               <div>
-                <h2 id="leaderboard-title" tabindex="-1">Leaderboard</h2>
+                <h2 id="leaderboard-title" tabindex="-1" data-i18n="dashboard.leaderboard">Leaderboard</h2>
                 <p class="recap-note">Top games and players by total play time, all time. Only players who turned it on appear here.</p>
               </div>
-              <span class="recap-chip recap-chip--muted">All time</span>
             </div>
             <div class="leaderboard-grid">
               <article class="recap-panel leaderboard-settings" aria-labelledby="leaderboard-settings-title">
                 <div class="recap-panel__head">
                   <div>
-                    <h2 id="leaderboard-settings-title">Your public profile</h2>
+                    <h2 id="leaderboard-settings-title" data-i18n="dashboard.public_profile">Your public profile</h2>
                     <p class="recap-note">Pick a username and choose a public or private profile. You can switch it at any time.</p>
                   </div>
                 </div>
@@ -569,15 +570,65 @@
             </div>
             <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite" hidden></p>
           </section>
+
+          <section class="recap-section recap-friends" id="friends" data-page-section="friends" aria-labelledby="friends-title" hidden>
+            <div class="recap-section__head">
+              <div>
+                <h2 id="friends-title" tabindex="-1">Friends</h2>
+                <p class="recap-note">Add friends by username, accept requests and see which friends are playing now. Only public profiles can be found.</p>
+              </div>
+            </div>
+            <div class="friends-private recap-panel" id="friends-private" hidden>
+              <h3>Friends need a public profile</h3>
+              <p class="leaderboard-note">Your profile is private, so friends and live status stay hidden. Turn on your public profile to add friends and accept requests. You can switch it off again at any time.</p>
+              <a class="recap-button recap-button--primary" href="/dashboard/leaderboard">Open public profile settings</a>
+            </div>
+            <div class="friends-grid" id="friends-grid">
+              <article class="recap-panel friends-panel" aria-labelledby="friends-add-title">
+                <h3 id="friends-add-title">Add a friend</h3>
+                <p class="leaderboard-note">Type the public username of someone you play with. They must accept before either of you sees the other.</p>
+                <form class="leaderboard-form" id="friends-add-form" novalidate>
+                  <label class="leaderboard-label" for="friends-username">Username</label>
+                  <div class="leaderboard-form__row">
+                    <input class="leaderboard-input" id="friends-username" name="username" type="text" maxlength="20" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Their username">
+                    <button class="recap-button recap-button--primary" type="submit" id="friends-add">Send request</button>
+                  </div>
+                  <p class="leaderboard-hint">3 to 20 letters, numbers or underscore. Private profiles cannot be found.</p>
+                  <p class="leaderboard-note" id="friends-note" role="status" aria-live="polite"></p>
+                </form>
+              </article>
+              <article class="recap-panel friends-panel" aria-labelledby="friends-live-title">
+                <div class="recap-panel__head">
+                  <div>
+                    <h3 id="friends-live-title">Playing now</h3>
+                    <p class="recap-note" id="friends-you">Live status is shared only with accepted friends.</p>
+                  </div>
+                </div>
+                <p class="leaderboard-empty" id="friends-live-empty" hidden>None of your friends are playing right now.</p>
+                <ul class="friends-list" id="friends-live" role="list"></ul>
+              </article>
+              <article class="recap-panel friends-panel" aria-labelledby="friends-requests-title">
+                <h3 id="friends-requests-title">Requests</h3>
+                <p class="leaderboard-empty" id="friends-requests-empty">No waiting requests.</p>
+                <ul class="friends-list" id="friends-incoming" role="list"></ul>
+                <ul class="friends-list" id="friends-outgoing" role="list"></ul>
+              </article>
+              <article class="recap-panel friends-panel" aria-labelledby="friends-list-title">
+                <h3 id="friends-list-title">Your friends</h3>
+                <p class="leaderboard-empty" id="friends-list-empty" hidden>No friends yet. Send a request by username above.</p>
+                <ul class="friends-list" id="friends-list" role="list"></ul>
+              </article>
+            </div>
+            <p class="leaderboard-status" id="friends-status" role="status" aria-live="polite" hidden></p>
+          </section>
         </main>
 
         <footer class="recap-footer">
           <div class="recap-footer__row">
-            <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+            <p><strong>Game Hours</strong></p>
             <nav aria-label="Footer">
               <a href="/">Home</a>
               <a href="/about">About</a>
-
               <a href="/contact">Contact</a>
               <a href="/leaderboard">Leaderboard</a>
               <a href="/privacy">Privacy</a>
@@ -599,7 +650,6 @@
           <svg class="icon icon-delete" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#trash"></use></svg>
         </span>
         <div class="recap-dialog__heading">
-          <p class="recap-eyebrow">Please confirm</p>
           <h2 id="confirm-title">Confirm action</h2>
         </div>
         <button class="recap-icon-button" type="button" id="confirm-close" aria-label="Close dialog">

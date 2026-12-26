@@ -68,10 +68,12 @@ test('hero meta and page updated lines keep mono type in sentence case, and the 
     assert.match(style, /font-family:\s*var\(--mono\)/);
     assert.doesNotMatch(style, /text-transform:\s*uppercase/);
   }
-  const second = rule(css, '.brand__second');
-  assert.doesNotMatch(second, /animation:/);
   assert.doesNotMatch(css, /@keyframes tick\b/);
   assert.doesNotMatch(css, /animation:\s*tick\b/);
+  assert.doesNotMatch(css, /\.brand__second|\.m-ring|\.m-hand|\.m-disc/);
+  const mark = rule(css, '.brand__mark');
+  assert.match(mark, /width:\s*2rem/);
+  assert.match(mark, /height:\s*2rem/);
 });
 
 test('the hero picture fills its frame in both themes', () => {
@@ -231,7 +233,7 @@ test('the dashboard uses a compact section nav, slim top bar and sparkline KPI',
   assert.match(rule(recapCss, '.spark__line'), /stroke:\s*var\(--recap-accent\)/);
   assert.match(rule(recapCss, '.recap-frame'), /border-radius:\s*var\(--recap-radius-frame\)/);
   assert.match(rule(recapCss, '.recap-panel'), /border-radius:\s*var\(--recap-radius-card\)/);
-  assert.match(recapCss, /--recap-pad-card:\s*1\.35rem/);
+  assert.match(recapCss, /--recap-pad-card:\s*1\.6rem/);
 });
 
 test('each sidebar page has its own URL, section rule and count wording', () => {
@@ -270,9 +272,8 @@ test('inline code, the suggest pill and leaderboard player links use the site fo
   const code = rule(css, '.prose code');
   assert.match(code, /font-family:\s*var\(--mono\)/);
   assert.match(rule(css, '.suggest-pill'), /min-height:\s*44px/);
-  const player = rule(recapCss, '.leaderboard-player-link');
-  assert.match(player, /display:\s*inline-flex/);
-  assert.match(player, /align-items:\s*center/);
+  const player = rule(recapCss, '.leaderboard-player-row');
+  assert.match(player, /display:\s*block/);
   assert.match(player, /min-height:\s*44px/);
 });
 
@@ -311,6 +312,58 @@ test('the dashboard shell uses 44px targets and reduced motion', () => {
   assert.match(recapCss, /\.reduce-motion \*[^}]*transition:\s*none !important/);
 });
 
+test('the de-slop pass keeps two typefaces, 4px title gaps and no eyebrow decoration', () => {
+  const allCss = css + recapCss;
+  const families = [...allCss.matchAll(/@font-face\s*\{[^}]*font-family:\s*'([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(families)].sort(), ['IBM Plex Mono', 'Space Grotesk']);
+  assert.doesNotMatch(allCss, /\.recap-eyebrow|\.rule-draw|\.prose__badge|\.prose__icon|\.auth__badge|\.btn__icon--arrow|\.fact::before/);
+  assert.doesNotMatch(allCss, /\.recap-chip::before/);
+  assert.match(rule(css, '.section-head'), /gap:\s*0\.25rem/);
+  assert.match(rule(recapCss, '.recap-note'), /margin:\s*0\.25rem 0 0/);
+  assert.match(rule(recapCss, '.leaderboard-public__title'), /margin:\s*0 0 0\.25rem/);
+  for (const page of ['index.html', 'about.html', 'contact.html', 'privacy.html', 'login.html', 'leaderboard.html', 'dashboard.html', '404.html']) {
+    const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /recap-eyebrow|rule-draw|prose__badge|prose__icon|auth__badge|btn__icon--arrow/, page);
+    assert.doesNotMatch(html, /<span aria-hidden="true">·<\/span>/, page);
+  }
+  for (const page of ['leaderboard.html', 'dashboard.html']) {
+    const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /<strong>Game Hours<\/strong> ·/, page);
+  }
+});
+
+test('the UI check pass keeps rows clickable, loading consistent and text lean', () => {
+  const page = (name) => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
+  const dashboard = page('dashboard.html');
+  const leaderboard = page('leaderboard.html');
+  const login = page('login.html');
+  for (const id of ['hero-kind-chip', 'glance-chip', 'games-chip', 'manage-chip']) {
+    assert.doesNotMatch(dashboard, new RegExp(`id="${id}"`), `${id} is not an exception badge`);
+  }
+  assert.doesNotMatch(dashboard, /<span class="recap-chip recap-chip--muted">All time<\/span>/);
+  assert.match(dashboard, /id="goal-status">In progress<\/span>/, 'status badge stays');
+  for (const name of ['dashboard.html', 'leaderboard.html']) {
+    assert.doesNotMatch(page(name), /Your play time, counted for you/, `${name} has no footer tagline`);
+  }
+  assert.doesNotMatch(login, /The dashboard shows your hours\. You can mark an app as not a game/);
+  assert.match(login, /<p class="auth__hint"><a href="\/privacy">How your data is handled<\/a><\/p>/);
+  assert.match(dashboard, /class="loading-spinner loading-spinner--lg"/);
+  assert.match(leaderboard, /<p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*><span class="loading-spinner" aria-hidden="true"><\/span>Loading the leaderboard…<\/p>/);
+  assert.match(rule(css, '.loading-spinner'), /border-radius:\s*50%/);
+  assert.match(css, /\.site-stats\[hidden\]\s*\{[^}]*display:\s*grid !important;[^}]*visibility:\s*hidden/);
+  const row = rule(recapCss, '.leaderboard-player-row');
+  assert.match(row, /display:\s*block/);
+  assert.match(row, /min-height:\s*44px/);
+  assert.doesNotMatch(recapCss, /\.leaderboard-player-link/);
+  const mobilebar = rule(recapCss, '.recap-mobilebar__chip');
+  assert.doesNotMatch(mobilebar, /border:|background:|border-radius:/);
+  const leaderboardJs = readFileSync(new URL('../web/js/leaderboard.js', import.meta.url), 'utf8');
+  assert.match(leaderboardJs, /setProfileBackgroundInert\(true\)/);
+  assert.doesNotMatch(leaderboardJs, /heroKindChip|glanceChip|gamesChip|manageChip/);
+  const dashboardJs = readFileSync(new URL('../web/js/dashboard.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(dashboardJs, /heroKindChip|glanceChip|gamesChip|manageChip/);
+});
+
 test('game icons sit inside the placeholder and avatar without changing their size', () => {
   assert.match(rule(recapCss, '.poster-tile__art'), /aspect-ratio:\s*3\s*\/\s*4/);
   const placeholderIcon = rule(recapCss, '.poster-placeholder__icon');
@@ -330,4 +383,15 @@ test('game icons sit inside the placeholder and avatar without changing their si
   const avatarIcon = rule(recapCss, '.game__avatar__icon');
   assert.match(avatarIcon, /object-fit:\s*contain/);
   assert.match(rule(recapCss, '.game__avatar__icon[hidden]'), /display:\s*none/);
+});
+
+test('hero and sign-in titles sit about 4px above their subtitles', () => {
+  assert.match(rule(css, '.hero'), /row-gap:\s*0/);
+  assert.match(rule(css, '.hero__lede'), /margin-top:\s*0\.25rem/);
+  const desktop = mediaBlock('.hero__lede');
+  assert.match(desktop, /\.hero__lede\s*\{[^}]*margin-top:\s*0\.25rem/s);
+  assert.match(rule(css, '.auth__intro p'), /margin-top:\s*0\.25rem/);
+  assert.match(rule(css, '.hero__actions'), /margin-top:\s*2\.5rem/);
+  assert.match(rule(css, '.hero__meta'), /margin-top:\s*1\.25rem/);
+  assert.match(rule(css, '.hero__shot'), /margin-top:\s*2rem/);
 });

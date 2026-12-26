@@ -180,10 +180,14 @@ pub(super) struct LibraryEntry<'a> {
 }
 
 /// Bulk-mode view options for one Library row.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct LibraryRowOptions {
     pub bulk: bool,
     pub selected: bool,
+    /// Imported past hours for this game, shown apart from tracked time.
+    pub imported_seconds: i64,
+    /// Platform tags recorded for this game.
+    pub platforms: Vec<String>,
 }
 
 pub(super) fn library_row(
@@ -195,7 +199,12 @@ pub(super) fn library_row(
     icon: Option<&egui::TextureHandle>,
     opts: LibraryRowOptions,
 ) -> LibraryAction {
-    let LibraryRowOptions { bulk, selected } = opts;
+    let LibraryRowOptions {
+        bulk,
+        selected,
+        imported_seconds,
+        platforms,
+    } = opts;
     let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
@@ -269,6 +278,21 @@ pub(super) fn library_row(
         format!("RUNNING NOW · {} · {}", game.source, game.install_dir)
     } else {
         format!("{} · {}", game.source, game.install_dir)
+    };
+    let mut extra_note = String::new();
+    if imported_seconds > 0 {
+        extra_note.push_str(&format!(
+            " · {} imported",
+            crate::format::fmt_duration(imported_seconds, false)
+        ));
+    }
+    if !platforms.is_empty() {
+        extra_note.push_str(&format!(" · {}", platforms.join(", ")));
+    }
+    let note = if extra_note.is_empty() {
+        note
+    } else {
+        format!("{note}{extra_note}")
     };
     let note_font = mono(10.0);
     let note_right = if wide {
@@ -402,6 +426,37 @@ pub(super) fn library_row(
     action
 }
 
+/// Count labels for the Library page and sidebar. `found` and `tracked_here`
+/// count games the scan found on this PC; `in_library` is the whole tracked
+/// library (games.json), so the two numbers never read as the same thing.
+pub(super) fn library_counts_label(
+    found_on_pc: usize,
+    tracked_on_pc: usize,
+    in_library: usize,
+) -> String {
+    format!(
+        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} TRACKED TOTAL"
+    )
+}
+
+/// Sidebar badge for the whole tracked library, named so it cannot be read as
+/// the number of games found on this PC. The word TRACKED matches the page's
+/// `TRACKED TOTAL` count.
+pub(super) fn library_nav_count(in_library: usize) -> String {
+    format!("{in_library} TRACKED")
+}
+
+/// True when the Library card header has room for the heading and the full
+/// counts line on one row. Narrow windows stack the line under the heading so
+/// no count is clipped.
+pub(super) fn library_counts_inline(
+    card_width: f32,
+    counts_width: f32,
+    heading_width: f32,
+) -> bool {
+    counts_width + heading_width + GAP_SM <= card_width
+}
+
 impl GameHoursApp {
     // ---------------------------------------------------------------- library
 
@@ -493,24 +548,39 @@ impl GameHoursApp {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        section_icon(ui, "library", "Found games");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let scan_failed = state.status.starts_with("Scan failed");
-                            ui.label(mono_label(
-                                if state.scanning || scan_failed {
-                                    state.status.clone()
-                                } else {
-                                    format!(
-                                        "{} FOUND · {} TRACKED",
-                                        visible.len(),
-                                        tracked_count
-                                    )
-                                },
-                                8.0,
-                            ));
+                    let scan_failed = state.status.starts_with("Scan failed");
+                    let counts = if state.scanning || scan_failed {
+                        state.status.clone()
+                    } else {
+                        library_counts_label(
+                            visible.len(),
+                            tracked_count,
+                            self.shared.tracked_games().len(),
+                        )
+                    };
+                    let counts_width = ui
+                        .painter()
+                        .layout_no_wrap(counts.clone(), mono_medium(8.0), muted_color())
+                        .size()
+                        .x;
+                    let heading_width = 15.0
+                        + 6.0
+                        + ui.painter()
+                            .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                            .size()
+                            .x;
+                    if library_counts_inline(ui.available_width(), counts_width, heading_width) {
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "library", "Found games");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(mono_label(counts, 8.0));
+                            });
                         });
-                    });
+                    } else {
+                        section_icon(ui, "library", "Found games");
+                        ui.add_space(GAP_XS);
+                        ui.add(egui::Label::new(mono_label(counts, 8.0)).wrap());
+                    }
                     ui.add_space(GAP_SM);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP_SM;
@@ -639,6 +709,7 @@ impl GameHoursApp {
                             });
                         });
                     } else {
+                        let extras = self.shared.extras_snapshot();
                         for scan_game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(scan_game, &config, &manual, &detected);
@@ -662,6 +733,8 @@ impl GameHoursApp {
                                 LibraryRowOptions {
                                     bulk: lib_state.bulk,
                                     selected,
+                                    imported_seconds: extras.baseline_seconds(&scan_game.name),
+                                    platforms: extras.platforms_for(&scan_game.name),
                                 },
                             ) {
                                 LibraryAction::Toggle(on) => {

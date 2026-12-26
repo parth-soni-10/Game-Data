@@ -187,6 +187,60 @@ test('the light-theme good chip text passes WCAG AA on its tinted background', (
   assert.ok(contrast(good, chipBg) >= 4.5, `good ${good} on ${chipBg}: ${contrast(good, chipBg).toFixed(2)}`);
 });
 
+function ruleBlock(selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, `rule exists: ${selector}`);
+  const end = css.indexOf('\n}', start);
+  return css.slice(start, end);
+}
+
+test('the light-theme bad change pill and danger button text pass WCAG AA', () => {
+  const tokens = lightTokens();
+  const bad = tokens['recap-bad'];
+  assert.match(bad, /^#[0-9a-fA-F]{6}$/, '--recap-bad is a hex colour');
+  const pill = ruleBlock('.recap-change[data-tone="bad"]');
+  assert.match(
+    pill,
+    /background:\s*color-mix\(in srgb, var\(--recap-bad\) 10%, var\(--recap-panel\)\)/,
+    'the change pill mixes 10% bad into the panel colour',
+  );
+  assert.match(pill, /color:\s*var\(--recap-bad\)/, 'the change pill text uses the bad colour');
+  const pillBg = mix(bad, tokens['recap-panel'], 0.10);
+  assert.ok(contrast(bad, pillBg) >= 4.5, `bad pill ${bad} on ${pillBg}: ${contrast(bad, pillBg).toFixed(2)}`);
+  assert.ok(
+    contrast(bad, tokens['recap-panel']) >= 4.5,
+    `bad text on panel ${bad} on ${tokens['recap-panel']}: ${contrast(bad, tokens['recap-panel']).toFixed(2)}`,
+  );
+  assert.ok(
+    contrast(tokens['recap-on-bad'], bad) >= 4.5,
+    `on-bad on bad ${tokens['recap-on-bad']} on ${bad}: ${contrast(tokens['recap-on-bad'], bad).toFixed(2)}`,
+  );
+});
+
+test('the active sidebar and phone nav count pills pass WCAG AA in light and dark', () => {
+  const light = lightTokens();
+  const dark = darkTokens();
+  const selectors = [
+    '.recap-nav__row.is-active .recap-nav__count',
+    '.recap-mobilenav__row.is-active .recap-nav__count',
+  ];
+  for (const selector of selectors) {
+    const rule = ruleBlock(selector);
+    const mixRule = /color-mix\(in srgb, var\(--recap-ink\) (\d+)%, transparent\)/.exec(rule);
+    assert.ok(mixRule, `${selector} mixes the ink token into the count background`);
+    assert.match(rule, /color:\s*var\(--recap-on-accent\)/, `${selector} text uses the on-accent colour`);
+    const part = Number(mixRule[1]) / 100;
+    for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
+      const bg = mix(tokens['recap-ink'], tokens['recap-accent'], part);
+      const ratio = contrast(tokens['recap-on-accent'], bg);
+      assert.ok(
+        ratio >= 4.5,
+        `${theme} active count ${tokens['recap-on-accent']} on ${bg}: ${ratio.toFixed(2)}`,
+      );
+    }
+  }
+});
+
 test('the export button accessible name includes its visible label', () => {
   const match = /<button\b[^>]*\bid="export-week"[^>]*>([\s\S]*?)<\/button>/.exec(html);
   assert.ok(match, 'export button exists');

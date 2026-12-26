@@ -12,7 +12,7 @@
   const ENTRY_ID = '1932994291';
   const REPO_URL = 'https://github.com/parth-soni-10/Game-Data';
   const MAX_CHARS = 2000;
-  const SITE_VERSION = '2.16.0';
+  const SITE_VERSION = '2.18.0';
   const HELP_FORM = 'The note also carries the page path, site version and browser. It goes only when you tap Send.';
   const HELP_FALLBACK = 'This page sends the note as a GitHub issue. You need a GitHub account to post it. The note also carries the page path, site version and browser.';
   const SUCCESS = 'Thank you. Your note is on its way.';
@@ -172,8 +172,14 @@
     typeof document.querySelector === 'function'
       ? document.querySelector('.leaderboard-public__footbar')
       : null;
+  const pageFooter =
+    typeof document.querySelector === 'function'
+      ? document.querySelector('footer.site-footer, footer.recap-footer')
+      : null;
   if (leaderboardFooter && leaderboardFooter.parentNode) {
     leaderboardFooter.parentNode.insertBefore(ui.root, leaderboardFooter);
+  } else if (pageFooter && pageFooter.parentNode) {
+    pageFooter.parentNode.insertBefore(ui.root, pageFooter);
   } else {
     document.body.appendChild(ui.root);
   }
@@ -183,14 +189,23 @@
   let formClosed = false;
   let toastTimer = null;
 
+  function shakeText() {
+    if (!ui.textarea.classList) return;
+    ui.textarea.classList.remove('is-shaking');
+    if (typeof ui.textarea.offsetWidth === 'number') void ui.textarea.offsetWidth;
+    ui.textarea.classList.add('is-shaking');
+  }
+
   function showError(message) {
     ui.error.textContent = message;
     ui.error.hidden = false;
+    shakeText();
   }
 
   function clearError() {
     ui.error.textContent = '';
     ui.error.hidden = true;
+    if (ui.textarea.classList) ui.textarea.classList.remove('is-shaking');
   }
 
   function updateCount() {
@@ -209,7 +224,15 @@
     ui.help.textContent = formClosed ? HELP_FALLBACK : HELP_FORM;
   }
 
+  // Never stack two modals: if another modal dialog is open, stay closed.
+  function anotherModalOpen() {
+    if (typeof document.querySelectorAll !== 'function') return false;
+    const modals = [...document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')];
+    return modals.some((node) => node !== ui.dialog && !(typeof node.closest === 'function' && node.closest('[hidden]')));
+  }
+
   function openDialog() {
+    if (anotherModalOpen()) return;
     clearError();
     ui.dialog.hidden = false;
     ui.pill.setAttribute('aria-expanded', 'true');

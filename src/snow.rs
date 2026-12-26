@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Id, LayerId, Order, Pos2, Rect};
+use eframe::egui::{self, Id, LayerId, Order, Pos2, Rect, Ui};
 
 /// One flake for every this many square points of window, within the limits.
 const FLAKE_SPACING: f32 = 26000.0;
@@ -36,97 +36,158 @@ impl Rng {
     }
 }
 
-/// Seed from the card's own id and width. The screen position is left out on
-/// purpose: it changes on every scroll step, so a pile seeded from it would
-/// change shape, move or vanish while the page scrolls. The id comes from the
-/// widget, so each card keeps its own pile for the whole run.
+/// Seed from the card's own id, width and height, never its screen position.
+/// Scrolling moves the rect every frame but must not change the pile; a
+/// content or window change gives a new size or id and a new pile.
 fn cap_seed(card_id: u64, card: Rect) -> u32 {
+    let id = (card_id & 0xFFFF_FFFF) as u32 ^ ((card_id >> 32) as u32).wrapping_mul(40_503);
     let width = card.width().round() as u32;
-    let low = card_id as u32;
-    let high = (card_id >> 32) as u32;
-    (low.wrapping_mul(2_654_435_761))
-        ^ (high.wrapping_mul(40_503))
+    let height = card.height().round() as u32;
+    id.wrapping_mul(2_654_435_761)
         ^ width.wrapping_mul(97)
+        ^ height.wrapping_mul(7919)
         ^ 0x9E37_79B9
+}
+
+/// One pile in card-relative terms: x from the card edge, height and the icy
+/// drip shape come only from the seed. Used by the painter and the tests.
+#[derive(Clone, Debug, PartialEq)]
+struct Pile {
+    x: f32,
+    width: f32,
+    height: f32,
+    lumps: Vec<(f32, f32, f32)>,
+    drips: Vec<(f32, f32, f32)>,
+}
+
+fn cap_piles(card_id: u64, card: Rect) -> Vec<Pile> {
+    if card.width() < 2.0 * CAP_INSET + CAP_MIN_ROOM {
+        return Vec::new();
+    }
+    let mut rng = Rng(cap_seed(card_id, card));
+    if rng.next() > CAP_SKIP {
+        return Vec::new();
+    }
+    let room = card.width() - 2.0 * CAP_INSET;
+    let count = 1 + (rng.next() * 3.0) as usize;
+    let mut piles = Vec::with_capacity(count);
+    for _ in 0..count {
+        let width = (22.0 + rng.next() * 92.0).min(room);
+        let height = 4.0 + rng.next() * 12.0;
+        let x = CAP_INSET + rng.next() * (room - width);
+        let lumps_count = 3 + (rng.next() * 3.0) as usize;
+        let mut lumps = Vec::with_capacity(lumps_count);
+        for lump in 0..lumps_count {
+            let t = (lump as f32 + 0.5) / lumps_count as f32;
+            let cx = x + width * (0.05 + 0.9 * t) + (rng.next() - 0.5) * width * 0.08;
+            let r = height * (0.35 + rng.next() * 0.55);
+            lumps.push((cx, r, height - r * 0.55));
+        }
+        let drips_count = 1 + (rng.next() * 4.0) as usize;
+        let mut drips = Vec::with_capacity(drips_count);
+        for _ in 0..drips_count {
+            let thin = rng.next() < 0.55;
+            let drip_w = if thin {
+                2.4 + rng.next() * 1.6
+            } else {
+                4.5 + rng.next() * 3.5
+            };
+            let drip_h = if thin {
+                6.0 + rng.next() * 8.0
+            } else {
+                3.0 + rng.next() * 5.0
+            };
+            let drip_x = x + 3.0 + rng.next() * (width - 10.0).max(2.0);
+            drips.push((drip_x, drip_w, drip_h));
+        }
+        piles.push(Pile {
+            x,
+            width,
+            height,
+            lumps,
+            drips,
+        });
+    }
+    piles
+}
+
+/// Header rows that must stay clear of drifting flakes.
+fn keep_clear_id() -> Id {
+    Id::unique("gamehours-snow-keep-clear")
+}
+
+/// Ask the drifting snow to keep out of this rect this frame. A flake never
+/// sits inside it, so a stray dot cannot be mistaken for a control.
+pub fn keep_clear(ui: &Ui, rect: Rect) {
+    let id = keep_clear_id();
+    let rect = rect.expand(6.0);
+    ui.ctx().data_mut(|data| {
+        let mut rects = data.get_temp::<Vec<Rect>>(id).unwrap_or_default();
+        rects.push(rect);
+        data.insert_temp(id, rects);
+    });
+}
+
+fn take_keep_clear(ctx: &egui::Context) -> Vec<Rect> {
+    let id = keep_clear_id();
+    ctx.data_mut(|data| {
+        let rects = data.get_temp::<Vec<Rect>>(id).unwrap_or_default();
+        data.remove_temp::<Vec<Rect>>(id);
+        rects
+    })
 }
 
 /// Settled snow: a short lumpy pile on the card's top edge, with icy drips that
 /// hang below it. Some cards get one to three piles, others get none. Piles
-/// stay on the flat edge, away from the rounded corners. `card_id` is the
-/// card's widget id, so the pile stays fixed to the card while the page
-/// scrolls.
+/// stay on the flat edge, away from the rounded corners, and stay put while the
+/// page scrolls because the seed ignores the card's screen position.
 pub fn paint_cap(painter: &egui::Painter, card: Rect, card_id: u64) {
     if !crate::ui_theme::is_winter() {
-        return;
-    }
-    if card.width() < 2.0 * CAP_INSET + CAP_MIN_ROOM {
         return;
     }
     if !card.is_positive() || !painter.clip_rect().intersects(card) {
         return;
     }
-    let mut rng = Rng(cap_seed(card_id, card));
-    if rng.next() > CAP_SKIP {
-        return;
-    }
-    let room = card.width() - 2.0 * CAP_INSET;
-    let count = 1 + (rng.next() * 3.0) as usize;
-    for _ in 0..count {
-        let width = (22.0 + rng.next() * 92.0).min(room);
-        let height = 4.0 + rng.next() * 12.0;
-        let x = card.left() + CAP_INSET + rng.next() * (room - width);
-        cap(painter, x, card.top() + 1.0, width, height, &mut rng);
+    for pile in cap_piles(card_id, card) {
+        let x = card.left() + pile.x;
+        let edge = card.top() + 1.0;
+        let face = crate::ui_theme::snow_cap_face();
+        let under = crate::ui_theme::snow_cap_under();
+        let width = pile.width;
+        let height = pile.height;
+        let radius = (height * 0.45).max(1.0);
+        // The heap sits on the edge and rises above it.
+        let body = Rect::from_min_max(
+            egui::pos2(x, edge - height),
+            egui::pos2(x + width, edge + 0.5),
+        );
+        painter.rect_filled(body, radius, under);
+        // The white face covers the top part, so the base reads as icy.
+        let face_height = (height * 0.62).max(1.0);
+        let top = Rect::from_min_max(
+            egui::pos2(x, edge - height),
+            egui::pos2(x + width, edge - height + face_height),
+        );
+        painter.rect_filled(top, radius, face);
+        // A few round lumps, so the top edge is uneven.
+        for (cx, r, up) in &pile.lumps {
+            painter.circle_filled(egui::pos2(x + cx, edge - height + height - up), *r, face);
+        }
+        // Icy drips hang below the edge: thin drops and short round blobs.
+        for (drip_x, drip_w, drip_h) in &pile.drips {
+            let drip = Rect::from_min_size(
+                egui::pos2(x + drip_x - drip_w * 0.5, edge - 1.0),
+                egui::vec2(*drip_w, *drip_h),
+            );
+            painter.rect_filled(drip, drip_w * 0.5, under);
+        }
     }
 }
 
-/// One pile: an icy base with a white face, lumps on top and drips below.
-fn cap(painter: &egui::Painter, x: f32, edge: f32, width: f32, height: f32, rng: &mut Rng) {
-    let face = crate::ui_theme::snow_cap_face();
-    let under = crate::ui_theme::snow_cap_under();
-    let radius = (height * 0.45).max(1.0);
-    // The heap sits on the edge and rises above it.
-    let body = Rect::from_min_max(
-        egui::pos2(x, edge - height),
-        egui::pos2(x + width, edge + 0.5),
-    );
-    painter.rect_filled(body, radius, under);
-    // The white face covers the top part, so the base reads as icy.
-    let face_height = (height * 0.62).max(1.0);
-    let top = Rect::from_min_max(
-        egui::pos2(x, edge - height),
-        egui::pos2(x + width, edge - height + face_height),
-    );
-    painter.rect_filled(top, radius, face);
-    // A few round lumps, so the top edge is uneven.
-    let lumps = 3 + (rng.next() * 3.0) as usize;
-    for lump in 0..lumps {
-        let t = (lump as f32 + 0.5) / lumps as f32;
-        let cx = x + width * (0.05 + 0.9 * t) + (rng.next() - 0.5) * width * 0.08;
-        let r = height * (0.35 + rng.next() * 0.55);
-        let cy = edge - height + r * 0.55;
-        painter.circle_filled(egui::pos2(cx, cy), r, face);
-    }
-    // Icy drips hang below the edge: thin drops and short round blobs.
-    let drips = 1 + (rng.next() * 4.0) as usize;
-    for _ in 0..drips {
-        let thin = rng.next() < 0.55;
-        let drip_w = if thin {
-            2.4 + rng.next() * 1.6
-        } else {
-            4.5 + rng.next() * 3.5
-        };
-        let drip_h = if thin {
-            6.0 + rng.next() * 8.0
-        } else {
-            3.0 + rng.next() * 5.0
-        };
-        let drip_x = x + 3.0 + rng.next() * (width - 10.0).max(2.0);
-        let drip = Rect::from_min_size(
-            egui::pos2(drip_x - drip_w * 0.5, edge - 1.0),
-            egui::vec2(drip_w, drip_h),
-        );
-        painter.rect_filled(drip, drip_w * 0.5, under);
-    }
+/// True when a flake would sit inside a keep-clear zone, with a little pad so
+/// its edge does not touch the zone either.
+fn flake_in_clear_zone(pos: Pos2, radius: f32, zones: &[Rect]) -> bool {
+    zones.iter().any(|zone| zone.expand(radius).contains(pos))
 }
 
 struct Flake {
@@ -173,6 +234,7 @@ impl Snow {
     /// Draws the drifting flakes while the winter theme is on. A window that is
     /// hidden or a theme that is off costs nothing.
     pub fn paint(&mut self, ctx: &egui::Context, enabled: bool) {
+        let keep_clear = take_keep_clear(ctx);
         if !enabled {
             if !self.flakes.is_empty() {
                 self.flakes.clear();
@@ -203,6 +265,9 @@ impl Snow {
         for flake in &self.flakes {
             let pos = Pos2::new(flake.x + flake.phase.sin() * 6.0, flake.y);
             if !rect.contains(pos) {
+                continue;
+            }
+            if flake_in_clear_zone(pos, flake.radius, &keep_clear) {
                 continue;
             }
             painter.circle_filled(
@@ -266,16 +331,59 @@ mod tests {
     }
 
     #[test]
-    fn a_card_keeps_the_same_seed_while_the_page_scrolls() {
+    fn a_card_pile_stays_the_same_at_every_scroll_offset() {
         let card = Rect::from_min_size(Pos2::new(120.0, 340.0), egui::vec2(320.0, 180.0));
-        // Any scroll step, small or large, gives the same seed, so the pile
-        // does not change shape, move or vanish.
-        for shift in [0.4, 8.0, 37.5, 640.0, -220.0] {
-            let scrolled = card.translate(egui::vec2(0.0, shift));
-            assert_eq!(cap_seed(11, card), cap_seed(11, scrolled), "shift {shift}");
+        let expected = cap_piles(77, card);
+        for step in 0..=200 {
+            let offset = step as f32 * 4.5;
+            let moved = card.translate(egui::vec2(0.0, -offset));
+            assert_eq!(cap_piles(77, moved), expected, "offset {offset}");
         }
-        // Two cards with the same size still get different piles.
-        assert_ne!(cap_seed(11, card), cap_seed(12, card));
+        // A different card gets its own pile, and a width change makes a new one.
+        assert_ne!(cap_piles(78, card), expected);
+        let wide = Rect::from_min_size(card.min, egui::vec2(360.0, 180.0));
+        assert_ne!(cap_piles(77, wide), expected);
+    }
+
+    #[test]
+    fn a_clear_zone_hides_flakes_inside_it() {
+        let ctx = egui::Context::default();
+        let zone = Rect::from_min_size(Pos2::new(40.0, 40.0), egui::vec2(80.0, 30.0));
+        ctx.data_mut(|data| {
+            data.insert_temp(keep_clear_id(), vec![zone]);
+        });
+        let taken = take_keep_clear(&ctx);
+        assert_eq!(taken, vec![zone]);
+        assert!(
+            flake_in_clear_zone(Pos2::new(80.0, 55.0), 2.0, &taken),
+            "a flake inside the zone is hidden"
+        );
+        assert!(
+            !flake_in_clear_zone(Pos2::new(200.0, 55.0), 2.0, &taken),
+            "a flake outside the zone still shows"
+        );
+        assert!(
+            take_keep_clear(&ctx).is_empty(),
+            "the list is cleared each frame"
+        );
+    }
+
+    #[test]
+    fn cap_seed_changes_with_size_and_id_only() {
+        let card = Rect::from_min_size(Pos2::new(120.0, 340.0), egui::vec2(320.0, 180.0));
+        let base = cap_seed(11, card);
+        // No scroll direction, small or large, changes the pile.
+        for shift in [
+            egui::vec2(0.0, -517.0),
+            egui::vec2(0.0, 0.4),
+            egui::vec2(140.0, 0.0),
+            egui::vec2(-33.0, 640.0),
+        ] {
+            assert_eq!(base, cap_seed(11, card.translate(shift)), "shift {shift:?}");
+        }
+        assert_ne!(base, cap_seed(12, card));
+        let taller = Rect::from_min_size(card.min, egui::vec2(320.0, 220.0));
+        assert_ne!(base, cap_seed(11, taller));
     }
 
     #[test]

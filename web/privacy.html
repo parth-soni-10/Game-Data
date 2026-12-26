@@ -35,6 +35,7 @@
   <link rel="stylesheet" href="/css/site.css">
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -83,12 +84,7 @@
   <header class="site-header">
     <div class="wrap site-header__row">
       <a class="brand" href="/">
-        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
-          <circle class="m-disc" cx="32" cy="32" r="30"/>
-          <circle class="m-ring" cx="32" cy="32" r="22"/>
-          <path class="m-hand" d="M32 32V19M32 32h11"/>
-          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
-        </svg>
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
@@ -107,37 +103,39 @@
       </ol>
     </nav>
     <article class="prose" data-reveal>
-      <span class="prose__badge" aria-hidden="true">
-        <svg class="prose__badge-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#shield-lock"></use></svg>
-      </span>
       <h1>Privacy</h1>
-      <p class="prose__updated">Last updated 23 December 2026</p>
+      <p class="prose__updated">Last updated 25 December 2026</p>
 
       <p>Game Hours is a small play-time tracker for Windows, with a web dashboard. This page says what each part stores.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#device-desktop"></use></svg><span>The Windows app</span></h2>
+      <h2>The Windows app</h2>
       <p>Game Hours keeps its data on your PC in its data folder. <code>sessions.db</code> is the main session ledger, and <code>sessions.json</code> is a JSON copy of the same sessions. <code>config.json</code>, <code>games.json</code>, <code>posters.json</code> and <code>window.json</code> hold settings, manual game names, poster choices and window position. <code>active_sessions.json</code> from earlier versions is read once at startup for recovery and then removed; automatic sessions now stay in memory while the app runs and save when a session ends or the app exits. <code>active_manual.json</code> holds an open manual session, so it can be recovered after a crash or restart. <code>backups/</code> holds one daily copy of <code>sessions.json</code> (the newest 30 are kept) and safety copies made before a restore. <code>covers/</code> caches Steam cover art, title posters and posters or artwork you choose. <code>logs/</code> holds the app debug log.</p>
-      <p>On first run the app makes a key and saves it in <code>identity.json</code> with a device id and device name. You can see, copy or reset this key in Settings → Web sign-in.</p>
-      <p>At launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and deleted game names, app rules and your daily goal setting to this site. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Deleted game names waiting to sync stay in <code>upload_deleted_games.json</code>. Local tracking works offline.</p>
+      <p>On first run the app makes a key and saves it in <code>identity.json</code> with a device id and device name. You can see, copy or reset this key in Settings → Web sign-in when local-only mode is off.</p>
+      <p><strong>Local-only mode is on by default for new installs.</strong> When local-only mode is on, the app sends nothing to the Game Hours server: no key hash, device id or name, game names, sessions, ratings, rules, goals or deletes. The leaderboard, web sign-in and poster search are off. Tracking, library, stats, charts, reviews, goals and export keep working on local data. You can turn local-only mode off in Settings; turning it off lets the app sync to this site again. A config from an older version that already synced keeps syncing until you turn local-only mode on.</p>
+      <p>When local-only mode is off, at launch and when a session ends, the app uploads your key hash, device id and name, game names, sources and path patterns, poster and artwork URLs and IGDB ids, session times, ratings, finished marks, deleted session ids and deleted game names, app rules and your daily goal setting to this site. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Deleted game names waiting to sync stay in <code>upload_deleted_games.json</code>. Local tracking works offline.</p>
+      <p>When local-only mode is off and your profile is public, the app sends a small heartbeat with your key hash and the name of the game being tracked, so accepted friends can see what you are playing now. It sends an offline update when no tracked game is active or the app closes. A private profile never keeps or shares this live status.</p>
+      <p><strong>Screenshots stay on your PC.</strong> Screenshot capture is off by default. When you turn it on in Settings, pressing <code>Ctrl+Alt+S</code> captures only the foreground window when its process belongs to the tracked game. It does not capture the desktop or other windows. The PNG is saved in <code>screenshots/&lt;game&gt;/</code> in the data folder, grouped by game and session. Screenshots are never uploaded and can be deleted from the game summary in Sessions.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#layout-dashboard"></use></svg><span>The web dashboard</span></h2>
+      <h2>The web dashboard</h2>
       <p>When you sign in, your browser sends your key to this site. The site uses the key to find your profile and shows your hours, games and sessions on the page. The key is kept in this browser’s local storage. It is sent to this site only. Sign out removes it from this browser.</p>
       <p>“This is not a game” saves one rule on your profile: the app name and, when known, the executable name and path pattern. The desktop apps on that profile get the same rule and hide the app from the library, search and totals. Delete from library on the web removes the app row, its sessions and its rules from your web profile now. The desktop app keeps its local copy and can upload it again at the next launch. Use Delete from library in the desktop app to remove both. Both actions change only your own profile.</p>
       <p>Your profile, device row and key hash remain in the database until you ask for removal through the GitHub issue link on this page.</p>
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#chart-bar"></use></svg><span>The public leaderboard</span></h2>
+      <h2>The public leaderboard</h2>
       <p>Profiles are private by default for every account and every device. You can turn it on in the Leaderboard page of the app or on the dashboard. When it is public, the leaderboard and your profile page show your username (or a neutral Player name with a short id when you have not picked one), your total play time, your session count, your top games by hours and a short list of recent activity (game name, start time and length). Public accounts also add game names and total time to the combined public top-games list. A private profile shows only a short notice that the profile is private and its stats are hidden. The site never shows your key hash or raw key.</p>
       <p>You can pick a username when you first set one. After you save a username it locks for 15 days, enforced on the server, and the dashboard shows the date it unlocks. A username is 3 to 20 letters, numbers or underscores, unique across accounts, and not case-sensitive. Switching to a private profile stays possible at any time and hides you and your stats at once, on every device. The public profile flag is saved on your account in the database, not on one device.</p>
-      <p>The site sets no cookies. It has no analytics, no ads and no third-party scripts.</p>
-      <p>Poster search on the desktop app sends the game name you search to Steam's public store search, or to IGDB when Twitch keys are configured, so the poster can be found.</p>
+      <h2>Friends and live status</h2>
+      <p>Friends use the same public profile flag. Only public profiles can be found by username, send requests, accept requests or show a live game. A friend’s live status and current tracked game are visible only to accepted friends while both profiles are public. Requests and accepted friendships are stored in the database. Turning your profile private hides you, your friends list and your live status at once. Deleting your account data removes your live status and your friendships and requests. The site sends friend changes over a data-free Realtime signal; the dashboard always loads the actual list from this site with your key.</p>
+      <p>The site sets no cookies and has no ads. Cloudflare Web Analytics measures page views: it loads one script from <code>static.cloudflareinsights.com</code> and sends page view counts to Cloudflare without cookies. The site adds no other third-party scripts.</p>
+      <p>Poster search on the desktop app runs only when local-only mode is off. It sends your key hash and the game name you search to this site, which asks Steam's public store search, or to IGDB when Twitch keys are configured, so the poster can be found. With local-only mode on, poster search is off.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#chart-bar"></use></svg><span>The download counter</span></h2>
+      <h2>The download counter</h2>
       <p>When you press the download button, the site adds one to a daily count of button clicks. The database stores the date and the number of clicks for that day. It stores nothing about you: no address, no browser details, no identifier.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#database"></use></svg><span>Where the data lives</span></h2>
+      <h2>Where the data lives</h2>
       <p>The dashboard data is held in a Supabase database. The site is hosted on Cloudflare Pages. The source code is on <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>.</p>
       <p>The upload, download and poster endpoints keep a short-lived in-memory count of requests by IP address to limit abuse. The count is not saved to the database.</p>
 
-      <h2><svg class="prose__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/tabler.svg#message-circle"></use></svg><span>Questions</span></h2>
+      <h2>Questions</h2>
       <p>Open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> and we will answer it there. You can also use that issue link to ask for removal of your profile, device row and key hash.</p>
     </article>
   </main>
@@ -148,55 +146,12 @@
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/about">About</a>
-
         <a href="/contact">Contact</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/login">Sign in</a>
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
       <p class="site-footer__note">Made by Parth and Aaradhya</p>
-    </div>
-    <div class="wrap site-footer__badges">
-      <p class="site-footer__badges-label" id="footer-featured-label">Featured on</p>
-      <ul class="site-footer__badges-list" aria-labelledby="footer-featured-label">
-        <li>
-          <a class="site-footer__badge" href="https://auraplusplus.com/projects/game-hours" target="_blank" rel="noopener" title="View this project on Aura++">
-            <picture>
-              <source srcset="https://auraplusplus.com/images/badges/featured-on-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://auraplusplus.com/images/badges/featured-on-light.svg" alt="Featured on Aura++" width="150" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://foundrlist.com/product/gamehours?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener">
-            <img src="https://foundrlist.com/api/badge/gamehours" alt="Featured on FoundrList" width="150" height="48" loading="lazy" decoding="async">
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://startupfa.me/s/game-hours?utm_source=gamehours.pages.dev" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://startupfa.me/badge?t=classic&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://startupfa.me/badge?t=classic&amp;theme=default" alt="Game Hours - Featured on Startup Fame" width="171" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://fazier.com" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" width="103" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://turbo0.com/item/game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://img.turbo0.com/badge-listed-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" width="172" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-      </ul>
     </div>
   </footer>
 </body>

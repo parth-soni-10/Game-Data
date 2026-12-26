@@ -209,6 +209,7 @@ function runDashboard({
       navLinks.push(link);
     }
   }
+  const bodyClasses = new Set();
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
     setItem(name, value) { storage.set(name, String(value)); },
@@ -218,7 +219,14 @@ function runDashboard({
     title: 'Your recap: Game Hours',
     activeElement: null,
     documentElement: makeEl('html'),
-    body: { appendChild() {}, classList: { add() {}, remove() {} } },
+    body: {
+      appendChild() {},
+      classList: {
+        add(...names) { for (const name of names) bodyClasses.add(name); },
+        remove(...names) { for (const name of names) bodyClasses.delete(name); },
+        contains(name) { return bodyClasses.has(name); },
+      },
+    },
     addEventListener() {},
     getElementById(id) { return els[id] || null; },
     querySelectorAll(selector) {
@@ -369,6 +377,7 @@ function runDashboard({
     tabs,
     calls,
     storage,
+    bodyClasses,
     menuItems,
     settle,
     document,
@@ -984,14 +993,33 @@ test('the empty dashboard still shows when the desktop last uploaded', async () 
   assert.equal(page.els['empty-stale-note'].hidden, true);
 });
 
-test('the week card is hidden while loading or after a failed summary request', async () => {
+test('the mobile week card keeps its space while loading and after a failed summary request', async () => {
   const page = runDashboard({ summary: SUMMARY, status: 500 });
   assert.equal(page.els['side-week-card'].hidden, true);
-  assert.equal(page.els['mobile-week'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, false, 'mobile week card stays in the layout while loading');
+  assert.equal(page.els['mobile-week'].getAttribute('aria-busy'), 'true');
+  assert.equal(page.bodyClasses.has('recap-loading'), true, 'loading hides the footer without removing its layout space');
   await page.settle();
   assert.equal(page.els['state-error'].hidden, false);
   assert.equal(page.els['side-week-card'].hidden, true);
-  assert.equal(page.els['mobile-week'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, false);
+  assert.equal(page.els['mobile-week'].getAttribute('aria-busy'), 'false');
+  assert.equal(page.bodyClasses.has('recap-loading'), false);
+});
+
+test('the dashboard reserves the loading, header and mobile week space to avoid layout shift', () => {
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
+  assert.match(html, /<body class="recap-page recap-loading">/);
+  const week = html.match(/<aside class="recap-mobile-week"[^>]*>/)?.[0] || '';
+  assert.ok(week.includes('id="mobile-week"'), 'mobile week card exists');
+  assert.doesNotMatch(week, /\shidden(?:\s|>|=)/, 'mobile week card is in the layout from first paint');
+  assert.match(css, /\.recap-controls\[hidden\]\s*\{[^}]*display:\s*flex\s*!important/);
+  assert.match(css, /\.recap-controls\[hidden\]\s*\{[^}]*min-width:\s*30\.25rem/);
+  assert.match(css, /\.recap-body\s*\{[^}]*scrollbar-gutter:\s*stable/);
+  assert.match(css, /#recap-subtitle:empty::before\s*\{[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.recap-page\.recap-loading\s+\.recap-footer,\s*\n\.recap-page\.recap-loading\s+#gh-suggest\s*\{[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.recap-mobile-week\s+\.recap-side__bars\s*\{[^}]*min-height:\s*3\.3rem/);
 });
 
 test('leaderboard rows with blank names show the empty note', async () => {
@@ -1030,6 +1058,9 @@ test('the game heading uses plural for several games and keeps the period order'
     tile.children.find((child) => child.className === 'poster-tile__name').textContent
   ));
   assert.deepEqual(names, ['Counter-Strike 2', 'Euro Truck Simulator 2 Latest', 'Steam Deck Check']);
+  assert.equal(page.els['recap-games'].children[0].getAttribute('data-tooltip'), 'Counter-Strike 2', 'poster tiles use the shared tooltip');
+  const topRow = page.els['top-games'] && page.els['top-games'].children[0];
+  if (topRow) assert.match(topRow.getAttribute('data-tooltip') || '', /Counter-Strike 2/, 'ranked rows use the shared tooltip');
 });
 
 test('a cover from the summary shows with alt text and no extra poster lookup', async () => {

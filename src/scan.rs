@@ -42,18 +42,41 @@ pub struct ScanState {
     pub by_source: Vec<(String, usize)>,
 }
 
+/// Normalise a folder path for matching. Windows paths use backslashes and
+/// lose their verbatim prefix; Unix paths keep their real `/` separators so
+/// they still match process paths and can be opened as folders.
 pub fn normalize_dir(path: &str) -> String {
     let trimmed = path.trim();
-    // Strip Windows extended-length prefixes from canonicalized paths.
-    let stripped = trimmed
-        .strip_prefix(r"\\?\UNC\")
-        .map(|rest| format!(r"\\{rest}"))
-        .or_else(|| trimmed.strip_prefix(r"\\?\").map(str::to_string))
-        .unwrap_or_else(|| trimmed.to_string());
-    stripped
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
+    #[cfg(windows)]
+    {
+        let stripped = trimmed
+            .strip_prefix(r"\\?\UNC\")
+            .map(|rest| format!(r"\\{rest}"))
+            .or_else(|| trimmed.strip_prefix(r"\\?\").map(str::to_string))
+            .unwrap_or_else(|| trimmed.to_string());
+        stripped
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        let stripped = trimmed
+            .strip_prefix("//?/")
+            .map(|rest| format!("/{rest}"))
+            .unwrap_or_else(|| trimmed.to_string());
+        stripped.trim_end_matches('/').to_lowercase()
+    }
+}
+
+/// Suffix used to tell whether one folder is inside another. Windows uses a
+/// backslash; Unix uses `/`.
+fn child_prefix(dir_norm: &str) -> String {
+    if dir_norm.ends_with(std::path::MAIN_SEPARATOR) {
+        dir_norm.to_string()
+    } else {
+        format!("{dir_norm}{}", std::path::MAIN_SEPARATOR)
+    }
 }
 
 /// The last part of a Windows or Unix path. `Path::file_name` treats a
@@ -195,7 +218,16 @@ pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if !name.ends_with(".exe") && !is_executable(&entry) {
+            // Shared libraries often carry the executable bit on Linux; they
+            // are not the game entry point.
+            if name.ends_with(".so") || name.contains(".so.") {
+                continue;
+            }
+            let is_regular = entry
+                .file_type()
+                .map(|kind| kind.is_file())
+                .unwrap_or(false);
+            if !is_regular || (!name.ends_with(".exe") && !is_executable(&entry)) {
                 continue;
             }
             if SKIP_EXE_PARTS.iter().any(|part| name.contains(part)) {
@@ -231,12 +263,16 @@ fn is_electron(dir: &Path) -> bool {
 fn has_game_marker(dir: &Path) -> bool {
     const MARKERS: &[&str] = &[
         "unityplayer.dll",
+        "unityplayer.so",
         "gameassembly.dll",
         "steam_api.dll",
         "steam_api64.dll",
+        "libsteam_api.so",
         "goggalaxy.dll",
         "galaxy64.dll",
+        "libgalaxy.so",
         "fmod.dll",
+        "libfmod.so",
         "fmodstudio.dll",
         "bink2w64.dll",
         "binkw64.dll",
@@ -255,6 +291,8 @@ fn has_game_marker(dir: &Path) -> bool {
         dir.to_path_buf(),
         dir.join("Binaries").join("Win64"),
         dir.join("Binaries").join("Win32"),
+        dir.join("Binaries").join("Linux"),
+        dir.join("Binaries").join("Linux64"),
         dir.join("bin"),
         dir.join("bin").join("x64"),
         dir.join("Content").join("Paks"),
@@ -326,22 +364,35 @@ fn biggest_exe(dir: &Path) -> u64 {
 }
 
 pub(crate) fn display_path(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
-        format!("\\\\{rest}")
-    } else if let Some(rest) = text.strip_prefix("\\\\?\\") {
-        rest.to_string()
-    } else {
-        text
+    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        let text = raw.replace('/', "\\");
+        if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+            format!("\\\\{rest}")
+        } else if let Some(rest) = text.strip_prefix("\\\\?\\") {
+            rest.to_string()
+        } else {
+            text
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        raw.to_string()
     }
 }
 
 fn is_running(snapshot: &crate::procs::Snapshot, install_dir: &str, exe_path: &str) -> bool {
     let dir_norm = normalize_dir(install_dir);
+    let prefix = if dir_norm.is_empty() {
+        String::new()
+    } else {
+        child_prefix(&dir_norm)
+    };
     snapshot.entries.iter().any(|entry| {
         let exe = entry.exe.to_lowercase();
         (!exe_path.is_empty() && exe.eq_ignore_ascii_case(exe_path))
-            || (!dir_norm.is_empty() && exe.starts_with(&format!("{dir_norm}\\")))
+            || (!prefix.is_empty() && exe.starts_with(&prefix))
     })
 }
 
@@ -543,9 +594,175 @@ fn epic_games() -> Vec<Found> {
     found
 }
 
+/// One install listed in a Heroic or Legendary JSON catalogue. The parsers
+/// below accept the shapes those tools really write, and skip entries without
+/// a real folder on this disk.
+#[cfg_attr(windows, allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LocalInstall {
+    pub appid: Option<String>,
+    pub name: String,
+    pub install_dir: String,
+    pub exe: String,
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_local_installs(text: &str) -> Vec<LocalInstall> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let Some(map) = value.as_object() else {
+        return Vec::new();
+    };
+    let mut installs = Vec::new();
+    for (key, item) in map {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let text_field = |names: &[&str]| -> String {
+            names
+                .iter()
+                .find_map(|name| obj.get(*name).and_then(serde_json::Value::as_str))
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let install = text_field(&["install_path", "installPath", "path", "location"]);
+        if install.is_empty() {
+            continue;
+        }
+        let name = text_field(&["title", "name", "app_name", "appName"]);
+        let appid = text_field(&["app_name", "appName", "game_id", "id"]);
+        let appid = if appid.is_empty() { key.clone() } else { appid };
+        let executable = text_field(&["executable", "exe", "launch_parameters"]);
+        installs.push(LocalInstall {
+            appid: Some(appid).filter(|id| !id.trim().is_empty()),
+            name: if name.is_empty() { key.clone() } else { name },
+            install_dir: install,
+            exe: executable,
+        });
+    }
+    installs
+}
+
+#[cfg(not(windows))]
+fn heroic_config_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let config = PathBuf::from(config);
+        roots.push(config.join("heroic"));
+        roots.push(config.join("legendary"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        roots.push(home.join(".config/heroic"));
+        roots.push(home.join(".config/legendary"));
+        roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"));
+        roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/legendary"));
+        #[cfg(target_os = "macos")]
+        {
+            roots.push(home.join("Library/Application Support/heroic"));
+            roots.push(home.join("Library/Application Support/legendary"));
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+#[cfg(not(windows))]
+fn epic_installed_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for root in heroic_config_roots() {
+        files.push(root.join("legendaryConfig/legendary/installed.json"));
+        files.push(root.join("installed.json"));
+    }
+    files
+}
+
+#[cfg(not(windows))]
+fn gog_installed_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for root in heroic_config_roots() {
+        files.push(root.join("gog_store/installed.json"));
+        files.push(root.join("store_cache/installed.json"));
+    }
+    files
+}
+
+#[cfg(not(windows))]
+fn local_store_games(
+    files: Vec<PathBuf>,
+    source: &'static str,
+    store: &str,
+    rank: u8,
+) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    for file in files {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        for item in parse_local_installs(&text) {
+            let dir = PathBuf::from(&item.install_dir);
+            if !dir.is_dir() {
+                continue;
+            }
+            let dir_text = display_path(&dir);
+            let key = normalize_dir(&dir_text);
+            if !seen.insert(key) {
+                continue;
+            }
+            let exe = {
+                let candidate = item.exe.trim();
+                if candidate.is_empty() {
+                    None
+                } else {
+                    let path = Path::new(candidate);
+                    let resolved = if path.is_absolute() {
+                        path.to_path_buf()
+                    } else {
+                        dir.join(path)
+                    };
+                    resolved.is_file().then_some(resolved)
+                }
+            }
+            .or_else(|| find_main_exe(&dir));
+            let name = title_for(&dir, exe.as_deref());
+            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+                continue;
+            }
+            let publisher = exe
+                .as_deref()
+                .map(crate::gamedetect::file_publisher)
+                .unwrap_or_default();
+            if let Some(reason) = crate::nongames::reason_for_install(&name, &publisher, &dir_text)
+            {
+                crate::nongames::note_skipped(&name, reason);
+                continue;
+            }
+            found.push(Found {
+                rank,
+                game: ScannedGame {
+                    name,
+                    store: store.to_string(),
+                    source,
+                    install_dir: dir_text,
+                    exe_path: exe.map(|path| display_path(&path)).unwrap_or_default(),
+                    appid: item.appid.filter(|id| crate::stores::is_store_appid(id)),
+                    kind: ScanKind::Store,
+                    running: false,
+                },
+            });
+        }
+    }
+    found
+}
+
 #[cfg(not(windows))]
 fn epic_games() -> Vec<Found> {
-    Vec::new()
+    local_store_games(epic_installed_files(), "Epic", "Epic", 1)
 }
 
 #[cfg(windows)]
@@ -612,7 +829,7 @@ fn gog_games() -> Vec<Found> {
 
 #[cfg(not(windows))]
 fn gog_games() -> Vec<Found> {
-    Vec::new()
+    local_store_games(gog_installed_files(), "GOG", "GOG", 2)
 }
 
 #[cfg(windows)]
@@ -910,6 +1127,34 @@ fn installed_programs() -> Vec<Found> {
 // ------------------------------------------------------- plain disk folders
 
 fn skip_folder(name: &str) -> bool {
+    if cfg!(not(windows))
+        && matches!(
+            name,
+            "bin"
+                | "boot"
+                | "dev"
+                | "etc"
+                | "lib"
+                | "lib32"
+                | "lib64"
+                | "libx32"
+                | "lost+found"
+                | "media"
+                | "mnt"
+                | "opt"
+                | "proc"
+                | "run"
+                | "sbin"
+                | "snap"
+                | "srv"
+                | "sys"
+                | "tmp"
+                | "usr"
+                | "var"
+        )
+    {
+        return true;
+    }
     matches!(
         name,
         "windows"
@@ -1125,7 +1370,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         let nested = !dir.is_empty()
             && dirs
                 .iter()
-                .any(|kept| dir == *kept || dir.starts_with(&format!("{kept}\\")));
+                .any(|kept| dir == *kept || dir.starts_with(&child_prefix(kept)));
         if nested
             || (!name.is_empty() && names.contains(&name))
             || (!exe.is_empty() && exes.contains(&exe))
@@ -1328,6 +1573,9 @@ mod tests {
         let live = vec![crate::detector::LiveSession {
             game: "Counter-Strike 2".into(),
             start: "2026-12-19T21:56:39Z".into(),
+            session_id: "test-session".into(),
+            exe: "steam:730".into(),
+            exe_path: String::new(),
         }];
         let detected = vec![crate::gamedetect::AutoGame {
             key: "auto:x".into(),
@@ -1349,12 +1597,62 @@ mod tests {
         assert!(!is_running_now(&truck, &live, &[]));
     }
 
+    #[cfg(windows)]
     #[test]
     fn normalize_dir_strips_extended_prefix() {
         assert_eq!(
             normalize_dir(r"\\?\C:\Games\Fake Game\"),
             r"c:\games\fake game"
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_paths_keep_their_real_separators() {
+        assert_eq!(
+            normalize_dir("/home/deck/Steam Library/"),
+            "/home/deck/steam library"
+        );
+        assert_eq!(child_prefix("/home/deck/games"), "/home/deck/games/");
+        assert_eq!(normalize_dir("//?/home/deck/game"), "/home/deck/game");
+        assert_eq!(
+            display_path(Path::new("/home/deck/Game/run.sh")),
+            "/home/deck/Game/run.sh"
+        );
+    }
+
+    #[test]
+    fn heroic_and_legendary_catalogues_parse_real_fields() {
+        let legendary = r#"{
+            "QuestApp": {
+                "app_name": "QuestApp",
+                "title": "Fixture Quest",
+                "install_path": "/home/deck/Games/Fixture Quest",
+                "executable": "FixtureQuest.exe"
+            }
+        }"#;
+        let parsed = parse_local_installs(legendary);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, "Fixture Quest");
+        assert_eq!(parsed[0].appid.as_deref(), Some("QuestApp"));
+        assert_eq!(parsed[0].install_dir, "/home/deck/Games/Fixture Quest");
+        assert_eq!(parsed[0].exe, "FixtureQuest.exe");
+
+        let gog = r#"{
+            "1234567890": {
+                "install_path": "/home/deck/Games/Old RPG",
+                "title": "Old RPG",
+                "platform": "windows"
+            }
+        }"#;
+        let parsed = parse_local_installs(gog);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, "Old RPG");
+        assert_eq!(parsed[0].appid.as_deref(), Some("1234567890"));
+
+        // Entries without a real folder or with broken JSON add nothing.
+        assert!(parse_local_installs("{ not json").is_empty());
+        assert!(parse_local_installs(r#"{"X":{"title":"No path"}}"#).is_empty());
     }
 
     #[test]

@@ -543,6 +543,33 @@ impl AutoDetector {
         // Keep the heuristic when no launcher is present, but downweight it:
         // only a strong score from other evidence passes without a launcher.
         score = downweight_without_launcher(score, launcher);
+        // The six supported console emulators are tracked as the game inside
+        // them, never as the emulator window itself. Menu titles with no game
+        // are skipped, so idle emulator time is not recorded as a game.
+        let emulated = if emulator_family(&proc.name).is_some() {
+            let cmdline = process_cmdline(proc.pid);
+            match emulator_game_for(
+                &proc.name,
+                window.map(|w| w.title.as_str()).unwrap_or(""),
+                cmdline.as_deref(),
+            ) {
+                Some(game) => {
+                    score += 8;
+                    reasons.push(format!("emulator: {}", game.emulator));
+                    Some(game)
+                }
+                None => {
+                    // Back at the emulator menu: forget the game that ran in
+                    // this emulator, so menu time is not added to it.
+                    let current = norm_path(&path);
+                    self.recent
+                        .retain(|_, recent| norm_path(&recent.game.exe_path) != current);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let strong = launcher
             || path_hint
             || crack_hint
@@ -584,13 +611,18 @@ impl AutoDetector {
         } else {
             path
         };
-        let key = format!("auto:{}", short_hash(&norm_path(&path)));
+        let mut key = format!("auto:{}", short_hash(&norm_path(&path)));
         let mut display = display_name(
             &path,
             window.map(|w| w.title.as_str()).unwrap_or(""),
             &version,
         );
-        if EMULATORS.contains(&crate::nongames::stem(&proc.name).as_str()) {
+        if let Some(game) = &emulated {
+            display = crate::known_games::canonical_for_title(&game.name)
+                .map(str::to_string)
+                .unwrap_or_else(|| game.name.clone());
+            key = emulator_session_key(game);
+        } else if EMULATORS.contains(&crate::nongames::stem(&proc.name).as_str()) {
             if let Some(window) = window {
                 if !window.title.trim().is_empty() {
                     let mut emulated = clean_name(&window.title);
@@ -642,8 +674,10 @@ impl AutoDetector {
         let window_title = window
             .map(|window| window.title.clone())
             .unwrap_or_default();
-        if let Some(known) = crate::known_games::canonical_for_title(&window_title) {
-            display = known.to_string();
+        if emulated.is_none() {
+            if let Some(known) = crate::known_games::canonical_for_title(&window_title) {
+                display = known.to_string();
+            }
         }
         let reasons = reasons
             .into_iter()
@@ -661,6 +695,15 @@ impl AutoDetector {
             reasons,
             store,
         };
+        if emulated.is_some() {
+            // One emulator process plays one game at a time. Drop the previous
+            // game's recent entry for this exe, or the tracker would see both
+            // games running from the same emulator path at once.
+            let current = norm_path(&game.exe_path);
+            self.recent.retain(|old_key, recent| {
+                old_key == &key || norm_path(&recent.game.exe_path) != current
+            });
+        }
         self.recent
             .entry(key)
             .and_modify(|recent| {
@@ -803,6 +846,293 @@ fn in_program_files(path: &str) -> bool {
         lower.as_str()
     };
     rooted.starts_with("\\program files\\") || rooted.starts_with("\\program files (x86)\\")
+}
+
+/// A game found inside a supported console emulator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EmulatedGame {
+    /// Lower-case emulator family, for example `dolphin` or `cemu`.
+    emulator: &'static str,
+    /// Normalised game name used as the game identity.
+    id: String,
+    /// Display name shown in the Library and sessions.
+    name: String,
+}
+
+/// The six emulators that get per-game detection. Their exe names and common
+/// variants (`-qt`, `-sdl`, `windows64`) map to one family.
+fn emulator_family(process_name: &str) -> Option<&'static str> {
+    let stem = crate::nongames::stem(process_name).to_lowercase();
+    if stem.starts_with("dolphin") {
+        Some("dolphin")
+    } else if stem.starts_with("pcsx2") {
+        Some("pcsx2")
+    } else if stem.starts_with("ppsspp") {
+        Some("ppsspp")
+    } else if stem.starts_with("duckstation") {
+        Some("duckstation")
+    } else if stem == "mgba" || stem.starts_with("mgba-") || stem.starts_with("mgba_") {
+        Some("mgba")
+    } else if stem == "cemu" || stem.starts_with("cemu-") || stem.starts_with("cemu_") {
+        Some("cemu")
+    } else {
+        None
+    }
+}
+
+const EMULATED_EXTENSIONS: &[&str] = &[
+    "iso", "gcm", "ciso", "wbfs", "wia", "rvz", "nkit", "gcz", "wad", "chd", "cue", "bin", "gba",
+    "gbc", "gb", "nds", "3ds", "cia", "cso", "pbp", "elf", "dol", "rpx", "wud", "wux", "zip", "7z",
+];
+
+fn has_emulated_extension(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| {
+            let lower = ext.to_lowercase();
+            EMULATED_EXTENSIONS.iter().any(|known| *known == lower)
+        })
+        .unwrap_or(false)
+}
+
+/// True when a title segment is only an emulator name with an optional version
+/// or build tag, for example `PCSX2 2.0.2` or `Dolphin 5.0-21460`.
+fn is_emulator_label(family: &str, text: &str) -> bool {
+    let lower = text.trim().to_lowercase();
+    if lower.is_empty() || !lower.contains(family) {
+        return false;
+    }
+    lower
+        .split_whitespace()
+        .filter(|word| !word.contains(family))
+        .all(|word| {
+            word.chars().all(|ch| {
+                ch.is_ascii_digit()
+                    || matches!(
+                        ch,
+                        'v' | '.'
+                            | '-'
+                            | '_'
+                            | '('
+                            | ')'
+                            | '['
+                            | ']'
+                            | 'x'
+                            | 'f'
+                            | 'a'
+                            | 'b'
+                            | 'r'
+                            | 'c'
+                            | '/'
+                    )
+            }) || matches!(word, "qt" | "sdl" | "nogui" | "build" | "x64" | "win64")
+        })
+}
+
+/// Removes a leading or trailing emulator label from a window title, keeping
+/// the emulator name and version. The result is the game part only.
+fn strip_emulator_label(family: &str, title: &str) -> String {
+    let mut text = title.trim().to_string();
+    for _ in 0..3 {
+        let lower = text.to_lowercase();
+        let Some(pos) = lower.find(family) else {
+            break;
+        };
+        let before = text[..pos]
+            .trim_matches(|c: char| c.is_whitespace() || "|:-–—".contains(c))
+            .to_string();
+        let rest = &text[pos + family.len()..];
+        let after = strip_emulator_suffix(family, rest);
+        let next = if after.is_empty() && before.is_empty() {
+            return String::new();
+        } else if after.is_empty() {
+            before
+        } else if before.is_empty() || after.chars().count() >= before.chars().count() {
+            after
+        } else {
+            before
+        };
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    text
+}
+
+/// After an emulator name, skip an optional version/build and the separator,
+/// then return what follows. `rest` starts right after the emulator word.
+fn strip_emulator_suffix(family: &str, rest: &str) -> String {
+    let trimmed = rest.trim_start();
+    let mut skip = 0usize;
+    let mut chars = trimmed.char_indices().peekable();
+    let starts_version = chars
+        .peek()
+        .map(|(_, ch)| ch.is_ascii_digit())
+        .unwrap_or(false)
+        || trimmed
+            .to_lowercase()
+            .strip_prefix('v')
+            .map(|tail| {
+                tail.chars()
+                    .next()
+                    .map(|ch| ch.is_ascii_digit())
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false);
+    if starts_version {
+        for (idx, ch) in chars {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+') {
+                skip = idx + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+    let tail =
+        trimmed[skip..].trim_start_matches(|c: char| c.is_whitespace() || "|:-–—".contains(c));
+    let tail = tail.trim();
+    if is_emulator_label(family, tail) {
+        String::new()
+    } else {
+        tail.to_string()
+    }
+}
+
+fn clean_emulated_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches(['"', '\'', ' ']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    // A ROM path in a title or command line: take the file stem.
+    let file = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let stem = if has_emulated_extension(file) {
+        Path::new(file)
+            .file_stem()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| file.to_string())
+    } else {
+        file.to_string()
+    };
+    let cleaned = clean_name(&stem.replace(['_'], " "));
+    if cleaned.chars().count() < 2 || !meaningful(&cleaned) {
+        return None;
+    }
+    Some(cleaned)
+}
+
+/// Splits a command line into arguments, keeping quoted paths together.
+fn split_command_line(text: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for ch in text.chars() {
+        match ch {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+    args
+}
+
+fn emulated_name_from_cmdline(cmdline: &str) -> Option<String> {
+    for arg in split_command_line(cmdline) {
+        let value = arg
+            .rsplit_once('=')
+            .map(|(_, value)| value)
+            .unwrap_or(arg.as_str());
+        if has_emulated_extension(value) {
+            if let Some(name) = clean_emulated_name(value) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+/// Resolve an emulator process and its window title (and optional command
+/// line) to the game being played. Returns None for an emulator menu.
+fn emulator_game_for(
+    process_name: &str,
+    window_title: &str,
+    cmdline: Option<&str>,
+) -> Option<EmulatedGame> {
+    let family = emulator_family(process_name)?;
+    let title = window_title.trim();
+    let mut name = None;
+    if !title.is_empty() {
+        let game_part = strip_emulator_label(family, title);
+        if !game_part.is_empty() && !is_emulator_label(family, &game_part) {
+            // Some titles are `Game | Emulator | extra`; keep the longest
+            // piece that is not an emulator label.
+            let piece = game_part
+                .split('|')
+                .map(str::trim)
+                .filter(|part| !part.is_empty() && !is_emulator_label(family, part))
+                .max_by_key(|part| part.chars().count())
+                .unwrap_or(game_part.trim());
+            name = clean_emulated_name(piece);
+        }
+    }
+    if name.is_none() {
+        name = cmdline.and_then(emulated_name_from_cmdline);
+    }
+    let name = name?;
+    Some(EmulatedGame {
+        emulator: family,
+        id: name.to_lowercase(),
+        name,
+    })
+}
+
+/// Stable session key: different games in one emulator get different keys, and
+/// the same game in two emulators stays separate.
+fn emulator_session_key(game: &EmulatedGame) -> String {
+    format!("auto:emu:{}:{}", game.emulator, short_hash(&game.id))
+}
+
+fn process_cmdline(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let parts = raw
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).to_string())
+            .collect::<Vec<_>>();
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" "))
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
 }
 
 pub fn clean_name(text: &str) -> String {
@@ -1448,5 +1778,219 @@ mod tests {
         assert!(is_freebuff("freebuff.exe", ""));
         assert!(is_freebuff("electron.exe", "Freebuff — chat"));
         assert!(!is_freebuff("eldenring.exe", "ELDEN RING"));
+    }
+
+    #[test]
+    fn each_supported_emulator_resolves_the_game_from_its_window_title() {
+        let cases: &[(&str, &str, &str, &str)] = &[
+            (
+                "dolphin.exe",
+                "Dolphin | The Legend of Zelda: The Wind Waker",
+                "dolphin",
+                "The Legend of Zelda: The Wind Waker",
+            ),
+            (
+                "Dolphin.exe",
+                "Metroid Prime - Dolphin 5.0-21460",
+                "dolphin",
+                "Metroid Prime",
+            ),
+            (
+                "pcsx2-qt.exe",
+                "PCSX2 2.0.2 - Shadow of the Colossus",
+                "pcsx2",
+                "Shadow of the Colossus",
+            ),
+            (
+                "pcsx2.exe",
+                "Final Fantasy X | PCSX2 1.6.0",
+                "pcsx2",
+                "Final Fantasy X",
+            ),
+            (
+                "PPSSPPWindows64.exe",
+                "PPSSPP v1.17.1 - God of War: Chains of Olympus",
+                "ppsspp",
+                "God of War: Chains of Olympus",
+            ),
+            (
+                "PPSSPP.exe",
+                "Monster Hunter Freedom Unite - PPSSPP v1.17.1",
+                "ppsspp",
+                "Monster Hunter Freedom Unite",
+            ),
+            (
+                "duckstation-qt.exe",
+                "DuckStation | Metal Gear Solid",
+                "duckstation",
+                "Metal Gear Solid",
+            ),
+            (
+                "duckstation.exe",
+                "Castlevania: Symphony of the Night - DuckStation 0.1-7145",
+                "duckstation",
+                "Castlevania: Symphony of the Night",
+            ),
+            (
+                "mGBA.exe",
+                "mGBA - Pokemon Emerald",
+                "mgba",
+                "Pokemon Emerald",
+            ),
+            ("mGBA.exe", "Golden Sun - mGBA 0.10.3", "mgba", "Golden Sun"),
+            (
+                "Cemu.exe",
+                "Cemu 2.0-33 | Mario Kart 8",
+                "cemu",
+                "Mario Kart 8",
+            ),
+            (
+                "Cemu.exe",
+                "The Legend of Zelda: Breath of the Wild - Cemu 1.26.2f",
+                "cemu",
+                "The Legend of Zelda: Breath of the Wild",
+            ),
+        ];
+        for (process, title, family, expected) in cases {
+            let game = emulator_game_for(process, title, None)
+                .unwrap_or_else(|| panic!("{process} / {title} must resolve to a game"));
+            assert_eq!(game.emulator, *family, "{process}");
+            assert_eq!(game.name, *expected, "{process} / {title}");
+        }
+    }
+
+    #[test]
+    fn emulator_menu_titles_do_not_count_as_a_game() {
+        for (process, title) in [
+            ("dolphin.exe", "Dolphin"),
+            ("Dolphin.exe", "Dolphin 5.0-21460"),
+            ("pcsx2-qt.exe", "PCSX2 2.0.2"),
+            ("PPSSPPWindows64.exe", "PPSSPP v1.17.1"),
+            ("duckstation-qt.exe", "DuckStation 0.1-7145"),
+            ("mGBA.exe", "mGBA 0.10.3"),
+            ("Cemu.exe", "Cemu 2.0-33"),
+            ("Cemu.exe", ""),
+        ] {
+            assert!(
+                emulator_game_for(process, title, None).is_none(),
+                "{process} / {title:?} is only the emulator menu"
+            );
+        }
+    }
+
+    #[test]
+    fn command_line_rom_paths_name_the_game_when_the_title_is_bare() {
+        assert_eq!(
+            emulator_game_for(
+                "Dolphin.exe",
+                "Dolphin",
+                Some(r#""C:\Program Files\Dolphin\Dolphin.exe" -e "D:\Roms\GameCube\Super Mario Sunshine.rvz""#),
+            )
+            .expect("Dolphin ROM path")
+            .name,
+            "Super Mario Sunshine"
+        );
+        assert_eq!(
+            emulator_game_for(
+                "pcsx2-qt.exe",
+                "PCSX2",
+                Some(r#""C:\Program Files\PCSX2\pcsx2-qt.exe" "D:\Roms\PS2\God of War II.iso""#),
+            )
+            .expect("PCSX2 ISO path")
+            .name,
+            "God of War II"
+        );
+        assert_eq!(
+            emulator_game_for(
+                "PPSSPPWindows64.exe",
+                "",
+                Some(r#""C:\PPSSPP\PPSSPPWindows64.exe" --path="D:\Roms\PSP\Crisis Core.cso""#),
+            )
+            .expect("PPSSPP --path")
+            .name,
+            "Crisis Core"
+        );
+        assert_eq!(
+            emulator_game_for(
+                "mGBA.exe",
+                "mGBA",
+                Some(r#""C:\mGBA\mGBA.exe" "D:\Roms\GBA\Golden Sun.gba""#),
+            )
+            .expect("mGBA ROM")
+            .name,
+            "Golden Sun"
+        );
+        assert_eq!(
+            emulator_game_for(
+                "duckstation-qt.exe",
+                "DuckStation",
+                Some(r#""C:\DuckStation\duckstation-qt.exe" -- "D:\Roms\PS1\Silent Hill.chd""#),
+            )
+            .expect("DuckStation CHD")
+            .name,
+            "Silent Hill"
+        );
+        assert_eq!(
+            emulator_game_for(
+                "Cemu.exe",
+                "Cemu",
+                Some(r#""C:\Cemu\Cemu.exe" -g "D:\Roms\WiiU\Bayonetta 2.wux""#),
+            )
+            .expect("Cemu WUX")
+            .name,
+            "Bayonetta 2"
+        );
+    }
+
+    #[test]
+    fn each_game_inside_one_emulator_gets_its_own_session_key() {
+        let wind_waker = emulator_game_for(
+            "dolphin.exe",
+            "Dolphin | The Legend of Zelda: The Wind Waker",
+            None,
+        )
+        .expect("game");
+        let metroid =
+            emulator_game_for("dolphin.exe", "Metroid Prime - Dolphin 5.0", None).expect("game");
+        assert_ne!(
+            emulator_session_key(&wind_waker),
+            emulator_session_key(&metroid)
+        );
+        assert!(emulator_session_key(&wind_waker).starts_with("auto:emu:dolphin:"));
+        assert_eq!(
+            emulator_session_key(&wind_waker),
+            emulator_session_key(
+                &emulator_game_for(
+                    "dolphin.exe",
+                    "Dolphin | The Legend of Zelda: The Wind Waker",
+                    None
+                )
+                .expect("same game")
+            ),
+            "the same game keeps the same key"
+        );
+        let mgba = emulator_game_for("mGBA.exe", "mGBA - Golden Sun", None).expect("mgba");
+        assert_eq!(mgba.name, "Golden Sun");
+        assert_ne!(mgba.emulator, wind_waker.emulator);
+        assert_ne!(
+            emulator_session_key(&mgba),
+            emulator_session_key(&wind_waker)
+        );
+    }
+
+    #[test]
+    fn emulator_family_covers_common_exe_variants_but_not_other_apps() {
+        assert_eq!(emulator_family("Dolphin.exe"), Some("dolphin"));
+        assert_eq!(emulator_family("pcsx2-qtx64.exe"), Some("pcsx2"));
+        assert_eq!(emulator_family("PPSSPPWindows64.exe"), Some("ppsspp"));
+        assert_eq!(
+            emulator_family("duckstation-nogui.exe"),
+            Some("duckstation")
+        );
+        assert_eq!(emulator_family("mGBA.exe"), Some("mgba"));
+        assert_eq!(emulator_family("mgba-qt.exe"), Some("mgba"));
+        assert_eq!(emulator_family("Cemu.exe"), Some("cemu"));
+        assert_eq!(emulator_family("retroarch.exe"), None);
+        assert_eq!(emulator_family("notepad.exe"), None);
     }
 }

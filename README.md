@@ -237,6 +237,16 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   profile (username and opt-in) lives on that page. The leaderboard is off by
   default, can be turned off at any time, and the server and data stay the
   same.
+- **Friends:** a Friends page in the web dashboard adds friends by public
+  username, accepts or removes requests, and shows which accepted friends are
+  playing now and their current game. Only public profiles take part, and a
+  private profile hides the list and live status. The desktop app sends a
+  presence heartbeat with the tracked game name only while local-only mode is
+  off. Needs `web/supabase/friends.sql`.
+- **Screenshots:** off by default. When on, `Ctrl+Alt+S` captures only the
+  focused window of the tracked game and saves it under
+  `screenshots/<game>/` on this PC. The Sessions game summary shows the gallery
+  and a Delete action. Shots are never uploaded.
 - **Suggest:** a small Suggest pill at the bottom-right of the app opens a
   dialog that sends a note to the same suggestion service as the website. If
   the form is closed, it offers a pre-filled GitHub issue instead.
@@ -269,7 +279,8 @@ Setup steps:
 
 1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
    `recap.sql`, `downloads.sql`, `ignored-apps.sql`, `app-rule-key.sql`,
-   `leaderboard.sql` and, for an existing database, `drop-moods.sql` after the
+   `leaderboard.sql`, `friends.sql`, `public-profile.sql` and, for an existing
+   database, `drop-moods.sql` after the
    updated web API is deployed. `recap.sql` adds the optional poster columns to
    `gamehours.games` and the optional `rating` and `finished` columns to
    `gamehours.sessions`. `leaderboard.sql` adds the opt-in, username and
@@ -307,6 +318,7 @@ force a folder. Debug builds use `data/` in the project folder.
 | `covers/igdb-<id>.jpg` | chosen IGDB poster, downloaded for offline use |
 | `covers/igdb-<id>-art.jpg` | chosen IGDB hero artwork |
 | `covers/custom-<hash>.jpg` | uploaded poster, cropped to 600x900 |
+| `screenshots/<game>/` | local screenshots from the optional `Ctrl+Alt+S` hotkey (never uploaded) |
 | `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
@@ -400,8 +412,14 @@ Windows release, then publishes a GitHub Release with:
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so every update to `main` gets its own downloadable release. After a
 release is published, the workflow runs `scripts/prune-releases.mjs` to delete
-older releases and their assets. Only the newest release and the two before it
-stay, and the release just made is never deleted.
+older releases and their assets. The newest five releases stay, plus the
+release just made and the build baked into the site fallback that the site and
+its what's-new link point to, so those downloads are never deleted.
+
+When all three `/api/release` sources fail, the endpoint logs a loud alarm and
+returns a 502 marked `alarm: true` (or serves the stale cached build with
+`x-release-alarm`). Set the optional `RELEASE_ALARM_WEBHOOK` Pages secret to a
+webhook URL to also POST the failure there.
 
 ## Web deploy
 
@@ -432,6 +450,9 @@ when a file changes):
 - `web/supabase/public-profile.sql`: the public player search, profile and
   activity-count functions. Rerun it after any change; it drops and recreates
   `public_player_profile` so a new return column (such as `play_days`) applies.
+- `web/supabase/friends.sql`: `gamehours.friendships` and `gamehours.presence`,
+  private to the service key. The Friends page and `/api/friends` fail without
+  these tables.
 
 The `Irish-Visa-Tracker` deploy workflow runs
 `scripts/check-supabase-schema.mjs` before it deploys. It reads the columns from

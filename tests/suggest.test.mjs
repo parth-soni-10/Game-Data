@@ -8,6 +8,11 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../web/js/suggest.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../web/css/site.css', import.meta.url), 'utf8');
 const cargo = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+function ruleOf(selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.notEqual(start, -1, `missing ${selector}`);
+  return css.slice(start, css.indexOf('}', start));
+}
 
 class FakeClassList {
   constructor() {
@@ -89,7 +94,7 @@ function coreOnly({ pathname = '/dashboard', ua = 'TestBrowser/1.0' } = {}) {
   return sandbox.window.GameHoursSuggest;
 }
 
-function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {} }) {
+function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', openResult = {}, otherModals = [], footer = null }) {
   const created = [];
   const documentListeners = new Map();
   const body = new FakeElement('body');
@@ -106,6 +111,15 @@ function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', ope
     getElementById(id) {
       const hit = created.find((node) => node.id === id);
       return hit || null;
+    },
+    querySelector(selector) {
+      if (footer && String(selector).includes('site-footer')) return footer;
+      return null;
+    },
+    querySelectorAll(selector) {
+      if (!String(selector).includes('aria-modal')) return [];
+      const own = created.filter((node) => node.getAttribute('aria-modal') === 'true');
+      return [...otherModals, ...own];
     },
     addEventListener(type, fn) {
       const list = documentListeners.get(type) || [];
@@ -139,6 +153,7 @@ function runUi({ fetchImpl, pathname = '/dashboard', ua = 'TestBrowser/1.0', ope
     opened,
     location,
     documentListeners,
+    root: byClass('suggest-widget')[0],
     pill: byClass('suggest-pill')[0],
     dialog: byClass('suggest-dialog')[0],
     textarea: byClass('suggest-text')[0],
@@ -159,7 +174,7 @@ test('wording and helpers match Herbarium', () => {
   assert.equal(core.REPO_URL, 'https://github.com/parth-soni-10/Game-Data');
   assert.equal(core.FORM_ID, '1FAIpQLSc8Fl2pMr8MU01_jmqrjvhuI89sBXHnmMJLk-sS00uR9ErTiA');
   assert.equal(core.ENTRY_ID, '1932994291');
-  const diagnostics = 'Page /dashboard\nSite 2.16.0\nBrowser TestBrowser/1.0';
+  const diagnostics = 'Page /dashboard\nSite 2.18.0\nBrowser TestBrowser/1.0';
   assert.equal(core.message('  Bigger text.  ', diagnostics), `Bigger text.\n\n---\n${diagnostics}`);
   assert.equal(core.message('Hello ', ''), 'Hello');
   const long = 'a'.repeat(2050);
@@ -174,7 +189,7 @@ test('wording and helpers match Herbarium', () => {
   const url = core.issueUrl('Suggestion: Bigger text', 'Bigger text', diagnostics);
   assert.ok(url.startsWith('https://github.com/parth-soni-10/Game-Data/issues/new?title='));
   assert.ok(url.includes('body='));
-  assert.ok(url.includes('Site+2.16.0'));
+  assert.ok(url.includes('Site+2.18.0'));
   assert.ok(!url.includes(' '));
   assert.ok(url.includes('Page+%2Fdashboard'));
 });
@@ -182,7 +197,7 @@ test('wording and helpers match Herbarium', () => {
 test('diagnostics contain only page path, site version and browser', () => {
   const core = coreOnly({ pathname: '/dashboard', ua: 'Mozilla/5.0 Test' });
   const text = core.diagnostics();
-  assert.equal(text, 'Page /dashboard\nSite 2.16.0\nBrowser Mozilla/5.0 Test');
+  assert.equal(text, 'Page /dashboard\nSite 2.18.0\nBrowser Mozilla/5.0 Test');
   assert.ok(!text.includes('secret'));
   assert.ok(!text.includes('private'));
   const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)[1];
@@ -196,7 +211,7 @@ test('sendNote posts the form body to /api/suggest and reads the answer', async 
     calls.push({ url, init });
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
   };
-  const result = await core.sendNote(' Bigger text. ', 'Page /dashboard\nSite 2.16.0\nBrowser Test', fetchImpl);
+  const result = await core.sendNote(' Bigger text. ', 'Page /dashboard\nSite 2.18.0\nBrowser Test', fetchImpl);
   assert.equal(result.ok, true);
   assert.equal(calls[0].url, '/api/suggest');
   assert.equal(calls[0].init.method, 'POST');
@@ -206,7 +221,7 @@ test('sendNote posts the form body to /api/suggest and reads the answer', async 
   );
   assert.equal(
     calls[0].init.body,
-    'entry.1932994291=Bigger+text.%0A%0A---%0APage+%2Fdashboard%0ASite+2.16.0%0ABrowser+Test',
+    'entry.1932994291=Bigger+text.%0A%0A---%0APage+%2Fdashboard%0ASite+2.18.0%0ABrowser+Test',
   );
   for (const [status, data, expected] of [
     [401, { ok: false, formClosed: true }, { ok: false, formClosed: true }],
@@ -282,7 +297,7 @@ test('a good note sends, closes, clears and shows the success message', async ()
   await ui.confirm.click();
   assert.equal(calls.length, 1);
   assert.ok(calls[0].init.body.startsWith('entry.1932994291=Bigger+text+please%0A%0A---%0APage+%2Fdashboard'));
-  assert.ok(calls[0].init.body.includes('Site+2.16.0'));
+  assert.ok(calls[0].init.body.includes('Site+2.18.0'));
   assert.ok(calls[0].init.body.includes('Browser+TestBrowser%2F1.0'));
   assert.ok(!calls[0].init.body.includes('secret'));
   assert.equal(ui.dialog.hidden, true);
@@ -310,7 +325,7 @@ test('401 or 403 closes the form and the next click opens a pre-filled GitHub is
   assert.ok(ui.opened[0].url.startsWith('https://github.com/parth-soni-10/Game-Data/issues/new?title='));
   assert.ok(ui.opened[0].url.includes('Suggestion%3A+Bigger+text'));
   assert.ok(ui.opened[0].url.includes('second+line'));
-  assert.ok(ui.opened[0].url.includes('Site+2.16.0'));
+  assert.ok(ui.opened[0].url.includes('Site+2.18.0'));
   assert.ok(!ui.opened[0].url.includes('secret'));
   assert.equal(ui.dialog.hidden, true);
 });
@@ -327,16 +342,48 @@ test('a failed send keeps the dialog open with the connection message', async ()
   assert.equal(ui.dialog.hidden, false);
 });
 
-test('the pill stays clear of the bottom edge, safe areas and page footer', () => {
-  assert.match(css, /\.suggest-widget\s*\{[^}]*position:\s*fixed/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*right:\s*max\([^)]*env\(safe-area-inset-right\)/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*bottom:\s*max\([^)]*env\(safe-area-inset-bottom\)/);
-  assert.match(css, /\.suggest-widget\s*\{[^}]*max-width:\s*calc\(100vw - 1\.5rem/);
-  assert.match(css, /body\.has-suggest \.site-footer\s*\{[^}]*padding-bottom:/);
-  assert.match(css, /body\.has-suggest \.recap-footer\s*\{[^}]*padding-bottom:/);
+test('the suggestion box does not open on top of another modal dialog', () => {
+  const profile = new FakeElement('div');
+  profile.id = 'leaderboard-profile';
+  profile.setAttribute('role', 'dialog');
+  profile.setAttribute('aria-modal', 'true');
+  profile.closest = () => null;
+  const ui = runUi({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    pathname: '/leaderboard',
+    otherModals: [profile],
+  });
+  ui.pill.click();
+  assert.equal(ui.dialog.hidden, true, 'the suggestion dialog stays closed while a modal is open');
+  assert.equal(ui.pill.getAttribute('aria-expanded'), 'false');
+
+  const hiddenProfile = new FakeElement('div');
+  hiddenProfile.setAttribute('role', 'dialog');
+  hiddenProfile.setAttribute('aria-modal', 'true');
+  hiddenProfile.closest = (selector) => (selector === '[hidden]' ? hiddenProfile : null);
+  const second = runUi({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+    pathname: '/leaderboard',
+    otherModals: [hiddenProfile],
+  });
+  second.pill.click();
+  assert.equal(second.dialog.hidden, false, 'a hidden dialog does not block the suggestion box');
+});
+
+test('the pill sits in the page flow before the footer so it covers nothing', () => {
+  assert.match(css, /\.suggest-widget\s*\{[^}]*position:\s*static/);
+  assert.doesNotMatch(ruleOf('.suggest-widget'), /position:\s*fixed/);
+  assert.match(ruleOf('.suggest-widget'), /width:\s*min\(100% - 2 \* clamp\(1rem, 4vw, 2\.5rem\), 72rem\)/);
+  assert.doesNotMatch(css, /body\.has-suggest\.leaderboard-public > \.suggest-widget/);
   assert.match(css, /\.suggest-dialog__panel\s*\{[^}]*width:\s*min\(100%,\s*28rem\)/);
-  assert.match(css, /body\.has-suggest\.leaderboard-public > \.suggest-widget\s*\{[^}]*position:\s*static/);
   assert.match(source, /\.leaderboard-public__footbar/);
+  assert.match(source, /footer\.site-footer, footer\.recap-footer/);
+  const inserted = [];
+  const footer = { parentNode: { insertBefore(node, before) { inserted.push({ node, before }); } } };
+  const ui = runUi({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }), footer });
+  assert.equal(inserted.length, 1, 'the widget is placed before the page footer');
+  assert.equal(inserted[0].before, footer);
+  assert.equal(inserted[0].node, ui.root);
   const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'contact', 'privacy', '404'];
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}.html`, import.meta.url), 'utf8');

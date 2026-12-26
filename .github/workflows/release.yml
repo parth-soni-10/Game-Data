@@ -4,12 +4,47 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even when fewer than 5 commits are waiting"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      count: ${{ steps.gate.outputs.count }}
+      latest: ${{ steps.gate.outputs.latest }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Full history and tags are needed to count commits since the last release.
+          fetch-depth: 0
+
+      - name: Count commits since the last release
+        id: gate
+        env:
+          FORCE_RELEASE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          latest="$(git describe --tags --abbrev=0 --match 'v*-build.*' 2>/dev/null || true)"
+          if [ -n "$latest" ]; then
+            count="$(git rev-list --count "$latest..HEAD")"
+          else
+            count="$(git rev-list --count HEAD)"
+          fi
+          node scripts/release-gate.mjs --count "$count" --latest "$latest" --force "${FORCE_RELEASE:-false}"
+
   windows-release:
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -73,6 +108,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $signature = if ($env:SIGNATURE) { $env:SIGNATURE } else { 'not stated' }
+          $notesPath = Join-Path $PWD 'dist/release-notes.md'
+          node scripts/release-notes.mjs --sha "${{ github.sha }}" --signature "$signature" --output $notesPath
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the release notes from CHANGELOG.md' }
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG `
@@ -90,7 +128,7 @@ jobs:
               dist/install.ps1 `
               dist/uninstall.ps1 `
               --title "Game Hours $env:TAG" `
-              --notes "Automated Windows build from main at commit ${{ github.sha }}. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: $signature."
+              --notes-file $notesPath
           }
 
       - name: Prune old releases
@@ -98,4 +136,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/prune-releases.mjs --keep 3 --protect-tag "$env:TAG"
+          # Keep five releases, the build just made, and the build the site
+          # fallback and its release/what's-new links point to.
+          $pruneArgs = @('scripts/prune-releases.mjs', '--keep', '5', '--protect-tag', "$env:TAG")
+          $indexPath = Join-Path $PWD 'web/index.html'
+          if (Test-Path $indexPath) {
+            $index = Get-Content $indexPath -Raw
+            if ($index -match '<!-- release-fallback:start -->Version:\s*(v[^\s<]+)') {
+              $pruneArgs += @('--protect-tag', $Matches[1])
+            }
+          }
+          node @pruneArgs

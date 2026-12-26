@@ -53,6 +53,52 @@ pub(super) const SHORTCUTS: [(&str, &str); 6] = [
     ("Ctrl+Q", "Quit"),
 ];
 
+/// The Pause tracking header: one heading on the left and a quiet state chip
+/// on the right. Returns the row rect so the drifting snow can stay out of it.
+pub(super) fn pause_header(ui: &mut Ui, paused: bool) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+    let chip_text = pause_state_label(paused);
+    let font = FontId::proportional(10.5);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(chip_text.to_string(), font.clone(), text_color())
+        .size()
+        .x;
+    let chip_w = text_w + 18.0;
+    let chip = Rect::from_min_size(
+        egui::pos2(rect.right() - chip_w, rect.center().y - 10.0),
+        Vec2::new(chip_w, 20.0),
+    );
+    let painter = ui.painter();
+    painter.text(
+        egui::pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        "Pause tracking",
+        FontId::proportional(11.5),
+        text_color(),
+    );
+    let fill = if paused {
+        with_alpha(accent(), if crate::ui_theme::is_light() { 30 } else { 24 })
+    } else {
+        panel_soft()
+    };
+    painter.rect(
+        chip,
+        chip.height() * 0.5,
+        fill,
+        Stroke::new(1.0_f32, if paused { accent() } else { line() }),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        chip.center(),
+        Align2::CENTER_CENTER,
+        chip_text,
+        font,
+        if paused { accent() } else { muted_color() },
+    );
+    rect
+}
+
 pub(super) fn card_heading(ui: &mut Ui, icon_name: &str, label: &str, meta: Option<&str>) {
     ui.horizontal(|ui| {
         section_icon(ui, icon_name, label);
@@ -105,6 +151,49 @@ pub(super) fn setting_toggle(ui: &mut Ui, label: &str, note: &str, value: &mut b
             },
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if switch(ui, label, value).changed() {
+                changed = true;
+            }
+        });
+    });
+    changed
+}
+
+/// Settings row with a note that wraps instead of truncating. Used where the
+/// note has to stay complete at the smallest window, such as the screenshot
+/// privacy note.
+pub(super) fn setting_toggle_wrapped(
+    ui: &mut Ui,
+    label: &str,
+    note: &str,
+    value: &mut bool,
+) -> bool {
+    let mut changed = false;
+    let width = ui.available_width();
+    let text_w = (width - 56.0).max(120.0);
+    ui.with_layout(Layout::left_to_right(Align::TOP), |ui| {
+        ui.allocate_ui_with_layout(Vec2::new(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(text_w);
+            ui.add_space(3.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(label)
+                        .font(FontId::proportional(12.0))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(note)
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
             if switch(ui, label, value).changed() {
                 changed = true;
             }
@@ -210,10 +299,29 @@ pub(super) fn format_cost(value: f64) -> String {
     format!("${value:.2}")
 }
 
-/// Width of one of the two equal Settings columns.
-pub(super) fn settings_column_width(available: f32) -> f32 {
-    ((available - GAP_LG) / 2.0).max(240.0)
+/// Settings is one column at every width, so no card leaves a hole under a
+/// shorter column and every block keeps the same gap.
+pub(super) fn settings_card_width(page_width: f32) -> f32 {
+    page_width.max(240.0)
 }
+
+/// Short quiet state for the Pause tracking header chip.
+pub(super) fn pause_state_label(paused: bool) -> &'static str {
+    if paused {
+        "Paused"
+    } else {
+        "Not paused"
+    }
+}
+
+/// Plain words for the Settings privacy card, one short line each.
+pub(super) const PRIVACY_URL: &str = "https://gamehours.pages.dev/privacy";
+pub(super) const PRIVACY_LINES: [&str; 4] = [
+    "Sessions, games and settings stay on this PC in the Game Hours data folder.",
+    "Local-only mode (on by default for new installs) sends nothing to the Game Hours server. With it off, sessions go to your private web profile at app start and when a session ends. The public leaderboard shows your name and totals only if you turn it on.",
+    "An update check asks GitHub, and a poster search sends the game name to Steam. Nothing else leaves this PC.",
+    "Delete games in Library or remove sessions, or delete the folder in Settings → Data & maintenance. The full note is on the website privacy page.",
+];
 
 impl GameHoursApp {
     // --------------------------------------------------------------- settings
@@ -246,49 +354,25 @@ impl GameHoursApp {
                     Self::left_out_card,
                 ];
                 let right = [
-                    Self::stores_card as fn(&mut Self, &mut Ui),
+                    Self::local_only_card as fn(&mut Self, &mut Ui),
+                    Self::stores_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
+                    Self::privacy_card,
                     Self::account_card,
                     Self::conflicts_card,
                 ];
-                if settings_w >= 720.0 {
-                    // Two independent column flows. Each card takes only the
-                    // height it needs, so a tall card never leaves a blank
-                    // block under the card beside it.
-                    let column = settings_column_width(settings_w);
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        for (index, cards) in [&left[..], &right[..]].into_iter().enumerate() {
-                            if index > 0 {
-                                ui.add_space(GAP_LG);
-                            }
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(column, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    ui.set_width(column);
-                                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, 0.0);
-                                    for (position, card) in cards.iter().enumerate() {
-                                        if position > 0 {
-                                            ui.add_space(GAP_LG);
-                                        }
-                                        card(self, ui);
-                                    }
-                                },
-                            );
-                        }
-                    });
-                } else {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (position, card) in left.iter().chain(right.iter()).enumerate() {
-                        if position > 0 {
-                            ui.add_space(GAP_MD);
-                        }
-                        card(self, ui);
+                ui.set_width(settings_card_width(settings_w));
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // One column at every window size. Two separate column flows
+                // left a large blank under the shorter column's last card.
+                for (position, card) in left.iter().chain(right.iter()).enumerate() {
+                    if position > 0 {
+                        ui.add_space(GAP_MD);
                     }
+                    card(self, ui);
                 }
                 ui.add_space(GAP_XL);
                 ui.add_space(suggest_scroll_clearance());
@@ -361,6 +445,26 @@ impl GameHoursApp {
                 self.shared
                     .update_config(|config| config.ui_scale = scale);
             }
+            ui.add_space(GAP_MD);
+            ui.label(
+                RichText::new("Language")
+                    .font(FontId::proportional(11.0))
+                    .color(text_color()),
+            );
+            ui.add_space(GAP_XS);
+            if let Some(language) =
+                crate::ui_theme::segmented(ui, &self.shared.config().language, &[("en", "English")])
+            {
+                self.shared
+                    .update_config(|config| config.language = language);
+            }
+            ui.label(
+                RichText::new(
+                    "Only English is checked so far. More languages join when their strings are checked.",
+                )
+                .font(FontId::proportional(10.0))
+                .color(muted_color()),
+            );
         });
     }
 
@@ -590,7 +694,6 @@ impl GameHoursApp {
     fn tracking_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
         let paused = self.shared.is_tracking_paused();
-        let pause_status = self.shared.pause_status_label();
         let mut pause_action: Option<u8> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -645,23 +748,34 @@ impl GameHoursApp {
                 });
             }
             ui.add_space(GAP_SM);
-            ui.label(
-                RichText::new(format!("Pause tracking · {pause_status}"))
-                    .font(FontId::proportional(11.0))
-                    .color(if paused { accent() } else { muted_color() }),
+            let header_rect = pause_header(ui, paused);
+            crate::snow::keep_clear(ui, header_rect);
+            ui.add_space(GAP_SM);
+            let clicks = equal_icon_buttons(
+                ui,
+                &[
+                    ("pause", "Pause for 1 hour"),
+                    ("pause", "Until I turn it on"),
+                ],
+                false,
             );
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
-                if secondary_icon_button(ui, "pause", "Pause for 1 hour").clicked() {
-                    pause_action = Some(0);
-                }
-                if secondary_icon_button(ui, "pause", "Pause until I turn it back on").clicked() {
-                    pause_action = Some(1);
-                }
-                if paused && primary_icon_button(ui, "play", "Resume tracking").clicked() {
+            if clicks.first().copied().unwrap_or(false) {
+                pause_action = Some(0);
+            }
+            if clicks.get(1).copied().unwrap_or(false) {
+                pause_action = Some(1);
+            }
+            if paused {
+                ui.add_space(GAP_SM);
+                if equal_icon_buttons(ui, &[("play", "Resume tracking")], true)
+                    .first()
+                    .copied()
+                    .unwrap_or(false)
+                {
                     pause_action = Some(2);
                 }
-            });
+            }
+            ui.add_space(GAP_SM);
             ui.label(
                 RichText::new("Nothing is recorded while tracking is paused.")
                     .font(FontId::proportional(10.5))
@@ -679,18 +793,44 @@ impl GameHoursApp {
                     config.set_enabled(Setting::LongSessionNote, break_note)
                 });
             }
-            let mut shortcut = config.enabled(Setting::GlobalShortcut);
-            if setting_toggle(
-                ui,
-                "Global shortcut to pause or resume",
-                &format!(
-                    "{} works while Game Hours runs in the tray. Off by default.",
-                    crate::hotkey::HOTKEY_LABEL
-                ),
-                &mut shortcut,
-            ) {
-                self.shared
-                    .update_config(|config| config.set_enabled(Setting::GlobalShortcut, shortcut));
+            if crate::hotkey::supported() {
+                let mut shortcut = config.enabled(Setting::GlobalShortcut);
+                if setting_toggle(
+                    ui,
+                    "Global shortcut to pause or resume",
+                    &format!(
+                        "{} works while Game Hours runs in the tray. Off by default.",
+                        crate::hotkey::HOTKEY_LABEL
+                    ),
+                    &mut shortcut,
+                ) {
+                    self.shared.update_config(|config| {
+                        config.set_enabled(Setting::GlobalShortcut, shortcut)
+                    });
+                }
+            } else {
+                ui.label(
+                    RichText::new(
+                        "Global shortcut is not available on this system yet. Pause from the tray or the Track screen.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                );
+            }
+            ui.add_space(GAP_SM);
+            let mut screenshots = config.enabled(Setting::ScreenshotCapture);
+            let shot_note = if crate::hotkey::supported() {
+                format!(
+                    "Off by default. Press {} while a tracked game window has focus to save a screenshot on this PC only. Screenshots are never uploaded.",
+                    crate::hotkey::SCREENSHOT_HOTKEY_LABEL
+                )
+            } else {
+                "Off by default. Screenshot capture is not available on this system yet. Screenshots are local only and never uploaded.".to_string()
+            };
+            if setting_toggle_wrapped(ui, "Screenshot capture", &shot_note, &mut screenshots) {
+                self.shared.update_config(|config| {
+                    config.set_enabled(Setting::ScreenshotCapture, screenshots)
+                });
             }
         });
         match pause_action {
@@ -1349,8 +1489,124 @@ impl GameHoursApp {
         }
     }
 
+    /// Short plain-words privacy note, with a link to the website page.
+    fn local_only_card(&mut self, ui: &mut Ui) {
+        let mut local_only = self.shared.config().local_only;
+        let mut changed = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "shield-01",
+                "Local-only mode",
+                Some(if local_only { "On" } else { "Off" }),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "When this is on, Game Hours sends nothing to the Game Hours server: no key hash, device, game names, sessions, ratings, rules, goals or deletes. The leaderboard and web sign-in are off.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Local-only mode")
+                            .font(FontId::proportional(12.0))
+                            .color(text_color()),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if switch(ui, "Local-only mode", &mut local_only).changed() {
+                        changed = true;
+                    }
+                });
+            });
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Turning this off lets Game Hours sync your data to the web dashboard again.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Tracking, library, stats, charts, reviews, goals and export work on local data with this on.",
+                    )
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        if changed {
+            self.shared.set_local_only(local_only);
+            self.notice = Some(if local_only {
+                "Local-only mode is on. Nothing is sent to the Game Hours server.".into()
+            } else {
+                "Local-only mode is off. Game Hours may sync to the web dashboard again.".into()
+            });
+        }
+    }
+
+    fn privacy_card(&mut self, ui: &mut Ui) {
+        let mut open_page = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "shield-01", "Privacy", Some("On this PC"));
+            for line in PRIVACY_LINES {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(line)
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            if secondary_icon_button(ui, "shield-01", "Open privacy page").clicked() {
+                open_page = true;
+            }
+        });
+        if open_page {
+            if let Err(err) = open::that(PRIVACY_URL) {
+                self.notice = Some(format!("Could not open the privacy page: {err}"));
+            }
+        }
+    }
+
     /// The account key for the web dashboard, with copy and QR actions.
     fn account_card(&mut self, ui: &mut Ui) {
+        if self.shared.config().local_only {
+            tight_card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                card_heading(ui, "key-01", "Web sign-in", Some("Off"));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "Web sign-in is off while local-only mode is on. Turn it off above to use the web dashboard.",
+                        )
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            });
+            return;
+        }
         let key = self.shared.upload.key().to_string();
         let busy = self.shared.account_busy();
         let mut copy = false;

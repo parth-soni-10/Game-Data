@@ -53,6 +53,11 @@ impl AppPaths {
     pub fn sessions_file(&self) -> PathBuf {
         self.root.join("sessions.json")
     }
+    /// Imported past hours, platform tags, backlog and goals. Kept apart from
+    /// the tracked session ledger.
+    pub fn extras_file(&self) -> PathBuf {
+        self.root.join("extras.json")
+    }
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
     }
@@ -336,10 +341,11 @@ pub enum Setting {
     LongSessionNote,
     ShowCostPerHour,
     AutoUpdate,
+    ScreenshotCapture,
 }
 
 impl Setting {
-    const ALL: [Setting; 11] = [
+    const ALL: [Setting; 12] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -351,6 +357,7 @@ impl Setting {
         Setting::LongSessionNote,
         Setting::ShowCostPerHour,
         Setting::AutoUpdate,
+        Setting::ScreenshotCapture,
     ];
 
     /// The old bool key that held this setting. The serde name is the same.
@@ -367,6 +374,7 @@ impl Setting {
             Setting::LongSessionNote => "long_session_note",
             Setting::ShowCostPerHour => "show_cost_per_hour",
             Setting::AutoUpdate => "auto_update",
+            Setting::ScreenshotCapture => "screenshot_capture",
         }
     }
 
@@ -377,6 +385,7 @@ impl Setting {
                 | Setting::GlobalShortcut
                 | Setting::LongSessionNote
                 | Setting::ShowCostPerHour
+                | Setting::ScreenshotCapture
         )
     }
 
@@ -472,6 +481,11 @@ pub struct Config {
     pub graph_color: String,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
+    /// Chosen UI language. Only checked catalogues are offered.
+    pub language: String,
+    /// Local-only mode: send nothing to the Game Hours server. New installs
+    /// start with this on; an older config without the field keeps syncing.
+    pub local_only: bool,
     /// True while tracking is paused until the user resumes.
     pub paused: bool,
     /// End of a timed pause, ISO time. None with paused=true means until resumed.
@@ -532,6 +546,8 @@ impl Default for Config {
             winter_theme: true,
             graph_color: String::new(),
             ui_scale: 1.0,
+            language: "en".into(),
+            local_only: true,
             paused: false,
             pause_until: None,
             game_prices: BTreeMap::new(),
@@ -597,6 +613,13 @@ impl Config {
                     Err(err) => return Self::recover_corrupt(path, err),
                 };
                 migrate_legacy_settings(&mut value);
+                // A config written before local-only mode existed keeps its
+                // current sync behaviour. Only new installs start local-only.
+                if let Some(object) = value.as_object_mut() {
+                    if !object.contains_key("local_only") {
+                        object.insert("local_only".into(), Value::Bool(false));
+                    }
+                }
                 match serde_json::from_value::<Self>(value) {
                     Ok(mut config) => {
                         config.github.token = unprotect(&config.github.token);
@@ -1045,6 +1068,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn local_only_is_on_for_new_installs_and_old_configs_keep_syncing() {
+        assert!(Config::default().local_only);
+        let dir = std::env::temp_dir().join(format!("gh-local-only-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let fresh = dir.join("fresh.json");
+        let created = Config::load(&fresh);
+        assert!(created.local_only, "a new config starts local-only");
+        let old = dir.join("old.json");
+        fs::write(&old, r#"{"theme_mode":"dark","daily_goal_minutes":60}"#).expect("old config");
+        let loaded = Config::load(&old);
+        assert!(
+            !loaded.local_only,
+            "a config from before this setting keeps its current sync"
+        );
+        assert_eq!(loaded.daily_goal_minutes, 60);
+        let explicit = dir.join("explicit.json");
+        fs::write(&explicit, r#"{"local_only":true}"#).expect("explicit config");
+        assert!(Config::load(&explicit).local_only);
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[cfg(windows)]
     #[test]
     fn token_encryption_round_trip() {
@@ -1112,6 +1157,7 @@ mod tests {
         assert!(config.removed_apps.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));
+        assert!(!config.enabled(Setting::ScreenshotCapture));
     }
 
     #[test]

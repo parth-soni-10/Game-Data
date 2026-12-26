@@ -458,6 +458,9 @@ fn stopping_manual_session_clears_its_live_snapshot_immediately() {
         snapshot.live = vec![LiveSession {
             game: manual.game.clone(),
             start: manual.start.clone(),
+            session_id: manual.id.clone(),
+            exe: String::new(),
+            exe_path: String::new(),
         }];
     }
     assert_eq!(shared.snapshot().live.len(), 1);
@@ -549,6 +552,9 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
         snapshot.live.push(crate::detector::LiveSession {
             game: "Hades II".into(),
             start: format_iso(first),
+            session_id: "test-session".into(),
+            exe: "hades2.exe".into(),
+            exe_path: String::new(),
         });
     }
     assert!(!restarted.tracking_idle());
@@ -1872,5 +1878,33 @@ fn split_at_idle_gap_and_merge_same_game_sessions_keep_play_time() {
         None,
         "one session cannot merge"
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn local_only_blocks_web_account_key_and_leaderboard_requests() {
+    let root = std::env::temp_dir().join(format!("gh-local-only-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    assert!(shared.config().local_only, "new installs start local-only");
+
+    shared.request_account_change(crate::leaderboard::AccountChange::SetOptIn(true));
+    let message = shared.take_account_message().unwrap_or_default();
+    assert!(message.contains("Local-only mode"), "{message}");
+    assert!(!shared.account_busy(), "no account request started");
+
+    shared.request_key_reset();
+    let message = shared.take_account_message().unwrap_or_default();
+    assert!(message.contains("Local-only mode"), "{message}");
+    assert!(!shared.account_busy(), "no key reset started");
+
+    shared.refresh_leaderboard();
+    let (_, status) = shared.leaderboard_snapshot();
+    assert!(status.contains("Local-only mode"), "{status}");
+    assert!(
+        !shared.leaderboard_busy.load(Ordering::SeqCst),
+        "no leaderboard request started"
+    );
+
+    shared.request_profile("Someone");
     let _ = std::fs::remove_dir_all(root);
 }

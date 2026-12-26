@@ -14,6 +14,7 @@ const siteCss = read('css/site.css');
 const recapCss = read('css/recap.css');
 const siteJs = read('js/site.js');
 const leaderboardJs = read('js/leaderboard.js');
+const tooltipJs = read('js/tooltip.js');
 
 function makeEl(tag = 'div') {
   let text = '';
@@ -133,7 +134,7 @@ test('the leaderboard period filter is a toggle group with a sliding pill and ro
   const group = leaderboard.match(/<div class="leaderboard-ranges"[^>]*>([\s\S]*?)<\/div>/)?.[0] || '';
   assert.match(group, /role="group" aria-label="Leaderboard period" data-active="all"/);
   assert.match(group, /<span class="leaderboard-ranges__pill" aria-hidden="true"><\/span>/);
-  const buttons = [...group.matchAll(/<button class="leaderboard-range[^"]*" type="button" data-range="(week|month|all)" aria-pressed="(true|false)" tabindex="(-?1|0)">([^<]+)<\/button>/g)];
+  const buttons = [...group.matchAll(/<button class="leaderboard-range[^"]*" type="button" data-range="(week|month|all)" aria-pressed="(true|false)" tabindex="(-?1|0)"[^>]*>([^<]+)<\/button>/g)];
   assert.deepEqual(buttons.map((m) => m[1]), ['week', 'month', 'all']);
   assert.deepEqual(buttons.map((m) => m[2]), ['false', 'false', 'true']);
   assert.deepEqual(buttons.map((m) => m[3]), ['-1', '-1', '0']);
@@ -143,7 +144,7 @@ test('the leaderboard period filter is a toggle group with a sliding pill and ro
 test('the Top games pager is a labelled nav with page buttons, previous/next and a live status', () => {
   const pager = leaderboard.match(/<nav class="leaderboard-pager"[\s\S]*?<\/nav>/)?.[0] || '';
   assert.match(pager, /id="leaderboard-games-pager" aria-label="Top games pages" hidden>/);
-  assert.match(pager, /id="leaderboard-games-prev" aria-label="Previous page of top games">Prev</);
+  assert.match(pager, /id="leaderboard-games-prev" aria-label="Previous page of top games">Previous</);
   assert.match(pager, /<ul class="leaderboard-pager__pages" id="leaderboard-games-pages"><\/ul>/);
   assert.match(pager, /id="leaderboard-games-next" aria-label="Next page of top games">Next</);
   assert.match(pager, /id="leaderboard-games-status" role="status" aria-live="polite"><\/p>/);
@@ -160,7 +161,9 @@ test('the new components use the site colours, 44px targets and reduced motion',
   const ranges = recapCss.slice(recapCss.indexOf('.leaderboard-ranges {'), recapCss.indexOf('/* Top games data pager'));
   assert.match(ranges, /display:\s*inline-grid/);
   assert.match(ranges, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*background:\s*var\(--recap-accent\)/);
+  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*background:\s*var\(--recap-accent-soft\)/);
+  assert.match(ranges, /\.leaderboard-ranges__pill\s*\{[^}]*border:\s*1px solid var\(--recap-accent\)/);
+  assert.match(ranges, /\.leaderboard-range\.is-active[^{]*\{[^}]*color:\s*var\(--recap-accent\)/);
   assert.match(ranges, /data-active='month'\]\s*\.leaderboard-ranges__pill\s*\{[^}]*translateX\(100%\)/);
   assert.match(ranges, /data-active='all'\]\s*\.leaderboard-ranges__pill\s*\{[^}]*translateX\(200%\)/);
   assert.match(ranges, /\.leaderboard-range\s*\{[^}]*min-height:\s*2\.75rem/);
@@ -168,14 +171,17 @@ test('the new components use the site colours, 44px targets and reduced motion',
 
   const pager = recapCss.slice(recapCss.indexOf('.leaderboard-pager {'), recapCss.indexOf('/* Player profile popup'));
   assert.match(pager, /\.leaderboard-pager__btn,\s*\n\.leaderboard-pager__page\s*\{[^}]*min-height:\s*2\.75rem/);
-  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*background:\s*var\(--recap-accent\)/);
+  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*background:\s*var\(--recap-accent-soft\)/);
+  assert.match(pager, /\.leaderboard-pager__page\[aria-current='page'\]\s*\{[^}]*border-color:\s*var\(--recap-accent\)/);
   assert.match(pager, /\.leaderboard-pager__btn:disabled\s*\{[^}]*opacity:/);
 
-  const tip = recapCss.slice(recapCss.indexOf('.leaderboard-heatmap__tip {'), recapCss.indexOf('/* Store link overlays'));
+  const tip = siteCss.slice(siteCss.indexOf('.gh-tooltip {'));
   assert.match(tip, /position:\s*fixed/);
-  assert.match(tip, /z-index:\s*90/);
-  assert.match(tip, /\.leaderboard-heatmap__tip\[hidden\]\s*\{[^}]*display:\s*none/);
-  assert.match(tip, /@media \(prefers-reduced-motion: no-preference\)/);
+  assert.match(tip, /z-index:\s*95/);
+  assert.match(tip, /pointer-events:\s*none/);
+  assert.match(tip, /transition:[^;]*160ms/);
+  assert.match(tip, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.gh-tooltip\s*\{[^}]*transition:\s*none/);
+  assert.doesNotMatch(recapCss, /\.leaderboard-heatmap__tip/);
   assert.match(recapCss, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.recap-page \*,\s*\n\s*\.recap-page \*::before,\s*\n\s*\.recap-page \*::after\s*\{[^}]*animation:\s*none !important;[^}]*transition:\s*none !important/);
 });
 
@@ -360,8 +366,9 @@ test('the period toggle group moves with arrow, Home and End keys and keeps one 
   assert.equal(requests.length, before, 'the active filter does not refetch');
 });
 
-test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, and arrow keys move between days', async () => {
+test('heatmap days use the shared tooltip and arrow keys move between days', async () => {
   const today = new Date().toISOString().slice(0, 10);
+  const threeAgo = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
   const page = runLeaderboard(async (url) => {
     if (String(url).startsWith('/api/profile')) {
       return {
@@ -372,7 +379,11 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
             displayName: 'Parth_7', totalSeconds: 9000, sessionCount: 12,
             topGames: [{ name: 'Hades II', seconds: 7200 }],
             recentActivity: [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600 }],
-            playDays: [{ date: today, seconds: 3600 }, { date: '2026-01-01', seconds: 1200 }],
+            playDays: [
+              { date: today, seconds: 3600 },
+              { date: threeAgo, seconds: 5880 },
+              { date: '2026-01-01', seconds: 1200 },
+            ],
           },
         }),
       };
@@ -382,55 +393,26 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
   await page.settle();
   const nodes = walk(page.els['leaderboard-profile-body']);
   const grid = nodes.find((n) => n.classList.contains('leaderboard-heatmap'));
-  const tip = nodes.find((n) => n.classList.contains('leaderboard-heatmap__tip'));
   assert.ok(grid, 'heatmap grid exists');
-  assert.ok(tip, 'one shared tooltip exists');
+  assert.equal(nodes.some((n) => n.classList.contains('leaderboard-heatmap__tip')), false, 'the heatmap no longer has its own tooltip');
   assert.equal(grid.getAttribute('role'), 'group');
   assert.match(grid.getAttribute('aria-label'), /Use arrow keys to move between days/);
-  assert.equal(tip.getAttribute('role'), 'tooltip');
-  assert.equal(tip.id, 'leaderboard-heatmap-tip');
-  assert.equal(tip.hidden, true);
   assert.equal(grid.children.length, 182);
   const playedToday = grid.children[181];
+  const dayWords = '(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
   assert.equal(playedToday.getAttribute('tabindex'), '0', 'the last played day is the single tab stop');
   assert.equal(playedToday.getAttribute('title'), null, 'no native title tooltip');
-  assert.match(playedToday.getAttribute('aria-label'), /1h 00m 00s/);
+  assert.equal(playedToday.getAttribute('data-tooltip'), playedToday.getAttribute('aria-label'), 'the day tooltip uses the shared site tooltip');
+  assert.match(playedToday.getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h$`));
+  assert.match(grid.children[178].getAttribute('aria-label'), new RegExp(`^${dayWords} · 1h 38m$`), 'played day shows date and time');
+  assert.match(grid.children[180].getAttribute('aria-label'), /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · 0m$/, 'empty day shows a plain zero line');
   assert.equal(grid.children[180].getAttribute('tabindex'), '-1');
-
-  playedToday.dispatch('focus');
-  assert.equal(tip.hidden, false);
-  assert.equal(tip.textContent, playedToday.getAttribute('aria-label'));
-  assert.equal(playedToday.getAttribute('aria-describedby'), 'leaderboard-heatmap-tip');
-
-  let prevented = false;
-  let stopped = false;
-  playedToday.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
-  assert.equal(prevented, true, 'Escape is handled by the tooltip');
-  assert.equal(stopped, true, 'the open tooltip consumes Escape before the dialog');
-  assert.equal(tip.hidden, true);
-  assert.equal(playedToday.getAttribute('aria-describedby'), null);
-  let secondPrevented = false;
-  playedToday.dispatch('keydown', { key: 'Escape', preventDefault() { secondPrevented = true; } });
-  assert.equal(secondPrevented, false, 'a second Escape with the tooltip closed bubbles to close the dialog');
-
-  playedToday.dispatch('mouseenter');
-  assert.equal(tip.hidden, false, 'hover opens the tooltip');
-  playedToday.dispatch('mouseleave');
-  assert.equal(tip.hidden, true, 'leaving closes the tooltip');
-
-  playedToday.dispatch('focus');
-  playedToday.dispatch('blur');
-  assert.equal(tip.hidden, true, 'blur closes the tooltip');
 
   playedToday.dispatch('keydown', { key: 'ArrowLeft', preventDefault() {} });
   const earlier = grid.children[174];
   assert.equal(earlier.focused, true, 'ArrowLeft moves a week back and focuses that day');
   assert.equal(earlier.getAttribute('tabindex'), '0');
   assert.equal(playedToday.getAttribute('tabindex'), '-1');
-  earlier.dispatch('focus');
-  assert.equal(tip.hidden, false);
-  assert.match(tip.textContent, /no play time|1h 00m 00s/);
-
   earlier.dispatch('keydown', { key: 'Home', preventDefault() {} });
   assert.equal(grid.children[0].focused, true);
   assert.equal(grid.children[0].getAttribute('tabindex'), '0');
@@ -443,13 +425,14 @@ test('the heatmap tooltip opens on focus and hover, closes on Escape and blur, a
 test('the heatmap markup and script never inject names or dates as HTML', () => {
   assert.doesNotMatch(leaderboardJs, /innerHTML/);
   assert.match(leaderboardJs, /node\.setAttribute\('aria-label', text\)/);
-  assert.match(leaderboardJs, /tip\.textContent = text/);
-  assert.match(leaderboardJs, /role', 'tooltip'/);
-  assert.match(leaderboardJs, /aria-describedby/);
+  assert.match(leaderboardJs, /node\.setAttribute\('data-tooltip', text\)/);
 });
 
-test('the tooltip is not trapped off screen and clamps to the viewport on real layout', () => {
-  assert.match(leaderboardJs, /Math\.max\(8, Math\.min\(left, viewport - width - 8\)\)/);
-  assert.match(leaderboardJs, /rect\.top - height - 8/);
-  assert.match(leaderboardJs, /rect\.bottom \+ 8/);
+test('the shared tooltip sets text safely and clamps to the viewport on real layout', () => {
+  assert.match(tooltipJs, /el\.textContent = value/);
+  assert.match(tooltipJs, /role', 'tooltip'/);
+  assert.match(tooltipJs, /aria-describedby/);
+  assert.match(tooltipJs, /Math\.max\(GAP, Math\.min\(left, viewportW - width - GAP\)\)/);
+  assert.match(tooltipJs, /rect\.top - height - GAP/);
+  assert.match(tooltipJs, /rect\.bottom \+ GAP/);
 });

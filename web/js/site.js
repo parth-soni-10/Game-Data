@@ -117,6 +117,9 @@
     year: 'numeric',
     timeZone: 'UTC',
   });
+  // The deploy bakes a real release line into the HTML. It stays in place when
+  // /api/release fails, so the line never reads "unavailable".
+  const bakedRelease = releaseInfo ? releaseInfo.textContent.trim() : '';
   const releaseUnavailable = 'Version: unavailable · Release date: unavailable · Signature: not stated';
 
   function formatReleaseDate(value) {
@@ -132,12 +135,11 @@
   }
 
   function releaseText(data) {
-    if (!data || typeof data !== 'object') return releaseUnavailable;
+    if (!data || typeof data !== 'object') return null;
     const tag = typeof data.tag_name === 'string' && data.tag_name.trim() ? data.tag_name.trim() : null;
     const date = formatReleaseDate(data.published_at);
-    const version = tag ? `Version: ${tag}` : 'Version: unavailable';
-    const released = date ? `Release date: ${date}` : 'Release date: unavailable';
-    return `${version} · ${released} · Signature: ${releaseSignature(data.body)}`;
+    if (!tag || !date) return null;
+    return `Version: ${tag} · Release date: ${date} · Signature: ${releaseSignature(data.body)}`;
   }
 
   async function loadRelease() {
@@ -145,15 +147,17 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch('https://api.github.com/repos/parth-soni-10/Game-Data/releases/latest', {
+      const res = await fetch('/api/release', {
         method: 'GET',
-        headers: { accept: 'application/vnd.github+json' },
+        headers: { accept: 'application/json' },
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
-      releaseInfo.textContent = releaseText(await res.json());
+      const text = releaseText(await res.json());
+      if (text) releaseInfo.textContent = text;
+      else if (!bakedRelease) releaseInfo.textContent = releaseUnavailable;
     } catch {
-      releaseInfo.textContent = releaseUnavailable;
+      if (!bakedRelease) releaseInfo.textContent = releaseUnavailable;
     } finally {
       clearTimeout(timer);
     }
@@ -246,6 +250,14 @@
       return;
     }
     downloadBusy = true;
+    // Confirm the tap on the button itself with a short pulse.
+    if (button.classList) {
+      button.classList.remove('is-pulsing');
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => button.classList.remove('is-pulsing'), 280);
+      }
+      button.classList.add('is-pulsing');
+    }
     // The native download link starts now. Count the click in the background.
     refresh('POST', 4000, true).finally(() => { downloadBusy = false; });
   });

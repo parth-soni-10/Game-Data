@@ -1,16 +1,32 @@
-//! Global pause/resume hotkey (Ctrl+Alt+P) on Windows.
+//! Global pause/resume hotkey (Ctrl+Alt+P) and local screenshot hotkey
+//! (Ctrl+Alt+S) on Windows.
 //!
-//! On other systems this is a no-op stub, so the app ports stay simple. The
-//! hotkey only acts while the Global shortcut setting is on.
+//! Registering a system-wide key grab needs a platform API. Windows uses
+//! RegisterHotKey. Linux and macOS builds compile and run without it: Wayland
+//! has no portable global grab, and macOS needs an Accessibility permission
+//! the app does not request yet. `supported()` reports this honestly so the
+//! Settings row can be disabled instead of looking broken. The hotkey only
+//! acts while the Global shortcut setting is on.
 
 use std::sync::Arc;
 
 use crate::config::Setting;
 use crate::shared::Shared;
 
-/// Shortcut shown in Settings.
+/// Pause shortcut shown in Settings.
 #[allow(dead_code)]
 pub const HOTKEY_LABEL: &str = "Ctrl+Alt+P";
+
+/// Screenshot shortcut shown in Settings.
+pub const SCREENSHOT_HOTKEY_LABEL: &str = "Ctrl+Alt+S";
+
+/// True when this build can register a system-wide hotkey. Windows only for
+/// now; Linux (X11/Wayland) and macOS report false instead of a silent no-op.
+/// Settings should hide or disable the shortcut row when this is false.
+#[allow(dead_code)]
+pub fn supported() -> bool {
+    cfg!(windows)
+}
 
 /// Toggle tracking pause using the shared pause switch. Returns true when
 /// tracking is paused after the toggle.
@@ -35,17 +51,27 @@ pub fn start(shared: Arc<Shared>) {
         let _ = std::thread::Builder::new()
             .name("hotkey".into())
             .spawn(move || {
-                let id = 0x4748; // "GH"
-                let ok = unsafe {
+                let pause_id: u32 = 0x4748; // "GH"
+                let screenshot_id: u32 = 0x4749;
+                let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+                let pause_ok = unsafe {
+                    RegisterHotKey(std::ptr::null_mut(), pause_id as i32, modifiers, 'P' as u32)
+                };
+                if pause_ok == 0 {
+                    log::warn!("global shortcut {HOTKEY_LABEL} could not be registered");
+                }
+                let screenshot_ok = unsafe {
                     RegisterHotKey(
                         std::ptr::null_mut(),
-                        id,
-                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                        'P' as u32,
+                        screenshot_id as i32,
+                        modifiers,
+                        'S' as u32,
                     )
                 };
-                if ok == 0 {
-                    log::warn!("global shortcut {HOTKEY_LABEL} could not be registered");
+                if screenshot_ok == 0 {
+                    log::warn!("global shortcut {SCREENSHOT_HOTKEY_LABEL} could not be registered");
+                }
+                if pause_ok == 0 && screenshot_ok == 0 {
                     return;
                 }
                 let mut message: MSG = unsafe { std::mem::zeroed() };
@@ -54,15 +80,36 @@ pub fn start(shared: Arc<Shared>) {
                     if got <= 0 {
                         break;
                     }
-                    if message.message == WM_HOTKEY && message.wParam == id as usize {
-                        toggle_pause(&shared);
+                    if message.message == WM_HOTKEY {
+                        match message.wParam as u32 {
+                            id if id == pause_id => {
+                                toggle_pause(&shared);
+                            }
+                            id if id == screenshot_id => {
+                                let outcome = crate::screenshots::requested(&shared);
+                                match &outcome {
+                                    crate::screenshots::CaptureOutcome::Saved(_) => {
+                                        log::info!("{}", outcome.log_line());
+                                    }
+                                    crate::screenshots::CaptureOutcome::Failed(_) => {
+                                        log::warn!("{}", outcome.log_line());
+                                    }
+                                    _ => log::debug!("{}", outcome.log_line()),
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
             });
     }
     #[cfg(not(windows))]
     {
-        let _ = shared;
+        if shared.config().enabled(Setting::GlobalShortcut) {
+            log::warn!(
+                "global shortcut {HOTKEY_LABEL} is not available on this platform; use the tray or Pause button"
+            );
+        }
     }
 }
 
@@ -73,6 +120,37 @@ mod tests {
     #[test]
     fn hotkey_label_names_the_shortcut() {
         assert_eq!(HOTKEY_LABEL, "Ctrl+Alt+P");
+    }
+
+    #[test]
+    fn screenshot_hotkey_label_names_the_shortcut() {
+        assert_eq!(SCREENSHOT_HOTKEY_LABEL, "Ctrl+Alt+S");
+    }
+
+    #[test]
+    fn supported_matches_the_platform_build() {
+        assert_eq!(supported(), cfg!(windows));
+    }
+
+    #[test]
+    fn screenshot_hotkey_does_nothing_while_the_setting_is_off() {
+        let root = std::env::temp_dir().join(format!("gh-shot-hotkey-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let shared = Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        assert_eq!(
+            crate::screenshots::requested(&shared),
+            crate::screenshots::CaptureOutcome::Disabled
+        );
+        assert!(!matches!(
+            crate::screenshots::requested(&shared),
+            crate::screenshots::CaptureOutcome::Saved(_)
+        ));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

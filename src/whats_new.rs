@@ -242,11 +242,11 @@ mod tests {
         assert!(!notes.is_empty());
         assert!(notes
             .iter()
-            .any(|note| note.title.contains("Graph colour setting")));
+            .any(|note| note.title.contains("Local-only mode")));
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);
         assert!(releases.len() > 10, "{} releases", releases.len());
-        assert_eq!(releases[0].version, "2.16.0");
+        assert_eq!(releases[0].version, "2.18.0");
     }
 
     #[test]

@@ -34,8 +34,10 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
   <script src="/js/stats.js" defer></script>
   <script src="/js/site.js" defer></script>
   <script type="application/ld+json">
@@ -129,22 +131,17 @@
   </script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main" data-i18n="index.skip">Skip to content</a>
 
   <header class="site-header">
     <div class="wrap site-header__row">
       <a class="brand" href="/">
-        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
-          <circle class="m-disc" cx="32" cy="32" r="30"/>
-          <circle class="m-ring" cx="32" cy="32" r="22"/>
-          <path class="m-hand" d="M32 32V19M32 32h11"/>
-          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
-        </svg>
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
-        <a href="/about">About</a>
-        <a href="/login">Sign in</a>
+        <a href="/about" data-i18n="nav.about">About</a>
+        <a href="/login" data-i18n="nav.signin">Sign in</a>
       </nav>
     </div>
   </header>
@@ -155,25 +152,35 @@
         <span class="hero__line"><span class="hero__w">You</span> <span class="hero__w">play.</span></span>
         <span class="hero__line"><span class="hero__w">It</span> <span class="hero__w"><span class="mark">counts.</span></span></span>
       </h1>
-      <p class="hero__lede">Game Hours is a free Windows tray app. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.</p>
+      <p class="hero__lede" data-i18n="index.lede">Game Hours is a free tray app for Windows, macOS and Linux. It sees which game is running, writes down the time, and stops when the game closes. No start button. No stop button.</p>
       <div class="hero__actions">
         <a class="btn btn--primary" id="download" href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe" download>
-          <span class="btn__text">Download for Windows</span>
+          <span class="btn__text" data-i18n="index.download">Download for Windows</span>
           <svg class="btn__icon" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#download"></use></svg>
         </a>
         <p class="hero__count" id="download-count" aria-live="polite"></p>
-        <p class="hero__release" id="release-info"></p>
-        <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Release notes</a> <span aria-hidden="true">·</span> <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256</a></p>
+        <p class="hero__release" id="release-info"><!-- release-fallback:start -->Version: v2.18.0-build.233 · Release date: 25 Dec 2026 · Signature: unsigned<!-- release-fallback:end --></p>
+        <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest" data-i18n="index.notes">Release notes</a><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256" data-i18n="index.sha">SHA-256</a></p>
       </div>
-      <p class="hero__meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
+      <p class="hero__meta" data-i18n="index.meta">Windows 10 and 11. Free. No sign-up. Key from the app.</p>
       <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
         <div class="site-stats__item">
-          <dt>Players active this week</dt>
-          <dd><strong id="stat-active"></strong> <span class="site-stats__period">last 7 days</span></dd>
+          <dt>
+            <span class="site-stats__head">
+              <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <span>Players active this week</span>
+            </span>
+          </dt>
+          <dd><strong id="stat-active"></strong><span class="site-stats__period">last 7 days</span></dd>
         </div>
         <div class="site-stats__item">
-          <dt>Total accounts</dt>
-          <dd><strong id="stat-total"></strong></dd>
+          <dt>
+            <span class="site-stats__head">
+              <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg></span>
+              <span>Total accounts</span>
+            </span>
+          </dt>
+          <dd><strong id="stat-total"></strong><span class="site-stats__period">all time</span></dd>
         </div>
       </dl>
       <p class="hero__note">Portable app: no installer or admin rights needed. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>.</p>
@@ -189,7 +196,6 @@
       <div class="section-head">
         <h2 id="shots-title">Your week, on one screen.</h2>
         <p>The web dashboard shows monthly and weekly totals, daily bars, per-game totals and the games you played. Sign in from any browser or phone.</p>
-        <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <div class="shots__wall">
         <figure class="shot">
@@ -225,7 +231,6 @@
       <div class="section-head">
         <h2 id="app-shots-title">Real screens from the app.</h2>
         <p>The dashboard widgets, the manual session form, Settings and the phone sign-in QR code.</p>
-        <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <div class="appshots">
         <div class="appshots__row appshots__row--split">
@@ -262,7 +267,6 @@
       <div class="section-head">
         <h2 id="film-title">Thirty-six seconds of Game Hours.</h2>
         <p>A short film made from the app and this page. It starts when you press Play, plays with sound, and loops.</p>
-        <span class="rule-draw" aria-hidden="true"></span>
       </div>
       <figure class="film__frame" id="film">
         <video id="film-video" width="1920" height="1080" loop playsinline preload="none" aria-label="Game Hours in thirty-six seconds: the real dashboard recap, the Track screen with a real session timer, the games wall with real cover art, play time rhythm, the live leaderboard, and the phone week card.">
@@ -308,7 +312,6 @@
         </div>
         <a class="btn btn--primary" href="/login">
           <span class="btn__text">Open the dashboard</span>
-          <svg class="btn__icon btn__icon--arrow" aria-hidden="true" focusable="false"><use href="/assets/icons/lucide.svg#arrow-right"></use></svg>
         </a>
       </div>
     </section>
@@ -320,7 +323,6 @@
       <nav aria-label="Footer">
         <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
         <a href="/about">About</a>
-
         <a href="/contact">Contact</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/privacy">Privacy</a>
@@ -328,48 +330,6 @@
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
       <p class="site-footer__note">Made by Parth and Aaradhya</p>
-    </div>
-    <div class="wrap site-footer__badges">
-      <p class="site-footer__badges-label" id="footer-featured-label">Featured on</p>
-      <ul class="site-footer__badges-list" aria-labelledby="footer-featured-label">
-        <li>
-          <a class="site-footer__badge" href="https://auraplusplus.com/projects/game-hours" target="_blank" rel="noopener" title="View this project on Aura++">
-            <picture>
-              <source srcset="https://auraplusplus.com/images/badges/featured-on-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://auraplusplus.com/images/badges/featured-on-light.svg" alt="Featured on Aura++" width="150" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://foundrlist.com/product/gamehours?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener">
-            <img src="https://foundrlist.com/api/badge/gamehours" alt="Featured on FoundrList" width="150" height="48" loading="lazy" decoding="async">
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://startupfa.me/s/game-hours?utm_source=gamehours.pages.dev" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://startupfa.me/badge?t=classic&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://startupfa.me/badge?t=classic&amp;theme=default" alt="Game Hours - Featured on Startup Fame" width="171" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://fazier.com" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" width="103" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://turbo0.com/item/game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://img.turbo0.com/badge-listed-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" width="172" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-      </ul>
     </div>
   </footer>
 </body>

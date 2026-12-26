@@ -32,8 +32,10 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
   <script src="/js/login.js" defer></script>
 </head>
 <body>
@@ -42,17 +44,13 @@
   <header class="site-header">
     <div class="wrap site-header__row">
       <a class="brand" href="/">
-        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
-          <circle class="m-disc" cx="32" cy="32" r="30"/>
-          <circle class="m-ring" cx="32" cy="32" r="22"/>
-          <path class="m-hand" d="M32 32V19M32 32h11"/>
-          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
-        </svg>
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
         <a href="/">Home</a>
         <a href="/about">About</a>
+        <a href="/login" aria-current="page">Sign in</a>
       </nav>
     </div>
   </header>
@@ -60,10 +58,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="auth" data-reveal>
       <div class="auth__intro">
-        <span class="auth__badge" aria-hidden="true">
-          <svg class="auth__badge-icon" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#key"></use></svg>
-        </span>
-        <h1>Sign in to Game Hours.</h1>
+        <h1 data-i18n="login.title">Sign in to Game Hours.</h1>
         <p>Use the key for your dashboard. Your key is saved in this browser and removed when you sign out. This site uses it to load your dashboard.</p>
         <p>The Game Hours Windows app shows this key on first run. To see it again, open Settings → Web sign-in in the app and use Copy key. You can also reset the key there; after a reset, the old key stops working and you must sign in again.</p>
         <p class="auth__hint"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download the app</a></p>
@@ -81,7 +76,7 @@
           <svg class="btn__icon btn__icon--static" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#sign-in"></use></svg>
           <span class="btn__text">Sign in</span>
         </button>
-        <p class="auth__hint">The dashboard shows your hours. You can mark an app as not a game or delete it from your library. <a href="/privacy">How your data is handled</a></p>
+        <p class="auth__hint"><a href="/privacy">How your data is handled</a></p>
       </form>
     </div>
   </main>
@@ -92,7 +87,6 @@
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/about">About</a>
-
         <a href="/contact">Contact</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
@@ -100,48 +94,6 @@
         <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
       </nav>
       <p class="site-footer__note">Made by Parth and Aaradhya</p>
-    </div>
-    <div class="wrap site-footer__badges">
-      <p class="site-footer__badges-label" id="footer-featured-label">Featured on</p>
-      <ul class="site-footer__badges-list" aria-labelledby="footer-featured-label">
-        <li>
-          <a class="site-footer__badge" href="https://auraplusplus.com/projects/game-hours" target="_blank" rel="noopener" title="View this project on Aura++">
-            <picture>
-              <source srcset="https://auraplusplus.com/images/badges/featured-on-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://auraplusplus.com/images/badges/featured-on-light.svg" alt="Featured on Aura++" width="150" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://foundrlist.com/product/gamehours?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener">
-            <img src="https://foundrlist.com/api/badge/gamehours" alt="Featured on FoundrList" width="150" height="48" loading="lazy" decoding="async">
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://startupfa.me/s/game-hours?utm_source=gamehours.pages.dev" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://startupfa.me/badge?t=classic&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://startupfa.me/badge?t=classic&amp;theme=default" alt="Game Hours - Featured on Startup Fame" width="171" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://fazier.com" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" width="103" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://turbo0.com/item/game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://img.turbo0.com/badge-listed-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" width="172" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-      </ul>
     </div>
   </footer>
 </body>
