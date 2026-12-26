@@ -19,6 +19,36 @@ function jobBlock(text, name) {
   return rest.slice(0, end === -1 ? rest.length : end).join("\n");
 }
 
+function pushPathsIgnore(text) {
+  const lines = text.split(/\r?\n/);
+  const on = lines.findIndex((line) => line === "on:");
+  const push = lines.findIndex((line, index) => index > on && line === "  push:");
+  assert.ok(push > on, "push trigger must exist");
+  const ignore = lines.findIndex((line, index) => index > push && line === "    paths-ignore:");
+  assert.ok(ignore > push, "push trigger must have paths-ignore");
+  const patterns = [];
+  for (const line of lines.slice(ignore + 1)) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s{6}-\s/.test(line)) break;
+    const match = line.match(/^\s{6}-\s*'([^']+)'\s*$/);
+    assert.ok(match, `paths-ignore entry must be a quoted string: ${line}`);
+    patterns.push(match[1]);
+  }
+  return patterns;
+}
+
+function pathMatches(pattern, file) {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*|\*/g, (match) => (match === "**" ? ".*" : "[^/]*"));
+  return new RegExp(`^${escaped}$`).test(file);
+}
+
+function releaseTriggeredFor(files) {
+  const ignored = pushPathsIgnore(workflow);
+  return files.some((file) => !ignored.some((pattern) => pathMatches(pattern, file)));
+}
+
 test("the threshold is 5 commits", () => {
   assert.equal(MIN_COMMITS, 5);
 });
@@ -127,4 +157,41 @@ test("the Release workflow gates the Windows job and keeps prune and force input
   assert.match(windows, /'--protect-tag', \$Matches\[1\]/);
   assert.match(workflow, /permissions:\s*\n\s+contents:\s*write/);
   assert.doesNotMatch(workflow, /pull_request:/);
+});
+
+test("the Release workflow ignores website, docs and website-test-only pushes but still runs for desktop code", () => {
+  const ignored = pushPathsIgnore(workflow);
+  assert.ok(ignored.includes("web/**"));
+  assert.ok(ignored.includes("docs/**"));
+  assert.ok(ignored.includes("*.md"));
+  assert.ok(ignored.includes("tests/**"));
+  assert.ok(ignored.includes(".github/workflows/release.yml"));
+
+  for (const files of [
+    ["web/index.html"],
+    ["web/css/site.css", "web/js/site.js"],
+    ["web/sitemap.xml", "web/sw.js"],
+    ["README.md", "CHANGELOG.md"],
+    ["docs/release.md"],
+    ["tests/site.test.mjs", "tests/web-css.test.mjs"],
+    ["web/index.html", "docs/release.md", "tests/site.test.mjs"],
+    [".github/workflows/release.yml", "tests/release-gate.test.mjs", "README.md"],
+  ]) {
+    assert.equal(releaseTriggeredFor(files), false, `${files.join(", ")} must not trigger a release`);
+  }
+
+  for (const files of [
+    ["src/main.rs"],
+    ["Cargo.toml"],
+    ["Cargo.lock"],
+    ["build.rs"],
+    ["installer/install.ps1"],
+    ["assets/icon.svg"],
+    ["web/index.html", "src/main.rs"],
+  ]) {
+    assert.equal(releaseTriggeredFor(files), true, `${files.join(", ")} must still trigger a release`);
+  }
+
+  assert.match(workflow, /^on:\s*\n\s+push:\s*\n\s+branches:\s*\[main\]/m);
+  assert.match(workflow, /^\s{2}workflow_dispatch:\s*$/m, "manual force release stays available");
 });
