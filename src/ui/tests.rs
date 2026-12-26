@@ -251,6 +251,139 @@ fn leaderboard_lists_fit_side_by_side_at_1280_and_stack_at_640() {
     );
 }
 
+fn pill_luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let c = value as f32 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+fn pill_contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (pill_luminance(a), pill_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+#[test]
+fn tracking_now_pill_fits_the_page_and_keeps_today_time_at_every_width() {
+    assert_eq!(TRACKING_PILL_RADIUS * 2.0, TRACKING_PILL_H);
+    let normal = "Counter-Strike 2 6m · 6m today";
+    let long = "The Legend of Heroes: Trails in the Sky the 3rd 12h 34m · 14h 20m today";
+    assert_eq!(
+        split_tracking_line(normal),
+        ("Counter-Strike 2 6m", " · 6m today")
+    );
+    assert_eq!(
+        split_tracking_line("Tracking paused"),
+        ("Tracking paused", "")
+    );
+    for (mode, light) in [("light", true), ("dark", false)] {
+        let palette = crate::ui_theme::palette_for(light, false);
+        let (fill, border) = tracking_pill_colors_for(light, palette);
+        assert_ne!(fill, palette.bg, "{mode}: pill fill blends into the page");
+        assert_ne!(border, fill, "{mode}: pill border is invisible");
+        assert!(
+            pill_contrast(tracking_pill_label_color_for(light, palette), fill) >= 4.5,
+            "{mode}: tracking label has weak contrast on the pill"
+        );
+        assert!(
+            pill_contrast(palette.text, fill) >= 4.5,
+            "{mode}: game line has weak contrast on the pill"
+        );
+    }
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    for window in [320.0_f32, 390.0, 768.0, 1280.0] {
+        let content = page_content_width(window);
+        let (texts, rects) = render_shapes(&ctx, content, |ui| {
+            let _ = tracking_now_pill(ui, normal);
+        });
+        let pill = rects
+            .iter()
+            .copied()
+            .find(|rect| (rect.height() - TRACKING_PILL_H).abs() <= 0.75)
+            .expect("tracking pill background was not painted");
+        assert!(
+            pill.left() >= -0.5 && pill.right() <= content + 0.5,
+            "{window}: pill {pill:?} leaves the page width {content}"
+        );
+        assert!(
+            pill.width() > TRACKING_PILL_H * 2.0,
+            "{window}: pill {pill:?} has no room for round ends"
+        );
+        let label = texts
+            .iter()
+            .find(|(text, _, _)| text == "TRACKING NOW")
+            .expect("tracking label missing");
+        let body = texts
+            .iter()
+            .find(|(text, _, _)| text == normal)
+            .expect("full tracking line missing when it fits");
+        for (text, rect, clip) in [label, body] {
+            assert!(
+                rect_inside(*rect, pill, 0.75),
+                "{window}: {text:?} sits outside the pill {pill:?} at {rect:?}"
+            );
+            assert!(
+                rect_inside(*rect, *clip, 0.75),
+                "{window}: {text:?} is clipped at {rect:?} / {clip:?}"
+            );
+        }
+
+        let (long_texts, long_rects) = render_shapes(&ctx, content, |ui| {
+            let _ = tracking_now_pill(ui, long);
+        });
+        let long_pill = long_rects
+            .iter()
+            .copied()
+            .find(|rect| (rect.height() - TRACKING_PILL_H).abs() <= 0.75)
+            .expect("long tracking pill background was not painted");
+        assert!(
+            long_pill.left() >= -0.5 && long_pill.right() <= content + 0.5,
+            "{window}: long pill {long_pill:?} leaves the page width {content}"
+        );
+        let long_body = long_texts
+            .iter()
+            .find(|(text, _, _)| text.contains("today"))
+            .expect("today total missing from long tracking line");
+        assert!(
+            long_body.0.ends_with(" · 14h 20m today"),
+            "{window}: today total was truncated: {:?}",
+            long_body.0
+        );
+        if content < 900.0 {
+            assert!(
+                long_body.0.contains('…'),
+                "{window}: long game name did not shorten: {:?}",
+                long_body.0
+            );
+        }
+        assert!(
+            rect_inside(long_body.1, long_pill, 0.75),
+            "{window}: long body {:?} leaves pill {long_pill:?}",
+            long_body.1
+        );
+        assert!(
+            rect_inside(long_body.1, long_body.2, 0.75),
+            "{window}: long body {:?} is clipped by {:?}",
+            long_body.1,
+            long_body.2
+        );
+    }
+
+    let (texts, _) = render_shapes(&ctx, page_content_width(320.0), |ui| {
+        let _ = tracking_now_pill(ui, "Tracking paused");
+    });
+    assert!(
+        texts.iter().any(|(text, _, _)| text == "Tracking paused"),
+        "paused tracking text must stay whole"
+    );
+}
+
 #[test]
 fn suggest_pill_keeps_the_website_size_and_sits_bottom_right() {
     let size = suggest_pill_size(55.0);
