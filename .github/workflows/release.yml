@@ -150,7 +150,7 @@ jobs:
           $indexPath = Join-Path $PWD 'web/index.html'
           if (Test-Path $indexPath) {
             $index = Get-Content $indexPath -Raw
-            if ($index -match '<!-- release-fallback:start -->Version:\s*(v[^\s<]+)') {
+            if ($index -match '<!-- release-fallback:start -->(?:<span[^>]*>)?Version:\s*(v[^\s<]+)') {
               $pruneArgs += @('--protect-tag', $Matches[1])
             }
           }
