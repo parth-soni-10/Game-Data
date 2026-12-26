@@ -86,6 +86,8 @@ import { gameStoreUrl } from './store-links.js';
     gameCountWord: document.getElementById('game-count-word'),
     posterGrid: document.getElementById('recap-games'),
     gameList: document.getElementById('games'),
+    gameEmpty: document.getElementById('games-empty'),
+    hideZeroGames: document.getElementById('hide-zero-games'),
     gamesTitle: document.getElementById('games-title'),
     truncatedNote: document.getElementById('truncated-note'),
     signOut: document.getElementById('sign-out'),
@@ -172,6 +174,7 @@ import { gameStoreUrl } from './store-links.js';
   let data = null;
   let busy = false;
   let requestId = 0;
+  let hideZeroPlaytime = false;
 
   function focusEl(el) {
     if (el && typeof el.focus === 'function') el.focus();
@@ -1556,6 +1559,23 @@ import { gameStoreUrl } from './store-links.js';
     }
   }
 
+  function applyHideZeroFilter() {
+    if (!els.gameList) return;
+    let visible = 0;
+    for (const row of Array.from(els.gameList.children)) {
+      const seconds = Number(row.dataset && row.dataset.seconds) || 0;
+      row.hidden = hideZeroPlaytime && !(seconds > 0);
+      if (!row.hidden) visible += 1;
+    }
+    if (els.gameEmpty) els.gameEmpty.hidden = !(hideZeroPlaytime && visible === 0);
+    if (els.hideZeroGames) {
+      els.hideZeroGames.setAttribute('aria-pressed', hideZeroPlaytime ? 'true' : 'false');
+      els.hideZeroGames.textContent = hideZeroPlaytime
+        ? 'Show all games'
+        : 'Hide games with 0 play time';
+    }
+  }
+
   function renderManageGames(games) {
     if (!els.gameList) return;
     els.gameList.textContent = '';
@@ -1572,6 +1592,7 @@ import { gameStoreUrl } from './store-links.js';
       const li = document.createElement('li');
       li.className = 'game';
       li.style.setProperty('--i', String(index));
+      li.dataset.seconds = String(seconds);
 
       const main = document.createElement('div');
       main.className = 'game__main';
@@ -1631,6 +1652,7 @@ import { gameStoreUrl } from './store-links.js';
       li.appendChild(actions);
       els.gameList.appendChild(li);
     });
+    applyHideZeroFilter();
   }
 
   function renderWeekSide(summaryData) {
@@ -2622,6 +2644,12 @@ import { gameStoreUrl } from './store-links.js';
   }
   if (els.optIn) {
     els.optIn.addEventListener('change', toggleLeaderboardOptIn);
+  }
+  if (els.hideZeroGames) {
+    els.hideZeroGames.addEventListener('click', () => {
+      hideZeroPlaytime = !hideZeroPlaytime;
+      applyHideZeroFilter();
+    });
   }
 
   load({ showLoading: true });

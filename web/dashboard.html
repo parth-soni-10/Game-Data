@@ -484,6 +484,9 @@
                     <h2 id="manage-title" tabindex="-1" data-i18n="dashboard.manage">Manage games</h2>
                     <p class="recap-note">Hide apps that are not games, or delete a game from your web profile.</p>
                   </div>
+                  <div class="recap-manage__actions">
+                    <button class="recap-button" type="button" id="hide-zero-games" aria-pressed="false" aria-controls="games">Hide games with 0 play time</button>
+                  </div>
                 </div>
                 <p class="games__note" id="action-note" role="status" tabindex="-1" hidden></p>
                 <div class="recap-table__head" aria-hidden="true">
@@ -493,6 +496,7 @@
                   <span class="is-right">Actions</span>
                 </div>
                 <ul class="games__list" id="games" role="list"></ul>
+                <p class="games__empty" id="games-empty" role="status" hidden>No games with play time yet.</p>
                 <div class="recap-export">
                   <p class="recap-note">One small JSON file with this week’s sessions. Use <strong>Export</strong> at the top of the page.</p>
                 </div>

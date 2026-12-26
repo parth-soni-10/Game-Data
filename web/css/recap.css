@@ -2311,6 +2311,40 @@
 
 .recap-manage .recap-section__head {
   margin-bottom: 0.85rem;
+  align-items: center;
+}
+
+.recap-manage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.recap-manage__actions .recap-button[aria-pressed="true"] {
+  border-color: var(--recap-accent);
+  background: var(--recap-accent-soft);
+  color: var(--recap-accent);
+  font-weight: 600;
+}
+
+.recap-manage__actions .recap-button[aria-pressed="true"]:hover {
+  border-color: var(--recap-accent);
+  background: color-mix(in srgb, var(--recap-accent) 8%, var(--recap-panel));
+  color: var(--recap-accent);
+}
+
+.games__empty {
+  margin: 0;
+  padding: 1.1rem 0.7rem;
+  color: var(--recap-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.games__empty[hidden] {
+  display: none;
 }
 
 .games__note {
@@ -2351,6 +2385,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.recap-page .game[hidden] {
+  display: none;
 }
 
 .recap-page .game {
@@ -2951,6 +2989,19 @@ body.recap-dialog-open {
   .recap-manage {
     padding: 1rem 0.9rem;
     border-radius: 20px;
+  }
+
+  .recap-manage .recap-section__head {
+    align-items: flex-start;
+  }
+
+  .recap-manage__actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .recap-manage__actions .recap-button {
+    width: 100%;
   }
 
   .recap-kpis {
