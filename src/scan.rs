@@ -501,6 +501,88 @@ fn steam_games() -> Vec<Found> {
         .collect()
 }
 
+/// Strip the quotes Steam writes around a shortcut path and resolve the real
+/// file path.
+fn shortcut_exe(shortcut: &crate::steam::SteamShortcut) -> Option<PathBuf> {
+    let raw = crate::steam::shortcut_path(&shortcut.exe);
+    if raw.is_empty() {
+        return None;
+    }
+    let resolved = fs::canonicalize(Path::new(&raw)).ok()?;
+    resolved.is_file().then_some(resolved)
+}
+
+/// A non-Steam shortcut becomes a game only when its exe sits in a folder
+/// that passes the same marker and size rule as the disk scan. The shortcut
+/// name is the title; launchers, browsers and tools still fail the game rule.
+fn shortcut_game(shortcut: &crate::steam::SteamShortcut) -> Option<Found> {
+    let name = shortcut.name.trim().to_string();
+    if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+        return None;
+    }
+    let exe = shortcut_exe(shortcut)?;
+    let dir = exe.parent()?.to_path_buf();
+    if !dir.is_dir() || !has_game_marker(&dir) {
+        return None;
+    }
+    let exe_size = fs::metadata(&exe).map(|meta| meta.len()).unwrap_or(0);
+    if exe_size < 4 * 1024 * 1024 {
+        return None;
+    }
+    let publisher = crate::gamedetect::file_publisher(&exe);
+    if let Some(reason) =
+        crate::nongames::reason_for_install(&name, &publisher, &display_path(&dir))
+    {
+        crate::nongames::note_skipped(&name, reason);
+        return None;
+    }
+    let folder_appid = crate::stores::appid_from_dir(&dir);
+    if !crate::nongames::looks_like_game_with_id(
+        &name,
+        &publisher,
+        &display_path(&dir),
+        false,
+        folder_appid.as_deref(),
+    ) {
+        crate::nongames::note_skipped(&name, "not a game");
+        return None;
+    }
+    let store = crate::stores::from_path(&dir.to_string_lossy());
+    let appid = if shortcut.appid.trim().is_empty() {
+        folder_appid
+    } else {
+        Some(format!("shortcut:{}", shortcut.appid.trim()))
+    };
+    Some(Found {
+        rank: 1,
+        game: ScannedGame {
+            name,
+            store,
+            source: "Steam shortcut",
+            install_dir: display_path(&dir),
+            exe_path: display_path(&exe),
+            appid,
+            kind: ScanKind::Folder,
+            running: false,
+        },
+    })
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn shortcut_games_in(root: &Path) -> Vec<Found> {
+    crate::steam::shortcuts_in(root)
+        .iter()
+        .filter_map(shortcut_game)
+        .collect()
+}
+
+fn shortcut_games() -> Vec<Found> {
+    match crate::steam::steam_root() {
+        Some(root) => shortcut_games_in(&root),
+        None => Vec::new(),
+    }
+}
+
 /// Run the same game rule the scan uses for one folder. A folder with no
 /// record still stays on the game-folder list; the caller only uses this to
 /// explain what the scan found.
@@ -1519,6 +1601,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     let snapshot = crate::procs::current_snapshot();
     let mut all: Vec<Found> = Vec::new();
     all.extend(steam_games());
+    all.extend(shortcut_games());
     all.extend(epic_games());
     all.extend(gog_games());
     all.extend(xbox_games());
@@ -2249,6 +2332,81 @@ mod tests {
         let counts = by_source(&games);
         assert!(counts.contains(&("Steam".to_string(), 1)));
         assert!(counts.contains(&("Epic".to_string(), 1)));
+    }
+
+    #[test]
+    fn a_steam_shortcut_pointing_at_a_game_folder_with_markers_is_found() {
+        let root = std::env::temp_dir().join(format!("gh-scan-shortcut-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let game_dir = root.join("Copied Games").join("Shortcut Quest");
+        fs::create_dir_all(&game_dir).expect("game dir");
+        let game_exe = game_dir.join("ShortcutQuest.exe");
+        fs::write(&game_exe, vec![0u8; 4 * 1024 * 1024 + 1]).expect("game exe");
+        fs::write(game_dir.join("fmod.dll"), b"dll").expect("game marker");
+        // A big exe with no game marker is a tool, not a game.
+        let tool_dir = root.join("Tools").join("Browser");
+        fs::create_dir_all(&tool_dir).expect("tool dir");
+        let tool_exe = tool_dir.join("browser.exe");
+        fs::write(&tool_exe, vec![0u8; 4 * 1024 * 1024 + 1]).expect("tool exe");
+
+        let key = |text: &str| {
+            let mut bytes = text.as_bytes().to_vec();
+            bytes.push(0);
+            bytes
+        };
+        let text_field = |name: &str, value: &str| {
+            let mut bytes = vec![0x01];
+            bytes.extend(key(name));
+            bytes.extend(key(value));
+            bytes
+        };
+        let entry = |index: i32, appid: i32, name: &str, exe: &Path, start: &Path| {
+            let mut bytes = vec![0x00];
+            bytes.extend(key(&index.to_string()));
+            bytes.push(0x00);
+            bytes.push(0x02);
+            bytes.extend(key("appid"));
+            bytes.extend(appid.to_le_bytes());
+            bytes.extend(text_field("AppName", name));
+            bytes.extend(text_field("Exe", &format!("\"{}\"", exe.to_string_lossy())));
+            bytes.extend(text_field(
+                "StartDir",
+                &format!("\"{}\"", start.to_string_lossy()),
+            ));
+            bytes.push(0x08);
+            bytes
+        };
+        let mut vdf = vec![0x00];
+        vdf.extend(key("shortcuts"));
+        vdf.push(0x00);
+        vdf.extend(entry(0, -99, "Shortcut Quest", &game_exe, &game_dir));
+        vdf.extend(entry(1, 5, "Browser", &tool_exe, &tool_dir));
+        vdf.push(0x08);
+        vdf.push(0x08);
+        let config_dir = steam.join("userdata").join("4242").join("config");
+        fs::create_dir_all(&config_dir).expect("steam userdata");
+        fs::write(config_dir.join("shortcuts.vdf"), &vdf).expect("shortcuts file");
+
+        let found = shortcut_games_in(&steam);
+        assert_eq!(found.len(), 1, "found: {found:?}");
+        let game = &found[0].game;
+        assert_eq!(game.name, "Shortcut Quest");
+        assert_eq!(game.source, "Steam shortcut");
+        assert_eq!(game.appid.as_deref(), Some("shortcut:-99"));
+        assert_eq!(
+            normalize_dir(&game.install_dir),
+            normalize_dir(&display_path(
+                &fs::canonicalize(&game_dir).expect("real game dir")
+            ))
+        );
+        let exe_path = normalize_dir(&game.exe_path)
+            .replace('\\', "/")
+            .to_lowercase();
+        assert!(
+            exe_path.ends_with("shortcut quest/shortcutquest.exe"),
+            "{exe_path}"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
