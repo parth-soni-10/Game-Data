@@ -85,9 +85,16 @@ fn tracker_loop(shared: Arc<Shared>) {
         // grows and no new session starts. On resume the next tick opens a
         // new segment, so the paused time is not counted.
         if shared.is_tracking_paused() {
+            // No play time grows while paused, but a game that closes now
+            // must still end its session instead of staying open.
+            let process_snapshot = procs::scan(&mut system);
+            for session in engine.finish_exited(&process_snapshot) {
+                finish_or_ask(&shared, &unknown_keys, session);
+            }
             engine.pause_all();
             if let Ok(mut snapshot) = shared.snapshot.lock() {
                 snapshot.live.clear();
+                snapshot.detected_running.clear();
                 snapshot.game_running = false;
                 snapshot.paused = true;
                 snapshot.idle_paused = false;
@@ -120,6 +127,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                     exe: String::new(),
                     exe_path: String::new(),
                 }];
+                snapshot.detected_running.clear();
                 snapshot.tracking_ready = true;
             }
             let elapsed = started.elapsed();
@@ -209,6 +217,31 @@ fn tracker_loop(shared: Arc<Shared>) {
         }
         let confirm_plan =
             crate::confirm::screen_auto_games(&config, &mut auto_games, &manual, &steam_cache);
+        // `auto_games` keeps recently closed games for 15 minutes. This list
+        // holds only games whose process is running on this tick, so the
+        // Library does not show RUNNING NOW after the game closed.
+        let running_paths: HashSet<String> = snapshot
+            .paths
+            .iter()
+            .map(|path| crate::steam::normalize_match_path(path))
+            .collect();
+        let auto_running: Vec<crate::gamedetect::AutoGame> = auto_games
+            .iter()
+            .filter(|game| {
+                if game.exe_path.starts_with("<protected>") {
+                    let name = std::path::Path::new(&game.exe_path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    snapshot.by_name.contains_key(&name)
+                } else {
+                    !game.exe_path.is_empty()
+                        && running_paths
+                            .contains(&crate::steam::normalize_match_path(&game.exe_path))
+                }
+            })
+            .cloned()
+            .collect();
         unknown_keys.clear();
         unknown_keys.extend(confirm_plan.unknown.iter().map(|game| game.key.clone()));
         let mut store_map: HashMap<String, String> = HashMap::new();
@@ -265,6 +298,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             snapshot.live = engine.live();
             snapshot.tracked = tracked;
             snapshot.detected = auto_games;
+            snapshot.detected_running = auto_running;
             snapshot.steam_appids = steam_cache
                 .iter()
                 .filter(|game| {
@@ -292,6 +326,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     }
     if let Ok(mut snapshot) = shared.snapshot.lock() {
         snapshot.live.clear();
+        snapshot.detected_running.clear();
         snapshot.game_running = false;
     }
     info!("tracker stopped");
