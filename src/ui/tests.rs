@@ -577,6 +577,14 @@ fn library_tracked_count_matches_the_page_for_empty_one_several_hidden_or_favour
         library_tracked_count(&hidden_only, &hidden, &manual, &detected),
         0
     );
+    // A private game stays out of Found games as well.
+    let mut private = config.clone();
+    private.private_games.push("Alpha".into());
+    assert!(library_visible(&hidden_only, &private).is_empty());
+    assert_eq!(
+        library_tracked_count(&hidden_only, &private, &manual, &detected),
+        0
+    );
     // Favourites are saved in extras.json, not in the scan results, so a
     // library that only holds favourites has no games on the page.
     let favourites_only: Vec<crate::scan::ScannedGame> = Vec::new();

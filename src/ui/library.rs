@@ -574,8 +574,8 @@ pub(super) fn library_nav_count(tracked_on_pc: usize) -> String {
     format!("{tracked_on_pc} TRACKED")
 }
 
-/// Scan-found games the Library page lists: ignored apps, removed apps and
-/// hidden titles are left out.
+/// Scan-found games the Library page lists: ignored apps, removed apps,
+/// hidden titles and private titles are left out.
 pub(super) fn library_visible<'a>(
     results: &'a [crate::scan::ScannedGame],
     config: &crate::config::Config,
@@ -586,6 +586,7 @@ pub(super) fn library_visible<'a>(
             !config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
                 && !config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
                 && !config.is_hidden_title(&game.name)
+                && !config.is_game_private(&game.name)
         })
         .collect()
 }

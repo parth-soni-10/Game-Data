@@ -166,6 +166,10 @@ fn read_manifest(path: &Path) -> Option<SteamGame> {
         })
         .unwrap_or_default();
     if name.is_empty() || install_dir_name.is_empty() || appid.is_empty() {
+        log::warn!(
+            "Steam manifest is missing its name, install folder or app id: {}",
+            path.display()
+        );
         return None;
     }
     if SKIP_APPIDS.contains(&appid.as_str())
@@ -322,6 +326,315 @@ pub fn merge_games(mut games: Vec<SteamGame>, more: Vec<SteamGame>) -> Vec<Steam
     games
 }
 
+// ---------------------------------------------------------- non-Steam shortcuts
+
+/// One entry from Steam's `userdata/<accountid>/config/shortcuts.vdf`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SteamShortcut {
+    pub appid: String,
+    pub name: String,
+    pub exe: String,
+    pub start_dir: String,
+}
+
+/// Result of reading one `shortcuts.vdf` body.
+#[derive(Debug, Default)]
+pub struct ParsedShortcuts {
+    pub entries: Vec<SteamShortcut>,
+    /// Entries that were malformed and skipped.
+    pub skipped: usize,
+    /// The file ended in the middle of an entry.
+    pub truncated: bool,
+}
+
+enum VdfValue {
+    Object,
+    Text(String),
+    Int(i32),
+    Raw,
+}
+
+struct VdfReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+    eof: bool,
+}
+
+impl<'a> VdfReader<'a> {
+    fn byte(&mut self) -> Option<u8> {
+        let value = *self.data.get(self.pos)?;
+        self.pos += 1;
+        Some(value)
+    }
+
+    fn skip(&mut self, count: usize) -> Option<()> {
+        if self.pos.checked_add(count)? > self.data.len() {
+            self.eof = true;
+            return None;
+        }
+        self.pos += count;
+        Some(())
+    }
+
+    /// Null-terminated UTF-8 string.
+    fn text(&mut self) -> Option<String> {
+        let start = self.pos;
+        let rest = self.data.get(start..)?;
+        let end = rest.iter().position(|byte| *byte == 0)?;
+        self.pos = start + end + 1;
+        Some(String::from_utf8_lossy(&rest[..end]).to_string())
+    }
+
+    fn int(&mut self) -> Option<i32> {
+        let bytes = self.data.get(self.pos..self.pos.checked_add(4)?)?;
+        self.pos += 4;
+        Some(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    /// Null-terminated UTF-16 string, little endian.
+    fn wstring(&mut self) -> Option<()> {
+        loop {
+            let low = self.byte()?;
+            let high = self.byte()?;
+            if low == 0 && high == 0 {
+                return Some(());
+            }
+        }
+    }
+
+    /// Binary VDF object: type byte, key, value; 0x08 closes the object.
+    fn object(&mut self, depth: usize) -> Option<Vec<(String, VdfValue)>> {
+        if depth > 12 {
+            return None;
+        }
+        let mut fields = Vec::new();
+        loop {
+            let kind = self.byte()?;
+            match kind {
+                0x08 => return Some(fields),
+                0x00 => {
+                    let key = self.text()?;
+                    // Steam writes a map as 0x00, key, 0x00, then the fields.
+                    if self.byte()? != 0x00 {
+                        return None;
+                    }
+                    let _ = self.object(depth + 1)?;
+                    fields.push((key, VdfValue::Object));
+                }
+                0x01 => {
+                    let key = self.text()?;
+                    let value = self.text()?;
+                    fields.push((key, VdfValue::Text(value)));
+                }
+                0x02 => {
+                    let key = self.text()?;
+                    let value = self.int()?;
+                    fields.push((key, VdfValue::Int(value)));
+                }
+                // float, pointer, color: 4 bytes.
+                0x03 | 0x04 | 0x06 => {
+                    let key = self.text()?;
+                    self.skip(4)?;
+                    fields.push((key, VdfValue::Raw));
+                }
+                // uint64, int64: 8 bytes.
+                0x07 | 0x0a => {
+                    let key = self.text()?;
+                    self.skip(8)?;
+                    fields.push((key, VdfValue::Raw));
+                }
+                0x05 => {
+                    let key = self.text()?;
+                    self.wstring()?;
+                    fields.push((key, VdfValue::Raw));
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// Strip the surrounding quotes Steam writes around shortcut paths.
+pub fn shortcut_path(text: &str) -> String {
+    let trimmed = text.trim();
+    let trimmed = trimmed.strip_prefix('"').unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix('"').unwrap_or(trimmed);
+    trimmed.trim().to_string()
+}
+
+fn shortcut_from_fields(fields: &[(String, VdfValue)]) -> Option<SteamShortcut> {
+    let field = |key: &str| -> Option<String> {
+        fields
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .and_then(|(_, value)| match value {
+                VdfValue::Text(text) => Some(text.trim().to_string()),
+                VdfValue::Int(number) => Some(number.to_string()),
+                _ => None,
+            })
+    };
+    let name = field("AppName").unwrap_or_default();
+    let exe = field("Exe").unwrap_or_default();
+    if name.is_empty() || exe.is_empty() {
+        return None;
+    }
+    Some(SteamShortcut {
+        appid: field("appid").unwrap_or_default(),
+        name,
+        exe,
+        start_dir: field("StartDir").unwrap_or_default(),
+    })
+}
+
+/// Offset of the next `0x00 "<digits>" 0x00 0x00` entry header at or after
+/// `from`, used to resume after a malformed entry.
+fn next_shortcut_start(data: &[u8], from: usize) -> Option<usize> {
+    let mut index = from;
+    while index + 4 < data.len() {
+        if data[index] == 0x00 && data[index + 1].is_ascii_digit() {
+            let mut end = index + 1;
+            while end < data.len() && data[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end + 1 < data.len() && data[end] == 0x00 && data[end + 1] == 0x00 {
+                return Some(index);
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Parse a binary `shortcuts.vdf` body. A malformed or cut-off entry is
+/// skipped; the entries that parsed still come back.
+pub fn parse_shortcuts(data: &[u8]) -> ParsedShortcuts {
+    let mut parsed = ParsedShortcuts::default();
+    if data.is_empty() {
+        return parsed;
+    }
+    let mut reader = VdfReader {
+        data,
+        pos: 0,
+        eof: false,
+    };
+    // Header: 0x00 "shortcuts" 0x00 0x00 (object type).
+    let header = reader.byte() == Some(0x00)
+        && reader
+            .text()
+            .is_some_and(|key| key.eq_ignore_ascii_case("shortcuts"))
+        && reader.byte() == Some(0x00);
+    if !header {
+        parsed.truncated = true;
+        return parsed;
+    }
+    loop {
+        let Some(kind) = data.get(reader.pos).copied() else {
+            // The closing 0x08 of the shortcuts object is missing.
+            parsed.truncated = true;
+            break;
+        };
+        if kind == 0x08 {
+            break;
+        }
+        if kind != 0x00 {
+            // Garbage between entries.
+            parsed.skipped += 1;
+            match next_shortcut_start(data, reader.pos + 1) {
+                Some(start) => {
+                    reader.pos = start;
+                    continue;
+                }
+                None => {
+                    parsed.truncated = true;
+                    break;
+                }
+            }
+        }
+        let start = reader.pos;
+        reader.eof = false;
+        let entry = (|| -> Option<SteamShortcut> {
+            reader.byte()?;
+            let key = reader.text()?;
+            if key.is_empty() || !key.chars().all(|ch| ch.is_ascii_digit()) {
+                return None;
+            }
+            if reader.byte()? != 0x00 {
+                return None;
+            }
+            let fields = reader.object(1)?;
+            shortcut_from_fields(&fields)
+        })();
+        match entry {
+            Some(shortcut) => parsed.entries.push(shortcut),
+            None if reader.eof => {
+                parsed.truncated = true;
+                break;
+            }
+            None => {
+                parsed.skipped += 1;
+                match next_shortcut_start(data, start + 1) {
+                    Some(next) => reader.pos = next,
+                    None => {
+                        let closes = data.get(start..).is_some_and(|rest| rest.contains(&0x08));
+                        if !closes {
+                            parsed.truncated = true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    parsed
+}
+
+/// Read the `shortcuts.vdf` file of every Steam user under one Steam root.
+/// A missing, empty, cut-off or malformed file never stops the scan: it logs
+/// one line naming the file and keeps what parsed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn shortcuts_in(root: &Path) -> Vec<SteamShortcut> {
+    let userdata = root.join("userdata");
+    let Ok(accounts) = fs::read_dir(&userdata) else {
+        return Vec::new();
+    };
+    let mut accounts: Vec<PathBuf> = accounts.flatten().map(|entry| entry.path()).collect();
+    accounts.sort();
+    let mut entries = Vec::new();
+    for account in accounts {
+        let file = account.join("config").join("shortcuts.vdf");
+        if !file.is_file() {
+            log::warn!("Steam shortcuts file not found: {}", file.display());
+            continue;
+        }
+        let data = match fs::read(&file) {
+            Ok(data) => data,
+            Err(error) => {
+                log::warn!(
+                    "Steam shortcuts file cannot be read: {} ({error})",
+                    file.display()
+                );
+                continue;
+            }
+        };
+        if data.is_empty() {
+            log::warn!("Steam shortcuts file is empty: {}", file.display());
+            continue;
+        }
+        let parsed = parse_shortcuts(&data);
+        if parsed.truncated {
+            log::warn!("Steam shortcuts file is truncated: {}", file.display());
+        } else if parsed.skipped > 0 {
+            log::warn!(
+                "Steam shortcuts file has {} malformed entry(s) skipped: {}",
+                parsed.skipped,
+                file.display()
+            );
+        }
+        entries.extend(parsed.entries);
+    }
+    entries
+}
+
 pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
     let root = match root.map(Path::to_path_buf).or_else(steam_root) {
         Some(root) => root,
@@ -412,6 +725,44 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_appmanifest_line_is_skipped_while_the_library_game_loads() {
+        let root = std::env::temp_dir().join(format!("gh-steam-bad-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let library = root.join("SteamLibrary");
+        let common = library.join("steamapps").join("common");
+        let good = common.join("Good Game");
+        fs::create_dir_all(&good).expect("good game folder");
+        fs::write(good.join("GoodGame.exe"), vec![0u8; 64]).expect("good exe");
+        // A broken manifest: one line has no closing quote, so its name is
+        // unreadable and the installdir is missing.
+        fs::write(
+            library.join("steamapps").join("appmanifest_900010.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900010\"\n  \"name\" \"Broken Game\n  \"installdir\"\n}\n",
+        )
+        .expect("bad manifest");
+        fs::write(
+            library.join("steamapps").join("appmanifest_900011.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900011\"\n  \"name\" \"Good Game\"\n  \"installdir\" \"Good Game\"\n}\n",
+        )
+        .expect("good manifest");
+        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
+        let library_text = library.to_string_lossy().replace('\\', "/");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
+            ),
+        )
+        .expect("library file");
+        let games = games(Some(&steam));
+        let names: Vec<&str> = games.iter().map(|game| game.name.as_str()).collect();
+        assert_eq!(names, vec!["Good Game"]);
+        assert_eq!(games[0].appid, "900011");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+
     fn a_windows_steam_prefix_matches_the_process_path() {
         let game = SteamGame {
             appid: "730".into(),
@@ -501,6 +852,182 @@ mod tests {
             folders.iter().any(|path| path == Path::new(r"D:\Steam")),
             "the Steam root is always first"
         );
+    }
+
+    fn vdf_key(key: &str) -> Vec<u8> {
+        let mut bytes = key.as_bytes().to_vec();
+        bytes.push(0);
+        bytes
+    }
+
+    fn vdf_text(key: &str, value: &str) -> Vec<u8> {
+        let mut bytes = vec![0x01];
+        bytes.extend(vdf_key(key));
+        bytes.extend(vdf_key(value));
+        bytes
+    }
+
+    fn vdf_int(key: &str, value: i32) -> Vec<u8> {
+        let mut bytes = vec![0x02];
+        bytes.extend(vdf_key(key));
+        bytes.extend(value.to_le_bytes());
+        bytes
+    }
+
+    fn shortcut_entry(index: usize, appid: i32, name: &str, exe: &str, start_dir: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.push(0x00);
+        bytes.extend(vdf_key(&index.to_string()));
+        bytes.push(0x00);
+        bytes.extend(vdf_int("appid", appid));
+        bytes.extend(vdf_text("AppName", name));
+        bytes.extend(vdf_text("Exe", exe));
+        bytes.extend(vdf_text("StartDir", start_dir));
+        bytes.extend(vdf_text("icon", ""));
+        // Nested tags object, written by Steam as 0..n.
+        bytes.push(0x00);
+        bytes.extend(vdf_key("tags"));
+        bytes.push(0x00);
+        bytes.extend(vdf_text("0", "favorite"));
+        bytes.push(0x08);
+        bytes.push(0x08);
+        bytes
+    }
+
+    fn shortcuts_file(entries: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = vec![0x00];
+        bytes.extend(vdf_key("shortcuts"));
+        bytes.push(0x00);
+        for entry in entries {
+            bytes.extend(entry);
+        }
+        bytes.push(0x08);
+        bytes.push(0x08);
+        bytes
+    }
+
+    #[test]
+    fn binary_shortcuts_vdf_parses_appid_name_exe_and_start_dir() {
+        let data = shortcuts_file(&[
+            shortcut_entry(
+                0,
+                -123456789,
+                "Fixture Quest",
+                "\"D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe\"",
+                "\"D:\\\\Games\\\\Fixture Quest\"",
+            ),
+            shortcut_entry(
+                1,
+                42,
+                "Fixture Racer",
+                "\"E:\\\\Games\\\\Racer\\\\racer.exe\"",
+                "\"E:\\\\Games\\\\Racer\"",
+            ),
+        ]);
+        let parsed = parse_shortcuts(&data);
+        assert!(!parsed.truncated);
+        assert_eq!(parsed.skipped, 0);
+        assert_eq!(parsed.entries.len(), 2, "{:?}", parsed.entries);
+        assert_eq!(parsed.entries[0].appid, "-123456789");
+        assert_eq!(parsed.entries[0].name, "Fixture Quest");
+        assert_eq!(
+            parsed.entries[0].exe,
+            "\"D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe\""
+        );
+        assert_eq!(
+            parsed.entries[0].start_dir,
+            "\"D:\\\\Games\\\\Fixture Quest\""
+        );
+        assert_eq!(parsed.entries[1].appid, "42");
+        assert_eq!(parsed.entries[1].name, "Fixture Racer");
+    }
+
+    #[test]
+    fn shortcut_exe_quotes_are_stripped() {
+        assert_eq!(
+            shortcut_path("\"D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe\""),
+            "D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe"
+        );
+        assert_eq!(
+            shortcut_path("  \"D:\\\\Games\\\\Racer\\\\racer.exe\"  "),
+            "D:\\\\Games\\\\Racer\\\\racer.exe"
+        );
+        assert_eq!(
+            shortcut_path("D:\\\\Games\\\\Racer\\\\racer.exe"),
+            "D:\\\\Games\\\\Racer\\\\racer.exe"
+        );
+    }
+
+    #[test]
+    fn a_malformed_shortcut_entry_is_skipped_while_good_entries_parse() {
+        let good_first = shortcut_entry(
+            0,
+            111,
+            "First Game",
+            "\"C:\\\\G\\\\First.exe\"",
+            "\"C:\\\\G\"",
+        );
+        // Entry 1 has an unknown value type (0x09) after AppName.
+        let mut bad = vec![0x00];
+        bad.extend(vdf_key("1"));
+        bad.push(0x00);
+        bad.extend(vdf_text("AppName", "Broken Game"));
+        bad.push(0x09);
+        bad.extend(vdf_key("broken"));
+        bad.push(0x08);
+        let good_last = shortcut_entry(
+            2,
+            333,
+            "Last Game",
+            "\"C:\\\\G\\\\Last.exe\"",
+            "\"C:\\\\G\"",
+        );
+        let data = shortcuts_file(&[good_first, bad, good_last]);
+        let parsed = parse_shortcuts(&data);
+        assert!(!parsed.truncated);
+        assert_eq!(parsed.skipped, 1);
+        let names: Vec<&str> = parsed
+            .entries
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["First Game", "Last Game"]);
+    }
+
+    #[test]
+    fn a_missing_empty_or_truncated_shortcuts_file_does_not_panic() {
+        let root =
+            std::env::temp_dir().join(format!("gh-steam-shortcuts-{}", uuid::Uuid::new_v4()));
+        // Account 1 has no shortcuts.vdf; account 2 has an empty file;
+        // account 3 has a file cut off in the middle of an entry.
+        fs::create_dir_all(root.join("userdata").join("1").join("config"))
+            .expect("missing fixture");
+        let empty = root.join("userdata").join("2").join("config");
+        fs::create_dir_all(&empty).expect("empty fixture");
+        fs::write(empty.join("shortcuts.vdf"), b"").expect("empty file");
+        let cut = root.join("userdata").join("3").join("config");
+        fs::create_dir_all(&cut).expect("cut fixture");
+        let mut whole = shortcuts_file(&[
+            shortcut_entry(
+                0,
+                7,
+                "Whole Game",
+                "\"C:\\\\G\\\\whole.exe\"",
+                "\"C:\\\\G\"",
+            ),
+            shortcut_entry(1, 8, "Cut Game", "\"C:\\\\G\\\\cut.exe\"", "\"C:\\\\G\""),
+        ]);
+        whole.truncate(whole.len() - 30);
+        fs::write(cut.join("shortcuts.vdf"), &whole).expect("cut file");
+        let entries = shortcuts_in(&root);
+        let names: Vec<&str> = entries.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["Whole Game"]);
+        // An empty file and garbage bytes give no entries and no panic.
+        assert!(parse_shortcuts(b"").entries.is_empty());
+        assert!(parse_shortcuts(&[0x00, 0x01, 0x02, 0xff, 0xff])
+            .entries
+            .is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

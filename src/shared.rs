@@ -547,6 +547,7 @@ impl Shared {
                 status: "Not scanned yet".into(),
                 results: Vec::new(),
                 by_source: Vec::new(),
+                missing_folders: Vec::new(),
             })),
             extras,
             emulators: Arc::new(Mutex::new(emulators)),
