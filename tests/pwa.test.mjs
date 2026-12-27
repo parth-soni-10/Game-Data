@@ -610,7 +610,7 @@ test('every required local script, stylesheet, font and icon is in the service w
   for (const name of readdirSync(webUrl('/js/hashed'))) {
     if (!name.endsWith('.js')) continue;
     const js = readWeb(`/js/hashed/${name}`);
-    for (const match of js.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) required.add(`/js/hashed/${match[1]}`);
+    for (const match of js.matchAll(/from\s*['"]\.\/([^'"]+)['"]/g)) required.add(`/js/hashed/${match[1]}`);
   }
   for (const path of required) {
     assert.ok(shell.has(path), `SHELL is missing ${path}`);

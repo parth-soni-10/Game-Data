@@ -84,6 +84,12 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Minify the website CSS and JS
+        run: node scripts/minify-assets.mjs
+
       - name: Check content-hashed assets
         run: node scripts/stamp-assets.mjs --check
 

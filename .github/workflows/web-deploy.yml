@@ -5,7 +5,10 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'scripts/minify-assets.mjs'
       - 'scripts/stamp-assets.mjs'
+      - 'package.json'
+      - 'package-lock.json'
       - 'scripts/stamp-sw.mjs'
       - 'scripts/bake-release.mjs'
       - 'scripts/check-supabase-schema.mjs'
@@ -40,6 +43,17 @@ jobs:
         with:
           # The sitemap stamp reads the real commit date of each page file.
           fetch-depth: 0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Minify the website CSS and JS
+        run: node scripts/minify-assets.mjs
 
       - name: Check the content-hashed assets
         run: node scripts/stamp-assets.mjs --check

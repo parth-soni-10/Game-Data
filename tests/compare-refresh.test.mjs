@@ -406,6 +406,8 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.match(workflow, /ref: main/);
   assert.match(workflow, /node --test tests\/compare-refresh\.test\.mjs/);
   assert.match(workflow, /run: node scripts\/compare-refresh\.mjs/);
+  assert.match(workflow, /run: npm ci/);
+  assert.match(workflow, /run: node scripts\/minify-assets\.mjs/);
   assert.match(workflow, /run: node scripts\/stamp-sw\.mjs/);
   assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml web\/sw\.js\)/);
   assert.match(workflow, /git config user\.name "Parth Soni"/);
@@ -430,6 +432,8 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.doesNotMatch(workflowCode, /cron-job\.org|cronjob/i, 'the external cron job is set up separately, not here');
   const testStep = workflow.indexOf('node --test tests/compare-refresh.test.mjs');
   const refreshStep = workflow.indexOf('run: node scripts/compare-refresh.mjs');
+  const minifyStep = workflow.indexOf('run: node scripts/minify-assets.mjs');
+  const stampAssetsStep = workflow.indexOf('run: node scripts/stamp-assets.mjs');
   const stampStep = workflow.indexOf('run: node scripts/stamp-sw.mjs');
   const commitStep = workflow.indexOf('git commit -m "Refresh comparison page facts');
   const prStep = workflow.indexOf('gh pr create');
@@ -438,8 +442,8 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   const mergeStep = workflow.indexOf('gh pr merge');
   const deployStep = workflow.indexOf('gh workflow run web-deploy.yml');
   assert.ok(
-    testStep < refreshStep && refreshStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciApproveStep && ciApproveStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
-    'refresh steps run in order: test, fetch, stamp, commit/PR, approve CI, watch CI, merge, deploy',
+    testStep < refreshStep && refreshStep < minifyStep && minifyStep < stampAssetsStep && stampAssetsStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciApproveStep && ciApproveStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
+    'refresh steps run in order: test, fetch, minify, stamp assets, stamp sw, commit/PR, approve CI, watch CI, merge, deploy',
   );
 });
 

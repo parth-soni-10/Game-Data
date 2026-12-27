@@ -44,7 +44,7 @@ test('the content-hash check passes and every hash matches the file bytes', () =
     assert.ok(existsSync(full), `missing hashed file ${asset.rel}`);
     assert.equal(contentHash(read(asset.rel)), asset.hash, `${asset.rel} hash is its real content hash`);
     if (asset.kind === 'js') {
-      for (const match of asset.content.matchAll(/\bfrom\s+['"]\.\/([^'"]+)['"]/g)) {
+      for (const match of asset.content.matchAll(/\bfrom\s*['"]\.\/([^'"]+)['"]/g)) {
         assert.match(match[1], /\.[0-9a-f]{12}\.js$/, `${source} import is hashed`);
         assert.ok(existsSync(join(webDir, 'js', 'hashed', match[1])), `${source} import target exists`);
       }
