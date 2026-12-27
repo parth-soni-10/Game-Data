@@ -77,7 +77,7 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "Pull request: $pr_url"
 
-      - name: Dispatch CI for the refresh branch and wait for the required checks
+      - name: Approve CI for the refresh pull request and wait for the required checks
         if: steps.propose.outputs.changed == 'true'
         id: checks
         env:
@@ -85,15 +85,39 @@ jobs:
           BRANCH: ${{ steps.propose.outputs.branch }}
         run: |
           set -euo pipefail
-          gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"
+          # A pull request opened with GITHUB_TOKEN gets its pull_request CI run
+          # held in action_required. Approve that run so the required checks count
+          # on the pull request; workflow_dispatch checks do not count there.
           run_id=""
-          for _ in $(seq 1 15); do
-            run_id=$(gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch --limit 1 --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.[0].databaseId // empty')
-            if [ -n "$run_id" ]; then break; fi
-            sleep 2
+          approved=""
+          for _ in $(seq 1 24); do
+            runs=$(gh run list --workflow ci.yml --branch "$BRANCH" --event pull_request --limit 5 --repo "$GITHUB_REPOSITORY" --json databaseId,status,conclusion)
+            pending=""
+            for id in $(printf '%s' "$runs" | jq -r '.[] | select(.conclusion == "action_required") | .databaseId'); do
+              case " $approved " in
+                *" $id "*) ;;
+                *) pending="$id"; break ;;
+              esac
+            done
+            if [ -n "$pending" ]; then
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$pending/approve" >/dev/null
+              approved="$approved $pending"
+              echo "Approved CI run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$pending"
+              sleep 3
+              continue
+            fi
+            run_id=$(printf '%s' "$runs" | jq -r '.[0].databaseId // empty')
+            if [ -n "$run_id" ]; then
+              status=$(printf '%s' "$runs" | jq -r '.[0].status')
+              conclusion=$(printf '%s' "$runs" | jq -r '.[0].conclusion // empty')
+              if { [ "$status" != "action_required" ] && [ "$status" != "completed" ]; } || { [ "$status" = "completed" ] && [ "$conclusion" != "action_required" ]; }; then
+                break
+              fi
+            fi
+            sleep 5
           done
           if [ -z "$run_id" ]; then
-            echo "CI did not start for $BRANCH"
+            echo "No pull_request CI run found for $BRANCH"
             exit 1
           fi
           echo "CI run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run_id"

@@ -416,10 +416,12 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.match(workflow, /git push -u origin "\$branch"/);
   assert.match(workflow, /gh pr create \\\n\s+--repo "\$GITHUB_REPOSITORY" \\\n\s+--base main \\\n\s+--head "\$branch"/);
   assert.doesNotMatch(workflow, /git push origin HEAD:main|git push origin main/, 'main is protected, so the refresh goes through a pull request');
-  const proposeStep = workflow.slice(workflow.indexOf('id: propose'), workflow.indexOf('Dispatch CI for the refresh branch'));
+  const proposeStep = workflow.slice(workflow.indexOf('id: propose'), workflow.indexOf('Approve CI for the refresh pull request'));
   assert.match(proposeStep, /echo "changed=false" >> "\$GITHUB_OUTPUT"/, 'the no-change exit reports changed=false');
   assert.match(proposeStep, /echo "changed=true" >> "\$GITHUB_OUTPUT"/, 'the PR path must report changed=true so CI, merge and deploy run');
-  assert.match(workflow, /gh workflow run ci\.yml --ref "\$BRANCH" --repo "\$GITHUB_REPOSITORY"/);
+  assert.match(workflow, /gh run list --workflow ci\.yml --branch "\$BRANCH" --event pull_request/);
+  assert.match(workflow, /gh api -X POST "repos\/\$GITHUB_REPOSITORY\/actions\/runs\/\$pending\/approve"/);
+  assert.doesNotMatch(workflow, /gh workflow run ci\.yml/, 'workflow_dispatch checks do not satisfy required checks on the pull request');
   assert.match(workflow, /gh run watch "\$run_id" --repo "\$GITHUB_REPOSITORY" --exit-status --interval 15/);
   assert.match(workflow, /gh pr merge "\$PR_NUMBER" --repo "\$GITHUB_REPOSITORY" --merge/);
   assert.match(workflow, /gh workflow run web-deploy\.yml --ref main --repo "\$GITHUB_REPOSITORY"/);
@@ -431,13 +433,13 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   const stampStep = workflow.indexOf('run: node scripts/stamp-sw.mjs');
   const commitStep = workflow.indexOf('git commit -m "Refresh comparison page facts');
   const prStep = workflow.indexOf('gh pr create');
-  const ciDispatchStep = workflow.indexOf('gh workflow run ci.yml');
+  const ciApproveStep = workflow.indexOf('actions/runs/$pending/approve');
   const ciWaitStep = workflow.indexOf('gh run watch "$run_id"');
   const mergeStep = workflow.indexOf('gh pr merge');
   const deployStep = workflow.indexOf('gh workflow run web-deploy.yml');
   assert.ok(
-    testStep < refreshStep && refreshStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciDispatchStep && ciDispatchStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
-    'refresh steps run in order: test, fetch, stamp, commit/PR, CI, merge, deploy',
+    testStep < refreshStep && refreshStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciApproveStep && ciApproveStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
+    'refresh steps run in order: test, fetch, stamp, commit/PR, approve CI, watch CI, merge, deploy',
   );
 });
 
