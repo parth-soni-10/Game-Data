@@ -168,6 +168,7 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
   assert.ok(ignored.includes("scripts/stamp-sitemap.mjs"));
   assert.ok(ignored.includes("scripts/bake-release.mjs"));
   assert.ok(ignored.includes("scripts/stamp-sw.mjs"));
+  assert.ok(ignored.includes("scripts/stamp-assets.mjs"));
   assert.ok(ignored.includes("scripts/check-supabase-schema.mjs"));
   assert.ok(ignored.includes("ui-check-shots/**"));
   assert.ok(ignored.includes("scripts/compare-refresh.mjs"));
@@ -186,10 +187,11 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
     ["scripts/stamp-sitemap.mjs"],
     ["scripts/bake-release.mjs"],
     ["scripts/stamp-sw.mjs"],
+    ["scripts/stamp-assets.mjs"],
     ["scripts/check-supabase-schema.mjs"],
     ["ui-check-shots/after/about-1280-dark.png"],
     ["web/help/why-is-my-playtime-wrong.html", "web/sitemap.xml", "web/sw.js", "scripts/stamp-sitemap.mjs"],
-    ["scripts/bake-release.mjs", "scripts/stamp-sw.mjs", "scripts/check-supabase-schema.mjs", "ui-check-shots/after/404-390-light.png"],
+    ["scripts/bake-release.mjs", "scripts/stamp-assets.mjs", "scripts/stamp-sw.mjs", "scripts/check-supabase-schema.mjs", "ui-check-shots/after/404-390-light.png"],
     ["web/compare.html", "web/data/compare.json", "web/sw.js"],
     ["scripts/compare-refresh.mjs", ".github/workflows/compare-refresh.yml", "tests/compare-refresh.test.mjs"],
     [".github/workflows/ci.yml"],

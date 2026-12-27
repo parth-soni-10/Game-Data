@@ -77,7 +77,7 @@ test("the service worker precache stays under its byte budget", () => {
 
 test("the leaderboard loads one compact stylesheet instead of the public and dashboard sheets", () => {
   const leaderboard = read("/leaderboard.html").toString("utf8");
-  assert.match(leaderboard, /<link rel="stylesheet" href="\/css\/leaderboard\.css">/);
+  assert.match(leaderboard, /<link rel="stylesheet" href="\/css\/hashed\/leaderboard\.[0-9a-f]{12}\.css">/);
   assert.doesNotMatch(leaderboard, /href="\/css\/(?:site|recap)\.css"/);
   const css = read("/css/leaderboard.css").toString("utf8");
   assert.match(css, /--paper:/, "keeps the shared site tokens");

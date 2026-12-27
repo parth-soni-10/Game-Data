@@ -387,6 +387,6 @@ test('the pill sits in the page flow before the footer so it covers nothing', ()
   const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'help/why-is-my-playtime-wrong', 'contact', 'privacy', 'changelog', '404', 'compare'];
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}.html`, import.meta.url), 'utf8');
-    assert.match(html, /<script src="\/js\/suggest\.js" defer><\/script>/, `${page}.html`);
+    assert.match(html, /<script src="\/js\/hashed\/suggest\.[0-9a-f]{12}\.js" defer><\/script>/, `${page}.html`);
   }
 });

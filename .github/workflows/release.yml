@@ -13,6 +13,7 @@ on:
       - 'scripts/stamp-sitemap.mjs'
       # The release baker, service worker stamp and Supabase schema check are website-only.
       - 'scripts/bake-release.mjs'
+      - 'scripts/stamp-assets.mjs'
       - 'scripts/stamp-sw.mjs'
       - 'scripts/check-supabase-schema.mjs'
       # Website screenshot evidence does not change the desktop app.

@@ -449,7 +449,10 @@ test('the Contact page has a working GitHub issue form, real labels and no third
   assert.match(html, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"/);
   assert.match(html, /href="\/privacy"/);
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(scripts, ['/js/pwa.js', '/js/suggest.js', '/js/tooltip.js']);
+  assert.equal(scripts.length, 3);
+  for (const [index, name] of ['pwa', 'suggest', 'tooltip'].entries()) {
+    assert.match(scripts[index], new RegExp(`^/js/hashed/${name}\\.[0-9a-f]{12}\\.js$`));
+  }
   assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
   assert.match(html, /<nav class="crumbs" aria-label="Breadcrumb">/);
 });
