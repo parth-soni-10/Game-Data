@@ -106,33 +106,6 @@ than new literals:
   `--btn-hover-bg: var(--band-ink)` and `--btn-hover-ink: var(--band-bg)` so
   the button inverts correctly on the dark band.
 
-### Footer pixel strip palette
-
-`web/js/footer-pixels.js` draws the approved footer strip on the public site
-footers. It uses `--paper` for the background and seven approved band tokens.
-The tokens are literal stop values because the canvas reads them with
-`getComputedStyle`; they are documented here so both themes stay in the real
-token blocks.
-
-| Token | Light | Dark | Order |
-| --- | --- | --- | --- |
-| `--footer-pixel-1` | `#eae7da` | `#191d13` | Low band; matches `--panel` in both themes. |
-| `--footer-pixel-2` | `#c9c5b0` | `#3d4a2c` | Second band. |
-| `--footer-pixel-3` | `#b5b29e` | `#535b46` | Third band; matches `--line-strong` in light. |
-| `--footer-pixel-4` | `#e8a15c` | `#8fae3a` | Fourth band (peach in light, olive in dark). |
-| `--footer-pixel-5` | `#c6ee4a` | `#c6ee4a` | Fifth band; matches `--accent` in both themes. |
-| `--footer-pixel-6` | `#8fae3a` | `#e8a15c` | Sixth band (olive in light, peach in dark). |
-| `--footer-pixel-7` | `#535b46` | `#fff6d8` | High band; matches `--muted` in light. |
-
-The strip is a 60 by 15 grid of square tiles with a thin gap, drawn at a 4:1
-aspect ratio and capped at `60rem` wide so it stays a quiet footer detail at
-1280px and scales to the phone width. It uses flat fills only: seven bands per
-cell, no blur and no gradient inside a tile. Under
-`prefers-reduced-motion: reduce` it paints the still frame at t=5 and does not
-schedule animation frames. It loads only on the public site pages that share
-the site footer; the recap app footers are unchanged. The canvas has
-`role="img"` and an `aria-label`.
-
 **Fluent 2 comparison.** Fluent's neutral and brand palettes are not copied
 in. The warm paper/olive pair and lime accent are Game Hours' established
 colors; swapping them for Fluent brand blue or Fluent neutral greys would be a
