@@ -946,6 +946,7 @@ impl Worker {
                 device_id: String::new(),
                 device_name: String::new(),
             });
+        let extras = crate::extras::Extras::load(&self.root.join("extras.json"));
         let mut out = json!({
             "keyHash": hash_key(&identity.key),
             "device": {
@@ -958,6 +959,8 @@ impl Worker {
             "deletedSessions": deleted,
             "deletedGames": deleted_games,
             "ignoredApps": rule_rows,
+            "shelves": extras.shelves,
+            "tiers": extras.tiers,
         });
         if let (Some(ids), Some(map)) = (keep_session_ids, out.as_object_mut()) {
             map.insert("fullSync".into(), json!(true));
@@ -1287,6 +1290,24 @@ mod tests {
             .unwrap_or_default();
         let value: Value = serde_json::from_str(&body).expect("json body");
         (text, value)
+    }
+
+    #[test]
+    fn payload_carries_shelves_and_tiers_from_extras() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut extras = crate::extras::Extras::default();
+        let shelf = extras.create_shelf("Favourites").unwrap();
+        extras.add_to_shelf(&shelf, "Hades II").unwrap();
+        extras.tiers.assign("Celeste", "s");
+        extras.save(&dir.join("extras.json")).expect("save extras");
+        let w = worker(&dir, sessions, "http://127.0.0.1:1/api/upload".into());
+        let payload = w.payload(&[], &[], &[], None);
+        assert_eq!(payload["shelves"][0]["name"], "Favourites");
+        assert_eq!(payload["shelves"][0]["games"][0], "Hades II");
+        assert_eq!(payload["tiers"]["rows"][0]["label"], "S");
+        assert_eq!(payload["tiers"]["rows"][0]["games"][0], "Celeste");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -578,6 +578,7 @@ impl Shared {
                     *guard = next;
                 }
                 self.bump();
+                self.upload.request_sync();
             }
             Err(err) => report_save_error(format!("extras.json could not be saved: {err}")),
         }

@@ -488,6 +488,102 @@ function renderActive(root, summary) {
   root.append(list);
 }
 
+// Real shelves and tier list uploaded from the desktop app, with the same
+// limits as the server sanitizer. Empty shelves and tiers are kept honest.
+export function layoutModel(summary) {
+  const cleanName = (value, max = 60) => String(value || '').trim().slice(0, max);
+  const shelves = (Array.isArray(summary && summary.shelves) ? summary.shelves : [])
+    .map((shelf) => ({
+      id: String((shelf && shelf.id) || ''),
+      name: cleanName(shelf && shelf.name),
+      games: (Array.isArray(shelf && shelf.games) ? shelf.games : [])
+        .map((game) => cleanName(game, 200))
+        .filter(Boolean),
+    }))
+    .filter((shelf) => shelf.name);
+  const rawTiers = summary && summary.tiers && typeof summary.tiers === 'object'
+    ? summary.tiers
+    : null;
+  const rows = (Array.isArray(rawTiers && rawTiers.rows) ? rawTiers.rows : [])
+    .map((row) => ({
+      id: String((row && row.id) || ''),
+      label: cleanName(row && row.label, 24) || 'Tier',
+      games: (Array.isArray(row && row.games) ? row.games : [])
+        .map((game) => cleanName(game, 200))
+        .filter(Boolean),
+    }));
+  const unranked = (Array.isArray(rawTiers && rawTiers.unranked) ? rawTiers.unranked : [])
+    .map((game) => cleanName(game, 200))
+    .filter(Boolean);
+  const hasAny = shelves.some((shelf) => shelf.games.length > 0 || shelf.name)
+    || rows.some((row) => row.games.length > 0);
+  return { shelves, rows, unranked, hasAny };
+}
+
+function renderLayout(root, summary) {
+  if (!root) return;
+  const shelvesRoot = document.getElementById('shelves-view');
+  const tiersRoot = document.getElementById('tiers-view');
+  const model = layoutModel(summary);
+  if (shelvesRoot) {
+    shelvesRoot.textContent = '';
+    for (const shelf of model.shelves) {
+      const block = document.createElement('div');
+      block.className = 'shelf';
+      const head = document.createElement('div');
+      head.className = 'shelf__head';
+      head.append(text('strong', 'shelf__name', shelf.name));
+      head.append(text('span', 'shelf__count', `${shelf.games.length} ${shelf.games.length === 1 ? 'game' : 'games'}`));
+      block.append(head);
+      if (shelf.games.length === 0) {
+        block.append(text('p', 'recap-note', 'No games on this shelf yet.'));
+      } else {
+        const list = document.createElement('ul');
+        list.className = 'shelf__games';
+        for (const game of shelf.games) list.append(text('li', 'shelf__game', game));
+        block.append(list);
+      }
+      shelvesRoot.append(block);
+    }
+  }
+  if (tiersRoot) {
+    tiersRoot.textContent = '';
+    const ranked = model.rows.filter((row) => row.games.length > 0);
+    if (ranked.length === 0) {
+      if (model.shelves.length === 0) {
+        tiersRoot.append(text('p', 'recap-note', 'No shelves or ranked games yet. Add them in the Library on the desktop app and they will appear here after the next upload.'));
+      }
+      return;
+    }
+    for (const row of model.rows) {
+      const line = document.createElement('div');
+      line.className = 'tier';
+      const label = text('span', 'tier__label', row.label);
+      line.append(label);
+      const games = document.createElement('ul');
+      games.className = 'tier__games';
+      if (row.games.length === 0) {
+        games.append(text('li', 'tier__empty', 'Empty'));
+      } else {
+        for (const game of row.games) games.append(text('li', 'tier__game', game));
+      }
+      line.append(games);
+      tiersRoot.append(line);
+    }
+    if (model.unranked.length > 0) {
+      const line = document.createElement('div');
+      line.className = 'tier tier--unranked';
+      line.append(text('span', 'tier__label', '?'));
+      const games = document.createElement('ul');
+      games.className = 'tier__games';
+      for (const game of model.unranked) games.append(text('li', 'tier__game', game));
+      line.append(games);
+      tiersRoot.append(line);
+    }
+  }
+  root.hidden = false;
+}
+
 async function loadInsights() {
   if (typeof document === 'undefined') return;
   const root = document.getElementById('insights-extra');
@@ -511,6 +607,7 @@ async function loadInsights() {
     renderArchetype(document.getElementById('archetype-panel'), summary);
     renderChallenges(document.getElementById('challenge-panel'), summary);
     renderActive(document.getElementById('active-panel'), summary);
+    renderLayout(document.getElementById('shelves-section'), summary);
     root.hidden = false;
   } catch (_) {
     // The insights panel stays with its honest empty note when loading fails.

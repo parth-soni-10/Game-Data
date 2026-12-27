@@ -334,3 +334,113 @@ body.tv-open {
 
   .tv-mode {
     padding: 1rem;
+
+/* Custom shelves and tier list from the desktop app */
+.recap-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.shelf-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.shelf {
+  border: 1px solid var(--recap-line);
+  border-radius: 12px;
+  background: var(--recap-panel-2);
+  padding: 0.75rem;
+  min-width: 0;
+}
+
+.shelf__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.shelf__name {
+  color: var(--recap-text);
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.shelf__count {
+  font-family: var(--recap-mono, ui-monospace, monospace);
+  font-size: 0.72rem;
+  color: var(--recap-muted);
+  white-space: nowrap;
+}
+
+.shelf__games,
+.tier__games {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.shelf__game,
+.tier__game,
+.tier__empty {
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--recap-line);
+  background: var(--recap-soft);
+  color: var(--recap-text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.tier {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.55rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 12px;
+  background: var(--recap-panel);
+  min-width: 0;
+}
+
+.tier__label {
+  flex: 0 0 2.2rem;
+  display: inline-flex;
+  justify-content: center;
+  padding: 0.25rem 0.35rem;
+  border-radius: 8px;
+  background: var(--recap-accent-soft);
+  color: var(--recap-accent);
+  font-family: var(--recap-mono, ui-monospace, monospace);
+  font-weight: 600;
+}
+
+.tier--unranked .tier__label {
+  background: var(--recap-soft);
+  color: var(--recap-muted);
+}
+
+@media (max-width: 420px) {
+  .tier {
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+}

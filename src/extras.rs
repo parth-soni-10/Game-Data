@@ -94,6 +94,138 @@ impl Default for Backlog {
     }
 }
 
+/// A named custom shelf of games, in the user's chosen order.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Shelf {
+    pub id: String,
+    pub name: String,
+    pub games: Vec<String>,
+}
+
+/// One tier row in the tier list.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TierRow {
+    pub id: String,
+    pub label: String,
+    pub games: Vec<String>,
+}
+
+/// A tier list of games with unranked games kept apart.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TierList {
+    pub rows: Vec<TierRow>,
+    pub unranked: Vec<String>,
+}
+
+impl Default for TierList {
+    fn default() -> Self {
+        Self {
+            rows: ["S", "A", "B", "C", "D"]
+                .into_iter()
+                .map(|label| TierRow {
+                    id: label.to_lowercase(),
+                    label: label.into(),
+                    games: Vec::new(),
+                })
+                .collect(),
+            unranked: Vec::new(),
+        }
+    }
+}
+
+impl TierList {
+    pub fn label_for(&self, game: &str) -> Option<&str> {
+        let key = game_key(game);
+        self.rows
+            .iter()
+            .find(|row| row.games.iter().any(|item| game_key(item) == key))
+            .map(|row| row.label.as_str())
+    }
+
+    fn remove_game(&mut self, key: &str) {
+        for row in &mut self.rows {
+            row.games.retain(|item| game_key(item) != key);
+        }
+        self.unranked.retain(|item| game_key(item) != key);
+    }
+
+    /// Place one game in a tier row (or unranked when `row_id` is empty).
+    pub fn assign(&mut self, game: &str, row_id: &str) -> bool {
+        let name = game.trim();
+        let key = game_key(name);
+        if key.is_empty() {
+            return false;
+        }
+        if !row_id.trim().is_empty() && !self.rows.iter().any(|row| row.id == row_id) {
+            return false;
+        }
+        self.remove_game(&key);
+        if row_id.trim().is_empty() {
+            self.unranked.push(name.to_string());
+            return true;
+        }
+        if let Some(row) = self.rows.iter_mut().find(|row| row.id == row_id) {
+            row.games.push(name.to_string());
+        }
+        true
+    }
+
+    pub fn unassign(&mut self, game: &str) -> bool {
+        let key = game_key(game);
+        let before =
+            self.rows.iter().map(|row| row.games.len()).sum::<usize>() + self.unranked.len();
+        self.remove_game(&key);
+        let after =
+            self.rows.iter().map(|row| row.games.len()).sum::<usize>() + self.unranked.len();
+        before != after
+    }
+
+    pub fn reorder_row_games(&mut self, row_id: Option<&str>, from: usize, to: usize) -> bool {
+        let list = match row_id {
+            Some(id) => match self.rows.iter_mut().find(|row| row.id == id) {
+                Some(row) => &mut row.games,
+                None => return false,
+            },
+            None => &mut self.unranked,
+        };
+        move_in_list(list, from, to)
+    }
+
+    pub fn reorder_rows(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.rows.len() || to >= self.rows.len() || from == to {
+            return false;
+        }
+        let item = self.rows.remove(from);
+        self.rows.insert(to, item);
+        true
+    }
+}
+
+fn move_in_list(list: &mut Vec<String>, from: usize, to: usize) -> bool {
+    if from >= list.len() || to >= list.len() || from == to {
+        return false;
+    }
+    let item = list.remove(from);
+    list.insert(to, item);
+    true
+}
+
+fn clean_games(list: &[String], seen: &mut std::collections::HashSet<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in list {
+        let name = raw.trim();
+        let key = game_key(name);
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        out.push(name.to_string());
+    }
+    out
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Extras {
@@ -104,6 +236,10 @@ pub struct Extras {
     pub backlog: BTreeMap<String, Backlog>,
     /// How many games the user wants to finish this year. 0 means no goal.
     pub yearly_goal: u32,
+    /// Custom named shelves of games.
+    pub shelves: Vec<Shelf>,
+    /// Tier ranking of games.
+    pub tiers: TierList,
 }
 
 impl Extras {
@@ -158,6 +294,35 @@ impl Extras {
             tags.dedup();
         }
         self.tags.retain(|_, tags| !tags.is_empty());
+        let mut seen_shelves = std::collections::HashSet::new();
+        for shelf in &mut self.shelves {
+            shelf.name = shelf.name.trim().chars().take(60).collect();
+            if shelf.id.trim().is_empty() || !seen_shelves.insert(shelf.id.clone()) {
+                shelf.id = uuid::Uuid::new_v4().simple().to_string();
+                seen_shelves.insert(shelf.id.clone());
+            }
+        }
+        self.shelves.retain(|shelf| !shelf.name.is_empty());
+        // A game lives on one shelf at most, in the order the user picked.
+        let mut shelf_seen = std::collections::HashSet::new();
+        for shelf in &mut self.shelves {
+            shelf.games = clean_games(&shelf.games, &mut shelf_seen);
+        }
+        if self.tiers.rows.is_empty() {
+            self.tiers = TierList::default();
+        }
+        let mut tier_seen = std::collections::HashSet::new();
+        for row in &mut self.tiers.rows {
+            row.label = row.label.trim().chars().take(24).collect();
+            if row.id.trim().is_empty() {
+                row.id = uuid::Uuid::new_v4().simple().to_string();
+            }
+            if row.label.is_empty() {
+                row.label = "Tier".into();
+            }
+            row.games = clean_games(&row.games, &mut tier_seen);
+        }
+        self.tiers.unranked = clean_games(&self.tiers.unranked, &mut tier_seen);
     }
 
     /// Add or replace one baseline row. A row from the same game, platform and
@@ -301,6 +466,99 @@ impl Extras {
 
     pub fn remove_backlog(&mut self, game: &str) -> bool {
         self.backlog.remove(&game_key(game)).is_some()
+    }
+
+    /// Create a named shelf. Returns its stable id; rejects blank or duplicate names.
+    pub fn create_shelf(&mut self, name: &str) -> Option<String> {
+        let name: String = name.trim().chars().take(60).collect();
+        if name.is_empty()
+            || self
+                .shelves
+                .iter()
+                .any(|shelf| shelf.name.eq_ignore_ascii_case(&name))
+        {
+            return None;
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        self.shelves.push(Shelf {
+            id: id.clone(),
+            name,
+            games: Vec::new(),
+        });
+        Some(id)
+    }
+
+    pub fn rename_shelf(&mut self, id: &str, name: &str) -> bool {
+        let name: String = name.trim().chars().take(60).collect();
+        if name.is_empty() {
+            return false;
+        }
+        if self
+            .shelves
+            .iter()
+            .any(|shelf| shelf.id != id && shelf.name.eq_ignore_ascii_case(&name))
+        {
+            return false;
+        }
+        let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.id == id) else {
+            return false;
+        };
+        shelf.name = name;
+        true
+    }
+
+    pub fn delete_shelf(&mut self, id: &str) -> bool {
+        let before = self.shelves.len();
+        self.shelves.retain(|shelf| shelf.id != id);
+        self.shelves.len() != before
+    }
+
+    /// Add a game to a shelf; a game appears on one shelf at most.
+    pub fn add_to_shelf(&mut self, shelf_id: &str, game: &str) -> Result<(), &'static str> {
+        let name = game.trim();
+        let key = game_key(name);
+        if key.is_empty() {
+            return Err("Enter a game name.");
+        }
+        if !self.shelves.iter().any(|shelf| shelf.id == shelf_id) {
+            return Err("Shelf not found.");
+        }
+        if self
+            .shelves
+            .iter()
+            .any(|shelf| shelf.games.iter().any(|item| game_key(item) == key))
+        {
+            return Err("That game is already on a shelf.");
+        }
+        if let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.id == shelf_id) {
+            shelf.games.push(name.to_string());
+        }
+        Ok(())
+    }
+
+    pub fn remove_from_shelf(&mut self, shelf_id: &str, game: &str) -> bool {
+        let key = game_key(game);
+        let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.id == shelf_id) else {
+            return false;
+        };
+        let before = shelf.games.len();
+        shelf.games.retain(|item| game_key(item) != key);
+        shelf.games.len() != before
+    }
+
+    pub fn reorder_shelf(&mut self, shelf_id: &str, from: usize, to: usize) -> bool {
+        let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.id == shelf_id) else {
+            return false;
+        };
+        move_in_list(&mut shelf.games, from, to)
+    }
+
+    pub fn shelf_of(&self, game: &str) -> Option<&str> {
+        let key = game_key(game);
+        self.shelves
+            .iter()
+            .find(|shelf| shelf.games.iter().any(|item| game_key(item) == key))
+            .map(|shelf| shelf.name.as_str())
     }
 }
 
@@ -954,6 +1212,82 @@ mod tests {
         assert_eq!((entry.deaths(), entry.bosses()), (0, 0));
         assert!(!entry.extra.contains_key("deaths"));
         assert!(!entry.extra.contains_key("bosses"));
+    }
+
+    #[test]
+    fn shelves_create_add_reorder_and_keep_games_unique() {
+        let mut extras = Extras::default();
+        let first = extras.create_shelf("Favourites").expect("shelf");
+        assert!(
+            extras.create_shelf("favourites").is_none(),
+            "duplicate name refused"
+        );
+        assert!(extras.create_shelf("   ").is_none());
+        let second = extras.create_shelf("Co-op").expect("second shelf");
+        extras.add_to_shelf(&first, "Hades II").unwrap();
+        extras.add_to_shelf(&first, "Celeste").unwrap();
+        assert_eq!(extras.shelf_of("celeste"), Some("Favourites"));
+        assert!(
+            extras.add_to_shelf(&second, "Hades II").is_err(),
+            "one shelf at most"
+        );
+        assert!(extras.add_to_shelf(&first, "  ").is_err());
+        assert!(extras.reorder_shelf(&first, 1, 0));
+        let shelf = extras
+            .shelves
+            .iter()
+            .find(|shelf| shelf.id == first)
+            .unwrap();
+        assert_eq!(
+            shelf.games,
+            vec!["Celeste".to_string(), "Hades II".to_string()]
+        );
+        assert!(extras.rename_shelf(&first, "All-time"));
+        assert_eq!(extras.shelf_of("Hades II"), Some("All-time"));
+        assert!(extras.remove_from_shelf(&first, "Hades II"));
+        assert!(extras.delete_shelf(&second));
+        assert_eq!(extras.shelves.len(), 1);
+    }
+
+    #[test]
+    fn tier_list_assigns_moves_and_reorders_real_games() {
+        let mut extras = Extras::default();
+        assert_eq!(extras.tiers.rows.len(), 5);
+        assert!(extras.tiers.assign("Hades II", "s"));
+        assert!(extras.tiers.assign("Celeste", "s"));
+        assert!(
+            extras.tiers.assign("Hades II", "a"),
+            "moving removes the old row"
+        );
+        assert_eq!(extras.tiers.rows[0].games, vec!["Celeste".to_string()]);
+        assert_eq!(extras.tiers.label_for("Hades II"), Some("A"));
+        assert!(!extras.tiers.reorder_row_games(Some("S"), 0, 0));
+        // Unknown row id must not silently drop the game: assign checks the row.
+        assert!(!extras.tiers.assign("Celeste", "nope"));
+        assert_eq!(extras.tiers.label_for("Celeste"), Some("S"));
+        assert!(!extras.tiers.assign("Celeste", "unknown-tier"));
+        // Round-trip through JSON and normalize removes duplicates across rows.
+        let json = serde_json::to_string(&extras).expect("json");
+        let mut loaded: Extras = serde_json::from_str(&json).expect("load");
+        assert_eq!(loaded.tiers, extras.tiers);
+        assert!(loaded.tiers.reorder_rows(0, 1));
+        assert_eq!(loaded.tiers.rows[0].label, "A");
+    }
+
+    #[test]
+    fn shelves_and_tiers_round_trip_through_extras_file() {
+        let root = std::env::temp_dir().join(format!("gh-shelves-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).expect("dir");
+        let path = root.join("extras.json");
+        let mut extras = Extras::default();
+        let shelf = extras.create_shelf("Backlog picks").unwrap();
+        extras.add_to_shelf(&shelf, "Hades II").unwrap();
+        extras.tiers.assign("Celeste", "s");
+        extras.save(&path).expect("save");
+        let loaded = Extras::load(&path);
+        assert_eq!(loaded.shelves, extras.shelves);
+        assert_eq!(loaded.tiers, extras.tiers);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
