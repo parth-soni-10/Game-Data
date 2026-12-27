@@ -434,6 +434,7 @@ impl GameHoursApp {
                     Self::drafting_card,
                     Self::limits_card,
                     Self::private_card,
+                    Self::calibration_card,
                     Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
@@ -2286,6 +2287,106 @@ impl GameHoursApp {
             } else {
                 format!("{title} is no longer private.")
             });
+        }
+    }
+
+    /// Save-file calibration: compare a real save file's play time with the
+    /// tracked total for games with a readable format, and say "not checked"
+    /// honestly for everything else.
+    fn calibration_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Save-file calibration", "Save file", "Playtime calibration"],
+            &[
+                "Read real play time from a game's save file where a readable format exists: Minecraft Java world stats JSON and Stardew Valley SaveGameInfo XML. Other games show not checked with the reason.",
+                "Save-file calibration",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let results_id = egui::Id::unique("gh-savecal-results");
+        let results =
+            ui.data(|data| data.get_temp::<Vec<crate::savecal::CalibrationOutcome>>(results_id));
+        let mut check = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "search-01", "Save-file calibration", Some("Local files"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Reads real play time from Minecraft Java world stats JSON (play_time in ticks / 20) and Stardew Valley SaveGameInfo XML (millisecondsPlayed). Every other game is marked not checked — no unknown binary save is guessed and nothing leaves this PC.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Check save files").clicked() {
+                check = true;
+            }
+            if let Some(rows) = &results {
+                ui.add_space(GAP_SM);
+                if rows.is_empty() {
+                    ui.label(
+                        RichText::new("No tracked games to check yet.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+                for row in rows.iter().take(16) {
+                    ui.label(
+                        RichText::new(row.summary())
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    );
+                    if let crate::savecal::CalibrationOutcome::Read { source, .. } = row {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(source)
+                                    .font(mono(8.0))
+                                    .color(faint_color()),
+                            )
+                            .truncate(),
+                        );
+                    }
+                }
+            }
+        });
+        if check {
+            let mut games = self
+                .cache
+                .all
+                .iter()
+                .map(|session| session.game.clone())
+                .collect::<Vec<_>>();
+            games.extend(
+                self.shared
+                    .scan_snapshot()
+                    .results
+                    .into_iter()
+                    .map(|game| game.name),
+            );
+            games.retain(|game| !crate::nongames::is_non_game_title(game));
+            games.sort_by_key(|game| game.to_lowercase());
+            games.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            games.truncate(24);
+            let rows = games
+                .iter()
+                .map(|game| {
+                    let tracked = self
+                        .cache
+                        .all
+                        .iter()
+                        .filter(|session| session.game.eq_ignore_ascii_case(game))
+                        .map(|session| session.duration.max(0))
+                        .sum::<i64>();
+                    crate::savecal::calibrate(game, tracked)
+                })
+                .collect::<Vec<_>>();
+            ui.data_mut(|data| data.insert_temp(results_id, rows));
         }
     }
 

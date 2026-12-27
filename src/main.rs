@@ -36,6 +36,7 @@ mod qr;
 mod recap;
 mod reconcile;
 mod roms;
+mod savecal;
 mod scan;
 mod screenshots;
 mod shared;
