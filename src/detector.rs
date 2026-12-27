@@ -218,6 +218,9 @@ fn exe_details(
 pub struct DetectionEngine {
     active: HashMap<String, ActiveSession>,
     state_path: PathBuf,
+    /// When set, active sessions are written on every change so a crash or
+    /// reboot can offer to recover them. Tests/legacy engines leave it None.
+    journal_path: Option<PathBuf>,
     grace_seconds: i64,
     focus_only: bool,
     idle_pause: i64,
@@ -228,12 +231,55 @@ impl DetectionEngine {
         let mut engine = Self {
             active: HashMap::new(),
             state_path,
+            journal_path: None,
             grace_seconds: 0,
             focus_only: false,
             idle_pause: 0,
         };
         engine.set_rules(grace_seconds, focus_only, idle_pause);
         engine
+    }
+
+    /// Turn on the crash-safe journal for this engine.
+    pub fn set_journal_path(&mut self, path: PathBuf) {
+        self.journal_path = Some(path);
+    }
+
+    fn persist_journal(&self) {
+        let Some(path) = &self.journal_path else {
+            return;
+        };
+        if self.active.is_empty() {
+            let _ = fs::remove_file(path);
+            return;
+        }
+        let records = self
+            .active
+            .values()
+            .map(|session| ActiveRecord {
+                id: session.id.clone(),
+                game: session.game.clone(),
+                exe: session.exe.clone(),
+                exe_path: session.exe_path.clone(),
+                install_dir: session.install_dir.clone(),
+                store: session.store.clone(),
+                start: format_iso(session.start),
+                last_seen: format_iso(session.last_seen),
+                paused: session.paused,
+                segments: session
+                    .segments
+                    .iter()
+                    .map(|segment| SegmentRecord {
+                        start: format_iso(segment.start),
+                        end: format_iso(segment.end),
+                    })
+                    .collect(),
+                active_seconds: session.active_seconds,
+            })
+            .collect::<Vec<_>>();
+        if let Err(err) = crate::config::write_json(path, &records) {
+            log::warn!("could not write session journal: {err}");
+        }
     }
 
     /// True when the away auto-pause should hold tracking while input is idle.
@@ -266,6 +312,7 @@ impl DetectionEngine {
             session.paused = true;
             session.last_seen = now;
         }
+        self.persist_journal();
         true
     }
 
@@ -276,6 +323,7 @@ impl DetectionEngine {
         for session in self.active.values_mut() {
             session.paused = true;
         }
+        self.persist_journal();
     }
 
     pub fn recover(&mut self) -> Vec<Session> {
@@ -569,11 +617,13 @@ impl DetectionEngine {
                 finished.push(self.finish_record(&session));
             }
         }
-        TickResult {
+        let result = TickResult {
             started,
             finished,
             game_running: !running.is_empty(),
-        }
+        };
+        self.persist_journal();
+        result
     }
 
     pub fn live(&self) -> Vec<LiveSession> {
@@ -598,6 +648,7 @@ impl DetectionEngine {
         }
         let sessions = self.active.values().cloned().collect::<Vec<_>>();
         self.active.clear();
+        self.persist_journal();
         sessions
             .iter()
             .map(|session| self.finish_record(session))
@@ -713,6 +764,44 @@ impl DetectionEngine {
             }
         }
     }
+}
+
+/// Read a crash-safe journal into finished sessions without saving them.
+/// The journal file stays on disk until the user saves or discards the
+/// recovered sessions. A corrupt journal is backed up like active state.
+pub fn load_journal(path: &Path) -> Vec<Session> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let records = match serde_json::from_str::<Vec<ActiveRecord>>(&text) {
+        Ok(records) => records,
+        Err(err) => {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or(0);
+            let backup = PathBuf::from(format!("{}.corrupt-{stamp}.json", path.display()));
+            let _ = fs::copy(path, &backup);
+            log::warn!(
+                "session journal unreadable ({err}); backup kept at {}",
+                backup.display()
+            );
+            return Vec::new();
+        }
+    };
+    let engine = DetectionEngine::new(path.to_path_buf(), 0, false, 0);
+    let mut out = Vec::new();
+    for record in records {
+        let Some(session) = record.into_session() else {
+            continue;
+        };
+        let finished = engine.finish_record(&session);
+        if finished.duration > 0 && !finished.game.trim().is_empty() {
+            out.push(finished);
+        }
+    }
+    out.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
+    out
 }
 
 const ACTIVE_TEMP_PREFIX: &str = "active_sessions.json.";
@@ -858,6 +947,158 @@ mod tests {
         // Resume and lid open events do not count time or pause intentionally.
         assert!(!engine.on_power_event(crate::power::PowerEvent::Resume, now));
         assert!(!engine.on_power_event(crate::power::PowerEvent::LidOpened, now));
+    }
+
+    #[test]
+    fn crash_journal_records_start_and_ticks_and_is_removed_on_clean_stop() {
+        let root = std::env::temp_dir().join(format!("gh-journal-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let journal = root.join("session_journal.json");
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Hades II".to_string())]);
+        let stores = HashMap::new();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let mut engine = DetectionEngine::new(root.join("active_sessions.json"), 60, false, 0);
+        engine.set_journal_path(journal.clone());
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        assert!(journal.exists(), "session start is written to disk");
+        let first = std::fs::read_to_string(&journal).unwrap();
+        assert!(first.contains("Hades II"));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(45),
+        );
+        let second = std::fs::read_to_string(&journal).unwrap();
+        assert_ne!(first, second, "journal heartbeat moves forward");
+        // Simulate a crash: the journal alone must yield the real play time.
+        let recovered = load_journal(&journal);
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].game, "Hades II");
+        assert_eq!(recovered[0].duration, 45);
+        // A normal stop clears the journal; nothing is offered on next start.
+        import_cleanup(&mut engine);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn import_cleanup(engine: &mut DetectionEngine) {
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert!(!engine
+            .state_path
+            .with_file_name("session_journal.json")
+            .exists());
+    }
+
+    #[test]
+    fn recovered_crash_session_is_asked_for_and_never_double_counted() {
+        let root = std::env::temp_dir().join(format!("gh-recover-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let config = crate::config::Config::default();
+        let paths = crate::config::AppPaths { root: root.clone() };
+        let shared = crate::shared::Shared::new(
+            paths,
+            config,
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        let journal = root.join("session_journal.json");
+        let mut engine = DetectionEngine::new(root.join("active_sessions.json"), 60, false, 0);
+        engine.set_journal_path(journal.clone());
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Celeste".to_string())]);
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        engine.tick(&active, &manual, &[], &[], &HashMap::new(), now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &HashMap::new(),
+            now + Duration::seconds(30),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &HashMap::new(),
+            now + Duration::seconds(45),
+        );
+        assert!(journal.exists(), "journal exists after ticks");
+        assert_eq!(
+            load_journal(&journal).len(),
+            1,
+            "journal parses after ticks"
+        );
+        // Restart loads the journal as a question, not a silent save.
+        let shared2 = crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        let recovered = shared2.recovered_sessions();
+        assert_eq!(
+            recovered.len(),
+            1,
+            "restart asks about the recovered session"
+        );
+        assert_eq!(recovered[0].duration, 45);
+        assert!(
+            journal.exists(),
+            "journal stays until the question is answered"
+        );
+        let saved = shared2
+            .save_recovered_session(&recovered[0].id)
+            .expect("saved once");
+        assert_eq!(saved.duration, 45);
+        assert!(!journal.exists(), "journal removed after the answer");
+        assert_eq!(shared2.recovered_sessions().len(), 0);
+        // Reloading the same journal must never add the session twice.
+        fs::write(
+            &journal,
+            serde_json::to_string(&serde_json::json!([{
+                "id": recovered[0].id,
+                "game": "Celeste",
+                "exe": "game.exe",
+                "start": recovered[0].start,
+                "last_seen": recovered[0].end,
+                "segments": [{"start": recovered[0].start, "end": recovered[0].end}],
+            }]))
+            .unwrap(),
+        )
+        .unwrap();
+        let shared3 = crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        assert!(
+            shared3.recovered_sessions().is_empty(),
+            "already in ledger, no prompt"
+        );
+        assert!(!journal.exists());
+        let _ = shared;
+        let _ = fs::remove_dir_all(&root);
+        let _ = shared2;
+        let _ = shared3;
     }
 
     #[test]

@@ -45,6 +45,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         true,
         config.idle_pause_seconds as i64,
     );
+    engine.set_journal_path(shared.paths.session_journal_file());
     let recovered = engine.recover();
     for session in recovered {
         finish_session(&shared, session);

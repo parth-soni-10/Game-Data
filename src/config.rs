@@ -61,6 +61,10 @@ impl AppPaths {
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
     }
+    /// Crash-safe automatic session journal, rewritten while sessions run.
+    pub fn session_journal_file(&self) -> PathBuf {
+        self.root.join("session_journal.json")
+    }
     pub fn window_file(&self) -> PathBuf {
         self.root.join("window.json")
     }

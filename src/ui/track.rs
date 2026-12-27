@@ -160,6 +160,11 @@ impl GameHoursApp {
                     });
                     ui.add_space(GAP_MD);
                 }
+                let recovered_auto = self.shared.recovered_sessions();
+                for session in &recovered_auto {
+                    self.track_recovered_session_card(ui, content_w, session);
+                    ui.add_space(GAP_MD);
+                }
                 if let Some(manual) = self.shared.manual_active() {
                     self.track_manual_card(ui, content_w, &manual);
                 } else {
@@ -267,6 +272,76 @@ impl GameHoursApp {
 
     /// The last manual session was still open when the app closed. Save it at
     /// the last known time, or discard it before a new manual session starts.
+    /// A session left in the crash-safe journal by an unexpected exit or
+    /// reboot. Asks before saving; never saves the same span twice.
+    fn track_recovered_session_card(&mut self, ui: &mut Ui, width: f32, session: &Session) {
+        let start = parse_iso(&session.start).unwrap_or_else(utcnow);
+        let end = parse_iso(&session.end).unwrap_or(start);
+        let started = local_naive(start).format("%b %d %H:%M").to_string();
+        let ended = local_naive(end).format("%b %d %H:%M").to_string();
+        let mut save = false;
+        let mut discard = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width((width - 32.0).max(200.0));
+            ui.horizontal(|ui| {
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                paint_icon(ui, icon_rect, "alert-circle", accent());
+                ui.label(mono_label("SESSION \u{2014} RECOVERED AFTER UNEXPECTED EXIT", 10.0));
+            });
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{} \u{2014} {} to {} ({})",
+                        session.game,
+                        started,
+                        ended,
+                        fmt_duration(session.duration, false)
+                    ))
+                    .font(FontId::proportional(12.0))
+                    .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Game Hours wrote this session to disk while it ran. Save it to keep the real time up to the last saved moment, or discard it if you do not want it. It is never added twice.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_SM;
+                if primary_button(ui, "Save recovered session").clicked() {
+                    save = true;
+                }
+                if secondary_button(ui, "Discard").clicked() {
+                    discard = true;
+                }
+            });
+        });
+        if save {
+            match self.shared.save_recovered_session(&session.id) {
+                Some(saved) => {
+                    self.track_error = format!(
+                        "Recovered {} saved ({}).",
+                        saved.game,
+                        fmt_duration(saved.duration, false)
+                    );
+                }
+                None => {
+                    self.track_error =
+                        "That session was already saved, so it was not counted twice.".into();
+                }
+            }
+        }
+        if discard && self.shared.discard_recovered_session(&session.id) {
+            self.track_error = "Recovered session discarded.".into();
+        }
+    }
+
     fn track_recovered_card(
         &mut self,
         ui: &mut Ui,

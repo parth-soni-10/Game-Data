@@ -192,6 +192,9 @@ pub struct Shared {
     pub manual: Arc<Mutex<Option<ManualSession>>>,
     /// A manual session left open by a previous run, waiting on Track.
     pub manual_recovered: Arc<Mutex<Option<ManualSession>>>,
+    /// Automatic sessions left in the crash-safe journal by a previous run,
+    /// waiting for Save or Discard on Track. Never saved twice.
+    pub recovered_sessions: Arc<Mutex<Vec<Session>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
     /// Reviews put off with "Remind me later": session id -> ISO time when the
     /// prompt may return.
@@ -451,6 +454,27 @@ impl Shared {
                 let _ = found.save(&emulators_file);
                 found
             });
+        // Crash-safe journal from a previous run. Rows already in the ledger
+        // (same id or same real span) are not prompted again and never double
+        // count.
+        let journal_path = paths.session_journal_file();
+        let existing = sessions.records();
+        let recovered_sessions: Vec<Session> = crate::detector::load_journal(&journal_path)
+            .into_iter()
+            .filter(|session| {
+                !existing.iter().any(|row| {
+                    row.id == session.id
+                        || (!row.deleted
+                            && row.game.eq_ignore_ascii_case(&session.game)
+                            && row.start == session.start
+                            && row.end == session.end
+                            && row.duration == session.duration)
+                })
+            })
+            .collect();
+        if recovered_sessions.is_empty() && journal_path.exists() {
+            let _ = std::fs::remove_file(&journal_path);
+        }
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
         let revision = Arc::new(AtomicU64::new(1));
@@ -497,6 +521,7 @@ impl Shared {
             poster_inflight: Arc::new(Mutex::new(HashSet::new())),
             manual: Arc::new(Mutex::new(None)),
             manual_recovered,
+            recovered_sessions: Arc::new(Mutex::new(recovered_sessions)),
             pending_review: Arc::new(Mutex::new(Vec::new())),
             snoozed_reviews: Arc::new(Mutex::new(HashMap::new())),
             pending_unknown_apps: Arc::new(Mutex::new(Vec::new())),
@@ -595,6 +620,71 @@ impl Shared {
         if let Ok(mut queue) = self.power_events.lock() {
             queue.push(event);
         }
+    }
+
+    pub fn recovered_sessions(&self) -> Vec<Session> {
+        self.recovered_sessions
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    fn finish_recovered_journal_if_empty(&self) {
+        let empty = self
+            .recovered_sessions
+            .lock()
+            .map(|guard| guard.is_empty())
+            .unwrap_or(false);
+        if empty {
+            let _ = std::fs::remove_file(self.paths.session_journal_file());
+        }
+    }
+
+    /// Save one recovered journal session with its original id and real last
+    /// sighting. A row already in the ledger is skipped so it is never counted
+    /// twice. Returns the saved session, or None when it was already present
+    /// or the write failed.
+    pub fn save_recovered_session(&self, id: &str) -> Option<Session> {
+        let recovered = self.recovered_sessions.lock().ok().and_then(|mut guard| {
+            let index = guard.iter().position(|item| item.id == id)?;
+            Some(guard.remove(index))
+        })?;
+        self.finish_recovered_journal_if_empty();
+        let duplicate = self.sessions.records().into_iter().any(|row| {
+            row.id == recovered.id
+                || (!row.deleted
+                    && row.game.eq_ignore_ascii_case(&recovered.game)
+                    && row.start == recovered.start
+                    && row.end == recovered.end
+                    && row.duration == recovered.duration)
+        });
+        if duplicate {
+            self.bump();
+            return None;
+        }
+        let saved = self.sessions.add_session(recovered)?;
+        self.record_last_tracked(&saved);
+        self.bump();
+        self.sync.request_push();
+        self.upload.request_session(&saved.id);
+        Some(saved)
+    }
+
+    pub fn discard_recovered_session(&self, id: &str) -> bool {
+        let removed = self
+            .recovered_sessions
+            .lock()
+            .map(|mut guard| {
+                let before = guard.len();
+                guard.retain(|item| item.id != id);
+                guard.len() != before
+            })
+            .unwrap_or(false);
+        if removed {
+            self.finish_recovered_journal_if_empty();
+            self.bump();
+        }
+        removed
     }
 
     pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {
