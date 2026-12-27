@@ -119,6 +119,8 @@ pub struct Backlog {
     pub expected_hours: f64,
     /// Local date the game was marked finished, if it was.
     pub finished_on: Option<String>,
+    /// Local date the game entered the backlog or plan, when known.
+    pub added_on: Option<String>,
 }
 
 impl Default for Backlog {
@@ -127,6 +129,7 @@ impl Default for Backlog {
             status: "backlog".into(),
             expected_hours: 0.0,
             finished_on: None,
+            added_on: None,
         }
     }
 }
@@ -525,12 +528,35 @@ impl Extras {
             return false;
         }
         let entry = self.backlog.entry(key).or_default();
+        if entry.added_on.is_none() {
+            entry.added_on = Some(today.format("%Y-%m-%d").to_string());
+        }
         entry.status = status.to_string();
         entry.finished_on = if status == "finished" {
             Some(today.format("%Y-%m-%d").to_string())
         } else {
             None
         };
+        true
+    }
+
+    /// Add a game to the backlog with an optional expected length and today's
+    /// added date. Existing row values are kept when the game is already there.
+    pub fn add_backlog(&mut self, game: &str, expected_hours: f64, today: NaiveDate) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let entry = self.backlog.entry(key).or_default();
+        if entry.added_on.is_none() {
+            entry.added_on = Some(today.format("%Y-%m-%d").to_string());
+        }
+        if entry.status.trim().is_empty() {
+            entry.status = "backlog".into();
+        }
+        if expected_hours.is_finite() && expected_hours > 0.0 {
+            entry.expected_hours = expected_hours.min(10_000.0);
+        }
         true
     }
 
@@ -939,6 +965,155 @@ pub fn estimate_finish(
     Some(today + Duration::days(days.max(1)))
 }
 
+/// One month of the real backlog burn-rate history.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BurnMonth {
+    pub month: String,
+    pub finished_hours: f64,
+    pub added_hours: f64,
+}
+
+/// Backlog burn rate from dated backlog rows and real tracked time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BacklogBurnRate {
+    pub months: Vec<BurnMonth>,
+    pub finished_hours: f64,
+    pub added_hours: f64,
+    pub net_hours_per_month: f64,
+    pub remaining_hours: f64,
+    pub clear_on: Option<NaiveDate>,
+    pub line: String,
+    pub dated: bool,
+}
+
+fn parse_backlog_date(text: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()
+}
+
+fn month_back(today: NaiveDate, back: u32) -> (i32, u32) {
+    let index = today.year() * 12 + today.month0() as i32 - back as i32;
+    (index.div_euclid(12), (index.rem_euclid(12) + 1) as u32)
+}
+
+fn month_text(year: i32, month: u32) -> String {
+    format!("{year:04}-{month:02}")
+}
+
+/// Hours beaten against hours added each month, with a plain answer to
+/// whether the pile will ever clear. Only dated rows and expected lengths
+/// are used; missing history is reported instead of invented.
+pub fn backlog_burn_rate(
+    extras: &Extras,
+    sessions: &[Session],
+    today: NaiveDate,
+) -> BacklogBurnRate {
+    const WINDOW_MONTHS: u32 = 6;
+    let keys: Vec<String> = (0..WINDOW_MONTHS)
+        .rev()
+        .map(|back| {
+            let (year, month) = month_back(today, back);
+            month_text(year, month)
+        })
+        .collect();
+    let mut rows: Vec<BurnMonth> = keys
+        .iter()
+        .map(|month| BurnMonth {
+            month: month.clone(),
+            ..BurnMonth::default()
+        })
+        .collect();
+    let tracked_by_game = |key: &str| -> f64 {
+        sessions
+            .iter()
+            .filter(|session| {
+                !session.deleted && session.duration > 0 && game_key(&session.game) == key
+            })
+            .map(|session| session.duration as f64)
+            .sum::<f64>()
+            / 3600.0
+    };
+    let mut dated = false;
+    let mut remaining_hours = 0.0;
+    for (key, entry) in &extras.backlog {
+        if (entry.status == "backlog" || entry.status == "playing") && entry.expected_hours > 0.0 {
+            remaining_hours += entry.expected_hours;
+        }
+        if let Some(month) = entry
+            .added_on
+            .as_deref()
+            .and_then(parse_backlog_date)
+            .map(|date| month_text(date.year(), date.month()))
+        {
+            if let Some(row) = rows.iter_mut().find(|row| row.month == month) {
+                dated = true;
+                if entry.expected_hours > 0.0 {
+                    row.added_hours += entry.expected_hours;
+                }
+            }
+        }
+        if let Some(month) = entry
+            .finished_on
+            .as_deref()
+            .and_then(parse_backlog_date)
+            .map(|date| month_text(date.year(), date.month()))
+        {
+            if let Some(row) = rows.iter_mut().find(|row| row.month == month) {
+                dated = true;
+                let hours = if entry.expected_hours > 0.0 {
+                    entry.expected_hours
+                } else {
+                    tracked_by_game(key)
+                };
+                row.finished_hours += hours;
+            }
+        }
+    }
+    let finished_hours: f64 = rows.iter().map(|row| row.finished_hours).sum();
+    let added_hours: f64 = rows.iter().map(|row| row.added_hours).sum();
+    let finished_per_month = finished_hours / WINDOW_MONTHS as f64;
+    let added_per_month = added_hours / WINDOW_MONTHS as f64;
+    let net = finished_per_month - added_per_month;
+    let clear_on = if remaining_hours <= 0.0 || net <= 0.0 || !dated {
+        None
+    } else {
+        let days = (remaining_hours / net * 30.44).ceil() as i64;
+        Some(today + Duration::days(days.max(1)))
+    };
+    let line = if remaining_hours <= 0.0 {
+        "Will you ever finish this pile? It is already clear: no backlog hours with a known length remain.".to_string()
+    } else if !dated {
+        "Will you ever finish this pile? Not enough dated backlog history yet. Add expected hours and keep statuses dated, and the real rate appears here.".to_string()
+    } else if let Some(date) = clear_on {
+        format!(
+            "Will you ever finish this pile? At about {:.1} h finished a month against {:.1} h added, the remaining {:.1} h clears around {}.",
+            finished_per_month,
+            added_per_month,
+            remaining_hours,
+            date.format("%d %b %Y")
+        )
+    } else if net <= 0.0 && added_hours > 0.0 {
+        format!(
+            "Will you ever finish this pile? Not at this pace: {:.1} h finished a month against {:.1} h added, so the pile is not shrinking.",
+            finished_per_month, added_per_month
+        )
+    } else {
+        format!(
+            "Will you ever finish this pile? No dated finish yet; {:.1} h added a month and {:.1} h left with a known length.",
+            added_per_month, remaining_hours
+        )
+    };
+    BacklogBurnRate {
+        months: rows,
+        finished_hours,
+        added_hours,
+        net_hours_per_month: net,
+        remaining_hours,
+        clear_on,
+        line,
+        dated,
+    }
+}
+
 /// Distinct games marked finished in backlog or in sessions during `year`.
 pub fn finished_games_in_year(
     extras: &Extras,
@@ -1283,6 +1458,126 @@ mod tests {
         assert!(
             estimate_finish(36000 * 2, 10.0, &sessions, today).is_none(),
             "already reached"
+        );
+    }
+
+    #[test]
+    fn backlog_burn_rate_uses_dated_rows_and_real_tracked_fallback() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).expect("date");
+        let mut extras = Extras::default();
+        // Added 3 months ago, finished 1 month ago: 12 h expected.
+        extras.backlog.insert(
+            "hades ii".into(),
+            Backlog {
+                status: "finished".into(),
+                expected_hours: 12.0,
+                finished_on: Some("2026-11-10".into()),
+                added_on: Some("2026-09-05".into()),
+            },
+        );
+        // Still in the backlog today: 8 h expected, added today.
+        extras.backlog.insert(
+            "celeste".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 8.0,
+                finished_on: None,
+                added_on: None,
+            },
+        );
+        // Finished without expected hours falls back to real tracked time.
+        extras.backlog.insert(
+            "outer wilds".into(),
+            Backlog {
+                status: "finished".into(),
+                expected_hours: 0.0,
+                finished_on: Some("2026-12-12".into()),
+                added_on: Some("2026-10-01".into()),
+            },
+        );
+        let session = session("Outer Wilds", "2026-12-01T10:00:00Z", 7200);
+        let report = backlog_burn_rate(&extras, &[session], today);
+        assert_eq!(report.months.len(), 6);
+        assert!(report.dated);
+        let added: f64 = report.months.iter().map(|row| row.added_hours).sum();
+        let finished: f64 = report.months.iter().map(|row| row.finished_hours).sum();
+        assert_eq!(
+            added, 12.0,
+            "12 h added in the window; the older row has no date"
+        );
+        assert_eq!(finished, 14.0, "12 h expected + 2 h tracked fallback");
+        assert_eq!(report.remaining_hours, 8.0);
+        assert!(report.line.contains("Will you ever finish this pile?"));
+        assert!(report.line.contains("clears around"), "{}", report.line);
+        let clear = report.clear_on.expect("clear date");
+        assert!(clear > today);
+    }
+
+    #[test]
+    fn backlog_burn_rate_says_when_the_pile_is_growing_or_has_no_history() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).expect("date");
+        let mut extras = Extras::default();
+        extras.backlog.insert(
+            "big rpg".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 100.0,
+                finished_on: None,
+                added_on: Some("2026-12-01".into()),
+            },
+        );
+        let growing = backlog_burn_rate(&extras, &[], today);
+        assert!(growing.clear_on.is_none());
+        assert!(
+            growing.line.contains("Not at this pace"),
+            "{}",
+            growing.line
+        );
+        let mut old = Extras::default();
+        old.backlog.insert(
+            "old game".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 10.0,
+                finished_on: None,
+                added_on: None,
+            },
+        );
+        let empty = backlog_burn_rate(&old, &[], today);
+        assert!(!empty.dated);
+        assert!(
+            empty.line.contains("Not enough dated backlog history"),
+            "{}",
+            empty.line
+        );
+        assert!(empty.clear_on.is_none());
+    }
+
+    #[test]
+    fn adding_a_backlog_game_dates_it_once_and_finishes_dated() {
+        let day1 = NaiveDate::from_ymd_opt(2026, 12, 1).expect("date");
+        let day2 = NaiveDate::from_ymd_opt(2026, 12, 10).expect("date");
+        let mut extras = Extras::default();
+        assert!(extras.add_backlog("Hades II", 15.0, day1));
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01")
+        );
+        assert!(extras.add_backlog("Hades II", 20.0, day2));
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01"),
+            "adding again keeps the real first date"
+        );
+        assert_eq!(extras.backlog["hades ii"].expected_hours, 20.0);
+        assert!(extras.set_backlog_status("Hades II", "finished", day2));
+        assert_eq!(
+            extras.backlog["hades ii"].finished_on.as_deref(),
+            Some("2026-12-10")
+        );
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01")
         );
     }
 

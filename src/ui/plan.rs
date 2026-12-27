@@ -390,6 +390,52 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // --------------------------------------------- backlog burn rate
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "checkmark-badge-01", "Backlog burn rate");
+                    ui.add_space(GAP_XS);
+                    let burn = crate::extras::backlog_burn_rate(&extras, &sessions, today);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&burn.line)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "Last 6 months: {:.1} h beaten, {:.1} h added; net {:.1} h/month; {:.1} h left with a known length",
+                            burn.finished_hours,
+                            burn.added_hours,
+                            burn.net_hours_per_month,
+                            burn.remaining_hours
+                        ))
+                        .font(mono(9.0))
+                        .color(muted_color()),
+                    );
+                    for row in burn.months.iter().rev().take(6) {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}  beaten {:.1} h  |  added {:.1} h",
+                                row.month, row.finished_hours, row.added_hours
+                            ))
+                            .font(mono(9.0))
+                            .color(faint_color()),
+                        );
+                    }
+                    if let Some(date) = burn.clear_on {
+                        ui.label(
+                            RichText::new(format!("Clear date: {}", date.format("%d %b %Y")))
+                                .font(mono(9.5))
+                                .color(muted_color()),
+                        );
+                    }
+                });
+                ui.add_space(GAP_MD);
+
                 // -------------------------------------------------- milestones
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -649,13 +695,7 @@ impl GameHoursApp {
             } else {
                 let expected = parse_hours(&state.backlog_hours).unwrap_or(0.0);
                 shared.update_extras(|extras| {
-                    let entry = extras.backlog.entry(game.to_lowercase()).or_default();
-                    if expected > 0.0 {
-                        entry.expected_hours = expected;
-                    }
-                    if entry.status.is_empty() {
-                        entry.status = "backlog".into();
-                    }
+                    extras.add_backlog(&game, expected, today);
                 });
                 state.backlog_game.clear();
                 state.backlog_hours.clear();
