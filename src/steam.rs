@@ -473,6 +473,47 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_family_library_folder_is_scanned_and_merged() {
+        let root = std::env::temp_dir().join(format!("gh-steam-family-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let shared = root.join("SteamFamilyLibrary");
+        let family_game = shared.join("steamapps").join("common").join("Family Quest");
+        fs::create_dir_all(&family_game).expect("family game folder");
+        fs::write(family_game.join("FamilyQuest.exe"), vec![0u8; 64]).expect("exe");
+        let loose_game = shared
+            .join("steamapps")
+            .join("common")
+            .join("Shared Loose Game");
+        fs::create_dir_all(&loose_game).expect("loose shared folder");
+        fs::write(loose_game.join("SharedLooseGame.exe"), vec![0u8; 64]).expect("exe");
+        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
+        let library_text = shared.to_string_lossy().replace('\\', "/");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n    \"label\" \"Shared family\"\n  }}\n  \"2\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
+            ),
+        )
+        .expect("library file");
+        fs::write(
+            shared.join("steamapps").join("appmanifest_900002.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900002\"\n  \"name\" \"Family Quest\"\n  \"installdir\" \"Family Quest\"\n}\n",
+        )
+        .expect("manifest");
+        let games = games(Some(&steam));
+        let names: Vec<&str> = games.iter().map(|game| game.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Family Quest", "Shared Loose Game"],
+            "{games:?}"
+        );
+        assert_eq!(games[0].appid, "900002");
+        assert_eq!(games[0].store, "Steam");
+        assert_eq!(games[1].appid, "dir:Shared Loose Game");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn linux_steam_roots_cover_deck_flatpak_and_native() {
         let home = Path::new("/home/deck");
         let roots = linux_steam_roots(home);
