@@ -384,7 +384,7 @@ test('the pill sits in the page flow before the footer so it covers nothing', ()
   assert.equal(inserted.length, 1, 'the widget is placed before the page footer');
   assert.equal(inserted[0].before, footer);
   assert.equal(inserted[0].node, ui.root);
-  const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'help/why-is-my-playtime-wrong', 'contact', 'privacy', 'changelog', '404', 'compare', 'head-to-head', 'roadmap', 'open-source', 'how-detection-works', 'steam-backlog-calculator'];
+  const pages = ['index', 'dashboard', 'leaderboard', 'login', 'about', 'help/why-is-my-playtime-wrong', 'contact', 'privacy', 'changelog', '404', 'compare', 'head-to-head', 'roadmap', 'open-source', 'how-detection-works', 'steam-backlog-calculator', 'burn-rate-calculator'];
   for (const page of pages) {
     if (page === 'dashboard') {
       const guard = readFileSync(new URL('../web/js/dashboard-guard.js', import.meta.url), 'utf8');
