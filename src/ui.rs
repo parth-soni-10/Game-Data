@@ -499,7 +499,7 @@ impl GameHoursApp {
             dialog: None,
             tray,
             quit: false,
-            notice: None,
+            notice: crate::compat::compatibility_notice(),
             break_note: None,
             long_session_prompt: None,
             key_hidden: true,

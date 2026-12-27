@@ -5,6 +5,7 @@ mod aggregate;
 mod alerts;
 mod apprules;
 mod autostart;
+mod compat;
 mod config;
 mod confirm;
 mod covers;

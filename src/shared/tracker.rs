@@ -207,6 +207,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         for game in &mut auto_games {
             game.name = config.display_title(&game.name);
         }
+        crate::notify::set_do_not_disturb(crate::notify::fullscreen_dnd(&auto_games));
         let confirm_plan =
             crate::confirm::screen_auto_games(&config, &mut auto_games, &manual, &steam_cache);
         unknown_keys.clear();

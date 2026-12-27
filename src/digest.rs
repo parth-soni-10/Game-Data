@@ -94,6 +94,36 @@ pub fn weekly_digest(sessions: &[Session], today: NaiveDate) -> WeeklyDigest {
     }
 }
 
+/// Plain real lines for the weekly digest card in the app.
+pub fn summary_lines(digest: &WeeklyDigest) -> Vec<String> {
+    let range = format!("{} to {}", digest.start, digest.end);
+    let mut lines = vec![format!(
+        "{} in {} session{} on {} day{} ({})",
+        crate::format::fmt_duration(digest.seconds, false),
+        digest.sessions,
+        if digest.sessions == 1 { "" } else { "s" },
+        digest.days_played,
+        if digest.days_played == 1 { "" } else { "s" },
+        range
+    )];
+    match &digest.top_game {
+        Some((game, seconds)) => {
+            lines.push(format!(
+                "Top game: {game} ({})",
+                crate::format::fmt_duration(*seconds, false)
+            ));
+        }
+        None => lines.push("Top game: none yet".into()),
+    }
+    lines.push(format!(
+        "Current streak: {} day{}",
+        digest.streak_days,
+        if digest.streak_days == 1 { "" } else { "s" }
+    ));
+    lines.push(digest.insight.clone());
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +173,21 @@ mod tests {
             digest.insight,
             "No tracked sessions in the last 7 days yet."
         );
+    }
+    #[test]
+    fn digest_summary_lines_show_real_hours_top_game_streak_and_insight() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        let sessions = vec![
+            session("Hades II", "2026-12-26", 3600),
+            session("Hades II", "2026-12-27", 1800),
+        ];
+        let lines = summary_lines(&weekly_digest(&sessions, today));
+        assert_eq!(lines.len(), 4);
+        assert!(lines[0].contains("1h 30m in 2 sessions on 2 days"));
+        assert!(lines[1].contains("Hades II (1h 30m)"));
+        assert!(lines[2].contains("2 days"));
+        assert!(lines[3].contains("Hades II took 100%"));
+        let empty = summary_lines(&weekly_digest(&[], today));
+        assert!(empty[1].contains("none yet"));
     }
 }
