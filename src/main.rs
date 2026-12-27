@@ -23,6 +23,7 @@ mod known_games;
 mod launcher;
 mod leaderboard;
 mod lengths;
+mod library_value;
 mod nongames;
 mod notify;
 mod overlay;

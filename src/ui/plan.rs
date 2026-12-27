@@ -546,6 +546,49 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // --------------------------------------- library value and cost
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "download-01", "Library value & cost per hour");
+                    ui.add_space(GAP_XS);
+                    let cache = shared.import_cache();
+                    let mut library_names: Vec<String> =
+                        cache.games.iter().map(|game| game.name.clone()).collect();
+                    library_names.extend(sessions.iter().map(|session| session.game.clone()));
+                    let value = crate::library_value::summarize(
+                        &config.game_prices,
+                        &library_names,
+                        &sessions,
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} priced game(s): {:.2} total; {:.1} h played; cost per hour: {}",
+                                value.priced_games,
+                                value.total_value,
+                                value.priced_hours,
+                                value
+                                    .cost_per_hour
+                                    .map(|rate| format!("{rate:.2}/h"))
+                                    .unwrap_or_else(|| "-".into())
+                            ))
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&value.note)
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.add_space(GAP_MD);
+
                 // -------------------------------------------------- milestones
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
