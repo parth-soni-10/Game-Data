@@ -17,6 +17,7 @@ const pages = [
     page: 'index.html',
     name: 'home',
     sheet: 'site',
+    preload: true,
     budget: 12000,
     selectors: ['.hero__title', '.site-header__row', '.btn--primary'],
   },
@@ -24,6 +25,7 @@ const pages = [
     page: 'login.html',
     name: 'login',
     sheet: 'site',
+    preload: false,
     budget: 10500,
     selectors: ['.auth', '.field__input', '.site-header__row'],
   },
@@ -31,6 +33,7 @@ const pages = [
     page: 'leaderboard.html',
     name: 'leaderboard',
     sheet: 'leaderboard',
+    preload: true,
     budget: 29000,
     selectors: ['.leaderboard-public__title', '.leaderboard-ranges', '.recap-panel', '.ranked'],
   },
@@ -59,8 +62,12 @@ test('critical pages load the full hashed stylesheet without blocking first pain
   for (const item of pages) {
     const html = read(item.page);
     const hash = `[0-9a-f]{12}`;
-    const hashedCss = `<link rel="preload" href="/css/hashed/${item.sheet}.${hash}.css" as="style" fetchpriority="high">`;
-    assert.match(html, new RegExp(hashedCss.replace('/', '\\/').replaceAll('.', '\\.')));
+    if (item.preload) {
+      const hashedCss = `<link rel="preload" href="/css/hashed/${item.sheet}.${hash}.css" as="style" fetchpriority="high">`;
+      assert.match(html, new RegExp(hashedCss.replace('/', '\\/').replaceAll('.', '\\.')));
+    } else {
+      assert.doesNotMatch(html, /<link rel="preload" href="\/css\/hashed\//, `${item.page} does not preload the full sheet at high priority`);
+    }
     assert.match(
       html,
       new RegExp(`<link rel="stylesheet" href="\\/css\\/hashed\\/${item.sheet}\\.${hash}\\.css" media="print" data-async-stylesheet>`),
