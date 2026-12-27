@@ -1312,7 +1312,22 @@ impl GameHoursApp {
             0
         };
         let session_count = count_label(self.cache.all.len(), "", "").trim().to_string();
-        let library_count = library::library_nav_count(self.shared.tracked_games().len());
+        // Same count as the Library page's TRACKED ON THIS PC label: the
+        // sidebar badge and the page read the scan results with one helper.
+        let library_count = {
+            let config = self.shared.config();
+            let manual = self
+                .shared
+                .games
+                .lock()
+                .map(|games| games.normalized())
+                .unwrap_or_default();
+            let detected = self.shared.snapshot().detected;
+            let results = self.shared.scan_snapshot().results;
+            library::library_nav_count(library::library_tracked_count(
+                &results, &config, &manual, &detected,
+            ))
+        };
         let tracked_apps = self.shared.tracked_apps().len().to_string();
         let week_buckets = self.cache.week.buckets.clone();
         let rail = SidebarRail {

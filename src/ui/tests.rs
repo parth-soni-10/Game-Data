@@ -505,30 +505,91 @@ fn pause_block_has_one_heading_a_chip_and_equal_buttons() {
 #[test]
 fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
     assert_eq!(
-        library_counts_label(2, 2, 12),
-        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 TRACKED TOTAL"
+        library_counts_label(2, 2),
+        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC"
     );
-    assert_eq!(library_nav_count(12), "12 TRACKED");
-    // The sidebar badge must use the same word as the page total so the
-    // Library count can never read as the number of games found on this PC.
-    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
+    assert_eq!(library_nav_count(2), "2 TRACKED");
+    // The sidebar badge carries the same word and number as the Library page
+    // so the badge can never disagree with the page for the same data.
+    assert!(library_counts_label(2, 2).contains(&library_nav_count(2)));
     assert_eq!(
-        library_counts_label(0, 0, 0),
-        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
+        library_counts_label(0, 0),
+        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC"
     );
     let source = include_str!("library.rs");
     assert!(source.contains("library_counts_label("));
+    assert!(source.contains("library_tracked_count("));
     let sidebar = include_str!("../ui.rs");
     assert!(sidebar.contains("library_nav_count("));
-    assert!(sidebar.contains("self.shared.tracked_games().len()"));
-    assert!(source.contains("self.shared.tracked_games().len()"));
+    assert!(sidebar.contains("library_tracked_count("));
+    // Both numbers come from the scan results, not the tracked-apps map.
+    assert!(!sidebar.contains("self.shared.tracked_games().len()"));
+    assert!(!source.contains("self.shared.tracked_games().len()"));
     assert!(source.contains("library_counts_inline("));
+}
+
+#[test]
+fn library_tracked_count_matches_the_page_for_empty_one_several_hidden_or_favourite_only() {
+    fn folder_game(name: &str, dir: &str) -> crate::scan::ScannedGame {
+        crate::scan::ScannedGame {
+            name: name.into(),
+            store: "Folder".into(),
+            source: "Folder",
+            install_dir: dir.into(),
+            exe_path: format!("{dir}\\{name}.exe"),
+            appid: None,
+            kind: crate::scan::ScanKind::Folder,
+            running: false,
+        }
+    }
+    let config = crate::config::Config::default();
+    let manual = std::collections::BTreeMap::new();
+    let detected: Vec<crate::gamedetect::AutoGame> = Vec::new();
+    // Empty library: no scan results, no tracked games.
+    assert_eq!(library_tracked_count(&[], &config, &manual, &detected), 0);
+    assert!(library_visible(&[], &config).is_empty());
+    // One game found and tracked.
+    let one = vec![folder_game("Alpha", r"C:\Games\Alpha")];
+    assert_eq!(library_tracked_count(&one, &config, &manual, &detected), 1);
+    assert_eq!(library_visible(&one, &config).len(), 1);
+    // Several games found and tracked.
+    let several = vec![
+        folder_game("Alpha", r"C:\Games\Alpha"),
+        folder_game("Beta", r"C:\Games\Beta"),
+        folder_game("Gamma", r"C:\Games\Gamma"),
+    ];
+    assert_eq!(
+        library_tracked_count(&several, &config, &manual, &detected),
+        3
+    );
+    // A game switched off in the Library is listed but not tracked.
+    let mut off = config.clone();
+    off.steam_ignored
+        .push(crate::scan::dir_appid(r"C:\Games\Beta"));
+    assert_eq!(library_visible(&several, &off).len(), 3);
+    assert_eq!(library_tracked_count(&several, &off, &manual, &detected), 2);
+    // A library that only holds hidden entries counts as empty on both numbers.
+    let mut hidden = config.clone();
+    hidden.hidden_titles.push("Alpha".into());
+    let hidden_only = vec![folder_game("Alpha", r"C:\Games\Alpha")];
+    assert!(library_visible(&hidden_only, &hidden).is_empty());
+    assert_eq!(
+        library_tracked_count(&hidden_only, &hidden, &manual, &detected),
+        0
+    );
+    // Favourites are saved in extras.json, not in the scan results, so a
+    // library that only holds favourites has no games on the page.
+    let favourites_only: Vec<crate::scan::ScannedGame> = Vec::new();
+    assert_eq!(
+        library_tracked_count(&favourites_only, &config, &manual, &detected),
+        0
+    );
 }
 
 #[test]
 fn library_counts_wrap_instead_of_clipping_on_a_narrow_card() {
     let (counts_width, heading_width) = with_test_ui(|ui| {
-        let counts = library_counts_label(2, 2, 12);
+        let counts = library_counts_label(2, 2);
         let counts_width = ui
             .painter()
             .layout_no_wrap(counts, mono_medium(8.0), muted_color())
