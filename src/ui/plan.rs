@@ -553,7 +553,18 @@ impl GameHoursApp {
                     section_icon(ui, "trash", "Unplayed audit");
                     ui.add_space(GAP_XS);
                     let cache = shared.import_cache();
-                    let audit = crate::unplayed::audit(&cache.games, &sessions);
+                    let mut library_rows = cache.games;
+                    for game in shared.scan_snapshot().results {
+                        if !game.name.trim().is_empty() {
+                            library_rows.push(crate::imports::StoreGame {
+                                appid: game.appid.unwrap_or_default(),
+                                name: game.name,
+                                hours: None,
+                                hours_last_two_weeks: None,
+                            });
+                        }
+                    }
+                    let audit = crate::unplayed::audit(&library_rows, &sessions);
                     ui.add(
                         egui::Label::new(
                             RichText::new(format!(

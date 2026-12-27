@@ -1770,17 +1770,17 @@ impl GameHoursApp {
         let mut open = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "list-view", "Software tracking", Some("Reasons"));
+            card_heading(ui, "list-view", "Test detection", Some("Reasons"));
             ui.add(
                 egui::Label::new(
-                    RichText::new("See tracked and ignored apps with the real reason from the built-in non-game rules and your own answers.")
+                    RichText::new("See what is running now and, for each app, why it is counted or ignored from the built-in non-game rules and your own answers.")
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
             ui.add_space(GAP_SM);
-            if secondary_button(ui, "Open software list").clicked() {
+            if secondary_button(ui, "Test detection").clicked() {
                 open = true;
             }
         });
