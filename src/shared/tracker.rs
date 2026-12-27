@@ -8,6 +8,42 @@ fn poll_interval(config: &Config) -> Duration {
     Duration::from_secs(config.poll_seconds.clamp(1, MAX_POLL_SECONDS))
 }
 
+/// Real running processes that match an active user-added game rule.
+pub(super) fn user_rule_games(
+    config: &Config,
+    snapshot: &procs::Snapshot,
+) -> Vec<crate::gamedetect::AutoGame> {
+    let mut out = Vec::new();
+    for rule in config.active_allowed_apps() {
+        if rule.paused || rule.exe.is_empty() {
+            continue;
+        }
+        let Some(entry) = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.eq_ignore_ascii_case(&rule.exe))
+        else {
+            continue;
+        };
+        let name = if rule.name.trim().is_empty() {
+            rule.exe.trim_end_matches(".exe").to_string()
+        } else {
+            rule.name.clone()
+        };
+        out.push(crate::gamedetect::AutoGame {
+            key: format!("user:{}", rule.exe),
+            name,
+            window_title: String::new(),
+            has_visible_window: true,
+            exe_path: entry.exe.clone(),
+            score: 100,
+            reasons: vec!["user rule".into()],
+            store: "Other".into(),
+        });
+    }
+    out
+}
+
 fn supervisor_loop(shared: Arc<Shared>) {
     loop {
         if shared.stop.load(Ordering::SeqCst) {
@@ -206,6 +242,15 @@ fn tracker_loop(shared: Arc<Shared>) {
         });
         for game in &mut auto_games {
             game.name = config.display_title(&game.name);
+        }
+        for game in user_rule_games(&config, &snapshot) {
+            if !auto_games.iter().any(|existing| {
+                crate::apprules::exe_name(&existing.exe_path)
+                    == crate::apprules::exe_name(&game.exe_path)
+                    || existing.key == game.key
+            }) {
+                auto_games.push(game);
+            }
         }
         crate::notify::set_do_not_disturb(crate::notify::fullscreen_dnd(&auto_games));
         let confirm_plan =

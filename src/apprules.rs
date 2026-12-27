@@ -37,6 +37,9 @@ pub struct AppRule {
     /// True for a removed rule (tombstone), so undo syncs to every device.
     #[serde(skip_serializing_if = "is_false")]
     pub deleted: bool,
+    /// True when a user-added tracking rule is paused but kept.
+    #[serde(skip_serializing_if = "is_false")]
+    pub paused: bool,
     /// Milliseconds since the Unix epoch of the last change.
     pub updated: i64,
 }
@@ -174,6 +177,7 @@ impl AppRule {
             name: name.trim().to_string(),
             publisher: None,
             deleted: false,
+            paused: false,
             updated: now_millis(),
         }
     }
@@ -532,6 +536,7 @@ mod tests {
             publisher: None,
             deleted: false,
             updated: 100,
+            paused: false,
         }];
         let removed = AppRule {
             deleted: true,

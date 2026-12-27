@@ -405,6 +405,7 @@ impl GameHoursApp {
                     Self::tracking_card,
                     Self::tracked_apps_card,
                     Self::ignored_apps_card,
+                    Self::rules_card,
                     Self::left_out_card,
                 ];
                 let right = [
@@ -2491,6 +2492,106 @@ impl GameHoursApp {
     /// The apps marked "This is not a game", with a one-click restore. A
     /// restore brings the app back as a game; sessions deleted by hand stay
     /// deleted, and the card says so.
+    fn rules_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let rules = self.shared.config().active_allowed_apps();
+        let show = search.row(
+            &["Detection rules", "Custom game rules", "My games", "Exe rules"],
+            &[
+                "Add a game executable name to track it right away without an app update. Pause or remove a rule at any time. Built-in detection rules stay untouched.",
+                "Examples: MyIndieGame.exe, RetroArch.exe, itch_game.exe",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let input_id = egui::Id::unique("gh-user-rule-input");
+        let mut input = ui
+            .data(|data| data.get_temp::<String>(input_id))
+            .unwrap_or_default();
+        let mut add = false;
+        let mut toggle: Option<(String, bool)> = None;
+        let mut remove: Option<String> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "add-01", "Detection rules", Some("Exe names"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Add a game's .exe name to track it right away. Built-in detection rules are not changed. Examples: MyIndieGame.exe, RetroArch.exe.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                text_field(ui, "user-rule-exe", &mut input, "Game exe, e.g. MyIndieGame.exe", 220.0, 32.0);
+                if secondary_button(ui, "Add rule").clicked() {
+                    add = true;
+                }
+            });
+            if !rules.is_empty() {
+                ui.add_space(GAP_SM);
+                for rule in rules.iter().take(30) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&rule.name)
+                                .font(FontId::proportional(11.0))
+                                .color(text_color()),
+                        );
+                        ui.label(
+                            RichText::new(if rule.paused { format!("{} - paused", rule.exe) } else { rule.exe.clone() })
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                        );
+                        if secondary_button(ui, if rule.paused { "Resume" } else { "Pause" }).clicked() {
+                            toggle = Some((rule.exe.clone(), !rule.paused));
+                        }
+                        if secondary_icon_button(ui, "trash", "Remove rule").clicked() {
+                            remove = Some(rule.exe.clone());
+                        }
+                    });
+                }
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(input_id, input.clone()));
+        if add {
+            match self.shared.config().add_user_game_rule(&input) {
+                Ok(rule) => {
+                    let exe = rule.exe.clone();
+                    self.shared.update_config(|config| {
+                        let _ = config.add_user_game_rule(&exe);
+                    });
+                    self.shared.bump();
+                    self.notice = Some(format!("Added game rule for {}.", rule.exe));
+                    ui.data_mut(|data| data.insert_temp(input_id, String::new()));
+                }
+                Err(err) => self.notice = Some(err),
+            }
+        }
+        if let Some((exe, paused)) = toggle {
+            self.shared.update_config(|config| {
+                config.set_app_allowed_paused(&exe, paused);
+            });
+            self.shared.bump();
+            self.notice = Some(if paused {
+                format!("Paused game rule for {exe}.")
+            } else {
+                format!("Resumed game rule for {exe}.")
+            });
+        }
+        if let Some(exe) = remove {
+            self.shared.update_config(|config| {
+                config.remove_app_allowed(&exe);
+            });
+            self.shared.bump();
+            self.notice = Some(format!("Removed game rule for {exe}."));
+        }
+    }
+
     fn ignored_apps_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let rules = self.shared.config().active_ignored_apps();
         let mut undo: Option<crate::apprules::AppRule> = None;

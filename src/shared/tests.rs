@@ -2012,3 +2012,31 @@ fn long_idle_session_prompt_counts_trims_and_discards_with_real_values() {
         .is_some_and(|row| row.deleted));
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn user_exe_rule_tracks_a_running_process_without_builtin_changes() {
+    let mut config = Config::default();
+    config.add_user_game_rule("MyIndieGame.exe").expect("rule");
+    let entry = crate::procs::ProcEntry {
+        pid: 42,
+        name: "MyIndieGame.exe".into(),
+        exe: r"D:\Games\MyIndieGame\MyIndieGame.exe".into(),
+        memory: 900 * 1024 * 1024,
+        cpu: 0.0,
+        start_time: 0,
+        parent_pid: None,
+        command_line: String::new(),
+    };
+    let snapshot = crate::procs::Snapshot {
+        entries: vec![entry],
+        ..Default::default()
+    };
+    let games = super::tracker::user_rule_games(&config, &snapshot);
+    assert_eq!(games.len(), 1);
+    assert_eq!(games[0].name, "Myindiegame");
+    assert_eq!(games[0].key, "user:myindiegame.exe");
+    assert_eq!(games[0].reasons, vec!["user rule".to_string()]);
+    let mut paused = config.clone();
+    assert!(paused.set_app_allowed_paused("MyIndieGame.exe", true));
+    assert!(super::tracker::user_rule_games(&paused, &snapshot).is_empty());
+}

@@ -774,6 +774,104 @@ impl Config {
         rule
     }
 
+    /// A simple user-editable game rule: add one exe name and track it
+    /// without changing the built-in detection rules.
+    pub fn add_user_game_rule(&mut self, raw: &str) -> Result<crate::apprules::AppRule, String> {
+        let trimmed = raw.trim().trim_matches('"');
+        if trimmed.contains(['\\', '/']) {
+            return Err("Use the executable file name only, without folders or wildcards.".into());
+        }
+        let exe = crate::apprules::exe_name(raw);
+        if exe.is_empty() {
+            return Err("Enter an executable name, for example MyGame.exe.".into());
+        }
+        if exe.len() > 120 || !exe.ends_with(".exe") {
+            return Err("Enter an executable name ending in .exe, for example MyGame.exe.".into());
+        }
+        if exe
+            .chars()
+            .any(|ch| ch == '*' || ch == '?' || ch == '\\' || ch == '/')
+        {
+            return Err("Use the executable file name only, without folders or wildcards.".into());
+        }
+        let stem = exe.trim_end_matches(".exe").trim();
+        if stem.is_empty() {
+            return Err("Enter an executable name ending in .exe, for example MyGame.exe.".into());
+        }
+        let fallback_name = stem.to_string();
+        let name: String = stem
+            .split(['-', '_'])
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                let mut chars = part.chars();
+                match chars.next() {
+                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let rule = crate::apprules::AppRule {
+            exe,
+            path: String::new(),
+            name: if name.is_empty() { fallback_name } else { name },
+            ..Default::default()
+        };
+        if let Some(existing) = self
+            .allowed_apps
+            .iter_mut()
+            .find(|item| item.exe.eq_ignore_ascii_case(&rule.exe) && item.path.is_empty())
+        {
+            let mut revived = existing.clone();
+            revived.deleted = false;
+            revived.paused = false;
+            revived.updated = crate::apprules::now_millis().max(existing.updated + 1);
+            *existing = revived.clone();
+            return Ok(revived);
+        }
+        Ok(self.set_app_allowed(rule))
+    }
+
+    pub fn active_allowed_apps(&self) -> Vec<crate::apprules::AppRule> {
+        self.allowed_apps
+            .iter()
+            .filter(|rule| !rule.deleted && !rule.exe.is_empty())
+            .cloned()
+            .collect()
+    }
+
+    pub fn set_app_allowed_paused(&mut self, exe: &str, paused: bool) -> bool {
+        let exe = crate::apprules::exe_name(exe);
+        let Some(rule) = self
+            .allowed_apps
+            .iter_mut()
+            .find(|rule| !rule.deleted && rule.exe == exe)
+        else {
+            return false;
+        };
+        if rule.paused == paused {
+            return false;
+        }
+        rule.paused = paused;
+        rule.updated = crate::apprules::now_millis().max(rule.updated + 1);
+        true
+    }
+
+    pub fn remove_app_allowed(&mut self, exe: &str) -> bool {
+        let exe = crate::apprules::exe_name(exe);
+        let Some(rule) = self
+            .allowed_apps
+            .iter_mut()
+            .find(|rule| !rule.deleted && rule.exe == exe)
+        else {
+            return false;
+        };
+        rule.deleted = true;
+        rule.paused = false;
+        rule.updated = crate::apprules::now_millis().max(rule.updated + 1);
+        true
+    }
+
     /// True when an app was deleted from the library for good.
     pub fn is_app_removed(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
         crate::apprules::app_is_ignored(&self.removed_apps, name, exe_path, install_dir)
@@ -1445,5 +1543,35 @@ mod tests {
         config.save(&path).expect("save goal off");
         assert_eq!(Config::load(&path).daily_goal_minutes, 0);
         let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod user_rule_tests {
+    use super::*;
+
+    #[test]
+    fn user_game_rules_add_pause_resume_and_remove_without_touching_builtins() {
+        let mut config = Config::default();
+        assert!(config.add_user_game_rule("   ").is_err());
+        assert!(config.add_user_game_rule("notes.txt").is_err());
+        assert!(config.add_user_game_rule("C:\\Games\\thing.exe").is_err());
+        let rule = config
+            .add_user_game_rule("  my_indie-game.EXE  ")
+            .expect("rule");
+        assert_eq!(rule.exe, "my_indie-game.exe");
+        assert_eq!(rule.name, "My Indie Game");
+        assert_eq!(config.active_allowed_apps().len(), 1);
+        assert!(config.is_app_allowed("My Indie Game", "C:\\Games\\MyIndieGame.exe", ""));
+        assert!(config.set_app_allowed_paused("my_indie-game.exe", true));
+        assert!(!config.active_allowed_apps().is_empty());
+        assert!(config.active_allowed_apps()[0].paused);
+        assert!(config.set_app_allowed_paused("my_indie-game.exe", false));
+        assert!(config.remove_app_allowed("my_indie-game.exe"));
+        assert!(config.active_allowed_apps().is_empty());
+        assert!(
+            config.ignored_apps.is_empty(),
+            "built-in/ignored rules stay untouched"
+        );
     }
 }
