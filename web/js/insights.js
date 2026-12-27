@@ -28,6 +28,26 @@ function gameList(summary) {
 
 // A short real play-style summary from the player's own history, with the
 // numbers that justify the label. Returns null when there is no history yet.
+// Side-by-side recorded and active-input rows from real weekSessions. Active
+// input is null (not recorded yet) when a session has no activeSeconds.
+export function activeTableRows(summary) {
+  const sessions = summary && Array.isArray(summary.weekSessions) ? summary.weekSessions : [];
+  return sessions
+    .filter((item) => item && typeof item.game === 'string' && num(item.seconds) > 0)
+    .map((item) => {
+      const recorded = num(item.seconds);
+      const rawActive = num(item.activeSeconds);
+      const active = rawActive > 0 ? Math.min(recorded, rawActive) : null;
+      return {
+        game: item.game.trim(),
+        startedAt: String(item.startedAt || ''),
+        recorded,
+        active,
+      };
+    })
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.game.localeCompare(b.game));
+}
+
 export function playStyleArchetype(summary) {
   const total = num(summary && summary.totalSeconds);
   if (!summary || total <= 0) return null;
@@ -486,6 +506,40 @@ function renderActive(root, summary) {
   }
   list.append(text('li', '', 'Active input means keyboard or mouse input within the last minute while the game was open.'));
   root.append(list);
+  const rows = activeTableRows(summary);
+  if (rows.length > 0) {
+    const wrap = document.createElement('div');
+    wrap.className = 'active-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'active-table';
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const label of ['Session', 'Recorded (full session time)', 'Active input (keyboard or mouse)']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      headRow.append(th);
+    }
+    head.append(headRow);
+    table.append(head);
+    const body = document.createElement('tbody');
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      const when = new Date(row.startedAt);
+      const dateText = Number.isFinite(when.getTime()) ? when.toLocaleDateString() : '';
+      const game = document.createElement('td');
+      game.textContent = dateText ? `${row.game} · ${dateText}` : row.game;
+      const recorded = document.createElement('td');
+      recorded.textContent = fmtHours(row.recorded);
+      const active = document.createElement('td');
+      active.textContent = row.active === null ? 'Not recorded yet' : fmtHours(row.active);
+      tr.append(game, recorded, active);
+      body.append(tr);
+    }
+    table.append(body);
+    wrap.append(table);
+    root.append(wrap);
+  }
 }
 
 // Real shelves and tier list uploaded from the desktop app, with the same

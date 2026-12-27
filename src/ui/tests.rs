@@ -1586,7 +1586,7 @@ fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
             let expected = if card_width < breakpoint {
                 vec!["GAME", "ACTIONS"]
             } else {
-                vec!["GAME", "STORE", "STARTED", "PLAYED", "ACTIONS"]
+                vec!["GAME", "STORE", "STARTED", "RECORDED", "ACTIONS"]
             };
             for label in expected {
                 let found = labels.iter().find(|(text, _, _)| text == label);

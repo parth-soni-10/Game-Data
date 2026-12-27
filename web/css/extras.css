@@ -575,3 +575,54 @@ body.tv-open {
     min-height: 40px;
   }
 }
+
+/* Recorded vs active input side-by-side table */
+.active-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 0.35rem;
+}
+
+.active-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.8rem;
+  color: var(--recap-text);
+}
+
+.active-table th,
+.active-table td {
+  text-align: left;
+  padding: 0.4rem 0.45rem;
+  border-bottom: 1px solid var(--recap-line);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.active-table th {
+  font-family: var(--recap-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--recap-muted);
+}
+
+.active-table td:nth-child(2),
+.active-table td:nth-child(3),
+.active-table th:nth-child(2),
+.active-table th:nth-child(3) {
+  width: 27%;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 380px) {
+  .active-table {
+    font-size: 0.72rem;
+  }
+  .active-table th,
+  .active-table td {
+    padding: 0.35rem 0.3rem;
+  }
+}
