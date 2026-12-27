@@ -965,6 +965,91 @@ pub fn estimate_finish(
     Some(today + Duration::days(days.max(1)))
 }
 
+/// One backlog suggestion for a fixed amount of time tonight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TonightPick {
+    pub game: String,
+    pub status: String,
+    pub length_hours: f64,
+    pub remaining_hours: f64,
+    pub length_source: String,
+    /// True when the remaining length is known and fits the time available.
+    pub fits: bool,
+    pub known: bool,
+}
+
+/// Pick backlog games that fit the time available. Known lengths come from
+/// the Plan expected hours or the real cached HowLongToBeat entry; unknown
+/// lengths are listed honestly and never given a made-up length.
+pub fn what_to_play_tonight(
+    extras: &Extras,
+    sessions: &[Session],
+    lengths: &BTreeMap<String, crate::lengths::GameLength>,
+    available_minutes: u32,
+    include_playing: bool,
+) -> Vec<TonightPick> {
+    let available_hours = available_minutes.max(1) as f64 / 60.0;
+    let open_ended = available_minutes >= 180;
+    let mut picks = Vec::new();
+    for (key, entry) in &extras.backlog {
+        if entry.status != "backlog" && !(include_playing && entry.status == "playing") {
+            continue;
+        }
+        let tracked: f64 = sessions
+            .iter()
+            .filter(|session| {
+                !session.deleted && session.duration > 0 && game_key(&session.game) == *key
+            })
+            .map(|session| session.duration as f64)
+            .sum::<f64>()
+            / 3600.0;
+        let (length_hours, length_source) = if entry.expected_hours > 0.0 {
+            (entry.expected_hours, "Plan expected hours".to_string())
+        } else if let Some(length) = crate::lengths::lookup_length(lengths, key) {
+            match length.main_seconds.filter(|seconds| *seconds > 0) {
+                Some(seconds) => (seconds as f64 / 3600.0, "HowLongToBeat".to_string()),
+                None => (0.0, "HowLongToBeat has no main time".to_string()),
+            }
+        } else {
+            (0.0, "Length not checked".to_string())
+        };
+        let known = length_hours > 0.0;
+        let remaining = if known {
+            (length_hours - tracked).max(0.0)
+        } else {
+            0.0
+        };
+        let fits = if known {
+            open_ended || remaining <= available_hours
+        } else {
+            false
+        };
+        if known && !fits {
+            continue;
+        }
+        picks.push(TonightPick {
+            game: key.clone(),
+            status: entry.status.clone(),
+            length_hours,
+            remaining_hours: remaining,
+            length_source,
+            fits,
+            known,
+        });
+    }
+    picks.sort_by(|a, b| {
+        b.fits
+            .cmp(&a.fits)
+            .then_with(|| {
+                b.remaining_hours
+                    .partial_cmp(&a.remaining_hours)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.game.cmp(&b.game))
+    });
+    picks
+}
+
 /// One month of the real backlog burn-rate history.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BurnMonth {

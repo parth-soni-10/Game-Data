@@ -58,7 +58,7 @@ pub fn format_length(seconds: Option<i64>) -> String {
     }
 }
 
-fn normalize_name(text: &str) -> String {
+pub(crate) fn normalize_name(text: &str) -> String {
     let mut out = String::new();
     let mut last_space = true;
     for ch in text.chars() {
@@ -271,6 +271,15 @@ fn fetch_length(query: &str) -> Result<String, String> {
         Err((0, text)) => Err(text),
         Err((code, _)) => Err(format!("HowLongToBeat lookup failed (HTTP {code}).")),
     }
+}
+
+/// Look up a cached length by game title using the same normalised key.
+pub fn lookup_length<'a>(
+    cache: &'a BTreeMap<String, GameLength>,
+    game: &str,
+) -> Option<&'a GameLength> {
+    let key = normalize_name(game);
+    cache.get(&key)
 }
 
 impl Shared {

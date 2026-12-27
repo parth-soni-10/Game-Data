@@ -4,7 +4,7 @@ use chrono::Datelike;
 
 use super::*;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct PlanUiState {
     baseline_game: String,
     baseline_hours: String,
@@ -17,7 +17,30 @@ struct PlanUiState {
     tag_platform: usize,
     note_game: String,
     note_text: String,
+    tonight_minutes: u32,
+    tonight_playing: bool,
     notice: String,
+}
+
+impl Default for PlanUiState {
+    fn default() -> Self {
+        Self {
+            baseline_game: String::new(),
+            baseline_hours: String::new(),
+            baseline_platform: 0,
+            baseline_date: String::new(),
+            baseline_edit: None,
+            backlog_game: String::new(),
+            backlog_hours: String::new(),
+            tag_game: String::new(),
+            tag_platform: 0,
+            note_game: String::new(),
+            note_text: String::new(),
+            tonight_minutes: 60,
+            tonight_playing: false,
+            notice: String::new(),
+        }
+    }
 }
 
 fn hours_text(seconds: i64) -> String {
@@ -387,6 +410,93 @@ impl GameHoursApp {
                         );
                     });
                     ui.add_space(GAP_SM);
+                });
+                ui.add_space(GAP_MD);
+
+                // ------------------------------------------- what to play tonight
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "checkmark-badge-01", "What to play tonight");
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(
+                                "Pick from your own backlog by the time you have. Lengths come from real Plan expected hours or a cached HowLongToBeat lookup; an unchecked length is marked, never guessed.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                        for (minutes, label) in [
+                            (30u32, "30 min"),
+                            (60, "1 h"),
+                            (120, "2 h"),
+                            (180, "3 h+"),
+                        ] {
+                            ui.selectable_value(&mut state.tonight_minutes, minutes, label);
+                        }
+                        ui.checkbox(&mut state.tonight_playing, "Include playing");
+                    });
+                    let lengths = crate::lengths::load_cache(&shared.paths.root);
+                    let picks = crate::extras::what_to_play_tonight(
+                        &extras,
+                        &sessions,
+                        &lengths,
+                        state.tonight_minutes,
+                        state.tonight_playing,
+                    );
+                    if picks.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No backlog game fits that time with a known length yet. Add expected hours on a backlog row or look up its length in Settings.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        );
+                    } else {
+                        for pick in picks.iter().take(5) {
+                            let detail = if pick.known {
+                                format!(
+                                    "{} - {:.1} h left of {:.1} h ({})",
+                                    backlog_label(&pick.status),
+                                    pick.remaining_hours,
+                                    pick.length_hours,
+                                    pick.length_source
+                                )
+                            } else {
+                                format!(
+                                    "{} - {} ({}); not counted as a fit",
+                                    backlog_label(&pick.status),
+                                    pick.length_source,
+                                    "length unknown"
+                                )
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                                ui.label(
+                                    RichText::new(&pick.game)
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                );
+                                ui.label(
+                                    RichText::new(detail)
+                                        .font(mono(9.0))
+                                        .color(muted_color()),
+                                );
+                            });
+                        }
+                        if picks.len() > 5 {
+                            ui.label(
+                                RichText::new(format!("+ {} more fit", picks.len() - 5))
+                                    .font(mono(8.5))
+                                    .color(faint_color()),
+                            );
+                        }
+                    }
                 });
                 ui.add_space(GAP_MD);
 
@@ -826,5 +936,50 @@ mod tests {
         assert_eq!(backlog_label("playing"), "Playing");
         assert_eq!(backlog_label("finished"), "Finished");
         assert_eq!(backlog_label("dropped"), "Dropped");
+    }
+
+    #[test]
+    fn tonight_picks_fit_real_lengths_and_mark_unknown_lengths() {
+        let mut extras = crate::extras::Extras::default();
+        extras.add_backlog(
+            "Short Game",
+            0.0,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap(),
+        );
+        extras.add_backlog(
+            "Long Game",
+            4.0,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap(),
+        );
+        extras.add_backlog(
+            "Mystery Game",
+            0.0,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap(),
+        );
+        let mut lengths = BTreeMap::new();
+        lengths.insert(
+            crate::lengths::normalize_name("Short Game"),
+            crate::lengths::GameLength {
+                game: "Short Game".into(),
+                hltb_id: None,
+                main_seconds: Some(1800),
+                extra_seconds: None,
+                completionist_seconds: None,
+                source: "HowLongToBeat".into(),
+                fetched_at: "2026-12-27".into(),
+            },
+        );
+        let picks = crate::extras::what_to_play_tonight(&extras, &[], &lengths, 60, false);
+        assert_eq!(picks.len(), 2, "{picks:?}");
+        assert_eq!(picks[0].game, "short game");
+        assert_eq!(picks[0].length_source, "HowLongToBeat");
+        assert!(picks[0].fits);
+        assert_eq!(picks[1].game, "mystery game");
+        assert!(!picks[1].known);
+        assert!(!picks[1].fits);
+        let three_hours = crate::extras::what_to_play_tonight(&extras, &[], &lengths, 180, false);
+        assert!(three_hours
+            .iter()
+            .any(|pick| pick.game == "long game" && pick.fits));
     }
 }
