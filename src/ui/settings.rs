@@ -433,6 +433,7 @@ impl GameHoursApp {
                     Self::software_card,
                     Self::drafting_card,
                     Self::limits_card,
+                    Self::private_card,
                     Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
@@ -2180,6 +2181,110 @@ impl GameHoursApp {
                         "break reminder off".into()
                     }
                 )
+            });
+        }
+    }
+
+    /// Per-game private mode switches. A private game is never recorded, is
+    /// left out of totals, the leaderboard and every sync payload.
+    fn private_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let mut titles = self
+            .cache
+            .all
+            .iter()
+            .map(|session| session.game.clone())
+            .collect::<Vec<_>>();
+        for game in self.shared.scan_snapshot().results {
+            if !crate::nongames::is_non_game_title(&game.name) {
+                titles.push(game.name);
+            }
+        }
+        titles.extend(config.private_games.iter().cloned());
+        titles.sort_by_key(|title| title.to_lowercase());
+        titles.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        titles.retain(|title| !crate::nongames::is_non_game_title(title));
+        let section = ["Private games", "Private mode", "Private"];
+        let matching = titles
+            .iter()
+            .filter(|title| search.row(&section, &[title.as_str()]))
+            .cloned()
+            .collect::<Vec<_>>();
+        let show_intro = search.row(
+            &section,
+            &[
+                "Per-game private mode",
+                "never record hours or last played",
+                "totals, leaderboard and sync",
+            ],
+        );
+        if !show_intro && matching.is_empty() {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut change: Option<(String, bool)> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "eye-off",
+                "Private games",
+                Some(&format!(
+                    "{} private",
+                    config.private_games.len()
+                )),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Turn a game private so it never records hours or last played. Private games are left out of local totals, the leaderboard and every upload or sync. Turn it off any time; history is kept locally.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if matching.is_empty() {
+                ui.label(
+                    RichText::new("No game titles yet. Play or add a game first.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            }
+            for title in matching.iter().take(60) {
+                let mut private = config.is_game_private(title);
+                if setting_toggle(
+                    ui,
+                    title,
+                    if private {
+                        "Private: not recorded, not in totals, not synced"
+                    } else {
+                        ""
+                    },
+                    &mut private,
+                ) {
+                    change = Some((title.clone(), private));
+                }
+            }
+            if matching.len() > 60 {
+                ui.label(mono_label(
+                    format!("SHOWING 60 OF {} - SEARCH TO FIND MORE", matching.len()),
+                    8.0,
+                ));
+            }
+        });
+        if let Some((title, private)) = change {
+            self.shared
+                .update_config(|config| config.set_game_private(&title, private));
+            self.shared.bump();
+            self.shared.upload.request_sync();
+            self.shared.refresh_leaderboard();
+            self.notice = Some(if private {
+                format!("{title} is private now. It will not be recorded, counted or synced.")
+            } else {
+                format!("{title} is no longer private.")
             });
         }
     }

@@ -513,6 +513,9 @@ pub struct Config {
     /// Titles the user hid. They stop tracking and leave the charts, but the
     /// sessions stay in the ledger and can be shown again at any time.
     pub hidden_titles: Vec<String>,
+    /// Per-game private mode: never record hours or last played, keep the game
+    /// out of local totals, leaderboard and uploads/sync.
+    pub private_games: Vec<String>,
     /// Renamed games: normalised old title -> the name the user chose in the
     /// Library. Used by the Library scan and tracker so the name sticks.
     pub game_names: BTreeMap<String, String>,
@@ -590,6 +593,7 @@ impl Default for Config {
             game_folders: Vec::new(),
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
+            private_games: Vec::new(),
             game_names: BTreeMap::new(),
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
@@ -730,6 +734,27 @@ impl Config {
             .retain(|item| !item.eq_ignore_ascii_case(title));
         if hidden {
             self.hidden_titles.push(title.to_string());
+        }
+    }
+
+    pub fn is_game_private(&self, title: &str) -> bool {
+        let title = crate::nongames::norm(title);
+        !title.is_empty()
+            && self
+                .private_games
+                .iter()
+                .any(|item| crate::nongames::norm(item) == title)
+    }
+
+    pub fn set_game_private(&mut self, title: &str, private: bool) {
+        let title = title.trim();
+        if title.is_empty() {
+            return;
+        }
+        self.private_games
+            .retain(|item| !item.eq_ignore_ascii_case(title));
+        if private {
+            self.private_games.push(title.to_string());
         }
     }
 
@@ -1199,6 +1224,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).expect("read kept file"), before);
         assert!(!before.contains("new-token"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn private_games_are_per_title_and_cleaned_up() {
+        let mut config = Config::default();
+        assert!(!config.is_game_private("Hades II"));
+        config.set_game_private("Hades II", true);
+        assert!(config.is_game_private(" hades  ii "));
+        config.set_game_private("HADES II", true);
+        assert_eq!(config.private_games.len(), 1);
+        config.set_game_private("Hades II", false);
+        assert!(!config.is_game_private("Hades II"));
+        config.set_game_private("   ", true);
+        assert!(config.private_games.is_empty());
     }
 
     #[test]

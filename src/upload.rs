@@ -596,7 +596,7 @@ impl Worker {
         let Ok(config) = self.config.lock() else {
             return true;
         };
-        if config.is_hidden_title(&record.game) {
+        if config.is_hidden_title(&record.game) || config.is_game_private(&record.game) {
             return false;
         }
         if config.is_session_ignored(
@@ -947,6 +947,26 @@ impl Worker {
                 device_name: String::new(),
             });
         let extras = crate::extras::Extras::load(&self.root.join("extras.json"));
+        let private = |name: &str| {
+            self.config
+                .lock()
+                .map(|config| config.is_game_private(name))
+                .unwrap_or(true)
+        };
+        let shelves = extras
+            .shelves
+            .iter()
+            .map(|shelf| {
+                let mut shelf = shelf.clone();
+                shelf.games.retain(|game| !private(game));
+                shelf
+            })
+            .collect::<Vec<_>>();
+        let mut tiers = extras.tiers.clone();
+        tiers.unranked.retain(|game| !private(game));
+        for row in &mut tiers.rows {
+            row.games.retain(|game| !private(game));
+        }
         let mut out = json!({
             "keyHash": hash_key(&identity.key),
             "device": {
@@ -959,8 +979,8 @@ impl Worker {
             "deletedSessions": deleted,
             "deletedGames": deleted_games,
             "ignoredApps": rule_rows,
-            "shelves": extras.shelves,
-            "tiers": extras.tiers,
+            "shelves": shelves,
+            "tiers": tiers,
         });
         if let (Some(ids), Some(map)) = (keep_session_ids, out.as_object_mut()) {
             map.insert("fullSync".into(), json!(true));

@@ -146,6 +146,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             .map(|(key, name)| (key, config.display_title(&name)))
             .filter(|_| !disabled_stores.contains("Manual"))
             .filter(|(_, name)| !config.is_hidden_title(name))
+            .filter(|(_, name)| !config.is_game_private(name))
             .filter(|(key, name)| {
                 !config.is_app_ignored(name, key, "") && !config.is_app_removed(name, key, "")
             })
@@ -163,6 +164,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 !config.steam_ignored.contains(&game.appid)
                     && !disabled_stores.contains(&game.store)
                     && !config.is_hidden_title(&game.name)
+                    && !config.is_game_private(&game.name)
                     && !config.is_app_ignored(&game.name, "", &folder)
                     && !config.is_app_removed(&game.name, "", &folder)
             });
@@ -190,6 +192,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 .unwrap_or_default();
             !disabled_stores.contains(&game.store)
                 && !config.is_hidden_title(&game.name)
+                && !config.is_game_private(&game.name)
                 && !config.is_ignored_path(&game.exe_path)
                 && !config.is_app_ignored(&game.name, &game.exe_path, &install)
                 && !config.is_app_removed(&game.name, &game.exe_path, &install)
@@ -357,6 +360,10 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
     let config = shared.config();
     if config.is_hidden_title(&session.game) {
         log::info!("not saving hidden title: {}", session.game);
+        return;
+    }
+    if config.is_game_private(&session.game) {
+        log::info!("not saving private game: {}", session.game);
         return;
     }
     let exe_path = session
