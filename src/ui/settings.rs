@@ -435,6 +435,7 @@ impl GameHoursApp {
                     Self::limits_card,
                     Self::private_card,
                     Self::calibration_card,
+                    Self::detection_log_card,
                     Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
@@ -2387,6 +2388,89 @@ impl GameHoursApp {
                 })
                 .collect::<Vec<_>>();
             ui.data_mut(|data| data.insert_temp(results_id, rows));
+        }
+    }
+
+    /// Copyable, redacted detection log for bug reports. Shows what was seen
+    /// and why an app was counted or ignored; separate from the app log.
+    fn detection_log_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Detection log", "Bug report", "Counted or ignored"],
+            &[
+                "Copy a redacted detection log for a bug report. It shows what was seen and why an app was counted or ignored, with paths and usernames removed. Separate from the crash/application log.",
+                "Copy detection log",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let entries = crate::detlog::entries();
+        let count = entries.len();
+        let mut copy = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "search-01",
+                "Detection log",
+                Some("For bug reports"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Shows each process Game Hours saw and why it was counted, ignored or not counted. Paths and usernames are redacted before saving to detection-log.txt (separate from the application log). Copy it into a bug report.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if count == 0 {
+                ui.label(
+                    RichText::new("No detection decisions recorded yet.")
+                        .font(FontId::proportional(10.5))
+                        .color(faint_color()),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!("{count} RECORDED DECISION(S) - NEWEST FIRST WHEN COPIED"),
+                    8.0,
+                ));
+                for entry in entries.iter().rev().take(3) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} {} — {}",
+                                entry.action.label(),
+                                entry.process,
+                                entry.reason
+                            ))
+                            .font(FontId::proportional(10.0))
+                            .color(text_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+            }
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Copy detection log").clicked() {
+                copy = true;
+            }
+        });
+        if copy {
+            let report = crate::detlog::report();
+            match copy_key_with(&report, copy_key_to_clipboard) {
+                Ok(()) => {
+                    self.notice = Some(
+                        "Copied the redacted detection log. Paths and usernames are removed."
+                            .into(),
+                    );
+                }
+                Err(err) => self.notice = Some(err),
+            }
         }
     }
 

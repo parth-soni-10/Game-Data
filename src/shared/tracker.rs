@@ -233,6 +233,13 @@ fn tracker_loop(shared: Arc<Shared>) {
         let idle_paused =
             config.idle_pause_seconds > 0 && snapshot.idle_seconds >= config.idle_pause_seconds;
         for session in result.started {
+            crate::detlog::record(
+                &session.game,
+                "",
+                &session.exe_path,
+                crate::detlog::Action::Tracker,
+                "session started by tracker",
+            );
             info!(
                 "session started: {} ({}) at {}",
                 session.game,
@@ -354,15 +361,36 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
         || crate::nongames::is_non_game_process(&session.game)
         || crate::nongames::reason_for_install(&session.game, "", "").is_some()
     {
+        crate::detlog::record(
+            &session.game,
+            "",
+            &session_exe_path(&session),
+            crate::detlog::Action::Ignored,
+            "not saved: non-game title or process",
+        );
         log::info!("not saving non-game session: {}", session.game);
         return;
     }
     let config = shared.config();
     if config.is_hidden_title(&session.game) {
+        crate::detlog::record(
+            &session.game,
+            "",
+            &session_exe_path(&session),
+            crate::detlog::Action::Ignored,
+            "not saved: hidden title",
+        );
         log::info!("not saving hidden title: {}", session.game);
         return;
     }
     if config.is_game_private(&session.game) {
+        crate::detlog::record(
+            &session.game,
+            "",
+            &session_exe_path(&session),
+            crate::detlog::Action::Ignored,
+            "not saved: private game mode",
+        );
         log::info!("not saving private game: {}", session.game);
         return;
     }
@@ -377,6 +405,13 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
         .and_then(|value| value.as_str())
         .unwrap_or_default();
     if config.is_session_ignored(&session.game, exe_path, exe_key) {
+        crate::detlog::record(
+            &session.game,
+            "",
+            exe_path,
+            crate::detlog::Action::Ignored,
+            "not saved: ignored app rule",
+        );
         log::info!("not saving ignored app session: {}", session.game);
         return;
     }
@@ -386,6 +421,13 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
         .and_then(|value| value.as_str())
         .unwrap_or_default();
     if config.is_app_removed(&session.game, exe_path, install_dir) {
+        crate::detlog::record(
+            &session.game,
+            "",
+            exe_path,
+            crate::detlog::Action::Ignored,
+            "not saved: app removed from library",
+        );
         log::info!("not saving removed app session: {}", session.game);
         return;
     }
@@ -398,6 +440,17 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
         .unwrap_or(false);
     match shared.sessions.add_session(session) {
         Some(saved) => {
+            crate::detlog::record(
+                &saved.game,
+                "",
+                &session_exe_path(&saved),
+                crate::detlog::Action::Tracker,
+                &format!(
+                    "session saved: {} ({}s)",
+                    crate::format::fmt_duration(saved.duration, false),
+                    saved.duration
+                ),
+            );
             shared.note_tracked_app_visible(&saved);
             shared.record_last_tracked(&saved);
             if auto_closed {

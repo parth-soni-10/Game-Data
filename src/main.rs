@@ -10,6 +10,7 @@ mod confirm;
 mod covers;
 mod details;
 mod detector;
+mod detlog;
 mod dialogs;
 mod drafts;
 mod extras;

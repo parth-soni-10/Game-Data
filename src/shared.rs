@@ -448,6 +448,7 @@ impl Shared {
         sessions: SessionStore,
     ) -> Arc<Self> {
         let emulators_file = paths.root.join("emulators.json");
+        crate::detlog::set_path(paths.root.join("detection-log.txt"));
         let emulators =
             crate::roms::EmulatorDiscovery::load(&emulators_file).unwrap_or_else(|| {
                 let found = crate::roms::discover_system(&config.game_folders);

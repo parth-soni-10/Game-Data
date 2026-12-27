@@ -360,12 +360,23 @@ impl AutoDetector {
         now: Instant,
     ) {
         let windows = context.windows;
+        let win_title = windows
+            .get(&proc.pid)
+            .map(|window| window.title.as_str())
+            .unwrap_or("");
         let children = context.children;
         let suppressed_children = context.suppressed_children;
         let name_lower = proc.name.to_lowercase();
         if ignored_names.contains(&name_lower)
             || ignored_names.contains(&crate::nongames::stem(&proc.name))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &proc.exe,
+                crate::detlog::Action::Ignored,
+                "ignored process name (Settings)",
+            );
             return;
         }
         let path = if proc.exe.is_empty() {
@@ -375,12 +386,26 @@ impl AutoDetector {
         };
         let norm = norm_path(&path);
         if !norm.is_empty() && ignored_paths.iter().any(|prefix| norm.starts_with(prefix)) {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "ignored folder path (Settings)",
+            );
             return;
         }
         let launcher_layer = launcher_family(&proc.name);
         if launcher_layer.is_none() && suppressed_children.contains(&proc.pid) {
             // The compatible game child is recorded through its launcher
             // process, so one game is not counted twice.
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "child of a launcher process; tracked through the launcher",
+            );
             return;
         }
         // Name, app type and known vendor folder all decide here. A known
@@ -391,6 +416,13 @@ impl AutoDetector {
             launcher_layer,
             crate::nongames::reason_for_install(&proc.name, "", &path),
         ) {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                reason,
+            );
             crate::nongames::note_skipped(&proc.name, reason);
             return;
         }
@@ -404,6 +436,13 @@ impl AutoDetector {
                 || path_lower.contains("\\windowsapps\\")
                 || path_lower.contains("\\microsoft office\\"))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "generic non-game name in a system folder",
+            );
             return;
         }
         if path_lower.contains("\\site-packages\\") || path_lower.contains("\\node_modules\\") {
@@ -415,6 +454,13 @@ impl AutoDetector {
             .map(|w| is_freebuff(&proc.name, &w.title))
             .unwrap_or_else(|| is_non_game_name(&proc.name))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "known non-game window or name",
+            );
             return;
         }
         let has_window = window.map(|w| w.visible).unwrap_or(false);
@@ -423,6 +469,13 @@ impl AutoDetector {
 
         let uwp = path_lower.contains("\\windowsapps\\");
         if !path.is_empty() && uwp && !self.windows_game(&path) && !aggressive {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "WindowsApps package without MicrosoftGame.config",
+            );
             return;
         }
         let windows_game = !path.is_empty() && self.windows_game(&path);
@@ -437,6 +490,13 @@ impl AutoDetector {
             && !(path_hint || crack_hint)
             && launcher_layer.is_none()
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "Chromium/Electron app",
+            );
             return;
         }
         if !has_window {
@@ -447,6 +507,13 @@ impl AutoDetector {
         if let (Some(family), None) = (launcher_layer, launcher_game.as_ref()) {
             let prefix = format!("auto:launcher:{family}:");
             self.recent.retain(|key, _| !key.starts_with(&prefix));
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::NotCounted,
+                "launcher window with no game title",
+            );
             return;
         }
         let window_title = launcher_game
@@ -495,6 +562,13 @@ impl AutoDetector {
             && exe_game.is_none()
             && NON_GAME_COMPANIES.contains(&company.as_str())
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "non-game publisher metadata",
+            );
             return;
         }
         let modules = if has_window || path_hint || crack_hint || proc.memory > 400 * 1024 * 1024 {
@@ -509,6 +583,13 @@ impl AutoDetector {
             && launcher_game.is_none()
             && exe_game.is_none()
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "known non-game module loaded",
+            );
             return;
         }
         let game_files = if !path.is_empty() && (has_window || path_hint || crack_hint) {
@@ -667,6 +748,13 @@ impl AutoDetector {
                     let current = norm_path(&path);
                     self.recent
                         .retain(|_, recent| norm_path(&recent.game.exe_path) != current);
+                    crate::detlog::record(
+                        &proc.name,
+                        win_title,
+                        &path,
+                        crate::detlog::Action::NotCounted,
+                        "emulator menu with no game title",
+                    );
                     return;
                 }
             }
@@ -698,6 +786,18 @@ impl AutoDetector {
             && proc.memory >= 8 * 1024 * 1024
             && age_seconds >= 2;
         if !strong_pass && !fallback_pass {
+            if has_window {
+                crate::detlog::record(
+                    &proc.name,
+                    win_title,
+                    &path,
+                    crate::detlog::Action::NotCounted,
+                    &format!(
+                        "detection score {score} below threshold; signals: {}",
+                        reasons.join(", ")
+                    ),
+                );
+            }
             return;
         }
         if !strong_pass && fallback_pass {
@@ -813,6 +913,19 @@ impl AutoDetector {
             reasons,
             store,
         };
+        crate::detlog::record(
+            &proc.name,
+            &game.window_title,
+            &game.exe_path,
+            crate::detlog::Action::Counted,
+            &format!(
+                "{} [{}] score {}: {}",
+                game.name,
+                game.store,
+                game.score,
+                game.reasons.join(", ")
+            ),
+        );
         if emulated.is_some() {
             // One emulator process plays one game at a time. Drop the previous
             // game's recent entry for this exe, or the tracker would see both
