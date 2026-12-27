@@ -11,6 +11,12 @@ on:
       - 'tests/**'
       # The sitemap stamper only writes website sitemap dates.
       - 'scripts/stamp-sitemap.mjs'
+      # The release baker, service worker stamp and Supabase schema check are website-only.
+      - 'scripts/bake-release.mjs'
+      - 'scripts/stamp-sw.mjs'
+      - 'scripts/check-supabase-schema.mjs'
+      # Website screenshot evidence does not change the desktop app.
+      - 'ui-check-shots/**'
       # The Compare refresh workflow only updates website comparison facts.
       - '.github/workflows/compare-refresh.yml'
       - 'scripts/compare-refresh.mjs'
