@@ -417,6 +417,7 @@ impl GameHoursApp {
                     Self::shortcuts_card,
                     Self::detection_card,
                     Self::advanced_detection_card,
+                    Self::game_folders_card,
                     Self::tracking_card,
                     Self::tracked_apps_card,
                     Self::ignored_apps_card,
@@ -955,6 +956,61 @@ impl GameHoursApp {
                     self.shared.update_config(|config| {
                         config.set_enabled(Setting::ScanAllDisks, all_disks)
                     });
+                }
+            }
+        });
+    }
+
+    /// Saved game folders shown plainly, with a note naming any saved path
+    /// that no longer exists. The saved entry stays in the list.
+    fn game_folders_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let section = ["Game folders", "Folders"];
+        let show_folders = search.row(
+            &section,
+            &[
+                "Saved game folders",
+                "this folder no longer exists",
+                "Game folders",
+            ],
+        );
+        if !show_folders {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let config = self.shared.config();
+        let state = self.shared.scan_snapshot();
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "folder-01", "Game folders", Some("Scan"));
+            if config.game_folders.is_empty() {
+                ui.label(
+                    RichText::new("No saved game folders yet. Use Add game in Library to add one.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                return;
+            }
+            for folder in &config.game_folders {
+                let missing = state.missing_folders.iter().any(|item| item == folder);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(folder)
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(folder);
+                if missing {
+                    ui.label(
+                        RichText::new("this folder no longer exists")
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    );
                 }
             }
         });
@@ -3966,6 +4022,7 @@ mod tests {
             (&["Detection", "Core"], &["Steam library scan"]),
             (&["Advanced detection", "Scan"], &["Aggressive fallback"]),
             (&["Advanced detection", "Scan"], &["Scan every disk"]),
+            (&["Game folders", "Folders"], &["Saved game folders"]),
             (&["Tracking", "Time"], &["Focus-only tracking"]),
             (&["Tracking", "Time"], &["Pause when idle"]),
             (&["Tracking", "Time"], &["Pause tracking"]),

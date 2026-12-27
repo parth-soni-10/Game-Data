@@ -31,6 +31,12 @@ impl Shared {
                 &config,
                 &shared.sessions.records(),
             );
+            // A saved folder that no longer exists is reported by name and
+            // never used as a scan root. The saved entry itself is kept.
+            let missing_folders = crate::scan::dead_game_folders(&config.game_folders);
+            for folder in &missing_folders {
+                log::warn!("saved game folder no longer exists: {folder}");
+            }
             let by_source = crate::scan::by_source(&results);
             // Every game the scan finds is followed once, unless it is
             // switched off later. That is what "scan the whole PC" means.
@@ -90,6 +96,7 @@ impl Shared {
                 guard.status = status;
                 guard.by_source = by_source;
                 guard.results = results;
+                guard.missing_folders = missing_folders;
                 guard.scanning = false;
             }
             shared.bump();
