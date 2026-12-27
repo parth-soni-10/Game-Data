@@ -1943,6 +1943,78 @@ fn plausible_folder(dir: &Path, seen: &mut HashSet<String>) -> Option<Found> {
     Some(found)
 }
 
+// ------------------------------------------------------------------ ROM games
+
+/// One Found entry per real ROM file in a ROM folder that the emulator
+/// discovery found. The title is the file name cleaned like other titles,
+/// and the emulator family comes from the file extension. A ROM file is never
+/// listed twice, a non-ROM file is ignored, and a folder that no longer exists
+/// is skipped quietly.
+fn rom_games_from(discovery: &crate::roms::EmulatorDiscovery) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut seen_files: HashSet<String> = HashSet::new();
+    let mut folders: Vec<&crate::roms::RomFolder> = discovery.rom_folders.iter().collect();
+    folders.sort_by(|a, b| a.path.cmp(&b.path).then(a.family.cmp(&b.family)));
+    for folder in folders {
+        let dir = Path::new(&folder.path);
+        if !dir.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .collect();
+        files.sort();
+        for file in files {
+            let Some(ext) = file.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            let Some(family) = crate::roms::family_for_extension(ext) else {
+                continue;
+            };
+            let file_text = display_path(&file);
+            if !seen_files.insert(normalize_dir(&file_text)) {
+                continue;
+            }
+            let stem = file
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let name = crate::gamedetect::clean_name(&stem);
+            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+                continue;
+            }
+            let dir_text = display_path(dir);
+            let appid = format!("dir:rom:{family}:{}", normalize_dir(&file_text));
+            found.push(Found {
+                rank: 8,
+                game: ScannedGame {
+                    name,
+                    store: family.to_string(),
+                    source: "Emulator ROM",
+                    install_dir: dir_text,
+                    exe_path: file_text,
+                    appid: Some(appid),
+                    kind: ScanKind::Folder,
+                    running: false,
+                },
+            });
+        }
+    }
+    found
+}
+
+/// ROM games for the configured game folders, through the same emulator
+/// discovery Settings shows.
+fn rom_games(config: &Config) -> Vec<Found> {
+    let discovery = crate::roms::discover_system(&config.game_folders);
+    rom_games_from(&discovery)
+}
+
 // ------------------------------------------------------------------ driver
 
 /// True when another source already put this game, its folder or a parent
@@ -1979,6 +2051,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     all.extend(store_games_from_registry());
     all.extend(installed_programs());
     all.extend(configured_folders(config));
+    all.extend(rom_games(config));
     if config.enabled(Setting::ScanAllDisks) {
         all.extend(disk_games());
     }
@@ -2917,6 +2990,183 @@ mod tests {
             running: false,
         };
         assert!(!already_listed(&other, &dirs, &names, &exes));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_rom_in_a_configured_folder_appears_in_found_games_with_title_and_family() {
+        let root = std::env::temp_dir().join(format!("gh-rom-found-{}", uuid::Uuid::new_v4()));
+        let configured = root.join("games");
+        let switch_dir = configured.join("Switch Games");
+        let snes_dir = configured.join("Snes Games");
+        fs::create_dir_all(&switch_dir).expect("switch dir");
+        fs::create_dir_all(&snes_dir).expect("snes dir");
+        fs::write(switch_dir.join("Metroid Dread.nsp"), b"rom").expect("switch rom");
+        fs::write(snes_dir.join("Super Metroid.sfc"), b"rom").expect("snes rom");
+        let discovery =
+            crate::roms::discover(&[configured.to_string_lossy().to_string()], &[], &[]);
+        let found = rom_games_from(&discovery);
+        let switch = found
+            .iter()
+            .find(|item| item.game.name == "Metroid Dread")
+            .unwrap_or_else(|| panic!("Metroid Dread missing: {found:?}"));
+        assert_eq!(switch.game.store, "yuzu");
+        assert_eq!(switch.game.source, "Emulator ROM");
+        assert_eq!(switch.game.kind, ScanKind::Folder);
+        assert_eq!(
+            normalize_dir(&switch.game.install_dir),
+            normalize_dir(&display_path(&switch_dir))
+        );
+        let exe_path = normalize_dir(&switch.game.exe_path)
+            .replace('\\', "/")
+            .to_lowercase();
+        assert!(
+            exe_path.ends_with("switch games/metroid dread.nsp"),
+            "{exe_path}"
+        );
+        let appid = switch.game.appid.as_deref().expect("stable rom id");
+        assert!(appid.starts_with("dir:rom:yuzu:"), "{appid}");
+        assert!(!crate::stores::is_store_appid(appid), "{appid}");
+        let snes = found
+            .iter()
+            .find(|item| item.game.name == "Super Metroid")
+            .unwrap_or_else(|| panic!("Super Metroid missing: {found:?}"));
+        assert_eq!(snes.game.store, "retroarch");
+        assert_eq!(found.len(), 2, "{found:?}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_second_discovery_run_does_not_duplicate_a_rom_game() {
+        let root = std::env::temp_dir().join(format!("gh-rom-twice-{}", uuid::Uuid::new_v4()));
+        let configured = root.join("games");
+        let roms = configured.join("Switch");
+        fs::create_dir_all(&roms).expect("rom dir");
+        fs::write(roms.join("Metroid Dread.nsp"), b"rom").expect("rom");
+        let configure = [configured.to_string_lossy().to_string()];
+        let first = rom_games_from(&crate::roms::discover(&configure, &[], &[]));
+        let second = rom_games_from(&crate::roms::discover(&configure, &[], &[]));
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert_eq!(second.len(), 1, "{second:?}");
+        let game = &first[0].game;
+        let dirs = vec![normalize_dir(&game.install_dir)];
+        let names: HashSet<String> = [crate::nongames::norm(&game.name)].into_iter().collect();
+        let exes: HashSet<String> = [game.exe_path.to_lowercase()].into_iter().collect();
+        assert!(
+            already_listed(&second[0].game, &dirs, &names, &exes),
+            "the second run must be a duplicate"
+        );
+        // The same folder named by two families still gives one ROM entry.
+        let twice = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![
+                crate::roms::RomFolder {
+                    family: "yuzu".into(),
+                    path: display_path(&roms),
+                    source: "game folder scan".into(),
+                },
+                crate::roms::RomFolder {
+                    family: "ryujinx".into(),
+                    path: display_path(&roms),
+                    source: "Ryujinx games folder".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let once = rom_games_from(&twice);
+        assert_eq!(
+            once.len(),
+            1,
+            "one ROM must not appear under two families: {once:?}"
+        );
+        assert_eq!(once[0].game.store, "yuzu");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_rom_folder_logs_nothing_and_panics_nothing() {
+        let root = std::env::temp_dir().join(format!("gh-rom-gone-{}", uuid::Uuid::new_v4()));
+        let missing = root.join("Gone Roms");
+        let discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "yuzu".into(),
+                path: missing.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(rom_games_from(&discovery).is_empty());
+        let config = Config {
+            game_folders: vec![missing.to_string_lossy().to_string()],
+            ..Config::default()
+        };
+        assert!(rom_games(&config).is_empty());
+    }
+
+    #[test]
+    fn a_non_rom_file_in_a_rom_folder_is_ignored() {
+        let root = std::env::temp_dir().join(format!("gh-rom-other-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("Roms");
+        fs::create_dir_all(&folder).expect("rom dir");
+        fs::write(folder.join("README.txt"), b"notes").expect("readme");
+        fs::write(folder.join("cover.jpg"), b"image").expect("cover");
+        let mut discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "retroarch".into(),
+                path: folder.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        // Only non-ROM files: no game is guessed from the folder name.
+        assert!(rom_games_from(&discovery).is_empty());
+        fs::write(folder.join("Metroid Fusion.gba"), b"rom").expect("gba rom");
+        discovery.rom_folders[0].path = folder.to_string_lossy().to_string();
+        let found = rom_games_from(&discovery);
+        let names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
+        assert_eq!(names, vec!["Metroid Fusion"]);
+        assert_eq!(found[0].game.store, "retroarch");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_rom_game_the_library_already_has_as_a_normal_game_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-rom-dup-{}", uuid::Uuid::new_v4()));
+        let roms = root.join("Switch");
+        fs::create_dir_all(&roms).expect("rom dir");
+        fs::write(roms.join("Metroid Dread.nsp"), b"rom").expect("rom");
+        let discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "yuzu".into(),
+                path: roms.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        let found = rom_games_from(&discovery);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // A normal game with the same title keeps its row.
+        let store_game = ScannedGame {
+            name: "Metroid Dread".into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: r"C:\SteamLibrary\steamapps\common\Metroid Dread".into(),
+            exe_path: r"C:\SteamLibrary\steamapps\common\Metroid Dread\game.exe".into(),
+            appid: Some("900500".into()),
+            kind: ScanKind::Steam,
+            running: false,
+        };
+        let names: HashSet<String> = [crate::nongames::norm(&store_game.name)]
+            .into_iter()
+            .collect();
+        assert!(already_listed(&found[0].game, &[], &names, &HashSet::new()));
+        // A normal game in the same folder also wins by folder.
+        let dirs = vec![normalize_dir(&found[0].game.install_dir)];
+        assert!(already_listed(
+            &found[0].game,
+            &dirs,
+            &HashSet::new(),
+            &HashSet::new()
+        ));
         let _ = fs::remove_dir_all(root);
     }
 
