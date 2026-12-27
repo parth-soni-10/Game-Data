@@ -426,7 +426,6 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
-    steam_account_input: String,
     length_query: String,
     length_note: String,
     plan_input: String,
@@ -452,7 +451,6 @@ pub struct GameHoursApp {
     geometry_enabled: bool,
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
-    overlay_shown: bool,
 }
 
 impl GameHoursApp {
@@ -465,7 +463,6 @@ impl GameHoursApp {
         let theme_mode = shared.config().theme_mode;
         let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
-        let cached_steam = shared.import_cache().steam_account;
         crate::ui_theme::apply_theme(
             &cc.egui_ctx,
             &theme_mode,
@@ -525,7 +522,6 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
-            steam_account_input: cached_steam,
             length_query: String::new(),
             length_note: String::new(),
             plan_input: String::new(),
@@ -551,7 +547,6 @@ impl GameHoursApp {
             geometry_enabled,
             monitor_max: None,
             window_dirty_at: None,
-            overlay_shown: false,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -2314,7 +2309,6 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
-        sync_overlay(self, ctx);
         let interval = home::hidden_repaint_interval(
             self.tray.is_some() && !self.window_visible,
             self.shared.config().low_memory_tray,
@@ -2424,6 +2418,47 @@ impl eframe::App for GameHoursApp {
     }
 }
 
+/// Heading, detail line and whether a game is running for the top live counter bar.
+fn live_counter_view(
+    live: &[LiveSession],
+    saved_today: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (String, String, bool) {
+    let today = local_date(now);
+    let live_today = live
+        .iter()
+        .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
+        .sum::<i64>();
+    let today_total = saved_today.max(0) + live_today;
+    match live.first() {
+        Some(first) => {
+            let elapsed = live_session_elapsed(&first.start, now);
+            let heading = if live.len() > 1 {
+                format!("{} +{}", first.game, live.len() - 1)
+            } else {
+                first.game.clone()
+            };
+            let detail = format!(
+                "{} this session · {} today",
+                fmt_duration(elapsed, true),
+                fmt_duration(today_total, false)
+            );
+            (heading, detail, true)
+        }
+        None => (
+            "No game running".into(),
+            format!("{} today", fmt_duration(today_total, false)),
+            false,
+        ),
+    }
+}
+
+fn live_session_elapsed(start: &str, now: chrono::DateTime<chrono::Utc>) -> i64 {
+    parse_iso(start)
+        .map(|started| (now - started).num_seconds().max(0))
+        .unwrap_or(0)
+}
+
 /// In-play counters at the top of every screen while a game runs, from the
 /// real live snapshot. The tray tooltip carries the same numbers.
 fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
@@ -2434,7 +2469,7 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
     let now = utcnow();
     let today = local_date(now);
     let saved = app.shared.today_playtime_seconds(today);
-    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
+    let (heading, detail, running) = live_counter_view(&live, saved, now);
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
@@ -2453,57 +2488,6 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
         });
     });
     ui.add_space(GAP_MD);
-}
-
-/// The optional always-on-top in-play overlay window. It draws over windowed
-/// and borderless games. Exclusive full-screen games need DLL injection or
-/// admin hooks, which the app does not use.
-fn sync_overlay(app: &mut GameHoursApp, ctx: &egui::Context) {
-    let id = egui::ViewportId::from_hash_of("gamehours-overlay");
-    if !app.shared.config().overlay_enabled {
-        if app.overlay_shown {
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
-            app.overlay_shown = false;
-        }
-        return;
-    }
-    app.overlay_shown = true;
-    let live = app.shared.snapshot().live;
-    let now = utcnow();
-    let today = local_date(now);
-    let saved = app.shared.today_playtime_seconds(today);
-    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
-    let builder = egui::ViewportBuilder::default()
-        .with_title("Game Hours Overlay")
-        .with_inner_size([270.0, 86.0])
-        .with_decorations(false)
-        .with_always_on_top()
-        .with_resizable(false);
-    ctx.show_viewport_immediate(id, builder, |ctx, _class| {
-        let heading = heading.clone();
-        let detail = detail.clone();
-        egui::CentralPanel::default()
-            .frame(
-                Frame::NONE
-                    .fill(with_alpha(panel(), 238))
-                    .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(RADIUS)
-                    .inner_margin(Margin::symmetric(14, 10)),
-            )
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(if running { "NOW PLAYING" } else { "GAME HOURS" })
-                        .font(mono_medium(7.5))
-                        .color(if running { accent() } else { faint_color() }),
-                );
-                ui.label(
-                    RichText::new(heading)
-                        .font(display_font(16.0))
-                        .color(text_color()),
-                );
-                ui.label(RichText::new(detail).font(mono(9.0)).color(muted_color()));
-            });
-    });
 }
 
 /// Draws the left sidebar rail and the hairline between the rail and the

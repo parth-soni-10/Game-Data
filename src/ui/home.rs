@@ -241,22 +241,6 @@ pub(super) fn year_summary(records: &[Session], year: i32) -> YearSummary {
     }
 }
 
-/// Cost per hour from a price paid and real play time. None when there is no
-/// price or no play time.
-pub(super) fn cost_per_hour(price: Option<f64>, seconds: i64) -> Option<(f64, f64)> {
-    let price = price?;
-    if !price.is_finite() || price < 0.0 || seconds <= 0 {
-        return None;
-    }
-    let hours = seconds as f64 / 3600.0;
-    Some((price, price / hours))
-}
-
-pub(super) fn cost_note(price: Option<f64>, seconds: i64) -> Option<String> {
-    let (total, per_hour) = cost_per_hour(price, seconds)?;
-    Some(format!("Price {total:.2} · {per_hour:.2}/hour"))
-}
-
 /// Real Steam store page for a game whose real Steam app id is known. No id,
 /// or a non-numeric id, gives None so the tile stays plain and not clickable.
 pub(super) fn game_store_url(appid: Option<&str>) -> Option<String> {
@@ -1268,21 +1252,13 @@ impl GameHoursApp {
                 .map(|(_, seconds)| *seconds)
                 .unwrap_or(1)
                 .max(1) as f32;
-            let config = self.shared.config();
-            let show_cost = config.enabled(Setting::ShowCostPerHour);
             for (index, (name, seconds)) in games.iter().take(6).enumerate() {
                 if index > 0 {
                     ui.add_space(GAP_SM);
                 }
                 let share = (*seconds as f32 / top).clamp(0.0, 1.0);
                 let percent = ((*seconds as f32 / total) * 100.0).round() as i64;
-                let mut meta = format!("{percent}% of play time");
-                if show_cost {
-                    if let Some(note) = cost_note(config.game_price(name), *seconds) {
-                        meta.push_str(" · ");
-                        meta.push_str(&note);
-                    }
-                }
+                let meta = format!("{percent}% of play time");
                 ranked_row(
                     ui,
                     name,
@@ -1353,12 +1329,6 @@ impl GameHoursApp {
         let poster_h = (width * 4.0 / 3.0).round();
         let total_h = poster_h + GAP_SM + TILE_NAME_H;
         let store_url = self.home_store_url(game);
-        let show_cost = self.shared.config().enabled(Setting::ShowCostPerHour);
-        let price = if show_cost {
-            self.shared.config().game_price(game)
-        } else {
-            None
-        };
         ui.allocate_ui_with_layout(
             Vec2::new(width, total_h),
             Layout::top_down(Align::Min),
@@ -1460,18 +1430,7 @@ impl GameHoursApp {
                     egui::Label::new(RichText::new(game).font(title_font).color(text_color()))
                         .truncate(),
                 );
-                if show_cost {
-                    if let Some(note) = cost_note(price, seconds) {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(note)
-                                    .font(FontId::proportional(9.5))
-                                    .color(faint_color()),
-                            )
-                            .truncate(),
-                        );
-                    }
-                }
+
                 if let Some(url) = store_url {
                     let clicked = response.clicked() || activated(ui, &response);
                     let response = response
@@ -2213,17 +2172,6 @@ mod home_tests {
         let empty = year_summary(&records, 2024);
         assert_eq!(empty.total_seconds, 0);
         assert!(empty.top_games.is_empty());
-    }
-
-    #[test]
-    fn cost_per_hour_uses_real_price_and_playtime_only() {
-        let (price, per_hour) = cost_per_hour(Some(20.0), 7200).expect("cost");
-        assert_eq!(price, 20.0);
-        assert!((per_hour - 10.0).abs() < 0.001);
-        assert!(cost_per_hour(None, 7200).is_none());
-        assert!(cost_per_hour(Some(20.0), 0).is_none());
-        assert!(cost_per_hour(Some(-1.0), 7200).is_none());
-        assert!(cost_note(Some(20.0), 7200).unwrap().contains("10.00/hour"));
     }
 
     #[test]

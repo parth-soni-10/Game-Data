@@ -966,8 +966,8 @@ impl TrackProcess {
             });
         });
         if choose_folder {
-            // rfd shows the native folder dialog. It must run on the thread that
-            // owns the window (macOS requires this), so it is called here, after
+            // rfd shows the native folder dialog. It runs on the thread that owns
+            // the window, so it is called here, after
             // the window is painted, and not on a worker thread. The call blocks
             // the paint loop while the dialog is open; that is the normal way to
             // show a modal dialog in eframe. Cancel returns None, so the typed

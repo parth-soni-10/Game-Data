@@ -92,22 +92,7 @@ pub fn steam_root() -> Option<PathBuf> {
             .map(|base| format!("{base}\\Steam"))
             .unwrap_or_default(),
     ];
-    #[cfg(target_os = "macos")]
-    let guesses: Vec<String> = {
-        let mut paths = Vec::new();
-        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
-            paths.push(PathBuf::from(custom));
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            paths.push(home.join("Library/Application Support/Steam"));
-        }
-        paths
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
-    };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(windows))]
     let guesses: [&str; 0] = [];
     for guess in guesses {
         let path = PathBuf::from(guess);

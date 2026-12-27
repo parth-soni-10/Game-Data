@@ -107,15 +107,6 @@ fn appdata_dir() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    #[cfg(target_os = "macos")]
-    if let Some(home) = env::var_os("HOME") {
-        let path = PathBuf::from(home)
-            .join("Library/Application Support")
-            .join("GameHours");
-        if is_writable(&path) {
-            return Some(path);
-        }
-    }
     None
 }
 
@@ -328,13 +319,12 @@ pub enum Setting {
     ScanAllDisks,
     GlobalShortcut,
     LongSessionNote,
-    ShowCostPerHour,
     AutoUpdate,
     ScreenshotCapture,
 }
 
 impl Setting {
-    const ALL: [Setting; 12] = [
+    const ALL: [Setting; 11] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -344,7 +334,6 @@ impl Setting {
         Setting::ScanAllDisks,
         Setting::GlobalShortcut,
         Setting::LongSessionNote,
-        Setting::ShowCostPerHour,
         Setting::AutoUpdate,
         Setting::ScreenshotCapture,
     ];
@@ -361,7 +350,6 @@ impl Setting {
             Setting::ScanAllDisks => "scan_all_disks",
             Setting::GlobalShortcut => "global_shortcut",
             Setting::LongSessionNote => "long_session_note",
-            Setting::ShowCostPerHour => "show_cost_per_hour",
             Setting::AutoUpdate => "auto_update",
             Setting::ScreenshotCapture => "screenshot_capture",
         }
@@ -373,7 +361,6 @@ impl Setting {
             Setting::CountOnlyFocused
                 | Setting::GlobalShortcut
                 | Setting::LongSessionNote
-                | Setting::ShowCostPerHour
                 | Setting::ScreenshotCapture
         )
     }
@@ -463,9 +450,6 @@ pub struct Config {
     pub weekly_goal_minutes: u64,
     /// Optional per-day play limit in minutes. 0 means off (default).
     pub daily_limit_minutes: u64,
-    /// Optional break reminder after this many minutes of continuous play.
-    /// 0 means off (default).
-    pub break_reminder_minutes: u64,
     /// Low-memory tray mode: start hidden in the tray, skip painting while
     /// hidden and wake the hidden window far less often.
     #[serde(default)]
@@ -492,8 +476,6 @@ pub struct Config {
     pub paused: bool,
     /// End of a timed pause, ISO time. None with paused=true means until resumed.
     pub pause_until: Option<String>,
-    /// Optional price paid per game, keyed by normalised title, for cost per hour.
-    pub game_prices: BTreeMap<String, f64>,
     /// Short note on a game, keyed by normalised title.
     pub game_notes: BTreeMap<String, String>,
     /// Set after the one-time first-run tip was closed.
@@ -533,8 +515,6 @@ pub struct Config {
     /// achievement lookups. Never uploaded.
     pub steam_api_key: String,
     pub steam_id: String,
-    /// Always-on-top compact overlay window for windowed/borderless games.
-    pub overlay_enabled: bool,
     /// Session note drafting is off unless the user opts in. With no endpoint
     /// the draft is generated offline from real local session facts.
     pub note_drafts_enabled: bool,
@@ -542,13 +522,6 @@ pub struct Config {
     pub note_draft_endpoint: String,
     pub note_draft_model: String,
     pub note_draft_key: String,
-    /// Optional Discord Rich Presence. Off by default and needs a Discord
-    /// application client id supplied by the user.
-    pub discord_rpc_enabled: bool,
-    pub discord_client_id: String,
-    /// Optional external goal alerts: desktop notification and https webhook.
-    pub alerts_enabled: bool,
-    pub alert_webhook_url: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -572,7 +545,6 @@ impl Default for Config {
             daily_goal_minutes: 0,
             weekly_goal_minutes: 0,
             daily_limit_minutes: 0,
-            break_reminder_minutes: 0,
             low_memory_tray: false,
             goal_notice_week: None,
             theme_mode: "system".into(),
@@ -583,7 +555,6 @@ impl Default for Config {
             local_only: false,
             paused: false,
             pause_until: None,
-            game_prices: BTreeMap::new(),
             game_notes: BTreeMap::new(),
             first_run_tip_seen: false,
             disabled_stores: Vec::new(),
@@ -604,15 +575,10 @@ impl Default for Config {
             leaderboard_opt_in: false,
             steam_api_key: String::new(),
             steam_id: String::new(),
-            overlay_enabled: false,
             note_drafts_enabled: false,
             note_draft_endpoint: String::new(),
             note_draft_model: String::new(),
             note_draft_key: String::new(),
-            discord_rpc_enabled: false,
-            discord_client_id: String::new(),
-            alerts_enabled: false,
-            alert_webhook_url: String::new(),
             extra: Map::new(),
         }
     }
@@ -670,7 +636,6 @@ impl Config {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
                         config.note_draft_key = unprotect(&config.note_draft_key);
-                        config.alert_webhook_url = unprotect(&config.alert_webhook_url);
                         config
                     }
                     Err(err) => Self::recover_corrupt(path, err),
@@ -702,8 +667,6 @@ impl Config {
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
         copy.note_draft_key = protect_token(&self.note_draft_key).map_err(std::io::Error::other)?;
-        copy.alert_webhook_url =
-            protect_token(&self.alert_webhook_url).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 
@@ -956,30 +919,6 @@ impl Config {
             self.game_notes.insert(key, trimmed.to_string());
         }
         before != trimmed
-    }
-
-    /// Price paid for a game, if the user entered one.
-    #[allow(dead_code)]
-    pub fn game_price(&self, game: &str) -> Option<f64> {
-        let key = game_name_key(game);
-        self.game_prices
-            .get(&key)
-            .copied()
-            .filter(|price| *price > 0.0)
-    }
-
-    /// Save or clear the price paid for a game.
-    #[allow(dead_code)]
-    pub fn set_game_price(&mut self, game: &str, price: Option<f64>) {
-        let key = game_name_key(game);
-        match price.filter(|value| *value > 0.0) {
-            Some(value) => {
-                self.game_prices.insert(key, value);
-            }
-            None => {
-                self.game_prices.remove(&key);
-            }
-        }
     }
 
     pub fn sync_enabled(&self) -> bool {

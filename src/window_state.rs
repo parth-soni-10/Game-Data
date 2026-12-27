@@ -162,8 +162,7 @@ pub fn tray_open(saved: WindowState) -> WindowState {
 
 /// Show and focus the existing Game Hours window. On Windows this restores a
 /// minimized window, maximizes it above other programs and raises it to the
-/// front. macOS uses System Events, which needs the user's Automation
-/// permission. Returns false when the window cannot be raised.
+/// front. Returns false when the window cannot be raised.
 #[cfg(windows)]
 pub fn reveal_existing_window() -> bool {
     use windows_sys::Win32::Foundation::HWND;
@@ -227,35 +226,7 @@ pub fn reveal_existing_window() -> bool {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn reveal_existing_window() -> bool {
-    use std::process::Command;
-    // Find the first Game Hours process, not this second instance, then ask
-    // System Events to bring it forward. Without permission this returns false.
-    let own = std::process::id().to_string();
-    let pids = Command::new("pgrep").args(["-x", "gamehours"]).output();
-    let Ok(pids) = pids else {
-        return false;
-    };
-    let Some(pid) = String::from_utf8_lossy(&pids.stdout)
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && *line != own)
-        .map(str::to_string)
-    else {
-        return false;
-    };
-    let script = format!(
-        "tell application \"System Events\" to set frontmost of first process whose unix id is {pid} to true"
-    );
-    Command::new("osascript")
-        .args(["-e", &script])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 pub fn reveal_existing_window() -> bool {
     false
 }

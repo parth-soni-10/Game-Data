@@ -1763,7 +1763,7 @@ fn break_note_only_for_long_sessions_and_only_when_enabled() {
 }
 
 #[test]
-fn game_note_price_and_session_note_round_trip() {
+fn game_note_and_session_note_round_trip() {
     let root = std::env::temp_dir().join(format!("gh-notes-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
     shared.sessions.add_session(app_session(
@@ -1775,16 +1775,12 @@ fn game_note_price_and_session_note_round_trip() {
     assert_eq!(shared.config().game_note("Elden Ring"), None);
     shared.update_config(|config| {
         assert!(config.set_game_note("Elden Ring", "  Finish the DLC  "));
-        config.set_game_price("Elden Ring", Some(39.99));
     });
     let config = Config::load(&root.join("config.json"));
     assert_eq!(
         config.game_note("Elden Ring").as_deref(),
         Some("Finish the DLC")
     );
-    assert_eq!(config.game_price("Elden Ring"), Some(39.99));
-    shared.update_config(|config| config.set_game_price("Elden Ring", None));
-    assert_eq!(shared.config().game_price("Elden Ring"), None);
     // Session note saves and reloads from disk.
     assert!(shared.set_session_note("n1", "  Great boss fight  "));
     assert_eq!(

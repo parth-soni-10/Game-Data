@@ -638,15 +638,7 @@ fn parse_local_installs(text: &str) -> Vec<LocalInstall> {
 
 #[cfg(not(windows))]
 fn heroic_config_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        #[cfg(target_os = "macos")]
-        {
-            roots.push(home.join("Library/Application Support/heroic"));
-            roots.push(home.join("Library/Application Support/legendary"));
-        }
-    }
+    let roots = Vec::new();
     roots.sort();
     roots.dedup();
     roots

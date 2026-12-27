@@ -104,29 +104,7 @@ fn foreground_pid() -> Option<u32> {
     }
 }
 
-/// Active window on macOS through System Events. Without the Automation or
-/// Accessibility permission macOS returns an error; in that case this is
-/// None and focus-only tracking stays off rather than guessing.
-#[cfg(target_os = "macos")]
-fn foreground_pid() -> Option<u32> {
-    let output = std::process::Command::new("osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to get unix id of first process whose frontmost is true",
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|pid| *pid != 0)
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 fn foreground_pid() -> Option<u32> {
     None
 }
@@ -147,27 +125,7 @@ fn system_idle_seconds() -> u64 {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn system_idle_seconds() -> u64 {
-    let Ok(output) = std::process::Command::new("ioreg")
-        .args(["-c", "IOHIDSystem"])
-        .output()
-    else {
-        return 0;
-    };
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        if let Some((_, value)) = line.split_once("HIDIdleTime") {
-            let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
-            if let Ok(nanos) = digits.parse::<u64>() {
-                return nanos / 1_000_000_000;
-            }
-        }
-    }
-    0
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 fn system_idle_seconds() -> u64 {
     0
 }

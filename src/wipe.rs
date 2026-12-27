@@ -166,7 +166,6 @@ mod tests {
         shared.update_config(|config| {
             config.local_only = true;
             config.daily_goal_minutes = 45;
-            config.set_game_price("Hades II", Some(25.0));
         });
         shared.update_extras(|extras| {
             extras.add_backlog(
@@ -194,7 +193,6 @@ mod tests {
         assert!(config.local_only, "local-only mode stays on");
         assert!(config.paused, "tracking pauses after a wipe");
         assert_eq!(config.daily_goal_minutes, 0);
-        assert!(config.game_prices.is_empty());
         assert!(shared.extras_snapshot().backlog.is_empty());
         assert!(shared.games.lock().unwrap().games.is_empty());
         for file in [
