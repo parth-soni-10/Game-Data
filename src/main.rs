@@ -196,7 +196,7 @@ fn main() {
     // or an update restart opens the dashboard window.
     let start_minimized = autostart::starts_minimized(
         &args,
-        shared.config().enabled(Setting::StartMinimized),
+        shared.config().enabled(Setting::StartMinimized) || shared.config().low_memory_tray,
         show_key,
     );
     info!("start_minimized={start_minimized}");

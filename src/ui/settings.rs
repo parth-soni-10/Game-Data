@@ -631,6 +631,13 @@ impl GameHoursApp {
                 "Open in the tray at Windows sign-in. A normal launch still opens the dashboard.",
             ],
         );
+        let show_low_memory = search.row(
+            &section,
+            &[
+                "Low-memory tray mode",
+                "Start hidden in the tray, stop painting while hidden and wake the hidden window every 30 seconds instead of every 2 seconds.",
+            ],
+        );
         let show_notifications = search.row(
             &section,
             &[
@@ -684,6 +691,17 @@ impl GameHoursApp {
                             "Start with Windows is on — move the exe to a permanent folder".into(),
                         );
                     }
+                }
+            }
+            if show_low_memory {
+                let mut low_memory = config.low_memory_tray;
+                if setting_toggle(
+                    ui,
+                    "Low-memory tray mode",
+                    "Start hidden in the tray, stop painting while hidden and wake the hidden window every 30 seconds instead of every 2 seconds. Open the dashboard from the tray when needed; tracking keeps running.",
+                    &mut low_memory,
+                ) {
+                    self.shared.update_config(|config| config.low_memory_tray = low_memory);
                 }
             }
             if show_minimized {

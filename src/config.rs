@@ -486,6 +486,10 @@ pub struct Config {
     /// streaming/call apps.
     #[serde(default)]
     pub pause_during_calls: bool,
+    /// Low-memory tray mode: start hidden in the tray, skip painting while
+    /// hidden and wake the hidden window far less often.
+    #[serde(default)]
+    pub low_memory_tray: bool,
     /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
     /// shown, so the quiet notice shows once per week.
     #[serde(default)]
@@ -590,6 +594,7 @@ impl Default for Config {
             daily_limit_minutes: 0,
             break_reminder_minutes: 0,
             pause_during_calls: false,
+            low_memory_tray: false,
             goal_notice_week: None,
             theme_mode: "system".into(),
             winter_theme: true,

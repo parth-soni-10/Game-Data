@@ -2315,11 +2315,10 @@ impl eframe::App for GameHoursApp {
         }
         self.ensure_fresh();
         sync_overlay(self, ctx);
-        let interval = if self.tray.is_some() && !self.window_visible {
-            Duration::from_secs(2)
-        } else {
-            Duration::from_millis(500)
-        };
+        let interval = home::hidden_repaint_interval(
+            self.tray.is_some() && !self.window_visible,
+            self.shared.config().low_memory_tray,
+        );
         ctx.request_repaint_after(interval);
     }
 
@@ -2328,6 +2327,13 @@ impl eframe::App for GameHoursApp {
             return;
         }
         let ctx = ui.ctx().clone();
+        if !self.window_visible
+            && self.tray.is_some()
+            && self.dialog.is_none()
+            && self.shared.config().low_memory_tray
+        {
+            return;
+        }
         self.shell(ui);
         self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();

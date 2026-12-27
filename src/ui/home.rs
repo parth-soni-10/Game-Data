@@ -340,6 +340,43 @@ impl Default for PastSessionForm {
     }
 }
 
+/// Background redraw interval for the tray window. Low-memory tray mode wakes
+/// the hidden window far less often and skips painting while hidden.
+pub(super) fn hidden_repaint_interval(hidden: bool, low_memory: bool) -> Duration {
+    if !hidden {
+        Duration::from_millis(500)
+    } else if low_memory {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(2)
+    }
+}
+
+/// Low-memory tray mode redraw interval test lives with the UI helpers.
+#[cfg(test)]
+mod low_memory_tray_tests {
+    use super::hidden_repaint_interval;
+
+    #[test]
+    fn low_memory_tray_uses_a_slower_hidden_interval() {
+        assert_eq!(
+            hidden_repaint_interval(true, false).as_secs(),
+            2,
+            "normal hidden tray interval"
+        );
+        assert_eq!(
+            hidden_repaint_interval(true, true).as_secs(),
+            30,
+            "low-memory hidden tray interval"
+        );
+        assert_eq!(
+            hidden_repaint_interval(false, true).as_millis(),
+            500,
+            "visible window keeps its normal redraw"
+        );
+    }
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
