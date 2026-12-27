@@ -41,6 +41,37 @@ fn clean_platform(value: &str) -> String {
         .unwrap_or_else(|| "Other".to_string())
 }
 
+/// One saved Library filter view.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct LibraryView {
+    pub name: String,
+    pub store: String,
+    pub genre: String,
+    pub year: String,
+    pub length: String,
+    pub status: String,
+}
+
+/// Split a pasted list of game names on lines, commas or semicolons.
+/// Blank names are dropped and duplicates (ignoring case) are kept once.
+pub fn batch_game_names(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in input.split(['\n', '\r', ',', ';']) {
+        let name: String = raw.trim().chars().take(120).collect();
+        let key = name.to_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        out.push(name);
+        if out.len() >= 200 {
+            break;
+        }
+    }
+    out
+}
+
 /// One imported or manual past-hours row. It is never a session and never
 /// enters the tracked session ledger or the web upload.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -325,6 +356,8 @@ pub struct Extras {
     pub favourites: Vec<String>,
     /// Lowercase game key -> half-star score, verdict and notes.
     pub game_reviews: BTreeMap<String, GameReview>,
+    /// Saved Library filter views.
+    pub library_views: Vec<LibraryView>,
 }
 
 impl Extras {
@@ -377,6 +410,15 @@ impl Extras {
             }
             let _ = key;
         }
+        for view in &mut self.library_views {
+            view.name = view.name.trim().chars().take(60).collect();
+            view.store = view.store.trim().chars().take(60).collect();
+            view.genre = view.genre.trim().chars().take(60).collect();
+            view.year = view.year.trim().chars().take(20).collect();
+            view.length = view.length.trim().chars().take(20).collect();
+            view.status = view.status.trim().chars().take(20).collect();
+        }
+        self.library_views.retain(|view| !view.name.is_empty());
         for review in self.game_reviews.values_mut() {
             review.half_stars = review.half_stars.min(10);
             review.verdict = review.verdict.trim().chars().take(120).collect();
@@ -574,6 +616,57 @@ impl Extras {
             }
         }
         set.into_iter().collect()
+    }
+
+    /// Save or replace one named Library filter view.
+    pub fn save_library_view(&mut self, view: LibraryView) -> bool {
+        let name: String = view.name.trim().chars().take(60).collect();
+        if name.is_empty() {
+            return false;
+        }
+        let mut view = view;
+        view.name = name;
+        if let Some(slot) = self
+            .library_views
+            .iter_mut()
+            .find(|item| item.name.eq_ignore_ascii_case(&view.name))
+        {
+            *slot = view;
+            return true;
+        }
+        self.library_views.push(view);
+        self.library_views
+            .sort_by_key(|view| view.name.to_lowercase());
+        true
+    }
+
+    pub fn remove_library_view(&mut self, name: &str) -> bool {
+        let before = self.library_views.len();
+        self.library_views
+            .retain(|view| !view.name.eq_ignore_ascii_case(name.trim()));
+        self.library_views.len() != before
+    }
+
+    /// True when the game is already in the backlog plan.
+    pub fn has_backlog(&self, game: &str) -> bool {
+        self.backlog.contains_key(&game_key(game))
+    }
+
+    /// Add every pasted name to the backlog once. Duplicate or blank names are
+    /// skipped and returned as already-present names.
+    pub fn add_batch_backlog(&mut self, input: &str, today: NaiveDate) -> (usize, Vec<String>) {
+        let mut added = 0usize;
+        let mut already = Vec::new();
+        for name in batch_game_names(input) {
+            if self.has_backlog(&name) {
+                already.push(name);
+                continue;
+            }
+            if self.add_backlog(&name, 0.0, today) {
+                added += 1;
+            }
+        }
+        (added, already)
     }
 
     pub fn game_review(&self, game: &str) -> Option<&GameReview> {
@@ -2045,5 +2138,51 @@ mod game_review_tests {
         assert!(extras.set_game_review("Hades II", 0, "  ", " "));
         assert!(extras.game_review("Hades II").is_none());
         assert!(!extras.set_game_review("  ", 5, "x", "y"));
+    }
+}
+
+#[cfg(test)]
+mod library_view_batch_tests {
+    use super::*;
+
+    #[test]
+    fn saved_views_round_trip_and_remove_by_name() {
+        let mut extras = Extras::default();
+        assert!(!extras.save_library_view(LibraryView::default()));
+        assert!(extras.save_library_view(LibraryView {
+            name: "  Steam short  ".into(),
+            store: " Steam ".into(),
+            genre: "RPG".into(),
+            year: "2024".into(),
+            length: "20".into(),
+            status: "backlog".into(),
+        }));
+        assert_eq!(extras.library_views.len(), 1);
+        assert_eq!(extras.library_views[0].name, "Steam short");
+        assert!(extras.save_library_view(LibraryView {
+            name: "steam short".into(),
+            store: "Epic".into(),
+            ..LibraryView::default()
+        }));
+        assert_eq!(extras.library_views.len(), 1);
+        assert_eq!(extras.library_views[0].store, "Epic");
+        assert!(extras.remove_library_view("STEAM SHORT"));
+        assert!(extras.library_views.is_empty());
+    }
+
+    #[test]
+    fn batch_names_split_dedupe_and_skip_existing_backlog_without_double_add() {
+        assert_eq!(
+            batch_game_names("Hades II, Celeste\n hAdeS ii ;  ; Portal 2"),
+            vec!["Hades II", "Celeste", "Portal 2"]
+        );
+        let mut extras = Extras::default();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        extras.add_backlog("Celeste", 12.0, day);
+        let (added, already) = extras.add_batch_backlog("Hades II, Celeste\nPortal 2\n,", day);
+        assert_eq!(added, 2);
+        assert_eq!(already, vec!["Celeste".to_string()]);
+        assert!(extras.has_backlog("Hades II"));
+        assert_eq!(extras.backlog.len(), 3);
     }
 }

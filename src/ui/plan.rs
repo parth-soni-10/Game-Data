@@ -23,6 +23,7 @@ struct PlanUiState {
     review_stars: f32,
     review_verdict: String,
     review_notes: String,
+    batch_input: String,
     notice: String,
 }
 
@@ -46,6 +47,7 @@ impl Default for PlanUiState {
             review_stars: 0.0,
             review_verdict: String::new(),
             review_notes: String::new(),
+            batch_input: String::new(),
             notice: String::new(),
         }
     }
@@ -105,6 +107,7 @@ impl GameHoursApp {
         let mut edit_baseline: Option<crate::extras::Baseline> = None;
         let mut remove_baseline: Option<String> = None;
         let mut add_backlog = false;
+        let mut add_batch = false;
         let mut remove_backlog: Option<String> = None;
         let mut change_status: Option<(String, String)> = None;
         let mut change_hours: Option<(String, f64)> = None;
@@ -298,6 +301,33 @@ impl GameHoursApp {
                             add_backlog = true;
                         }
                     });
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        text_field(
+                            ui,
+                            "plan-batch-games",
+                            &mut state.batch_input,
+                            "Paste game names (one per line or comma separated)",
+                            (ui.available_width() - 160.0).max(140.0),
+                            CONTROL_H,
+                        );
+                        let names = crate::extras::batch_game_names(&state.batch_input);
+                        if secondary_button(ui, &format!("Preview & add {} game(s)", names.len())).clicked() {
+                            add_batch = true;
+                        }
+                    });
+                    let preview = crate::extras::batch_game_names(&state.batch_input);
+                    if !preview.is_empty() {
+                        let existing = preview
+                            .iter()
+                            .filter(|name| extras.has_backlog(name))
+                            .count();
+                        ui.label(mono_label(
+                            format!("MATCH PREVIEW: {} NEW · {} ALREADY ON YOUR BACKLOG", preview.len() - existing, existing),
+                            8.0,
+                        ));
+                    }
                     let pace = crate::extras::recent_pace_seconds_per_day(&sessions, today, 28);
                     let summaries: BTreeMap<String, crate::extras::GameSummary> =
                         crate::extras::game_summaries(&sessions, &extras)
@@ -1019,6 +1049,8 @@ impl GameHoursApp {
             let game = state.backlog_game.trim().to_string();
             if game.is_empty() {
                 state.notice = "Type a game name for the backlog.".into();
+            } else if shared.extras_snapshot().has_backlog(&game) {
+                state.notice = format!("{game} is already on your backlog.");
             } else {
                 let expected = parse_hours(&state.backlog_hours).unwrap_or(0.0);
                 shared.update_extras(|extras| {
@@ -1027,6 +1059,29 @@ impl GameHoursApp {
                 state.backlog_game.clear();
                 state.backlog_hours.clear();
                 state.notice = "Backlog game saved.".into();
+            }
+        }
+        if add_batch {
+            let input = state.batch_input.clone();
+            if crate::extras::batch_game_names(&input).is_empty() {
+                state.notice = "Paste at least one game name.".into();
+            } else {
+                let mut added = 0usize;
+                let mut already = Vec::new();
+                shared.update_extras(|extras| {
+                    let (count, skipped) = extras.add_batch_backlog(&input, today);
+                    added = count;
+                    already = skipped;
+                });
+                state.batch_input.clear();
+                state.notice = if already.is_empty() {
+                    format!("Added {added} game(s) to the backlog.")
+                } else {
+                    format!(
+                        "Added {added} game(s). Already on your backlog: {}.",
+                        already.join(", ")
+                    )
+                };
             }
         }
         if let Some(game) = remove_backlog {
