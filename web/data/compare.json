@@ -1,9 +1,18 @@
 {
   "schema": 1,
   "checked": "2026-12-27",
-  "checkedAt": "2026-12-27T00:18:22Z",
+  "checkedAt": "2026-12-27T01:21:16.638Z",
   "lastAttempt": "2026-12-27",
-  "failures": [],
+  "failures": [
+    {
+      "id": "exophase",
+      "name": "Exophase",
+      "date": "2026-12-27",
+      "reason": "HTTP 403 from https://www.exophase.com/",
+      "url": "https://www.exophase.com/",
+      "checked": "2026-12-27"
+    }
+  ],
   "baseline": {
     "name": "Game Hours",
     "version": "v2.19.0",
@@ -22,8 +31,14 @@
     "launcher": "Library scan; no game launcher",
     "wins": [],
     "sources": [
-      { "label": "About Game Hours", "url": "/about" },
-      { "label": "Source on GitHub", "url": "https://github.com/parth-soni-10/Game-Data" }
+      {
+        "label": "About Game Hours",
+        "url": "/about"
+      },
+      {
+        "label": "Source on GitHub",
+        "url": "https://github.com/parth-soni-10/Game-Data"
+      }
     ]
   },
   "rivals": [
@@ -46,11 +61,19 @@
       "wins": [
         {
           "text": "Full library manager: imports store libraries including uninstalled games, with emulators, themes, plugins, a controller fullscreen mode and IGDB metadata.",
-          "sources": [{ "label": "playnite.link", "url": "https://playnite.link/" }]
+          "sources": [
+            {
+              "label": "playnite.link",
+              "url": "https://playnite.link/"
+            }
+          ]
         }
       ],
       "sources": [
-        { "label": "playnite.link", "url": "https://playnite.link/" }
+        {
+          "label": "playnite.link",
+          "url": "https://playnite.link/"
+        }
       ],
       "check": {
         "type": "github-release",
@@ -76,15 +99,28 @@
       "wins": [
         {
           "text": "Achievement list from Steam, Xbox, Epic Games, GOG and PlayStation.",
-          "sources": [{ "label": "playcounter.app", "url": "https://www.playcounter.app/" }]
+          "sources": [
+            {
+              "label": "playcounter.app",
+              "url": "https://www.playcounter.app/"
+            }
+          ]
         },
         {
           "text": "24 emulators, tier lists with share links and annotated HDR screenshots.",
-          "sources": [{ "label": "playcounter.app", "url": "https://www.playcounter.app/" }]
+          "sources": [
+            {
+              "label": "playcounter.app",
+              "url": "https://www.playcounter.app/"
+            }
+          ]
         }
       ],
       "sources": [
-        { "label": "playcounter.app", "url": "https://www.playcounter.app/" }
+        {
+          "label": "playcounter.app",
+          "url": "https://www.playcounter.app/"
+        }
       ],
       "check": {
         "type": "github-release",
@@ -110,16 +146,32 @@
       "wins": [
         {
           "text": "Android app, with active and idle time kept apart.",
-          "sources": [{ "label": "vaultime.com", "url": "https://vaultime.com/" }]
+          "sources": [
+            {
+              "label": "vaultime.com",
+              "url": "https://vaultime.com/"
+            }
+          ]
         },
         {
           "text": "Encrypted device pairing and sync, and a hash-linked log.",
-          "sources": [{ "label": "vaultime.com", "url": "https://vaultime.com/" }]
+          "sources": [
+            {
+              "label": "vaultime.com",
+              "url": "https://vaultime.com/"
+            }
+          ]
         }
       ],
       "sources": [
-        { "label": "vaultime.com", "url": "https://vaultime.com/" },
-        { "label": "Changelog", "url": "https://vaultime.com/changelog.html" }
+        {
+          "label": "vaultime.com",
+          "url": "https://vaultime.com/"
+        },
+        {
+          "label": "Changelog",
+          "url": "https://vaultime.com/changelog.html"
+        }
       ],
       "check": {
         "type": "github-release",
@@ -145,19 +197,37 @@
       "wins": [
         {
           "text": "HowLongToBeat lengths, finish dates and backlog planning.",
-          "sources": [{ "label": "getmoth.app", "url": "https://getmoth.app/" }]
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
         },
         {
           "text": "Starts games from its library, shows wishlist deals, and syncs devices encrypted.",
-          "sources": [{ "label": "getmoth.app", "url": "https://getmoth.app/" }]
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
         },
         {
           "text": "Android app for play time on a phone.",
-          "sources": [{ "label": "getmoth.app", "url": "https://getmoth.app/" }]
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
         }
       ],
       "sources": [
-        { "label": "getmoth.app", "url": "https://getmoth.app/" }
+        {
+          "label": "getmoth.app",
+          "url": "https://getmoth.app/"
+        }
       ],
       "check": {
         "type": "github-release",
@@ -183,7 +253,12 @@
       "wins": [
         {
           "text": "Per-day play limits with reminders, extra-time reasons, session correction and backups.",
-          "sources": [{ "label": "Microsoft Store", "url": "https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&hl=en-US" }]
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&hl=en-US"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -212,7 +287,12 @@
       "wins": [
         {
           "text": "Game launcher with collections and IGDB metadata; GOG Galaxy auto-detection.",
-          "sources": [{ "label": "Microsoft Store", "url": "https://apps.microsoft.com/detail/9mt507znx11q?gl=US&hl=en-US" }]
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9mt507znx11q?gl=US&hl=en-US"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -241,7 +321,12 @@
       "wins": [
         {
           "text": "One-click game launcher with favorites, collections and per-game launch settings; the listing is free with an optional Pro tier.",
-          "sources": [{ "label": "Microsoft Store", "url": "https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&hl=en-US" }]
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&hl=en-US"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -270,16 +355,32 @@
       "wins": [
         {
           "text": "Steam, PlayStation, Xbox and Epic account sync, with Windows, iOS and Android apps.",
-          "sources": [{ "label": "pyroblast.com", "url": "https://pyroblast.com/" }]
+          "sources": [
+            {
+              "label": "pyroblast.com",
+              "url": "https://pyroblast.com/"
+            }
+          ]
         },
         {
           "text": "Achievements and trophies, leaderboards, feed, wishlist and price drops.",
-          "sources": [{ "label": "pyroblast.com", "url": "https://pyroblast.com/" }]
+          "sources": [
+            {
+              "label": "pyroblast.com",
+              "url": "https://pyroblast.com/"
+            }
+          ]
         }
       ],
       "sources": [
-        { "label": "pyroblast.com", "url": "https://pyroblast.com/" },
-        { "label": "Changelog", "url": "https://pyroblast.com/changelog" }
+        {
+          "label": "pyroblast.com",
+          "url": "https://pyroblast.com/"
+        },
+        {
+          "label": "Changelog",
+          "url": "https://pyroblast.com/changelog"
+        }
       ],
       "check": {
         "type": "apple-lookup",
@@ -306,23 +407,45 @@
       "wins": [
         {
           "text": "Imports from PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements.",
-          "sources": [{ "label": "Pricing", "url": "https://gametrack.app/pricing" }]
+          "sources": [
+            {
+              "label": "Pricing",
+              "url": "https://gametrack.app/pricing"
+            }
+          ]
         },
         {
           "text": "Trophies and achievements, Time to Beat, deals and price alerts, and group challenges.",
-          "sources": [{ "label": "Release notes", "url": "https://gametrack.app/change-log" }]
+          "sources": [
+            {
+              "label": "Release notes",
+              "url": "https://gametrack.app/change-log"
+            }
+          ]
         },
         {
           "text": "iPhone, iPad, Mac, Apple Watch and Vision Pro apps, plus Android.",
           "sources": [
-            { "label": "Pricing", "url": "https://gametrack.app/pricing" },
-            { "label": "Release notes", "url": "https://gametrack.app/change-log" }
+            {
+              "label": "Pricing",
+              "url": "https://gametrack.app/pricing"
+            },
+            {
+              "label": "Release notes",
+              "url": "https://gametrack.app/change-log"
+            }
           ]
         }
       ],
       "sources": [
-        { "label": "Pricing", "url": "https://gametrack.app/pricing" },
-        { "label": "Release notes", "url": "https://gametrack.app/change-log" }
+        {
+          "label": "Pricing",
+          "url": "https://gametrack.app/pricing"
+        },
+        {
+          "label": "Release notes",
+          "url": "https://gametrack.app/change-log"
+        }
       ],
       "check": {
         "type": "apple-lookup",
@@ -349,11 +472,21 @@
       "wins": [
         {
           "text": "Android app with linked PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements libraries.",
-          "sources": [{ "label": "Google Play", "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US" }]
+          "sources": [
+            {
+              "label": "Google Play",
+              "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US"
+            }
+          ]
         },
         {
           "text": "Trophies and achievements where the platform shares them, plus diary, reviews, lists and Shelf Scan.",
-          "sources": [{ "label": "Google Play", "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US" }]
+          "sources": [
+            {
+              "label": "Google Play",
+              "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -381,11 +514,21 @@
       "wins": [
         {
           "text": "iPhone and iPad app with HowLongToBeat import, game lengths and a backlog forecast.",
-          "sources": [{ "label": "App Store", "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157" }]
+          "sources": [
+            {
+              "label": "App Store",
+              "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157"
+            }
+          ]
         },
         {
           "text": "Steam playtime sync, timer and manual logging, with no account needed.",
-          "sources": [{ "label": "App Store", "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157" }]
+          "sources": [
+            {
+              "label": "App Store",
+              "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -414,11 +557,21 @@
       "wins": [
         {
           "text": "Achievements and trophies across PSN, Xbox, Steam, EA, Blizzard, GOG, Uplay, Google Play, Epic Games, Nintendo and Apple Game Center.",
-          "sources": [{ "label": "exophase.com", "url": "https://www.exophase.com/" }]
+          "sources": [
+            {
+              "label": "exophase.com",
+              "url": "https://www.exophase.com/"
+            }
+          ]
         },
         {
           "text": "Leaderboards.",
-          "sources": [{ "label": "exophase.com", "url": "https://www.exophase.com/" }]
+          "sources": [
+            {
+              "label": "exophase.com",
+              "url": "https://www.exophase.com/"
+            }
+          ]
         }
       ],
       "sources": [],
@@ -447,11 +600,21 @@
       "wins": [
         {
           "text": "Automatic PC and some console tracking through Discord.",
-          "sources": [{ "label": "timeplayed.me", "url": "https://timeplayed.me/" }]
+          "sources": [
+            {
+              "label": "timeplayed.me",
+              "url": "https://timeplayed.me/"
+            }
+          ]
         },
         {
           "text": "Manual tracking, public profiles and an API.",
-          "sources": [{ "label": "timeplayed.me", "url": "https://timeplayed.me/" }]
+          "sources": [
+            {
+              "label": "timeplayed.me",
+              "url": "https://timeplayed.me/"
+            }
+          ]
         }
       ],
       "sources": [],
