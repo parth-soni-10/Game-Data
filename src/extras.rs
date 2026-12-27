@@ -14,7 +14,19 @@ use serde::{Deserialize, Serialize};
 use crate::store::Session;
 
 pub const PLATFORMS: [&str; 6] = ["Steam", "Epic", "GOG", "Console", "Emulator", "Other"];
-pub const BACKLOG_STATUSES: [&str; 4] = ["backlog", "playing", "finished", "dropped"];
+pub const BACKLOG_STATUSES: [&str; 6] = [
+    "backlog",
+    "playing",
+    "on_hold",
+    "finished",
+    "completed",
+    "dropped",
+];
+
+/// True for a status that counts as finished/beaten.
+pub fn is_finished_status(status: &str) -> bool {
+    matches!(status, "finished" | "completed" | "beaten")
+}
 
 fn game_key(name: &str) -> String {
     name.trim().to_lowercase()
@@ -119,6 +131,9 @@ pub struct Backlog {
     pub expected_hours: f64,
     /// Local date the game was marked finished, if it was.
     pub finished_on: Option<String>,
+    /// Local date the game was started (playing, on hold or finished), if known.
+    #[serde(default)]
+    pub started_on: Option<String>,
     /// Local date the game entered the backlog or plan, when known.
     pub added_on: Option<String>,
 }
@@ -129,7 +144,32 @@ impl Default for Backlog {
             status: "backlog".into(),
             expected_hours: 0.0,
             finished_on: None,
+            started_on: None,
             added_on: None,
+        }
+    }
+}
+
+/// Per-game half-star rating, one-line verdict and notes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GameReview {
+    /// Half-star score: 1 = half a star, 10 = five stars. 0 = unrated.
+    pub half_stars: u8,
+    pub verdict: String,
+    pub notes: String,
+}
+
+impl GameReview {
+    pub fn stars(&self) -> f32 {
+        self.half_stars.min(10) as f32 / 2.0
+    }
+
+    pub fn stars_label(&self) -> String {
+        if self.half_stars == 0 {
+            "Unrated".into()
+        } else {
+            format!("{:.1} / 5 stars", self.stars())
         }
     }
 }
@@ -283,6 +323,8 @@ pub struct Extras {
     pub tiers: TierList,
     /// Favourite games, kept in the user's chosen order.
     pub favourites: Vec<String>,
+    /// Lowercase game key -> half-star score, verdict and notes.
+    pub game_reviews: BTreeMap<String, GameReview>,
 }
 
 impl Extras {
@@ -324,6 +366,9 @@ impl Extras {
         });
         self.backlog.retain(|key, _| !key.trim().is_empty());
         for (key, plan) in &mut self.backlog {
+            if plan.status == "beaten" {
+                plan.status = "finished".into();
+            }
             if !BACKLOG_STATUSES.contains(&plan.status.as_str()) {
                 plan.status = "backlog".into();
             }
@@ -332,6 +377,15 @@ impl Extras {
             }
             let _ = key;
         }
+        for review in self.game_reviews.values_mut() {
+            review.half_stars = review.half_stars.min(10);
+            review.verdict = review.verdict.trim().chars().take(120).collect();
+            review.notes = review.notes.trim().chars().take(2000).collect();
+        }
+        self.game_reviews.retain(|key, review| {
+            !key.trim().is_empty()
+                && !(review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty())
+        });
         for tags in self.tags.values_mut() {
             tags.retain(|tag| !tag.trim().is_empty());
             tags.sort();
@@ -522,6 +576,37 @@ impl Extras {
         set.into_iter().collect()
     }
 
+    pub fn game_review(&self, game: &str) -> Option<&GameReview> {
+        self.game_reviews.get(&game_key(game))
+    }
+
+    pub fn set_game_review(
+        &mut self,
+        game: &str,
+        half_stars: u8,
+        verdict: &str,
+        notes: &str,
+    ) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let review = GameReview {
+            half_stars: half_stars.min(10),
+            verdict: verdict.trim().chars().take(120).collect(),
+            notes: notes.trim().chars().take(2000).collect(),
+        };
+        if review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty() {
+            return self.game_reviews.remove(&key).is_some();
+        }
+        self.game_reviews.insert(key, review);
+        true
+    }
+
+    pub fn remove_game_review(&mut self, game: &str) -> bool {
+        self.game_reviews.remove(&game_key(game)).is_some()
+    }
+
     pub fn set_backlog_status(&mut self, game: &str, status: &str, today: NaiveDate) -> bool {
         let key = game_key(game);
         if key.is_empty() || !BACKLOG_STATUSES.contains(&status) {
@@ -532,8 +617,14 @@ impl Extras {
             entry.added_on = Some(today.format("%Y-%m-%d").to_string());
         }
         entry.status = status.to_string();
-        entry.finished_on = if status == "finished" {
-            Some(today.format("%Y-%m-%d").to_string())
+        let date = today.format("%Y-%m-%d").to_string();
+        if matches!(status, "playing" | "on_hold" | "finished" | "completed")
+            && entry.started_on.is_none()
+        {
+            entry.started_on = Some(date.clone());
+        }
+        entry.finished_on = if is_finished_status(status) {
+            Some(date)
         } else {
             None
         };
@@ -1207,7 +1298,7 @@ pub fn finished_games_in_year(
 ) -> BTreeSet<String> {
     let mut finished = BTreeSet::new();
     for (key, plan) in &extras.backlog {
-        if plan.status == "finished"
+        if is_finished_status(&plan.status)
             && plan
                 .finished_on
                 .as_deref()
@@ -1557,6 +1648,7 @@ mod tests {
                 status: "finished".into(),
                 expected_hours: 12.0,
                 finished_on: Some("2026-11-10".into()),
+                started_on: None,
                 added_on: Some("2026-09-05".into()),
             },
         );
@@ -1567,6 +1659,7 @@ mod tests {
                 status: "backlog".into(),
                 expected_hours: 8.0,
                 finished_on: None,
+                started_on: None,
                 added_on: None,
             },
         );
@@ -1577,6 +1670,7 @@ mod tests {
                 status: "finished".into(),
                 expected_hours: 0.0,
                 finished_on: Some("2026-12-12".into()),
+                started_on: None,
                 added_on: Some("2026-10-01".into()),
             },
         );
@@ -1608,6 +1702,7 @@ mod tests {
                 status: "backlog".into(),
                 expected_hours: 100.0,
                 finished_on: None,
+                started_on: None,
                 added_on: Some("2026-12-01".into()),
             },
         );
@@ -1625,6 +1720,7 @@ mod tests {
                 status: "backlog".into(),
                 expected_hours: 10.0,
                 finished_on: None,
+                started_on: None,
                 added_on: None,
             },
         );
@@ -1893,5 +1989,61 @@ mod tests {
             vec!["Console".to_string()]
         );
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod status_date_tests {
+    use super::*;
+    #[test]
+    fn statuses_keep_started_and_finished_dates_for_the_full_list() {
+        let mut extras = Extras::default();
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        assert!(extras.set_backlog_status("Hades II", "playing", d1));
+        let plan = &extras.backlog["hades ii"];
+        assert_eq!(plan.started_on.as_deref(), Some("2026-12-20"));
+        assert_eq!(plan.finished_on, None);
+        assert!(extras.set_backlog_status("Hades II", "on_hold", d2));
+        assert_eq!(
+            extras.backlog["hades ii"].started_on.as_deref(),
+            Some("2026-12-20")
+        );
+        assert!(extras.set_backlog_status("Hades II", "completed", d2));
+        assert_eq!(
+            extras.backlog["hades ii"].finished_on.as_deref(),
+            Some("2026-12-22")
+        );
+        assert!(extras.set_backlog_status("Hades II", "backlog", d2));
+        assert_eq!(extras.backlog["hades ii"].finished_on, None);
+        assert!(extras.set_backlog_status("Hades II", "finished", d2));
+        assert_eq!(extras.backlog["hades ii"].status, "finished");
+        assert!(is_finished_status("finished"));
+        assert!(is_finished_status("completed"));
+        assert_eq!(BACKLOG_STATUSES.len(), 6);
+    }
+}
+
+#[cfg(test)]
+mod game_review_tests {
+    use super::*;
+    #[test]
+    fn half_star_rating_verdict_and_notes_round_trip_and_clean_up() {
+        let mut extras = Extras::default();
+        assert!(extras.set_game_review("Hades II", 9, "  Great bosses  ", " Finish the epilogue "));
+        let review = extras.game_review("hades ii").expect("review");
+        assert_eq!(review.half_stars, 9);
+        assert_eq!(review.stars(), 4.5);
+        assert_eq!(review.stars_label(), "4.5 / 5 stars");
+        assert_eq!(review.verdict, "Great bosses");
+        assert_eq!(review.notes, "Finish the epilogue");
+        assert!(extras.set_game_review("Hades II", 11, "", ""));
+        assert_eq!(extras.game_review("Hades II").unwrap().half_stars, 10);
+        let json = serde_json::to_string(&extras).unwrap();
+        let loaded: Extras = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.game_review("Hades II").unwrap().half_stars, 10);
+        assert!(extras.set_game_review("Hades II", 0, "  ", " "));
+        assert!(extras.game_review("Hades II").is_none());
+        assert!(!extras.set_game_review("  ", 5, "x", "y"));
     }
 }

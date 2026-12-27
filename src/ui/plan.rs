@@ -19,6 +19,10 @@ struct PlanUiState {
     note_text: String,
     tonight_minutes: u32,
     tonight_playing: bool,
+    review_game: String,
+    review_stars: f32,
+    review_verdict: String,
+    review_notes: String,
     notice: String,
 }
 
@@ -38,6 +42,10 @@ impl Default for PlanUiState {
             note_text: String::new(),
             tonight_minutes: 60,
             tonight_playing: false,
+            review_game: String::new(),
+            review_stars: 0.0,
+            review_verdict: String::new(),
+            review_notes: String::new(),
             notice: String::new(),
         }
     }
@@ -61,7 +69,9 @@ fn parse_hours(text: &str) -> Option<f64> {
 fn backlog_label(status: &str) -> &'static str {
     match status {
         "playing" => "Playing",
-        "finished" => "Finished",
+        "on_hold" => "On hold",
+        "finished" => "Beaten",
+        "completed" => "Completed",
         "dropped" => "Dropped",
         _ => "Backlog",
     }
@@ -104,6 +114,8 @@ impl GameHoursApp {
         let mut save_note = false;
         let mut edit_note: Option<(String, String)> = None;
         let mut clear_note: Option<String> = None;
+        let mut save_review = false;
+        let mut remove_review: Option<String> = None;
 
         egui::ScrollArea::vertical()
             .id_salt("plan-scroll")
@@ -314,7 +326,7 @@ impl GameHoursApp {
                             );
                             let estimate_text = match estimate {
                                 Some(date) => format!("Estimated finish: {}", date.format("%d %b %Y")),
-                                None if entry.status == "finished" => "Finished".to_string(),
+                                None if crate::extras::is_finished_status(&entry.status) => backlog_label(&entry.status).to_string(),
                                 None if entry.expected_hours <= 0.0 => {
                                     "No expected length yet".to_string()
                                 }
@@ -359,15 +371,22 @@ impl GameHoursApp {
                                 {
                                     change_hours = Some((key.clone(), hours));
                                 }
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} tracked · {}",
-                                        hours_text(tracked),
-                                        estimate_text
-                                    ))
+                                let mut meta = format!(
+                                "{} tracked · {}",
+                                hours_text(tracked),
+                                estimate_text
+                            );
+                            if let Some(date) = &entry.started_on {
+                                meta.push_str(&format!(" · started {date}"));
+                            }
+                            if let Some(date) = &entry.finished_on {
+                                meta.push_str(&format!(" · finished {date}"));
+                            }
+                            ui.label(
+                                RichText::new(meta)
                                     .font(mono(10.0))
                                     .color(muted_color()),
-                                );
+                            );
                                 if secondary_icon_button(ui, "trash", "Remove from backlog").clicked() {
                                     remove_backlog = Some(key.clone());
                                 }
@@ -698,6 +717,59 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // ------------------------------------------ ratings & verdicts
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "star", "Ratings & verdicts");
+                    ui.add_space(GAP_XS);
+                    let field_w = ((ui.available_width() - GAP_SM * 3.0) / 3.0).max(90.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        text_field(ui, "review-game", &mut state.review_game, "Game name", field_w, CONTROL_H);
+                        ui.add(
+                            egui::DragValue::new(&mut state.review_stars)
+                                .range(0.0..=5.0)
+                                .speed(0.5)
+                                .prefix("")
+                                .suffix(" / 5 stars"),
+                        );
+                        if secondary_button(ui, "Save review").clicked() {
+                            save_review = true;
+                        }
+                    });
+                    text_field(ui, "review-verdict", &mut state.review_verdict, "One-line verdict", ui.available_width(), CONTROL_H);
+                    text_field(ui, "review-notes", &mut state.review_notes, "Notes", ui.available_width(), CONTROL_H);
+                    let mut reviews: Vec<(String, crate::extras::GameReview)> = extras
+                        .game_reviews
+                        .iter()
+                        .map(|(key, review)| (key.clone(), review.clone()))
+                        .collect();
+                    reviews.sort_by(|a, b| a.0.cmp(&b.0));
+                    if !reviews.is_empty() {
+                        ui.add_space(GAP_SM);
+                        for (key, review) in reviews {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                                let stars = review.stars_label();
+                                let mut line = format!("{key}: {stars}");
+                                if !review.verdict.is_empty() {
+                                    line.push_str(&format!(" - {}", review.verdict));
+                                }
+                                if !review.notes.is_empty() {
+                                    line.push_str(&format!(" ({})", review.notes));
+                                }
+                                ui.label(RichText::new(line).font(FontId::proportional(10.5)).color(text_color()));
+                                if secondary_icon_button(ui, "trash", "Remove review").clicked() {
+                                    remove_review = Some(key.clone());
+                                }
+                            });
+                        }
+                    }
+                    ui.add_space(GAP_SM);
+                });
+                ui.add_space(GAP_MD);
+
                 // ------------------------------------------------ per game rows
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -727,6 +799,14 @@ impl GameHoursApp {
                                     " · Deaths {} · Bosses {}",
                                     row.deaths, row.bosses
                                 ));
+                            }
+                            if let Some(review) = extras.game_review(&row.game) {
+                                if !review.verdict.is_empty() {
+                                    meta.push_str(&format!(" · {}", review.verdict));
+                                }
+                                if review.half_stars > 0 {
+                                    meta.push_str(&format!(" · {}", review.stars_label()));
+                                }
                             }
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, 2.0);
@@ -847,6 +927,33 @@ impl GameHoursApp {
             });
 
         // ------------------------------------------------------- apply actions
+        if save_review {
+            let game = state.review_game.trim().to_string();
+            let stars = (state.review_stars.clamp(0.0, 5.0) * 2.0).round() as u8;
+            if !game.is_empty() {
+                shared.update_extras(|extras| {
+                    extras.set_game_review(
+                        &game,
+                        stars,
+                        &state.review_verdict,
+                        &state.review_notes,
+                    );
+                });
+                state.notice = format!("Saved the review for {}.", game.trim());
+                state.review_game.clear();
+                state.review_stars = 0.0;
+                state.review_verdict.clear();
+                state.review_notes.clear();
+            } else {
+                state.notice = "Enter a game name for the review.".into();
+            }
+        }
+        if let Some(game) = remove_review {
+            shared.update_extras(|extras| {
+                extras.remove_game_review(&game);
+            });
+            state.notice = format!("Removed the review for {game}.");
+        }
         let now = crate::timeutil::format_iso(utcnow());
         if import_steam {
             match crate::extras::scan_steam_imports() {
@@ -1044,7 +1151,9 @@ mod tests {
     fn backlog_status_labels_are_readable() {
         assert_eq!(backlog_label("backlog"), "Backlog");
         assert_eq!(backlog_label("playing"), "Playing");
-        assert_eq!(backlog_label("finished"), "Finished");
+        assert_eq!(backlog_label("finished"), "Beaten");
+        assert_eq!(backlog_label("on_hold"), "On hold");
+        assert_eq!(backlog_label("completed"), "Completed");
         assert_eq!(backlog_label("dropped"), "Dropped");
     }
 
