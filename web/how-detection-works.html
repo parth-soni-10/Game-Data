@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Game Hours detects games: interactive demo</title>
+  <meta name="description" content="Try the real Game Hours detection rules on a sample running list. Toggle process signals, see the score, and learn what the tracker records and ignores.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/how-detection-works">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="How Game Hours detects games: interactive demo">
+  <meta property="og:description" content="Try the real Game Hours detection rules on a sample running list. Toggle process signals, see the score, and learn what the tracker records and ignores.">
+  <meta property="og:url" content="https://gamehours.pages.dev/how-detection-works">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How Game Hours detects games: interactive demo">
+  <meta name="twitter:description" content="Try the real Game Hours detection rules on a sample running list. Toggle process signals, see the score, and learn what the tracker records and ignores.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.cd93e7aaa67e.css">
+  <style>
+    /* Detection demo page. Tokens come from site.css; both themes use the same rules. */
+    .demo { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
+    .demo__head { max-width: 54rem; }
+    .demo h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
+    .demo__lead { max-width: 52rem; margin-bottom: 0; font-size: var(--text-body); }
+    .demo h2 { margin: 2.25rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .demo h3 { margin: 0; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.01em; }
+    .demo__note { max-width: 52rem; margin: 0.75rem 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+    .demo__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    .demo__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 1.25rem 0 0; }
+    .demo__fact { min-width: 0; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .demo__fact dt { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.03em; text-transform: uppercase; }
+    .demo__fact dd { margin: 0.35rem 0 0; color: var(--ink); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+    .demo__grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr); gap: var(--space-4); margin-top: 1.25rem; align-items: start; }
+    .demo__panel { min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+    .demo__panel--accent { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 86%, var(--accent) 14%), var(--panel) 68%, var(--paper)); }
+    .demo__proc { padding: 0.85rem 0; border-top: 1px solid var(--line); }
+    .demo__proc:first-of-type { border-top: 0; padding-top: 0.6rem; }
+    .demo__proc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.75rem; }
+    .demo__proc-name { font-weight: 600; overflow-wrap: anywhere; }
+    .demo__proc-path { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
+    .demo__verdict { display: inline-flex; align-items: center; min-height: 1.6rem; padding: 0.12rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.02em; white-space: nowrap; }
+    .demo__verdict--tracked { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 24%, var(--panel)); color: var(--ink); }
+    .demo__verdict--ignored { color: var(--muted); }
+    .demo__reason { margin: 0.35rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+    .demo__signals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 1rem; margin: 0.75rem 0 0; }
+    .demo__check { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 32px; color: var(--ink); font-size: var(--text-xs); line-height: 1.35; cursor: pointer; }
+    .demo__check input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0.12rem 0 0; accent-color: var(--ink); }
+    .demo__score { margin: 0.65rem 0 0; padding: 0.65rem 0.75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: var(--text-xs); line-height: 1.45; overflow-wrap: anywhere; }
+    .demo__score-list { margin: 0.35rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+    .demo__scenarios { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.6rem 0 0; padding: 0; border: 0; }
+    .demo__scenario { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 36px; padding: 0.4rem 0.45rem; border: 1px solid transparent; border-radius: 10px; font-size: var(--text-xs); line-height: 1.4; cursor: pointer; }
+    .demo__scenario:hover { background: var(--panel); }
+    .demo__scenario input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0.12rem 0 0; accent-color: var(--ink); }
+    .demo__scenario:has(input:checked) { border-color: var(--line-strong); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--ink); font-weight: 500; }
+    .demo__result { margin: 0.85rem 0 0; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+    .demo__result p { margin: 0; }
+    .demo__result p + p { margin-top: 0.4rem; color: var(--muted); font-size: var(--text-xs); }
+    .demo__footnote { max-width: 52rem; margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
+    .demo code { font-family: var(--mono); font-size: 0.92em; }
+    @media (max-width: 54rem) {
+      .demo__grid { grid-template-columns: minmax(0, 1fr); }
+      .demo__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 32rem) {
+      .demo__facts, .demo__signals { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script src="/js/hashed/detection-demo.d152a4d7f936.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/how-detection-works#webpage",
+        "url": "https://gamehours.pages.dev/how-detection-works",
+        "name": "How Game Hours detects games: interactive demo",
+        "description": "Try the real Game Hours detection rules on a sample running list. Toggle process signals, see the score, and learn what the tracker records and ignores.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-27",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/how-detection-works#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/how-detection-works#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "How detection works",
+            "item": "https://gamehours.pages.dev/how-detection-works"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">How detection works</li>
+      </ol>
+    </nav>
+
+    <article class="demo">
+      <header class="demo__head">
+        <h1>How detection works</h1>
+        <p class="demo__lead">This interactive demo runs the real scoring weights and thresholds from the Windows app on a sample running list. It reads nothing from your PC and sends nothing anywhere.</p>
+      </header>
+
+      <section aria-labelledby="demo-defaults-title">
+        <h2 id="demo-defaults-title">Real defaults</h2>
+        <p class="demo__note">These values come from the app defaults in <code>src/config.rs</code> and <code>src/detector.rs</code>. Every one can be changed in Settings or the config file, except the 1 second poll, which is the default.</p>
+        <dl class="demo__facts">
+          <div class="demo__fact"><dt>Poll</dt><dd>Every 1 second</dd></div>
+          <div class="demo__fact"><dt>Grace</dt><dd>60 seconds</dd></div>
+          <div class="demo__fact"><dt>Idle pause</dt><dd>5 minutes</dd></div>
+          <div class="demo__fact"><dt>Auto-close forgotten game</dt><dd>30 minutes idle</dd></div>
+          <div class="demo__fact"><dt>Active input window</dt><dd>60 seconds</dd></div>
+          <div class="demo__fact"><dt>Count only focused</dt><dd>Off by default</dd></div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="demo-list-title">
+        <h2 id="demo-list-title">Sample running list</h2>
+        <p class="demo__note">The non-game names below are in the real built-in non-game list, so they are ignored before any score. Sample Quest is a sample game used to show the scoring rules. Toggle its signals to see the score and verdict change.</p>
+        <div class="demo__grid">
+          <div class="demo__panel demo__panel--accent">
+            <div class="demo__proc" data-sample-process="sample-quest">
+              <div class="demo__proc-head">
+                <div>
+                  <div class="demo__proc-name">Sample Quest (sample game)</div>
+                  <div class="demo__proc-path">samplequest.exe — D:\Games\Sample Quest\samplequest.exe</div>
+                </div>
+                <span class="demo__verdict demo__verdict--tracked" id="demo-quest-verdict">Tracked</span>
+              </div>
+              <div class="demo__signals" id="demo-quest-signals">
+                <label class="demo__check"><input type="checkbox" data-signal="steamPath" checked> Steam/library folder (+5 game folder, +5 launcher folder)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="gameFiles" checked> Game files in the folder (+3)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="hasWindow" checked> Visible window (required)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="foreground" checked> Foreground window</label>
+                <label class="demo__check"><input type="checkbox" data-signal="fullscreen" checked> Fullscreen (+4)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="gameClass" checked> Unity game window class (+3)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="threeD" checked> 3D engine module d3d11.dll (+4)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="engineModule" checked> Game engine UnityPlayer.dll (+2)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="gameRuntime" checked> Game runtime steam_api64.dll (+2)</label>
+                <label class="demo__check"><input type="checkbox" data-signal="aggressive" checked> Aggressive detection fallback (on by default)</label>
+              </div>
+              <p class="demo__score" id="demo-quest-score">Score 37, threshold 6. Strong signal: yes. Tracked.</p>
+              <ul class="demo__score-list" id="demo-quest-reasons">
+                <li>launcher game folder, game folder, game files, fullscreen, game window, 3D engine, game engine, game runtime</li>
+              </ul>
+            </div>
+            <div class="demo__proc" data-sample-process="chrome">
+              <div class="demo__proc-head">
+                <div>
+                  <div class="demo__proc-name">Google Chrome</div>
+                  <div class="demo__proc-path">chrome.exe — C:\Program Files\Google\Chrome\Application\chrome.exe</div>
+                </div>
+                <span class="demo__verdict demo__verdict--ignored" data-sample-verdict="chrome">Ignored</span>
+              </div>
+              <p class="demo__reason">Ignored before scoring: known non-game name (browser). Chromium/Electron apps are also skipped unless they sit in a game folder or repack path.</p>
+            </div>
+            <div class="demo__proc" data-sample-process="steam">
+              <div class="demo__proc-head">
+                <div>
+                  <div class="demo__proc-name">Steam</div>
+                  <div class="demo__proc-path">steam.exe — C:\Program Files (x86)\Steam\steam.exe</div>
+                </div>
+                <span class="demo__verdict demo__verdict--ignored" data-sample-verdict="steam">Ignored</span>
+              </div>
+              <p class="demo__reason">Ignored before scoring: known non-game name (store launcher). Launchers are not playtime; a game launched from a store is matched by its install folder.</p>
+            </div>
+            <div class="demo__proc" data-sample-process="obs">
+              <div class="demo__proc-head">
+                <div>
+                  <div class="demo__proc-name">OBS Studio</div>
+                  <div class="demo__proc-path">obs64.exe — C:\Program Files\obs-studio\bin\64bit\obs64.exe</div>
+                </div>
+                <span class="demo__verdict demo__verdict--ignored" data-sample-verdict="obs">Ignored</span>
+              </div>
+              <p class="demo__reason">Ignored before scoring: known non-game name (capture and streaming).</p>
+            </div>
+          </div>
+
+          <div class="demo__panel">
+            <h3>What the tracker does next</h3>
+            <p class="demo__reason">Pick a scenario. The result uses the real defaults from the app.</p>
+            <fieldset class="demo__scenarios" id="demo-scenarios">
+              <legend class="sr-only">Tracker scenario</legend>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="focused" checked> Sample Quest focused</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="alt-tab-default"> Alt-tab to Chrome, Count only focused off</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="alt-tab-focus-only"> Alt-tab to Chrome, Count only focused on</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="idle-2"> No keyboard or mouse input for 2 minutes</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="idle-5"> No input for 5 minutes</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="idle-30"> No input for 30 minutes while the game keeps running</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="exit"> The game process exits</label>
+              <label class="demo__scenario"><input type="radio" name="demo-scenario" value="sleep"> The PC sleeps for 10 minutes</label>
+            </fieldset>
+            <div class="demo__result" id="demo-scenario-result" role="status" aria-live="polite">
+              <p>Tracking starts on the first active poll and writes one session when it ends.</p>
+              <p>Poll every 1 second. The clock stops at the last sighting when the game exits, so the close time is the last poll that saw it.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p class="demo__footnote">This sample uses the scoring weights, threshold and default timers from <code>src/gamedetect.rs</code>, <code>src/detector.rs</code> and <code>src/config.rs</code>. It leaves out the full built-in non-game lists, known-game executable matches, store and launcher maps, emulators, anti-cheat modules, publisher metadata, installed-game scan and your own rules. It never reads your running processes. For the full written rules see <a href="/help/why-is-my-playtime-wrong">Why is my playtime wrong?</a> and for local data handling see the <a href="/privacy">privacy note</a>.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/compare">Compare</a>
+        <a href="/head-to-head">Head-to-head</a>
+        <a href="/roadmap">Roadmap</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -25,6 +25,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/privacy', file: 'web/privacy.html' },
   { loc: 'https://gamehours.pages.dev/leaderboard', file: 'web/leaderboard.html' },
   { loc: 'https://gamehours.pages.dev/changelog', file: 'web/changelog.html' },
+  { loc: 'https://gamehours.pages.dev/how-detection-works', file: 'web/how-detection-works.html' },
   { loc: 'https://gamehours.pages.dev/head-to-head', file: 'web/head-to-head.html' },
   { loc: 'https://gamehours.pages.dev/roadmap', file: 'web/roadmap.html' },
   { loc: 'https://gamehours.pages.dev/compare', file: 'web/compare.html' },
