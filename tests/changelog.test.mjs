@@ -265,7 +265,7 @@ test('the changelog page has real baked releases, newest first, with dates and n
   assert.ok(baked.includes('Copied sessions no longer land on a new account.'), 'real release notes are baked');
   assert.ok(times.some((time) => time.iso.startsWith('2026-12-26') && time.text === '26 Dec 2026'));
   assert.doesNotMatch(baked, /undefined|NaN|<script>/i);
-  assert.match(html, /<script type="module" src="\/js\/changelog\.js"><\/script>/);
+  assert.match(html, /<script type="module" src="\/js\/hashed\/changelog\.[0-9a-f]{12}\.js"><\/script>/);
   assert.match(html, /id="changelog-status"[^>]*role="status"[^>]*aria-live="polite"[^>]*hidden/);
   assert.match(html, /id="changelog-list"[^>]*aria-label="Releases, newest first"/);
 });
@@ -315,7 +315,7 @@ test('the changelog is in the sitemap, llms.txt, service worker shell and alias 
   assert.ok(readWeb('/llms.txt').includes(`${BASE}/changelog`));
   const sw = readWeb('/sw.js');
   assert.match(sw, /'\/changelog\.html'/);
-  assert.match(sw, /'\/js\/changelog\.js'/);
+  assert.match(sw, /'\/js\/hashed\/changelog\.[0-9a-f]{12}\.js'/);
   assert.match(sw, /'\/changelog': '\/changelog\.html'/);
   assert.ok(existsSync(webUrl('/changelog.html')));
   assert.ok(existsSync(webUrl('/js/changelog.js')));

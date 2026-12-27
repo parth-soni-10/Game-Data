@@ -162,10 +162,10 @@ test('every page loads the shared tooltip script and the service worker shell ca
   assert.ok(pages.length >= 8);
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
-    assert.match(html, /<script src="\/js\/tooltip\.js" defer><\/script>/, `${page} must load tooltip.js`);
+    assert.match(html, /<script src="\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js" defer><\/script>/, `${page} must load hashed tooltip.js`);
   }
   const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /'\/js\/tooltip\.js'/);
+  assert.match(sw, /'\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js'/);
 });
 
 test('heatmap cells, poster tiles and ranked rows use data-tooltip instead of native title tips', () => {

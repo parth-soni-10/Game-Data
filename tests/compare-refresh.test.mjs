@@ -310,7 +310,7 @@ test('renderComparePage updates only the generated block and JSON-LD dateModifie
   assert.ok(rendered.includes('"dateModified": "2027-01-01"'));
   assert.ok(rendered.includes('<time datetime="2026-12-27T00:18:22Z">'), 'checked line is generated from data');
   assert.ok(rendered.includes('<h1>How Game Hours compares</h1>'));
-  assert.ok(rendered.includes('<link rel="stylesheet" href="/css/site.css">'));
+  assert.match(rendered, /<link rel="stylesheet" href="\/css\/hashed\/site\.[0-9a-f]{12}\.css">/);
   assert.throws(() => renderComparePage('<html></html>', next), /markers/);
   assert.throws(() => renderComparePage(page.replace(/"dateModified": "\d{4}-\d{2}-\d{2}"/, ''), next), /dateModified/);
 });

@@ -14,6 +14,14 @@ const ORIGIN = 'https://gamehours.pages.dev';
 const webUrl = (path) => new URL(`../web${path}`, import.meta.url);
 const readWeb = (path) => readFileSync(webUrl(path), 'utf8');
 
+function hashedShellPath(name, ext = 'js') {
+  const dir = ext === 'js' ? 'js' : 'css';
+  const pattern = new RegExp(`^/${dir}/hashed/${name}\\.[0-9a-f]{12}\\.${ext}$`);
+  const path = shellPaths().find((item) => pattern.test(item));
+  assert.ok(path, `SHELL is missing hashed ${name}.${ext}`);
+  return path;
+}
+
 function pngSize(file) {
   const bytes = readFileSync(file);
   assert.equal(bytes.toString('ascii', 1, 4), 'PNG', 'not a PNG file');
@@ -170,11 +178,11 @@ test('all web pages link the manifest and the service worker script', () => {
   for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     const html = readWeb(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
-    assert.match(html, /<script src="\/js\/pwa\.js" defer><\/script>/, page);
+    assert.match(html, /<script src="\/js\/hashed\/pwa\.[0-9a-f]{12}\.js" defer><\/script>/, page);
   }
   assert.match(readWeb('/index.html'), /Made by Parth and Aaradhya/);
   assert.match(readWeb('/dashboard.html'), /id="export-week"/);
-  assert.match(readWeb('/dashboard.html'), /<script type="module" src="\/js\/dashboard\.js"><\/script>/);
+  assert.match(readWeb('/dashboard.html'), /<script type="module" src="\/js\/hashed\/dashboard\.[0-9a-f]{12}\.js"><\/script>/);
 });
 
 test('the service worker version stamp comes from Cargo.toml and web content', () => {
@@ -193,7 +201,7 @@ test('the service worker version stamp comes from Cargo.toml and web content', (
   assert.ok(shell, 'SHELL missing from sw.js');
   const paths = [...shell[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
   assert.ok(paths.includes('/dashboard.html'));
-  assert.ok(paths.includes('/js/dashboard.js'));
+  assert.ok(paths.includes(hashedShellPath('dashboard')));
   for (const path of paths) {
     const file = path === '/' ? '/index.html' : path;
     assert.ok(existsSync(webUrl(file)), `shell file missing: ${path}`);
@@ -232,7 +240,7 @@ test('install caches the shell and skips waiting; activate removes old caches an
   const cacheName = [...worker.cacheStore.keys()][0];
   assert.match(cacheName, /^gamehours-shell-/);
   assert.ok(worker.cacheStore.get(cacheName).has('/dashboard.html'));
-  assert.ok(worker.cacheStore.get(cacheName).has('/js/week-export.js'));
+  assert.ok(worker.cacheStore.get(cacheName).has(hashedShellPath('week-export')));
 
   worker.cacheStore.set('gamehours-shell-old', new Map([['/old', new Response('old')]]));
   worker.cacheStore.set('unrelated-cache', new Map());
@@ -274,11 +282,12 @@ test('static shell files come from cache and pages fall back to cache when offli
   await install.waited;
 
   const before = worker.fetchCalls.length;
+  const siteCss = hashedShellPath('site', 'css');
   const asset = worker.dispatchEvent('fetch', {
-    request: { method: 'GET', url: `${ORIGIN}/css/site.css`, mode: 'cors' },
+    request: { method: 'GET', url: `${ORIGIN}${siteCss}`, mode: 'cors' },
   });
   const cached = await asset.responded;
-  assert.match(await cached.text(), /^cached:\/css\/site\.css$/);
+  assert.equal(await cached.text(), `cached:${siteCss}`);
   assert.equal(worker.fetchCalls.length, before, 'a cached asset does not hit the network');
 
   const offline = worker.dispatchEvent('fetch', {
@@ -598,10 +607,10 @@ test('every required local script, stylesheet, font and icon is in the service w
   for (const match of css.matchAll(/url\(['"]?(\/[^'")]+)['"]?\)/g)) required.add(match[1]);
   const manifest = JSON.parse(readWeb('/manifest.webmanifest'));
   for (const icon of manifest.icons) required.add(icon.src);
-  for (const name of readdirSync(webUrl('/js'))) {
+  for (const name of readdirSync(webUrl('/js/hashed'))) {
     if (!name.endsWith('.js')) continue;
-    const js = readWeb(`/js/${name}`);
-    for (const match of js.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) required.add(`/js/${match[1]}`);
+    const js = readWeb(`/js/hashed/${name}`);
+    for (const match of js.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) required.add(`/js/hashed/${match[1]}`);
   }
   for (const path of required) {
     assert.ok(shell.has(path), `SHELL is missing ${path}`);
@@ -634,6 +643,9 @@ test('media and icons have a 30-day cache lifetime while CSS, JS and sw.js reval
     assert.match(block, /Cache-Control:\s*public,\s*max-age=2592000/);
   }
   assert.match(headers, /\/sw\.js\n\s+Cache-Control:\s*no-cache/);
+  assert.match(headers, /\/\*\.html\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/);
+  assert.match(headers, /\/css\/hashed\/\*\n\s+Cache-Control:\s*public,\s*max-age=31536000,\s*immutable/);
+  assert.match(headers, /\/js\/hashed\/\*\n\s+Cache-Control:\s*public,\s*max-age=31536000,\s*immutable/);
   assert.doesNotMatch(headers, /\/css\/\*|\/js\/\*/);
 });
 

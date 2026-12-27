@@ -48,7 +48,7 @@ function runStats(fetchImpl) {
 
 test('both public pages carry the hidden counts strip with the period and total accounts', () => {
   for (const html of [index, leaderboard]) {
-    assert.match(html, /<script src="\/js\/stats\.js" defer><\/script>/);
+    assert.match(html, /<script src="\/js\/hashed\/stats\.[0-9a-f]{12}\.js" defer><\/script>/);
     assert.match(html, /<dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>/);
     assert.match(html, /class="site-stats__icon" aria-hidden="true"><svg /);
     assert.match(html, /<span>Players active<\/span>/);
