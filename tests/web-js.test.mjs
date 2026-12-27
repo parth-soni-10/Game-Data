@@ -34,7 +34,7 @@ test('every web script parses as JavaScript', () => {
 });
 
 test('every local file linked by a web page or stylesheet exists', () => {
-  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/contact.html', 'web/changelog.html', 'web/404.html'];
+  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/contact.html', 'web/changelog.html', 'web/404.html', 'web/compare.html'];
   for (const page of pages) {
     const html = readFileSync(repoUrl(page), 'utf8');
     const refs = [...html.matchAll(/\b(?:src|href)="(\/[^"#?]*)(?:[?#][^"]*)?"/g)].map(
@@ -59,6 +59,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/about': 'web/about.html',
         '/contact': 'web/contact.html',
         '/changelog': 'web/changelog.html',
+        '/compare': 'web/compare.html',
       }[ref];
       const file = clean || `web${ref}`;
       assert.ok(existsSync(repoUrl(file)), `${page} links missing file ${ref}`);
