@@ -133,9 +133,16 @@ test('every page has a unique title, a 130-160 character description, canonical 
         assert.match(robots, /index/, `${page.file} must be indexable`);
       }
     }
-    assert.equal(html.includes('<link rel="icon" href="/favicon.ico"'), true, `${page.file} favicon.ico link`);
-    assert.equal(html.includes('<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">'), true, `${page.file} svg icon link`);
-    assert.equal(html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'), true, `${page.file} apple touch icon link`);
+    if (page.file === '/dashboard.html') {
+      const guard = readFileSync(new URL('../web/js/dashboard-guard.js', import.meta.url), 'utf8');
+      assert.ok(guard.includes('/favicon.ico'), `${page.file} favicon.ico link`);
+      assert.ok(guard.includes('/assets/icon.svg'), `${page.file} svg icon link`);
+      assert.ok(guard.includes('/apple-touch-icon.png'), `${page.file} apple touch icon link`);
+    } else {
+      assert.equal(html.includes('<link rel="icon" href="/favicon.ico"'), true, `${page.file} favicon.ico link`);
+      assert.equal(html.includes('<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">'), true, `${page.file} svg icon link`);
+      assert.equal(html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'), true, `${page.file} apple touch icon link`);
+    }
   }
   assert.equal(titles.size, pages.length, 'page titles must be unique');
   assert.equal(descriptions.size, pages.length, 'page descriptions must be unique');

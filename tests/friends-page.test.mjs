@@ -18,7 +18,8 @@ test('the dashboard has a Friends page with add, accept and remove controls', ()
   assert.match(html, /id="friends-incoming"/);
   assert.match(html, /id="friends-outgoing"/);
   assert.match(html, /id="friends-list"/);
-  assert.match(html, /src="\/js\/hashed\/friends\.[0-9a-f]{12}\.js"/);
+  assert.match(html, /src="\/js\/hashed\/dashboard-guard\.[0-9a-f]{12}\.js"/);
+  assert.match(read('web/js/dashboard-guard.js'), /\/js\/friends\.js/);
   assert.match(js, /PAGES = \[[^\]]*'friends'/);
   assert.match(friends, /action: 'accept'/);
   assert.match(friends, /action: 'remove'/);
