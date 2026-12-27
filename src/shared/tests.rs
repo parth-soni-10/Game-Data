@@ -1943,3 +1943,72 @@ fn local_only_blocks_web_account_key_and_leaderboard_requests() {
     shared.request_profile("Someone");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn long_idle_session_prompt_counts_trims_and_discards_with_real_values() {
+    let root = std::env::temp_dir().join(format!("gh-long-prompt-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| {
+        config.set_enabled(Setting::Notifications, false);
+        config.set_enabled(Setting::LongSessionNote, false);
+    });
+    // A long session with plenty of measured input does not trigger the prompt.
+    let mut active = app_session(
+        "lp-active",
+        "Active Game",
+        r"D:\Games\Active\active.exe",
+        9000,
+    );
+    active
+        .extra
+        .insert("activeSeconds".into(), serde_json::json!(6000));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), active);
+    assert!(shared.take_long_session_prompt().is_none());
+
+    // Long with mostly idle time triggers one prompt and saves the session.
+    let mut idle = app_session("lp-idle", "Idle Game", r"D:\Games\Idle\idle.exe", 9000);
+    idle.extra
+        .insert("activeSeconds".into(), serde_json::json!(1800));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), idle);
+    let prompt = shared.take_long_session_prompt().expect("prompt");
+    assert_eq!(prompt.session_id, "lp-idle");
+    assert_eq!(prompt.duration, 9000);
+    assert_eq!(prompt.active_seconds, 1800);
+    assert!(shared.resolve_long_session(&prompt, super::LongSessionChoice::CountAll));
+    assert_eq!(
+        shared
+            .sessions
+            .records()
+            .iter()
+            .find(|row| row.id == "lp-idle")
+            .unwrap()
+            .duration,
+        9000
+    );
+    assert!(shared.resolve_long_session(&prompt, super::LongSessionChoice::TrimIdle));
+    let trimmed = shared
+        .sessions
+        .records()
+        .into_iter()
+        .find(|row| row.id == "lp-idle")
+        .unwrap();
+    assert_eq!(trimmed.duration, 1800);
+    let start = crate::timeutil::parse_iso(&trimmed.start).unwrap();
+    let end = crate::timeutil::parse_iso(&trimmed.end).unwrap();
+    assert_eq!((end - start).num_seconds(), 1800);
+
+    let mut discard = app_session("lp-drop", "Drop Game", r"D:\Games\Drop\drop.exe", 7200);
+    discard
+        .extra
+        .insert("activeSeconds".into(), serde_json::json!(0));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), discard);
+    let drop_prompt = shared.take_long_session_prompt().expect("drop prompt");
+    assert!(shared.resolve_long_session(&drop_prompt, super::LongSessionChoice::TrimIdle));
+    assert!(shared
+        .sessions
+        .records()
+        .into_iter()
+        .find(|row| row.id == "lp-drop")
+        .is_some_and(|row| row.deleted));
+    let _ = std::fs::remove_dir_all(root);
+}

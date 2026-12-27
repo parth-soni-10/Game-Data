@@ -462,6 +462,7 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
                 }
             }
             shared.note_long_session(&saved.game, duration);
+            shared.note_long_session_prompt(&saved);
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);

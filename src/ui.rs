@@ -404,6 +404,7 @@ pub struct GameHoursApp {
     quit: bool,
     notice: Option<String>,
     break_note: Option<String>,
+    long_session_prompt: Option<crate::shared::LongSessionPrompt>,
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
@@ -500,6 +501,7 @@ impl GameHoursApp {
             quit: false,
             notice: None,
             break_note: None,
+            long_session_prompt: None,
             key_hidden: true,
             first_frame: false,
             theme_mode,
@@ -987,6 +989,7 @@ impl GameHoursApp {
             live_counter_bar(self, ui);
             self.notice_card(ui);
             self.break_note_card(ui);
+            self.long_session_card(ui);
             self.first_run_tip_card(ui);
             self.key_notice_card(ui);
             match self.screen {
@@ -1033,6 +1036,61 @@ impl GameHoursApp {
         ui.add_space(GAP_MD);
         if dismiss {
             self.notice = None;
+        }
+    }
+
+    /// One-click check after a long session with no input: count all, trim
+    /// the idle part, or discard it.
+    fn long_session_card(&mut self, ui: &mut Ui) {
+        let Some(prompt) = self.long_session_prompt.clone() else {
+            return;
+        };
+        let mut choice = None;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_icon(ui, "clock-01", "Long session check");
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{} ran for {} with {} of measured input. Count all, trim the idle part, or discard it?",
+                        prompt.game,
+                        fmt_duration(prompt.duration, false),
+                        fmt_duration(prompt.active_seconds, false)
+                    ))
+                    .font(FontId::proportional(11.5))
+                    .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Count all").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::CountAll);
+                }
+                if secondary_button(ui, "Trim idle part").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::TrimIdle);
+                }
+                if quiet_button(ui, "Discard").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::Discard);
+                }
+            });
+        });
+        ui.add_space(GAP_MD);
+        if let Some(choice) = choice {
+            let ok = self.shared.resolve_long_session(&prompt, choice);
+            let label = match choice {
+                crate::shared::LongSessionChoice::CountAll => "Kept the full session.",
+                crate::shared::LongSessionChoice::TrimIdle => "Trimmed the idle part.",
+                crate::shared::LongSessionChoice::Discard => "Discarded the session.",
+            };
+            self.notice = Some(if ok {
+                label.into()
+            } else {
+                "The session was already gone.".into()
+            });
+            self.long_session_prompt = None;
+            self.reload_data();
         }
     }
 
@@ -2191,6 +2249,9 @@ impl eframe::App for GameHoursApp {
         }
         if let Some(note) = self.shared.take_break_note() {
             self.break_note = Some(note);
+        }
+        if let Some(prompt) = self.shared.take_long_session_prompt() {
+            self.long_session_prompt = Some(prompt);
         }
         let scale = app_config.ui_scale.clamp(0.8, 1.5);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {

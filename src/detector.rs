@@ -580,6 +580,23 @@ impl DetectionEngine {
                             && lowered_paths.iter().any(|path| path.starts_with(&prefix))
                     } else if !session.exe.starts_with("auto:") {
                         snapshot.by_name.contains_key(&session.exe.to_lowercase())
+                    } else if let Some(game) =
+                        auto_games.iter().find(|game| game.key == session.exe)
+                    {
+                        // A protected/elevated process has no readable path in
+                        // the session, so match its live state by process name.
+                        if game.exe_path.starts_with("<protected>") {
+                            let name = game
+                                .exe_path
+                                .rsplit(['\\', '/'])
+                                .next()
+                                .unwrap_or_default()
+                                .to_lowercase();
+                            snapshot.by_name.contains_key(&name)
+                        } else {
+                            lowered_paths
+                                .contains(&crate::steam::normalize_match_path(&game.exe_path))
+                        }
                     } else {
                         false
                     };
@@ -842,6 +859,90 @@ pub fn cleanup_active_temp_files(root: &Path) -> usize {
 mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
+    use crate::procs::Foreground;
+
+    #[test]
+    fn protected_elevated_process_is_tracked_by_name_without_admin() {
+        let exe_path = "<protected>\\ElevatedGame.exe";
+        let auto = vec![AutoGame {
+            key: "auto:elevated".into(),
+            name: "Elevated Game".into(),
+            window_title: "Elevated Game".into(),
+            has_visible_window: true,
+            exe_path: exe_path.into(),
+            score: 20,
+            reasons: vec!["protected process matched by name".into()],
+            store: "Other".into(),
+        }];
+        let stores = HashMap::from([("auto:elevated".to_string(), "Other".to_string())]);
+        let manual = std::collections::BTreeMap::new();
+        let now = Utc::now();
+        let snapshot = Snapshot {
+            by_name: HashMap::from([("elevatedgame.exe".to_string(), HashSet::from([7]))]),
+            foreground: Some(Foreground {
+                name: "ElevatedGame.exe".into(),
+                exe: String::new(),
+            }),
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!("gamehours-protected-{}.json", uuid::Uuid::new_v4())),
+            60,
+            true,
+            0,
+        );
+        let started = engine.tick(&snapshot, &manual, &[], &auto, &stores, now);
+        assert_eq!(started.started.len(), 1);
+        assert_eq!(started.started[0].game, "Elevated Game");
+        assert!(started.started[0].exe_path.is_empty());
+        let tick = engine.tick(
+            &snapshot,
+            &manual,
+            &[],
+            &auto,
+            &stores,
+            now + chrono::Duration::seconds(10),
+        );
+        assert!(tick.started.is_empty());
+        assert!(tick.finished.is_empty());
+        // Alt-tabbing away must not close a protected process that is still
+        // running; the normal 60-second grace applies.
+        let alt_tabbed = Snapshot {
+            by_name: snapshot.by_name.clone(),
+            foreground: Some(Foreground {
+                name: "Other.exe".into(),
+                exe: String::new(),
+            }),
+            ..Snapshot::default()
+        };
+        let away = engine.tick(
+            &alt_tabbed,
+            &manual,
+            &[],
+            &auto,
+            &stores,
+            now + chrono::Duration::seconds(20),
+        );
+        assert!(away.finished.is_empty());
+        let gone = Snapshot {
+            foreground: Some(Foreground {
+                name: "Other.exe".into(),
+                exe: String::new(),
+            }),
+            ..Snapshot::default()
+        };
+        let finished = engine.tick(
+            &gone,
+            &manual,
+            &[],
+            &auto,
+            &stores,
+            now + chrono::Duration::seconds(80),
+        );
+        assert_eq!(finished.finished.len(), 1);
+        assert_eq!(finished.finished[0].duration, 10);
+    }
 
     #[test]
     fn sleep_hibernate_and_lid_close_trim_sessions_honestly() {

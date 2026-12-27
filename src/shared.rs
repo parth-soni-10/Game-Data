@@ -38,7 +38,7 @@ pub use tracking::ManualSession;
 mod updates;
 pub use updates::UpdateState;
 mod extras;
-pub use extras::PAUSE_MINUTES;
+pub use extras::{LongSessionChoice, LongSessionPrompt, PAUSE_MINUTES};
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
@@ -220,6 +220,7 @@ pub struct Shared {
     pub last_tracked_app: Arc<Mutex<Option<LastTrackedApp>>>,
     /// A gentle break note waiting for a long session that just ended.
     pub pending_break_note: Arc<Mutex<Option<String>>>,
+    pub pending_long_session: Arc<Mutex<Option<LongSessionPrompt>>>,
     /// Sleep/hibernate/lid events queued by the Windows power window for the
     /// tracker thread to trim active sessions.
     pub power_events: Arc<Mutex<Vec<crate::power::PowerEvent>>>,
@@ -537,6 +538,7 @@ impl Shared {
             leaderboard_busy: AtomicBool::new(false),
             last_tracked_app: Arc::new(Mutex::new(None)),
             pending_break_note: Arc::new(Mutex::new(None)),
+            pending_long_session: Arc::new(Mutex::new(None)),
             power_events: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
