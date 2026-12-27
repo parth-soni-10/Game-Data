@@ -184,15 +184,13 @@ mod tests {
     use crate::detector::DetectionEngine;
     use crate::procs::Snapshot;
 
-    fn opencode() -> AutoGame {
+    fn unknown_app() -> AutoGame {
         AutoGame {
             key: "auto:8ae0d90527fd228d".into(),
-            name: "OpenCode".into(),
-            window_title: "OpenCode".into(),
+            name: "Fixture App".into(),
+            window_title: "Fixture App".into(),
             has_visible_window: true,
-            exe_path:
-                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop\opencode-desktop.exe"
-                    .into(),
+            exe_path: r"C:\Apps\FixtureApp\fixtureapp.exe".into(),
             score: 12,
             reasons: vec!["foreground app".into()],
             store: "Other".into(),
@@ -235,15 +233,15 @@ mod tests {
     #[test]
     fn unknown_app_text_names_the_program_after_close() {
         assert_eq!(
-            unknown_app_text("OpenCode"),
-            "Game Hours tracked OpenCode while it ran. Was that right?"
+            unknown_app_text("Fixture App"),
+            "Game Hours tracked Fixture App while it ran. Was that right?"
         );
     }
 
     #[test]
     fn unknown_app_keeps_tracking_without_an_early_prompt() {
         let config = Config::default();
-        let game = opencode();
+        let game = unknown_app();
         let mut auto = vec![game.clone()];
         let plan = screen_auto_games(&config, &mut auto, &BTreeMap::new(), &[]);
         assert_eq!(plan.unknown.len(), 1);
@@ -325,7 +323,7 @@ mod tests {
     #[test]
     fn remembered_yes_and_ignored_apps_keep_working() {
         let mut config = Config::default();
-        let game = opencode();
+        let game = unknown_app();
         config.set_app_allowed(AppRule::new(
             &game.name,
             &game.exe_path,
@@ -410,7 +408,7 @@ mod tests {
         let config = Config::default();
         let tray_app = AutoGame {
             has_visible_window: false,
-            ..opencode()
+            ..unknown_app()
         };
         let mut auto = vec![tray_app];
         let plan = screen_auto_games(&config, &mut auto, &BTreeMap::new(), &[]);
@@ -420,7 +418,7 @@ mod tests {
         assert_eq!(
             background_or_tool_reason(&AutoGame {
                 has_visible_window: false,
-                ..opencode()
+                ..unknown_app()
             }),
             Some("no visible window")
         );
@@ -439,7 +437,7 @@ mod tests {
         ] {
             let game = AutoGame {
                 window_title: title.into(),
-                ..opencode()
+                ..unknown_app()
             };
             assert_eq!(background_or_tool_reason(&game), Some(reason), "{title}");
             let mut auto = vec![game];
@@ -456,7 +454,7 @@ mod tests {
         ] {
             let game = AutoGame {
                 window_title: title.into(),
-                ..opencode()
+                ..unknown_app()
             };
             assert_eq!(background_or_tool_reason(&game), None, "{title}");
         }

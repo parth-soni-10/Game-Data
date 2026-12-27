@@ -450,6 +450,7 @@ pub const KNOWN: &[&str] = &[
     // This tool and its upstream
     "gamehours",
     "freebuff",
+    "opencode-desktop",
 ];
 
 /// The small built-in deny list of clearly non-games that must never reach
@@ -571,6 +572,7 @@ pub const DENY: &[&str] = &[
     "crashreporter",
     "werfault",
     "conhost",
+    "opencode-desktop",
 ];
 
 /// Names that are only non-games when they come from a system or Windows-app
@@ -2389,6 +2391,15 @@ mod tests {
                 "{name} in {dir} should be refused"
             );
         }
+    }
+
+    #[test]
+    fn opencode_desktop_is_never_a_game() {
+        assert!(is_non_game_process("opencode-desktop.exe"));
+        assert!(is_non_game_process("opencode-desktop"));
+        assert_eq!(reason_for_process("opencode-desktop.exe"), Some("known app"));
+        assert!(DENY.contains(&"opencode-desktop"));
+        assert!(!is_non_game_process("eldenring.exe"));
     }
 
     #[test]
