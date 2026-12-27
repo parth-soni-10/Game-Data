@@ -22,6 +22,7 @@ const footerPages = [
   'web/roadmap.html',
   'web/open-source.html',
   'web/steam-backlog-calculator.html',
+  'web/burn-rate-calculator.html',
   'web/how-detection-works.html',
   'web/changelog.html',
   'web/login.html',

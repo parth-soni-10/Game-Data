@@ -96,7 +96,7 @@ test('the site logo is the dark rounded square with the lime clock ring and hand
 });
 
 test('every site header uses the same logo image, not an inline look-alike', () => {
-  for (const name of ['index', 'about', 'contact', 'privacy', 'changelog', 'login', '404', 'compare', 'head-to-head', 'roadmap', 'open-source', 'how-detection-works', 'steam-backlog-calculator']) {
+  for (const name of ['index', 'about', 'contact', 'privacy', 'changelog', 'login', '404', 'compare', 'head-to-head', 'roadmap', 'open-source', 'how-detection-works', 'steam-backlog-calculator', 'burn-rate-calculator']) {
     const html = text(`web/${name}.html`);
     assert.match(
       html,

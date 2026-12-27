@@ -30,6 +30,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/roadmap', file: 'web/roadmap.html' },
   { loc: 'https://gamehours.pages.dev/open-source', file: 'web/open-source.html' },
   { loc: 'https://gamehours.pages.dev/steam-backlog-calculator', file: 'web/steam-backlog-calculator.html' },
+  { loc: 'https://gamehours.pages.dev/burn-rate-calculator', file: 'web/burn-rate-calculator.html' },
   { loc: 'https://gamehours.pages.dev/compare', file: 'web/compare.html' },
 ];
 
