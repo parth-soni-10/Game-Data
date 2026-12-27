@@ -810,6 +810,7 @@ impl GameHoursApp {
     /// Read-only store imports from public data. No sign-in, no passwords and
     /// no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui) {
+        let mut refresh_achievements = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "download-01", "Store imports", Some("Read-only"));
@@ -924,6 +925,44 @@ impl GameHoursApp {
                     );
                 });
             }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("ACHIEVEMENTS", 8.0));
+            let achievement_cache = self.shared.achievement_cache();
+            if achievement_cache.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(crate::achievements::NO_ACHIEVEMENT_KEY_NOTE)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for progress in achievement_cache.values().take(5) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&progress.game)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        ui.label(
+                            RichText::new(progress.label())
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", progress.source, progress.fetched_at))
+                                .font(mono(8.0))
+                                .color(faint_color()),
+                        );
+                    });
+                }
+            }
+            if crate::achievements::steam_achievements_configured(&self.shared)
+                && secondary_button(ui, "Refresh achievements").clicked()
+            {
+                refresh_achievements = true;
+            }
             ui.add_space(GAP_XS);
             ui.add(
                 egui::Label::new(
@@ -934,6 +973,29 @@ impl GameHoursApp {
                 .wrap(),
             );
         });
+        if refresh_achievements {
+            let games = self.shared.import_cache().games;
+            let mut updated = 0usize;
+            let mut error = None;
+            for game in games
+                .iter()
+                .filter(|game| game.appid.chars().all(|ch| ch.is_ascii_digit()))
+                .take(10)
+            {
+                match self.shared.refresh_achievements(&game.appid, &game.name) {
+                    Ok(_) => updated += 1,
+                    Err(err) => {
+                        error = Some(err);
+                        break;
+                    }
+                }
+            }
+            self.notice = Some(match error {
+                Some(err) if updated == 0 => err,
+                Some(err) => format!("Updated {updated} game(s), then: {err}"),
+                None => format!("Updated real achievement progress for {updated} game(s)."),
+            });
+        }
     }
 
     fn cost_card(&mut self, ui: &mut Ui) {

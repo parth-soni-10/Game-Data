@@ -502,6 +502,10 @@ pub struct Config {
     pub leaderboard_username: String,
     pub leaderboard_display_name: String,
     pub leaderboard_opt_in: bool,
+    /// Local-only Steam Web API key and SteamID64, used for optional real
+    /// achievement lookups. Never uploaded.
+    pub steam_api_key: String,
+    pub steam_id: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -543,6 +547,8 @@ impl Default for Config {
             leaderboard_username: String::new(),
             leaderboard_display_name: String::new(),
             leaderboard_opt_in: false,
+            steam_api_key: String::new(),
+            steam_id: String::new(),
             extra: Map::new(),
         }
     }
