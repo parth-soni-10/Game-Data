@@ -4462,6 +4462,14 @@ body.recap-dialog-open {
   font-weight: 600;
 }
 
+/* Dashboard pages redirect to /login when the key is missing or stale.
+   Never opt in to cross-document View Transitions: Chromium aborts them on
+   that redirect and reports "ViewTransition opt-in disabled".
+   Same-document theme wipes still use document.startViewTransition below. */
+@view-transition {
+  navigation: none;
+}
+
 /* Theme change wipes out from the toggle as a circle. JS sets --theme-x/y/r. */
 
 /* While a theme wipe runs, capture final theme colours at once. Without this,
