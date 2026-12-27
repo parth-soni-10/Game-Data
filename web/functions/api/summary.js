@@ -149,6 +149,26 @@ async function fetchIgnoredApps(env, pid) {
   }
 }
 
+// Active input seconds live in an optional table (session-active.sql). Older
+// databases without it simply return an empty map.
+async function fetchActive(env, pid) {
+  try {
+    const rows = await fetchAll(
+      env,
+      `session_active?select=session_id,active_seconds&profile_id=eq.${encodeURIComponent(pid)}&order=session_id.asc`,
+    );
+    const map = new Map();
+    for (const row of rows.rows) {
+      const id = String((row && row.session_id) || '');
+      const seconds = Number(row && row.active_seconds);
+      if (id && Number.isFinite(seconds) && seconds >= 0) map.set(id, seconds);
+    }
+    return { map, truncated: false };
+  } catch {
+    return { map: new Map(), truncated: false };
+  }
+}
+
 function isoOrNull(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const ms = Date.parse(value);
@@ -394,6 +414,7 @@ export function buildSummary(
   timeZone = '',
   anchorDate = undefined,
   lastUpdated = null,
+  activeBySession = null,
 ) {
   const tz = { tzOffset, timeZone: normalizeTimeZone(timeZone) };
   const todayNum = localDayNumber(nowMs, tz);
@@ -419,6 +440,9 @@ export function buildSummary(
 
   let totalSeconds = 0;
   let weekSeconds = 0;
+  let totalActiveSeconds = 0;
+  let weekActiveSeconds = 0;
+  let activeSessions = 0;
   const weekStartMs = dayStartMs(weekStartNum, tz);
   const weekEndMs = dayStartMs(todayNum + 1, tz);
   const weekSessions = [];
@@ -453,6 +477,12 @@ export function buildSummary(
 
     const gameId = s.game_id === null || s.game_id === undefined ? '' : String(s.game_id);
     if (ignoredIds.has(gameId)) continue;
+    const sessionKey = s.id === null || s.id === undefined ? '' : String(s.id);
+    const recordedActive = activeBySession ? Number(activeBySession.get(sessionKey)) : 0;
+    const active = Number.isFinite(recordedActive) && recordedActive > 0
+      ? Math.min(secs, Math.round(recordedActive))
+      : 0;
+    if (active > 0) activeSessions += 1;
     let bucket = byGame.get(gameId);
     if (!bucket) {
       // A session whose game row is gone still counts toward the totals.
@@ -483,6 +513,11 @@ export function buildSummary(
       if (idx !== undefined) days[idx].seconds += chunk.seconds;
       bucket.seconds += chunk.seconds;
       if (idx !== undefined) bucket.days[idx] += chunk.seconds;
+      if (active > 0) {
+        const activeChunk = (active * chunk.seconds) / secs;
+        totalActiveSeconds += activeChunk;
+        if (chunk.day >= weekStartNum && chunk.day <= todayNum) weekActiveSeconds += activeChunk;
+      }
     }
 
     // The export keeps the part of the session inside this week, so a session
@@ -492,13 +527,16 @@ export function buildSummary(
     if (to > from) {
       const inWeek = Math.round((to - from) / 1000);
       if (inWeek > 0) {
-        weekSessions.push({
+        const row = {
           game: bucket.name,
           source: bucket.source,
           startedAt: new Date(from).toISOString(),
           endedAt: new Date(to).toISOString(),
           seconds: inWeek,
-        });
+        };
+        const inWeekActive = active > 0 ? Math.round((active * inWeek) / secs) : 0;
+        if (inWeekActive > 0) row.activeSeconds = inWeekActive;
+        weekSessions.push(row);
       }
     }
   }
@@ -528,6 +566,9 @@ export function buildSummary(
     weekStart: dateFromNumber(weekStartNum),
     totalSeconds,
     weekSeconds,
+    totalActiveSeconds: Math.round(totalActiveSeconds),
+    weekActiveSeconds: Math.round(weekActiveSeconds),
+    activeSessionCount: activeSessions,
     days: days.map((d) => ({ date: d.date, seconds: d.seconds })),
     games: gameList,
     weekSessions,
@@ -577,11 +618,12 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions, ignoredApps, lastUpdated] = await Promise.all([
+    const [games, sessions, ignoredApps, lastUpdated, active] = await Promise.all([
       fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
       fetchIgnoredApps(env, pid),
       fetchLastUpdated(env, pid),
+      fetchActive(env, pid),
     ]);
     await enrichCovers(env, profile.id, games.rows);
     const summary = buildSummary(
@@ -594,6 +636,7 @@ export async function onRequest(context) {
       timeZone,
       anchor,
       lastUpdated,
+      active.map,
     );
     summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated;
     return json(summary);

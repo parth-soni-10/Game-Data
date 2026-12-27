@@ -631,6 +631,7 @@ async function removeDeletedGames(env, profileId, rawNames) {
 }
 
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
+  const activeRows = new Map();
   const byId = new Map();
   const reviewKeys = new Map();
   for (const item of sessions) {
@@ -649,6 +650,14 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
     seconds = Math.max(0, Math.min(2147483647, Math.round(seconds)));
     const id = await sessionUuid(profileId, localId);
     const gameId = gamesByName.get(game);
+    const rawActive = Math.round(Number(item.activeSeconds));
+    if (Number.isFinite(rawActive) && rawActive > 0) {
+      activeRows.set(id, {
+        session_id: id,
+        profile_id: profileId,
+        active_seconds: Math.min(seconds, rawActive),
+      });
+    }
     // A payload key that is present replaces the entry (null, [] and false
     // clear it). A key that is missing keeps what the database already has,
     // so an older app version cannot wipe a review added on a newer one.
@@ -700,6 +709,26 @@ async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
       body: JSON.stringify(chunk),
     });
     if (!res.ok) throw new HttpError(502);
+  }
+  // Active input time is stored in its own optional table, so an older
+  // database without session-active.sql never fails the upload.
+  if (activeRows.size > 0) {
+    const activeList = [...activeRows.values()];
+    for (let index = 0; index < activeList.length; index += 200) {
+      const chunk = activeList.slice(index, index + 200);
+      try {
+        await rest(env, 'session_active?on_conflict=session_id', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            prefer: 'resolution=merge-duplicates,return=minimal',
+          },
+          body: JSON.stringify(chunk),
+        });
+      } catch (_) {
+        // Optional table: upload continues without active time.
+      }
+    }
   }
   return rows.length;
 }
