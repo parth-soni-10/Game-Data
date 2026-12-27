@@ -8,6 +8,7 @@ mod autostart;
 mod completion;
 mod config;
 mod confirm;
+mod coop;
 mod covers;
 mod details;
 mod detector;

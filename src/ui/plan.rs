@@ -19,6 +19,8 @@ struct PlanUiState {
     note_text: String,
     tonight_minutes: u32,
     tonight_playing: bool,
+    coop_matches: Vec<(String, Vec<String>)>,
+    coop_note: String,
     notice: String,
 }
 
@@ -38,6 +40,8 @@ impl Default for PlanUiState {
             note_text: String::new(),
             tonight_minutes: 60,
             tonight_playing: false,
+            coop_matches: Vec::new(),
+            coop_note: String::new(),
             notice: String::new(),
         }
     }
@@ -740,6 +744,64 @@ impl GameHoursApp {
                             ))
                             .font(mono(9.5))
                             .color(muted_color()),
+                        );
+                    }
+                });
+                ui.add_space(GAP_MD);
+
+                // ------------------------------------------- co-op match
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "user-circle", "Co-op match");
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(
+                                "Find games you and a Steam friend both own where neither has recorded play time. Uses your real Steam Web API key, SteamID64, imported owned games and public friend libraries.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                    if secondary_button(ui, "Find co-op matches").clicked() {
+                        match shared.coop_scan() {
+                            Ok(scan) => {
+                                state.coop_matches = scan
+                                    .matches
+                                    .into_iter()
+                                    .map(|row| (row.game, row.friends))
+                                    .collect();
+                                state.coop_note = scan.note;
+                            }
+                            Err(err) => {
+                                state.coop_matches.clear();
+                                state.coop_note = err;
+                            }
+                        }
+                    }
+                    if !state.coop_note.is_empty() {
+                        ui.label(
+                            RichText::new(&state.coop_note)
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        );
+                    }
+                    for (game, friends) in state.coop_matches.iter().take(8) {
+                        ui.label(
+                            RichText::new(format!("{} - friend(s): {}", game, friends.join(", ")))
+                                .font(mono(9.0))
+                                .color(text_color()),
+                        );
+                    }
+                    if state.coop_matches.is_empty() && state.coop_note.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Not checked yet. It needs a Steam Web API key and SteamID64 in config.json, an imported public Steam library, and friends with public game details.",
+                            )
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
                         );
                     }
                 });
