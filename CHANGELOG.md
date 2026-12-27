@@ -4,11 +4,10 @@
 
 - **AI session notes.** Sessions can draft a note from real facts on this PC: game, length, start time and earlier local notes. Drafting works offline with a deterministic local draft, or with an optional `https://` OpenAI-compatible endpoint when a key is set; a failed request falls back to the local draft, drafts stay editable and facts are never invented.
 - **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).
-- **Discord Rich Presence and external alerts.** Off by default. Settings can turn on Discord Rich Presence with your own Discord application client ID over local Discord IPC, plus a goal webhook and desktop notification saved once per day in `alerts.json`; local-only mode blocks both. Live Discord and webhook checks need real credentials and were not run.
 - **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.
 - **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.
 - **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).
-- **Daily limits and break reminders.** Settings can set a daily play limit and a repeating break reminder. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.
+- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.
 - **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.
 - **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.
 - **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows "Paused - no input" on Track, then resumes on input. Closing a game while away does not count the idle break.
@@ -20,24 +19,16 @@
 - **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.
 - **Hours from before Game Hours.** Imported past hours can carry a real date and show as "Before Game Hours" with that date, kept apart from tracked time and preserved across re-imports.
 - **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with "Not recorded yet" for older sessions.
-- **Save-file calibration.** Settings can read real play time from Minecraft Java world stats JSON (`play_time` ticks) and Stardew Valley SaveGameInfo XML (`millisecondsPlayed`) and compare it with tracked hours, showing the source and difference. Other games are marked not checked instead of guessing.
 - **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.
 
 ## 2.20.0
 
-- **Store-account imports (read-only).** Settings → Store imports reads owned games and recorded play time from a public Steam profile into `imports.json`, with no sign-in, no password and no store writes. Epic and GOG are listed as blocked because they have no public read-only library API. Live verification with Parth's account is blocked until he supplies it.
-- **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
 - **Achievements.** Real Steam achievement progress per game is parsed and cached with its source and date; Settings shows cached progress and an honest empty state until a Steam Web API key and SteamID64 are configured.
 - **Game lengths.** HowLongToBeat lookups show main story, main + extras and completionist times with source and date, cached in `lengths.json`. No times are invented.
 - **Play order.** Library has a Plan queue and Play history order saved in `play_order.json`, reordered by dragging the handle or with Up/Down buttons.
 - **Missed-hours reconcile.** Detects real 6-hour to 7-day gaps between saved sessions. Settings → Missed hours opens a small screen to add the real hours as a past session, ignore, or dismiss, saved in `reconcile.json`.
-- **Wishlist sync.** Settings can import a public Steam wishlist read-only into `imports.json`; the account-dependent live check stays blocked until Parth names his Steam account.
-- **Friends feed.** The dashboard Leaderboard page has a follow form and a feed built only from opted-in public profile data, respecting each player's privacy flags.
 - **Challenges.** Weekly and monthly challenges (hours, sessions, finished games, different games) are computed from real recap data with progress and done state on the Insights page.
 - **Per-section privacy.** Profile settings let each player choose what their public profile shows for hours, library, wrapped, feed and achievements. The server hides disabled sections; SQL is in `web/supabase/social.sql`.
-- **Guild server.** Opt-in guilds with a 6-character join code and a shared leaderboard built from the same public play-time totals as the leaderboard.
-- **In-play overlay.** Settings → In-play overlay adds a small always-on-top window showing the live session time and today's total. It works over windowed and borderless games; exclusive full-screen games need DirectX hooks or admin rights, which the app does not use.
-- **Controller and TV mode.** The dashboard has a full-screen TV mode (button, T key or Start on a gamepad) driven by D-pad, A/B, arrow keys and Escape, showing real play time, top game, play style, challenges and top games.
 - **Play-style archetype.** Insights shows a real play-style summary (Finisher, Marathoner, Focused, Sampler, Regular or Explorer) with the numbers that justify it.
 - **Screenshot hotkey extras.** Configurable global screenshot hotkey (default Ctrl+Alt+S), save folder and PNG/JPEG format. While a game runs screenshots save under `<folder>/<Game name>/`; otherwise under `<folder>/Other/`.
 - **In-play counters.** While a game runs, a live counter bar at the top of every screen shows the game, session elapsed time and today's total, matching the tray tooltip.
@@ -63,9 +54,8 @@
 - **Plan screen: past hours, backlog, goals and milestones.** A new Plan item in the sidebar keeps imported past hours in `extras.json`, apart from tracked sessions. Add, edit or remove hours per game and platform, import Steam local play time with one click (re-import replaces the same rows, never doubles), and see tracked, imported and total time per game. Epic and GOG local files carry no play time, so they are not read. Backlog games have a status (backlog, playing, finished, dropped), an expected length and a finish date from your real 28-day pace, or a plain note when there is not enough recent play. Set a yearly goal for finished games. Milestones (first session, 1h, 10h and 100h per game, 7-day streak, finished games, completed year) come only from real data. Game notes and platform tags live in the same place, and platform tags and imported hours show in the Library rows. Per-game deaths and bosses totals show in Plan.
 - **Session counters in the review dialog.** Rate a session, mark it finished, and use minus and plus to count deaths and bosses. Counters are saved with the session and sync with it.
 - **Emulator detection.** Dolphin, PCSX2, PPSSPP, DuckStation, mGBA and Cemu sessions are named after the game in the window title or ROM path, not the emulator. The session is the game.
-- **macOS and Linux builds.** The portable jobs now build and test on macOS and Linux, including Steam Deck paths and Flatpak, Snap and `STEAM_ROOT` Steam libraries. Unix path handling, foreground window and idle detection use `xdotool`/`xprop` on Linux and `System Events` on macOS; tray, autostart and second-instance reveal have Unix paths. The Windows global shortcut is hidden on systems where it is not available, and the app says so in Settings. Wayland focus and idle detection are not available yet.
 - **Per-game leaderboards on the website.** Top games on the leaderboard open a board for that game with the same opt-in, visibility and delete rules. The API reads only opted-in profiles and positive sessions.
-- **Pause when idle** stays next to manual pause in Settings → Tracking, and now works on Linux too through real idle-time parsing.
+- **Pause when idle** stays next to manual pause in Settings → Tracking.
 - **Icons and website basics.** English web strings now come from one shared catalogue, so more languages can be added without touching page scripts. Only English is checked and shipped so far.
 
 ## 2.16.0
@@ -84,7 +74,7 @@
 - **More tracking controls.** Pause tracking from the tray for one hour or until you turn it back on, or use the Ctrl+Alt+P shortcut. Start playing a game from the tray when its window is not detected, add a game yourself by picking an exe, and see the game now playing and its time in the tray tooltip. There is a gentle break note after a long session (off by default).
 - **Ask once and only after 2 minutes.** Unknown apps under 2 minutes are dropped with no prompt, answered apps are never asked again, and the session review prompt only shows for sessions of 10 minutes or more. The review dialog can edit start and end times, has Remind me later, and can rate any past session.
 - **Sessions and library tools.** Merge two sessions of the same game, split a session at an idle gap, add a short note on a session, add a past session by hand, and get the same Undo toast (with a link to Tracked apps) for not-a-game marks and session deletes. The library has search, sort by name, play time or last played, bulk select to mark not a game or delete, and hide without deleting sessions.
-- **Dashboard and stats.** A 7 or 30 day daily bar chart, weekly playtime goal with a progress bar and one quiet notice, playtime by weekday and hour, a Year in review card, cost per hour for games with a price (off by default), CSV or JSON playtime export, data folder size in Settings, a text size setting, and game tiles that open the real Steam store page when a Steam app id is known.
+- **Dashboard and stats.** A 7 or 30 day daily bar chart, weekly playtime goal with a progress bar and one quiet notice, playtime by weekday and hour, a Year in review card, CSV or JSON playtime export, data folder size in Settings, a text size setting, and game tiles that open the real Steam store page when a Steam app id is known.
 - **Leaderboard player popup and website.** Clicking a player on the leaderboard opens a popup with their details, top games, recent play and a play-day heatmap; it closes with X, Escape or a click outside and works from search too. The leaderboard has week, month and all time filters, the dashboard can share a year recap image and export or delete account data, and game tiles open real store pages in a new tab.
 - **First-run tip.** A one-time tip points at the tray, the pause switch and the privacy note.
 
@@ -256,7 +246,7 @@
 - API: app rules and games read past 1,000 rows, the upload profile guard
   checks cleaned data, and the rule API returns a consistent 405.
 - The icon script now writes the 256 px favicon; unused images are removed;
-  tests cover the client, PWA shell, responsive assets and API edge cases.
+  tests cover the client, browser shell, responsive assets and API edge cases.
 
 ## 2.6.18
 
@@ -314,7 +304,8 @@
 - **The security audit now fails the build.** `cargo audit` runs in CI without
   `continue-on-error`, so a new vulnerability stops the `check` job. Two
   quick-xml advisories stay on a dated ignore list in `.cargo/audit.toml`: that
-  crate is compiled only for the Linux accessibility bridge, and its fix needs
+  crate is compiled only for the accessibility bridge on non-Windows Unix
+  targets, and its fix needs
   the planned eframe/accesskit update. The README Security section gives the
   reason and the risk.
 - **serde** 1.0.230 replaces the yanked 1.0.229.
@@ -601,10 +592,7 @@
   legacy `sessions.json`, which is kept as a snapshot.
 - Steam cover art: background download from the Steam CDN, local cache in
   `covers/`, thumbnails in the session lists.
-- Cross-platform groundwork: target-gated Windows crates, macOS LaunchAgent
-  and Linux XDG autostart, macOS/Linux notifications and foreground/idle
-  detection, a Unix single-instance lock, portable data dirs, and a CI
-  compile check on Ubuntu and macOS.
+- Portable data dirs and a single-instance lock.
 - Freebuff is excluded from detection and any recorded Freebuff sessions are
   tombstoned.
 - Fix hover flicker: no widget animations, a static live dot, pixel-snapped

@@ -1,5 +1,5 @@
 -- Run once in the Supabase SQL editor for the Game Hours project.
--- Social tables: per-section privacy, friends you follow, and opt-in guilds.
+-- Per-section profile privacy for public profiles.
 -- Safe to run again. Uses CREATE TABLE IF NOT EXISTS only (no column alters).
 -- Until this runs, /api/social degrades to honest empty defaults.
 
@@ -8,45 +8,9 @@ create table if not exists gamehours.profile_privacy (
   show_hours boolean not null default true,
   show_library boolean not null default true,
   show_wrapped boolean not null default true,
-  show_feed boolean not null default true,
   show_achievements boolean not null default true,
   updated_at timestamptz not null default now()
 );
-
-create table if not exists gamehours.follows (
-  follower_id uuid not null references gamehours.profiles(id) on delete cascade,
-  followee_id uuid not null references gamehours.profiles(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  primary key (follower_id, followee_id)
-);
-
-create table if not exists gamehours.guilds (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  join_code text not null unique,
-  owner_id uuid not null references gamehours.profiles(id) on delete cascade,
-  created_at timestamptz not null default now()
-);
-
-create table if not exists gamehours.guild_members (
-  guild_id uuid not null references gamehours.guilds(id) on delete cascade,
-  profile_id uuid not null references gamehours.profiles(id) on delete cascade,
-  joined_at timestamptz not null default now(),
-  primary key (guild_id, profile_id)
-);
-
-create index if not exists follows_follower_idx on gamehours.follows (follower_id);
-create index if not exists guild_members_profile_idx on gamehours.guild_members (profile_id);
-
-grant select, insert, update, delete on gamehours.profile_privacy to service_role;
-grant select, insert, update, delete on gamehours.follows to service_role;
-grant select, insert, update, delete on gamehours.guilds to service_role;
-grant select, insert, update, delete on gamehours.guild_members to service_role;
-
-revoke all on gamehours.profile_privacy from anon, authenticated;
-revoke all on gamehours.follows from anon, authenticated;
-revoke all on gamehours.guilds from anon, authenticated;
-revoke all on gamehours.guild_members from anon, authenticated;
 
 -- Public profile read: same columns and signature as before, but now respects
 -- the per-section privacy flags. Hours off hides totals, session count and

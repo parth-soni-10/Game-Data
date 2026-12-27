@@ -286,7 +286,7 @@ test('the bake tool replaces the fallback block and refuses empty or missing mar
 });
 
 test('public pages link Changelog in the main nav and footer with plain words', () => {
-  for (const page of ['/index.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html', '/how-detection-works.html', '/head-to-head.html', '/roadmap.html', '/open-source.html', '/steam-backlog-calculator.html', '/burn-rate-calculator.html', '/compare.html']) {
+  for (const page of ['/index.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html', '/how-detection-works.html', '/open-source.html', '/burn-rate-calculator.html', '/compare.html']) {
     const html = readWeb(page);
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? '';
     assert.match(header, /<a href="\/changelog"[^>]*>Changelog<\/a>/, `${page} main nav`);
@@ -298,29 +298,7 @@ test('public pages link Changelog in the main nav and footer with plain words', 
   }
 });
 
-test('the Web deploy workflow bakes the changelog before stamping the service worker', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/web-deploy.yml', import.meta.url), 'utf8');
-  const bake = workflow.indexOf('node web/tools/bake-changelog.mjs');
-  const sw = workflow.indexOf('node scripts/stamp-sw.mjs', bake);
-  assert.ok(bake !== -1, 'deploy runs the changelog baker');
-  assert.ok(sw > bake, 'changelog bake runs before the service worker stamp');
-  assert.match(workflow, /GH_TOKEN: \$\{\{ github\.token \}\}/);
-  assert.match(workflow, /git add web\/changelog\.html/);
-  const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
-  assert.match(release, /- '\.github\/workflows\/web-deploy\.yml'/);
-});
 
-test('the changelog is in the sitemap, llms.txt, service worker shell and alias map', () => {
-  assert.ok(readWeb('/sitemap.xml').includes(`<loc>${BASE}/changelog</loc>`));
-  assert.ok(readWeb('/llms.txt').includes(`${BASE}/changelog`));
-  const sw = readWeb('/sw.js');
-  assert.match(sw, /'\/changelog\.html'/);
-  assert.match(sw, /'\/js\/hashed\/changelog\.[0-9a-f]{12}\.js'/);
-  assert.match(sw, /'\/changelog': '\/changelog\.html'/);
-  assert.ok(existsSync(webUrl('/changelog.html')));
-  assert.ok(existsSync(webUrl('/js/changelog.js')));
-  assert.ok(existsSync(webUrl('/functions/api/releases.js')));
-});
 
 test('changelog styles use the shared tokens and no hard-coded palette colours', () => {
   const css = readWeb('/css/site.css');

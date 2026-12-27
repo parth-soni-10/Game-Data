@@ -1,4 +1,4 @@
-// Tests for POST /api/social: privacy flags, friends feed, follows and guilds.
+// Tests for POST /api/social: per-section privacy flags.
 // A small in-memory Supabase stand-in exercises the real request/response code.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,6 @@ import {
   onRequest,
   resetSocialLimits,
   validatePrivacy,
-  normalizeJoinCode,
   filterByPrivacy,
   DEFAULT_PRIVACY,
 } from '../web/functions/api/social.js';
@@ -75,9 +74,6 @@ async function fakeFetch(url, init = {}) {
     const items = Array.isArray(body) ? body : [body];
     const out = [];
     for (const item of items) {
-      if (table === 'guilds' && db.guilds.some((row) => row.join_code === item.join_code)) {
-        return jsonResponse({ message: 'duplicate join_code' }, 409);
-      }
       if (keys) {
         const existing = db[table].findIndex((row) => keys.every((key) => String(row[key]) === String(item[key])));
         if (existing >= 0) {
@@ -112,9 +108,6 @@ function resetDb() {
   db = {
     profiles: [profileA, profileB, profileC, profileD],
     profile_privacy: [],
-    follows: [],
-    guilds: [],
-    guild_members: [],
     sessions: [
       { id: 's1', profile_id: profileA.id, seconds: 7200 },
       { id: 's2', profile_id: profileB.id, seconds: 10800 },
@@ -168,22 +161,20 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-test('validatePrivacy accepts all five flags and defaults missing ones to visible', () => {
+test('validatePrivacy accepts all four flags and defaults missing ones to visible', () => {
   assert.deepEqual(validatePrivacy({}), DEFAULT_PRIVACY);
   assert.equal(validatePrivacy({ hours: false }).hours, false);
   assert.equal(validatePrivacy({ hours: false }).library, true);
   assert.equal(validatePrivacy({ hours: 'no' }), null);
   assert.equal(validatePrivacy(null), null);
-  assert.equal(normalizeJoinCode('abc-234'), 'ABC234');
-  assert.equal(normalizeJoinCode('nope!'), '');
 });
 
 test('social actions require a valid key and a known action', async () => {
-  const bad = await post({ action: 'feed' });
+  const bad = await post({ action: 'privacy_get' });
   assert.equal(bad.status, 401);
   const unknown = await post({ key: 'secret', action: 'dance' });
   assert.equal(unknown.status, 400);
-  const missing = await post({ key: 'nope', action: 'feed' });
+  const missing = await post({ key: 'nope', action: 'privacy_get' });
   assert.equal(missing.status, 401);
 });
 
@@ -192,7 +183,7 @@ test('privacy_get returns defaults when no row exists, privacy_set saves the fla
   assert.equal(initial.status, 200);
   assert.deepEqual((await bodyOf(initial)).privacy, DEFAULT_PRIVACY);
 
-  const privacy = { hours: false, library: true, wrapped: false, feed: true, achievements: false };
+  const privacy = { hours: false, library: true, wrapped: false, achievements: false };
   const saved = await post({ key: 'secret', action: 'privacy_set', privacy });
   assert.equal(saved.status, 200);
   assert.equal((await bodyOf(saved)).ok, true);
@@ -220,146 +211,21 @@ test('privacy_set returns an honest 502 when the table is missing', async () => 
   assert.deepEqual((await bodyOf(get)).privacy, DEFAULT_PRIVACY);
 });
 
-test('follow only accepts opted-in public players and unfollow removes the row', async () => {
-  const follow = await post({ key: 'secret', action: 'follow', username: 'Friend_B' });
-  assert.equal(follow.status, 200);
-  assert.deepEqual(await bodyOf(follow), { ok: true, following: 'friend_b' });
-  assert.equal(db.follows.length, 1);
-  assert.equal(db.follows[0].follower_id, db.profiles[0].id);
-  assert.equal(db.follows[0].followee_id, db.profiles[1].id);
-
-  const repeat = await post({ key: 'secret', action: 'follow', username: 'friend_b' });
-  assert.equal(repeat.status, 200);
-  assert.equal(db.follows.length, 1, 'following twice keeps one row');
-
-  for (const username of ['private_c', 'nobody']) {
-    const rejected = await post({ key: 'secret', action: 'follow', username });
-    assert.equal(rejected.status, 404);
-    assert.equal((await bodyOf(rejected)).error, 'not_public');
-  }
-  const self = await post({ key: 'secret', action: 'follow', username: 'parth_7' });
-  assert.equal(self.status, 400);
-  assert.equal((await bodyOf(self)).error, 'cannot_follow_self');
-
-  const unfollow = await post({ key: 'secret', action: 'unfollow', username: 'friend_b' });
-  assert.equal(unfollow.status, 200);
-  assert.equal(db.follows.length, 0);
-});
-
-test('friend feed contains only opted-in public data and respects feed, hours and library flags', async () => {
-  db.follows.push(
-    { follower_id: db.profiles[0].id, followee_id: db.profiles[1].id },
-    { follower_id: db.profiles[0].id, followee_id: db.profiles[3].id },
-    { follower_id: db.profiles[0].id, followee_id: db.profiles[2].id },
-  );
-  // quiet_d turned the whole feed section off.
-  db.profile_privacy.push({
-    profile_id: db.profiles[3].id,
-    show_hours: true, show_library: true, show_wrapped: true, show_feed: false, show_achievements: true,
-  });
-  // friend_b hides hours and wrapped, keeps library.
-  db.profile_privacy.push({
-    profile_id: db.profiles[1].id,
-    show_hours: false, show_library: true, show_wrapped: false, show_feed: true, show_achievements: true,
-  });
-
-  const res = await post({ key: 'secret', action: 'feed' });
-  assert.equal(res.status, 200);
-  const text = await res.text();
-  assert.doesNotMatch(text, /99999|private_c|quiet_d|leak|key_hash|profile_id|aaaaaaaa/i);
-  const body = JSON.parse(text);
-  assert.equal(body.ok, true);
-  assert.equal(body.available, true);
-  assert.equal(body.feed.length, 1);
-  const entry = body.feed[0];
-  assert.equal(entry.name, 'friend_b');
-  assert.equal(entry.totalSeconds, 0, 'hours hidden by privacy flag');
-  assert.equal(entry.sessionCount, 0);
-  assert.deepEqual(entry.playDays, []);
-  assert.deepEqual(entry.topGames, [{ name: 'Hades II', seconds: 9000 }]);
-  assert.deepEqual(entry.recentActivity, [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 1800 }]);
-});
-
 test('filterByPrivacy empties only the sections that are off', () => {
   const row = {
     display_name: 'X', total_seconds: 100, session_count: 2,
     top_games: [{ name: 'G', seconds: 100 }], recent_activity: [{ game: 'G', startedAt: '2026-01-01T00:00:00Z', seconds: 10 }],
     play_days: [{ date: '2026-01-01', seconds: 100 }],
   };
-  const hiddenHours = filterByPrivacy(row, { hours: false, library: true, wrapped: true, feed: true, achievements: true });
+  const hiddenHours = filterByPrivacy(row, { hours: false, library: true, wrapped: true, achievements: true });
   assert.equal(hiddenHours.totalSeconds, 0);
   assert.deepEqual(hiddenHours.playDays, []);
   assert.equal(hiddenHours.topGames.length, 1);
-  const hiddenLibrary = filterByPrivacy(row, { hours: true, library: false, wrapped: true, feed: true, achievements: true });
+  const hiddenLibrary = filterByPrivacy(row, { hours: true, library: false, wrapped: true, achievements: true });
   assert.equal(hiddenLibrary.totalSeconds, 100);
   assert.deepEqual(hiddenLibrary.topGames, []);
   assert.deepEqual(hiddenLibrary.recentActivity, []);
-  const hiddenWrapped = filterByPrivacy(row, { hours: true, library: true, wrapped: false, feed: true, achievements: true });
+  const hiddenWrapped = filterByPrivacy(row, { hours: true, library: true, wrapped: false, achievements: true });
   assert.deepEqual(hiddenWrapped.playDays, []);
   assert.equal(hiddenWrapped.totalSeconds, 100);
-});
-
-test('feed reports unavailable honestly when follows table is missing', async () => {
-  delete db.follows;
-  const res = await post({ key: 'secret', action: 'feed' });
-  assert.equal(res.status, 200);
-  const body = await bodyOf(res);
-  assert.equal(body.available, false);
-  assert.deepEqual(body.feed, []);
-  assert.match(body.note, /social\.sql/);
-});
-
-test('guild create, join, leaderboard and leave use the real opt-in totals', async () => {
-  const created = await post({ key: 'secret', action: 'guild_create', name: 'Night Shift' });
-  assert.equal(created.status, 200);
-  const guild = (await bodyOf(created)).guild;
-  assert.equal(guild.name, 'Night Shift');
-  assert.match(guild.joinCode, /^[A-HJ-NP-Z2-9]{6}$/);
-  assert.equal(guild.members.length, 1);
-  assert.equal(guild.members[0].isYou, true);
-  assert.equal(guild.members[0].seconds, 7200);
-
-  // friend_b joins with a messy code; private_c joins too but stays private.
-  const joined = await post({ key: 'friend-secret', action: 'guild_join', code: `${guild.joinCode.slice(0, 3)}-${guild.joinCode.slice(3)}`.toLowerCase() });
-  assert.equal(joined.status, 200);
-  assert.equal((await bodyOf(joined)).guild.joinCode, guild.joinCode);
-  await post({ key: 'private-secret', action: 'guild_join', code: guild.joinCode });
-
-  const viewed = await post({ key: 'secret', action: 'guild_get' });
-  const board = (await bodyOf(viewed)).guild;
-  assert.equal(board.members.length, 2);
-  assert.equal(board.members[0].name, 'friend_b');
-  assert.equal(board.members[0].seconds, 10800);
-  assert.equal(board.members[1].name, 'parth_7');
-  assert.equal(board.members[1].seconds, 7200);
-  assert.equal(board.hiddenMembers, 1);
-  assert.doesNotMatch(JSON.stringify(board), /private_c|99999|aaaaaaaa|key_hash/i);
-
-  const badCode = await post({ key: 'secret', action: 'guild_join', code: 'ZZZZZZ' });
-  assert.equal(badCode.status, 404);
-  assert.equal((await bodyOf(badCode)).error, 'guild_not_found');
-  const invalid = await post({ key: 'secret', action: 'guild_join', code: '!!' });
-  assert.equal(invalid.status, 400);
-
-  const again = await post({ key: 'secret', action: 'guild_create', name: 'Second' });
-  assert.equal(again.status, 409);
-  assert.equal((await bodyOf(again)).error, 'already_in_guild');
-
-  const left = await post({ key: 'secret', action: 'guild_leave' });
-  assert.equal(left.status, 200);
-  assert.deepEqual(await bodyOf(left), { ok: true, guild: null });
-  const after = await post({ key: 'secret', action: 'guild_get' });
-  assert.equal((await bodyOf(after)).guild, null);
-});
-
-test('guild actions degrade to an honest note when guild tables are missing', async () => {
-  delete db.guild_members;
-  const res = await post({ key: 'secret', action: 'guild_get' });
-  assert.equal(res.status, 200);
-  const body = await bodyOf(res);
-  assert.equal(body.guild, null);
-  assert.equal(body.available, false);
-  assert.match(body.note, /social\.sql/);
-  const create = await post({ key: 'secret', action: 'guild_create', name: 'Night Shift' });
-  assert.equal(create.status, 502);
 });

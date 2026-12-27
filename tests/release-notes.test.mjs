@@ -24,11 +24,10 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
   const expected = [
     'AI session notes',
     'Shelves and tier lists',
-    'Discord Rich Presence and external alerts',
     'Launcher, favourites and game details',
     'Wider emulator detection',
     'Manual web and phone sessions',
-    'Daily limits and break reminders',
+    'Daily play limits and warnings',
     'Screenshot markup and HDR capture',
     'Encrypted device pairing',
     'Away auto-pause',
@@ -40,13 +39,12 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
     'Per-game private mode',
     'Hours from before Game Hours',
     'Recorded vs active input',
-    'Save-file calibration',
     'Detection log for bug reports',
   ];
   for (const title of expected) {
     assert.ok(section.includes(`**${title}.`), `missing 2.21.0 notes for ${title}`);
   }
-  assert.ok((section.match(/^- /gm) || []).length >= 20, 'every batch item has notes');
+  assert.equal((section.match(/^- /gm) || []).length, expected.length, 'every batch item has notes');
 });
 
 test('releaseNotes keeps the real section and adds the build, credit and signature footer', () => {
@@ -58,7 +56,6 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
   assert.match(notes, /^- \*\*AI session notes\.\*\*/);
   assert.match(notes, /Shelves and tier lists/);
   assert.match(notes, /Sessions can draft a note from real facts on this PC/);
-  assert.match(notes, /Save-file calibration/);
   assert.match(notes, /Detection log for bug reports/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);

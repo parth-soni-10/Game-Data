@@ -27,9 +27,6 @@
 /assets/video/*
   Cache-Control: public, max-age=2592000
 
-/assets/icon-192.png
-  Cache-Control: public, max-age=2592000
-
 /assets/icon-256.png
   Cache-Control: public, max-age=2592000
 
@@ -42,11 +39,6 @@
 /favicon.ico
   Cache-Control: public, max-age=2592000
 
-/apple-touch-icon.png
-  Cache-Control: public, max-age=2592000
-
-/sw.js
-  Cache-Control: no-cache
 
 /release.json
   Cache-Control: no-store

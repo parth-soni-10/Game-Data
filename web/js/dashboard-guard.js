@@ -36,8 +36,6 @@
   addLink('icon', '/favicon.ico', { sizes: 'any' });
   addLink('icon', '/assets/icon.svg', { type: 'image/svg+xml' });
   addLink('icon', '/assets/icon-256.png', { type: 'image/png', sizes: '256x256' });
-  addLink('apple-touch-icon', '/apple-touch-icon.png');
-  addLink('manifest', '/manifest.webmanifest');
   addLink('preload', '/assets/fonts/space-grotesk.woff2', {
     as: 'font',
     type: 'font/woff2',
@@ -48,7 +46,6 @@
 
   const scripts = [
     ['/js/i18n.js', false],
-    ['/js/pwa.js', false],
     ['/js/suggest.js', false],
     ['/js/tooltip.js', false],
     ['/js/friends.js', false],
