@@ -556,6 +556,8 @@ impl GameHoursApp {
         let snapshot = self.shared.snapshot();
         let live = snapshot.live;
         let detected = snapshot.detected;
+        // Only games whose process runs now, not the 15-minute recent list.
+        let running_games = snapshot.detected_running;
         let needle = self.scan_search.trim().to_lowercase();
         let stats = library_stats(&self.cache.all);
         let library_id = ui.make_persistent_id(LIBRARY_UI_ID);
@@ -772,7 +774,7 @@ impl GameHoursApp {
                                 crate::scan::is_tracked(scan_game, &config, &manual, &detected);
                             let game = scan_game;
                             let running =
-                                crate::scan::is_running_now(game, &live, &detected);
+                                crate::scan::is_running_now(game, &live, &running_games);
                             let poster = self.library_poster(ui.ctx(), game);
                             let icon = self.library_icon(ui.ctx(), game);
                             let suggestion = self.shared.cover_suggestion(&game.name);

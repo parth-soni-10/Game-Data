@@ -95,9 +95,12 @@ pub fn dir_appid(install_dir: &str) -> String {
     format!("dir:{}", file_name_of(install_dir))
 }
 
-/// True when the tracker currently sees this game running. A scan result
-/// keeps the state from scan time, so the Library asks the live snapshot
-/// instead of showing a game as running after it closed.
+/// True when the tracker currently sees this game running: a live session
+/// with the same name or exe path, or an auto-detected game whose process is
+/// running on this tick. A scan result keeps the state from scan time, so the
+/// Library asks the live snapshot instead of showing a game as running after
+/// it closed. `detected` must be `Snapshot::detected_running`: the detector's
+/// recent list (`Snapshot::detected`) keeps closed games for 15 minutes.
 pub fn is_running_now(
     game: &ScannedGame,
     live: &[crate::detector::LiveSession],
@@ -108,12 +111,15 @@ pub fn is_running_now(
     if name.is_empty() && exe.is_empty() {
         return false;
     }
-    live.iter()
-        .any(|session| !name.is_empty() && session.game.trim().to_lowercase() == name)
-        || detected.iter().any(|auto| {
-            (!name.is_empty() && auto.name.trim().to_lowercase() == name)
-                || (!exe.is_empty() && auto.exe_path.trim().to_lowercase() == exe)
-        })
+    live.iter().any(|session| {
+        (!name.is_empty() && session.game.trim().to_lowercase() == name)
+            || (!exe.is_empty()
+                && !session.exe_path.is_empty()
+                && session.exe_path.trim().to_lowercase() == exe)
+    }) || detected.iter().any(|auto| {
+        (!name.is_empty() && auto.name.trim().to_lowercase() == name)
+            || (!exe.is_empty() && auto.exe_path.trim().to_lowercase() == exe)
+    })
 }
 
 pub fn is_tracked(
@@ -2653,6 +2659,92 @@ mod tests {
         // A detected process matches by exe path even when the name differs.
         assert!(is_running_now(&truck, &[], &detected));
         assert!(!is_running_now(&truck, &live, &[]));
+    }
+
+    #[test]
+    fn a_running_game_still_shows_as_running() {
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into();
+        truck.exe_path =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                .into();
+        let live = vec![crate::detector::LiveSession {
+            game: "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into(),
+            start: "2026-12-27T20:45:26Z".into(),
+            session_id: "test-truck".into(),
+            exe: "steam:dir:Euro.Truck.Simulator.2.v1.62.4.2-P2P".into(),
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+        }];
+        assert!(
+            is_running_now(&truck, &live, &[]),
+            "a live session is running now"
+        );
+        // An auto-detected game whose process runs now is running too.
+        let running_auto = vec![crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        }];
+        assert!(is_running_now(&truck, &[], &running_auto));
+        // The live snapshot matches by exe path even when the name differs.
+        let mut renamed = truck.clone();
+        renamed.name = "Euro Truck Simulator 2".into();
+        assert!(is_running_now(&renamed, &live, &[]));
+    }
+
+    #[test]
+    fn the_library_state_after_a_close_is_not_running() {
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into();
+        truck.exe_path =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                .into();
+        let closed_auto = crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        };
+        // The session ended when the game closed; the detector keeps the
+        // closed game in its recent list for 15 minutes.
+        let snapshot = crate::shared::Snapshot {
+            detected: vec![closed_auto],
+            ..Default::default()
+        };
+        assert!(
+            !is_running_now(&truck, &snapshot.live, &snapshot.detected_running),
+            "the Library must not use the recent detected list for RUNNING NOW"
+        );
+        assert!(
+            is_running_now(&truck, &snapshot.live, &snapshot.detected),
+            "the recent detected list still names the closed game; that is the old bug"
+        );
+        // A paused tracker clears live and running games, so the row is not running.
+        let paused = crate::shared::Snapshot {
+            detected: snapshot.detected.clone(),
+            paused: true,
+            ..Default::default()
+        };
+        assert!(!is_running_now(
+            &truck,
+            &paused.live,
+            &paused.detected_running
+        ));
     }
 
     #[cfg(windows)]

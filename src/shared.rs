@@ -138,7 +138,13 @@ pub struct UnknownAppQuestion {
 pub struct Snapshot {
     pub live: Vec<LiveSession>,
     pub tracked: BTreeMap<String, String>,
+    /// Auto-detected games from the last tick, including games that closed in
+    /// the last 15 minutes (the detector keeps them for its recent list).
     pub detected: Vec<AutoGame>,
+    /// Auto-detected games whose process is running on this tick. Empty while
+    /// tracking is paused. The Library uses this for RUNNING NOW so a closed
+    /// game does not stay marked as running.
+    pub detected_running: Vec<AutoGame>,
     pub steam_appids: HashMap<String, String>,
     /// True after the tracker has completed its first scan. Updates never
     /// install before this, so a game already running at launch is not cut off.
