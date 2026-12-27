@@ -2341,11 +2341,8 @@ mod tests {
         let found = disk_games_from(std::slice::from_ref(&root));
         let names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
         assert_eq!(names, vec!["Some Game"], "found: {found:?}");
-        assert!(found[0]
-            .game
-            .exe_path
-            .to_lowercase()
-            .ends_with(r"bin\win_x64\game.exe"));
+        let exe_path = normalize_dir(&found[0].game.exe_path).replace('\\', "/");
+        assert!(exe_path.ends_with("bin/win_x64/game.exe"), "{exe_path}");
         let _ = fs::remove_dir_all(root);
     }
 
