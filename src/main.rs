@@ -63,6 +63,7 @@ mod updater;
 mod upload;
 mod whats_new;
 mod window_state;
+mod wipe;
 
 use std::fs;
 use std::path::Path;

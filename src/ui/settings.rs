@@ -3111,10 +3111,18 @@ impl GameHoursApp {
         let show_restore = search.row(&section, &["Restore backup", "Restore backup…"]);
         let show_import = search.row(&section, &["Import JSON", "Import JSON…"]);
         let show_use_import = search.row(&section, &["Use import.json", "import.json"]);
+        let show_delete_all = search.row(
+            &section,
+            &["Delete everything", "Delete all data", "Reset app", "Wipe"],
+        );
         let show_files = search.row(&section, &["sessions.json", "games.json", "config.json"]);
         let show_first_buttons = show_scan || show_remove || show_add;
-        let show_second_buttons =
-            show_export_json || show_export_csv || show_restore || show_import || show_use_import;
+        let show_second_buttons = show_export_json
+            || show_export_csv
+            || show_restore
+            || show_import
+            || show_use_import
+            || show_delete_all;
         if !(show_storage || show_first_buttons || show_second_buttons || show_files) {
             return;
         }
@@ -3266,6 +3274,14 @@ impl GameHoursApp {
                                 }
                             }
                         }
+                    }
+                    if show_delete_all
+                        && secondary_icon_button(ui, "trash", "Delete everything").clicked()
+                    {
+                        self.dialog = Some(Dialog::Confirm(ConfirmDialog::new(
+                            "Delete everything in Game Hours on this PC? This removes all sessions, settings, added games, imported hours, extras, caches, screenshots, covers, backups and logs. It cannot be undone. Nothing is sent to the server and local-only mode stays as it is.",
+                            PendingDelete::Everything,
+                        )));
                     }
                 });
             }

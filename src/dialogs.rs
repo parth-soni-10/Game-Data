@@ -4283,12 +4283,14 @@ pub enum PendingDelete {
         exe_path: String,
         install_dir: String,
     },
+    Everything,
 }
 
 pub struct ConfirmDialog {
     pub message: String,
     pub pending: PendingDelete,
     pub open: bool,
+    done: Option<String>,
 }
 
 impl ConfirmDialog {
@@ -4297,18 +4299,53 @@ impl ConfirmDialog {
             message: message.into(),
             pending,
             open: true,
+            done: None,
         }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Done", 440.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Done",
+                    "Everything deleted",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_button(ui, "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
         let mut keep = self.open;
         let mut confirm = false;
+        let everything = matches!(self.pending, PendingDelete::Everything);
         modal("Confirm", 440.0).show(ctx, |ui| {
             modal_header(
                 ui,
                 "alert-circle",
                 "Please confirm",
-                "Delete this item?",
+                if everything {
+                    "Delete everything?"
+                } else {
+                    "Delete this item?"
+                },
                 "",
                 &mut keep,
             );
@@ -4322,7 +4359,17 @@ impl ConfirmDialog {
             );
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if danger_icon_button(ui, "trash", "Delete").clicked() {
+                if danger_icon_button(
+                    ui,
+                    "trash",
+                    if everything {
+                        "Delete everything"
+                    } else {
+                        "Delete"
+                    },
+                )
+                .clicked()
+                {
                     confirm = true;
                 }
                 if secondary_button(ui, "Cancel").clicked() {
@@ -4341,6 +4388,14 @@ impl ConfirmDialog {
                     install_dir,
                 } => {
                     shared.delete_app(name, exe_path, install_dir);
+                }
+                PendingDelete::Everything => {
+                    match shared.delete_all_data() {
+                        Ok(message) => self.done = Some(message),
+                        Err(err) => self.done = Some(format!("Could not delete everything: {err}")),
+                    }
+                    self.open = true;
+                    return true;
                 }
             }
             keep = false;
