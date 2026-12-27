@@ -1631,7 +1631,6 @@ impl GameHoursApp {
                     }
                 });
                 ui.add_space(GAP_LG);
-                ui.add_space(suggest_scroll_clearance());
             });
         ui.data_mut(|data| data.insert_temp(sessions_ui_id, sstate.clone()));
         if let Some((id, text)) = note_save {

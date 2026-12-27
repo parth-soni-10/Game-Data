@@ -400,6 +400,13 @@ pub fn install_fonts(ctx: &egui::Context) {
     if FONTS_READY.swap(true, Ordering::Relaxed) {
         return;
     }
+    add_fonts(ctx);
+}
+
+/// Adds the bundled fonts to this context. Production installs them once into
+/// the app context; layout tests call this for each fresh context so they
+/// measure text with the real fonts.
+pub(crate) fn add_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         SPACE_MEDIUM.into(),

@@ -486,6 +486,22 @@ pub(super) fn library_counts_inline(
     counts_width + heading_width + GAP_SM <= card_width
 }
 
+/// Drag grip for a play-order row: six painted dots, so the handle never
+/// needs a glyph the bundled fonts do not have.
+pub(super) fn drag_grip(ui: &mut Ui) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(12.0, 16.0), Sense::click_and_drag());
+    let response = response.on_hover_text("Drag to reorder");
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        for col in [-2.5_f32, 2.5] {
+            for row in [-4.0_f32, 0.0, 4.0] {
+                painter.circle_filled(rect.center() + Vec2::new(col, row), 1.3, faint_color());
+            }
+        }
+    }
+    response
+}
+
 impl GameHoursApp {
     // ---------------------------------------------------------------- library
 
@@ -797,7 +813,6 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 self.shelves_card(ui, &mut lib_state);
                 ui.add_space(GAP_LG);
-                ui.add_space(suggest_scroll_clearance());
             });
         if let Some(sort) = chosen_library_sort {
             lib_state.sort = sort;
@@ -933,12 +948,7 @@ impl GameHoursApp {
             let mut down = false;
             let mut removed = false;
             let response = ui.horizontal(|ui| {
-                let handle = ui
-                    .add(
-                        egui::Label::new(RichText::new("⋮⋮").font(mono(9.0)).color(faint_color()))
-                            .sense(Sense::click_and_drag()),
-                    )
-                    .on_hover_text("Drag to reorder");
+                let handle = drag_grip(ui);
                 if handle.drag_started() {
                     *drag = Some(PlayOrderDrag {
                         list: list_id,

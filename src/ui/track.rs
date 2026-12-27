@@ -188,7 +188,6 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 self.track_review_list(ui, content_w);
                 ui.add_space(GAP_XL);
-                ui.add_space(suggest_scroll_clearance());
             });
     }
 
