@@ -544,7 +544,6 @@ impl Shared {
                 results: Vec::new(),
                 by_source: Vec::new(),
                 missing_folders: Vec::new(),
-                moved_folders: Vec::new(),
             })),
             extras,
             emulators: Arc::new(Mutex::new(emulators)),

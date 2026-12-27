@@ -961,8 +961,8 @@ impl GameHoursApp {
         });
     }
 
-    /// Saved game folders shown plainly, with a note on any path that no
-    /// longer exists and on a dead path replaced by a tracked game's folder.
+    /// Saved game folders shown plainly, with a note naming any saved path
+    /// that no longer exists. The saved entry stays in the list.
     fn game_folders_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let section = ["Game folders", "Folders"];
         let show_folders = search.row(
@@ -986,7 +986,7 @@ impl GameHoursApp {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "folder-01", "Game folders", Some("Scan"));
-            if config.game_folders.is_empty() && state.moved_folders.is_empty() {
+            if config.game_folders.is_empty() {
                 ui.label(
                     RichText::new("No saved game folders yet. Use Add game in Library to add one.")
                         .font(FontId::proportional(10.5))
@@ -1012,22 +1012,6 @@ impl GameHoursApp {
                             .color(text_color()),
                     );
                 }
-            }
-            for (old, new) in &state.moved_folders {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(old)
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(old);
-                ui.label(
-                    RichText::new(format!("this folder no longer exists. Now using {new}"))
-                        .font(FontId::proportional(10.5))
-                        .color(text_color()),
-                );
             }
         });
     }

@@ -31,20 +31,12 @@ impl Shared {
                 &config,
                 &shared.sessions.records(),
             );
-            // A dead saved folder whose game has a "From tracking" row is
-            // replaced by the live install folder, and the change is reported
-            // so Settings can say so. Other dead paths stay and are reported.
-            let tracked: Vec<crate::scan::ScannedGame> = results
-                .iter()
-                .filter(|game| game.source == "From tracking")
-                .cloned()
-                .collect();
-            let (folders, moved_folders) =
-                crate::scan::replace_dead_folders(&config.game_folders, &tracked);
-            if !moved_folders.is_empty() {
-                shared.update_config(|config| config.game_folders = folders.clone());
+            // A saved folder that no longer exists is reported by name and
+            // never used as a scan root. The saved entry itself is kept.
+            let missing_folders = crate::scan::dead_game_folders(&config.game_folders);
+            for folder in &missing_folders {
+                log::warn!("saved game folder no longer exists: {folder}");
             }
-            let missing_folders = crate::scan::dead_game_folders(&folders);
             let by_source = crate::scan::by_source(&results);
             // Every game the scan finds is followed once, unless it is
             // switched off later. That is what "scan the whole PC" means.
@@ -105,7 +97,6 @@ impl Shared {
                 guard.by_source = by_source;
                 guard.results = results;
                 guard.missing_folders = missing_folders;
-                guard.moved_folders = moved_folders;
                 guard.scanning = false;
             }
             shared.bump();
