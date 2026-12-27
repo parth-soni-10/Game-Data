@@ -25,6 +25,7 @@ mod posters;
 mod procs;
 mod qr;
 mod recap;
+mod reconcile;
 mod scan;
 mod shared;
 mod shortcut;

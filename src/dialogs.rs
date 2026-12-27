@@ -9,6 +9,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, Vec2,
 };
 
+use crate::format::fmt_duration;
 use crate::shared::{BackupEntry, Shared, SiblingSuggestion, TrackedApp, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
@@ -60,6 +61,7 @@ pub enum Dialog {
     RenameLibrary(LibraryRenameDialog),
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
+    Reconcile(ReconcileDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
 }
@@ -132,6 +134,7 @@ impl Dialog {
                 Self::RenameLibrary(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
+                Self::Reconcile(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
             }
@@ -155,6 +158,7 @@ impl Dialog {
             Self::RenameLibrary(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
+            Self::Reconcile(dialog) => dialog.show(ctx, shared),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
         };
@@ -3336,6 +3340,247 @@ impl UpdateConfirmDialog {
 // ---------------------------------------------------------------- what's new
 /// Notes for the running build, from the real `CHANGELOG.md`. The list
 /// scrolls inside the dialog so it stays inside a 640x600 window.
+pub struct ReconcileDialog {
+    gaps: Vec<crate::reconcile::MissedGap>,
+    editing: Option<String>,
+    game_input: String,
+    hours_input: String,
+    message: String,
+    error: String,
+    pub open: bool,
+}
+
+impl ReconcileDialog {
+    pub fn new(gaps: Vec<crate::reconcile::MissedGap>) -> Self {
+        Self {
+            gaps,
+            editing: None,
+            game_input: String::new(),
+            hours_input: String::new(),
+            message: String::new(),
+            error: String::new(),
+            open: true,
+        }
+    }
+
+    fn time_label(iso: &str) -> String {
+        parse_iso(iso)
+            .map(|moment| local_naive(moment).format("%b %d, %H:%M").to_string())
+            .unwrap_or_else(|| iso.to_string())
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let gaps = self.gaps.clone();
+        let mut start_edit: Option<(String, String, String)> = None;
+        let mut cancel_edit = false;
+        let mut submit_add: Option<(String, String, String)> = None;
+        let mut ignore: Option<String> = None;
+        let mut dismiss: Option<String> = None;
+        modal("Missed hours", 580.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "clock-01",
+                "Missed hours",
+                "Reconcile session gaps",
+                "These are real gaps of 6 hours to 7 days between saved sessions, when the app was closed or the PC was off. Add the hours you played, ignore a gap for good, or dismiss it.",
+                &mut keep,
+            );
+            if !self.message.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(&self.message)
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    );
+                });
+                ui.add_space(GAP_SM);
+            }
+            if !self.error.is_empty() {
+                ui.label(
+                    RichText::new(&self.error)
+                        .font(FontId::proportional(11.0))
+                        .color(bad()),
+                );
+                ui.add_space(GAP_SM);
+            }
+            if gaps.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("No missed-hour gaps are waiting. Every gap has been resolved or there is no gap of 6 hours or more between saved sessions.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    );
+                });
+            } else {
+                ScrollArea::vertical().max_height(330.0).show(ui, |ui| {
+                    for gap in &gaps {
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} — {}",
+                                        Self::time_label(&gap.start),
+                                        Self::time_label(&gap.end)
+                                    ))
+                                    .font(mono(9.0))
+                                    .color(text_color()),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} gap",
+                                        fmt_duration(gap.seconds, false)
+                                    ))
+                                    .font(mono(9.0))
+                                    .color(accent()),
+                                );
+                            });
+                            ui.label(
+                                RichText::new(format!(
+                                    "After {} · before {}",
+                                    gap.before_game, gap.after_game
+                                ))
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                            );
+                            let editing = self.editing.as_deref() == Some(gap.id.as_str());
+                            if editing {
+                                ui.add_space(GAP_XS);
+                                ui.horizontal_wrapped(|ui| {
+                                    text_field(
+                                        ui,
+                                        &format!("reconcile-game-{}", gap.id),
+                                        &mut self.game_input,
+                                        "Game name",
+                                        190.0,
+                                        32.0,
+                                    );
+                                    text_field(
+                                        ui,
+                                        &format!("reconcile-hours-{}", gap.id),
+                                        &mut self.hours_input,
+                                        "Hours",
+                                        80.0,
+                                        32.0,
+                                    );
+                                    if primary_button(ui, "Add hours").clicked() {
+                                        submit_add = Some((
+                                            gap.id.clone(),
+                                            self.game_input.trim().to_string(),
+                                            self.hours_input.trim().to_string(),
+                                        ));
+                                    }
+                                    if secondary_button(ui, "Cancel").clicked() {
+                                        cancel_edit = true;
+                                    }
+                                });
+                                let max_hours = gap.seconds as f64 / 3600.0;
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Whole gap is {:.1} hours.",
+                                        max_hours
+                                    ))
+                                    .font(FontId::proportional(9.5))
+                                    .color(faint_color()),
+                                );
+                            } else {
+                                ui.add_space(GAP_XS);
+                                ui.horizontal_wrapped(|ui| {
+                                    if secondary_button(ui, "Add hours").clicked() {
+                                        let default_hours = if gap.seconds % 3600 == 0 {
+                                            format!("{}", gap.seconds / 3600)
+                                        } else {
+                                            format!("{:.1}", gap.seconds as f64 / 3600.0)
+                                        };
+                                        start_edit = Some((
+                                            gap.id.clone(),
+                                            gap.after_game.clone(),
+                                            default_hours,
+                                        ));
+                                    }
+                                    if quiet_button(ui, "Ignore").clicked() {
+                                        ignore = Some(gap.id.clone());
+                                    }
+                                    if quiet_button(ui, "Dismiss").clicked() {
+                                        dismiss = Some(gap.id.clone());
+                                    }
+                                });
+                            }
+                        });
+                        ui.add_space(GAP_SM);
+                    }
+                });
+            }
+            ui.add_space(GAP_MD);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, "Done").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if let Some((id, game, hours)) = start_edit {
+            self.editing = Some(id);
+            self.game_input = game;
+            self.hours_input = hours;
+            self.error.clear();
+            self.message.clear();
+        }
+        if cancel_edit {
+            self.editing = None;
+            self.error.clear();
+        }
+        if let Some((id, game, hours)) = submit_add {
+            let seconds = hours
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| (value * 3600.0).round() as i64);
+            match seconds {
+                Some(seconds) => match shared.resolve_missed_gap(
+                    &id,
+                    crate::reconcile::ReconcileAction::Add { game, seconds },
+                ) {
+                    Ok(message) => {
+                        self.message = message;
+                        self.error.clear();
+                        self.editing = None;
+                        self.gaps = shared.pending_missed_gaps();
+                    }
+                    Err(err) => self.error = err,
+                },
+                None => self.error = "Enter the hours as a number, for example 1.5.".into(),
+            }
+        }
+        if let Some(id) = ignore {
+            match shared.resolve_missed_gap(&id, crate::reconcile::ReconcileAction::Ignore) {
+                Ok(message) => {
+                    self.message = message;
+                    self.error.clear();
+                    self.editing = None;
+                    self.gaps = shared.pending_missed_gaps();
+                }
+                Err(err) => self.error = err,
+            }
+        }
+        if let Some(id) = dismiss {
+            match shared.resolve_missed_gap(&id, crate::reconcile::ReconcileAction::Dismiss) {
+                Ok(message) => {
+                    self.message = message;
+                    self.error.clear();
+                    self.editing = None;
+                    self.gaps = shared.pending_missed_gaps();
+                }
+                Err(err) => self.error = err,
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
 pub struct WhatsNewDialog {
     build: String,
     notes: Vec<crate::whats_new::Note>,

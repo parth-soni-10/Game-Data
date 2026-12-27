@@ -248,6 +248,7 @@ impl GameHoursApp {
                 let right = [
                     Self::stores_card as fn(&mut Self, &mut Ui),
                     Self::imports_card,
+                    Self::reconcile_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1061,6 +1062,45 @@ impl GameHoursApp {
                 }
                 Err(err) => self.length_note = err,
             }
+        }
+    }
+
+    /// Missed-hours gaps: opens the small reconcile screen.
+    fn reconcile_card(&mut self, ui: &mut Ui) {
+        let gaps = self.shared.pending_missed_gaps();
+        let mut open = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "clock-01", "Missed hours", Some("Gaps"));
+            if gaps.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No gaps between saved sessions are waiting. Gaps of 6 hours to 7 days appear here when the app was closed or the PC was off.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} gap(s) between saved sessions of 6 hours to 7 days. Add the real hours, ignore, or dismiss them.",
+                            gaps.len()
+                        ))
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_SM);
+                if primary_button(ui, "Review missed hours").clicked() {
+                    open = true;
+                }
+            }
+        });
+        if open {
+            self.dialog = Some(Dialog::Reconcile(ReconcileDialog::new(gaps)));
         }
     }
 

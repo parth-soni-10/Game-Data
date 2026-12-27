@@ -14,9 +14,9 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     AddGameDialog, ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog,
-    LibraryRenameDialog, PendingDelete, RemoveGames, RenameGameDialog, RestoreBackupDialog,
-    ReviewDialog, SessionEditor, SiblingDialog, StartPlayingDialog, SuggestDialog, TrackProcess,
-    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
+    LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames, RenameGameDialog,
+    RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog, StartPlayingDialog,
+    SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
