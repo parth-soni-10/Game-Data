@@ -7,7 +7,9 @@
 //! daily play goal is hit. Nothing is sent while local-only mode is on.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
+#[cfg(windows)]
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -288,6 +290,13 @@ impl DiscordTransport for PipeTransport {
 
 #[cfg(not(windows))]
 struct PipeTransport;
+
+#[cfg(not(windows))]
+impl PipeTransport {
+    fn new() -> Self {
+        Self
+    }
+}
 
 #[cfg(not(windows))]
 impl DiscordTransport for PipeTransport {

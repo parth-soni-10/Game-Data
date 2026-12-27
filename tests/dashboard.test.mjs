@@ -777,6 +777,11 @@ test('a cached poster lookup is not sent again on the next render', async () => 
 test('cancelling the confirm dialog sends no rule request and returns focus', async () => {
   const page = runDashboard({ summary: SUMMARY });
   await page.settle();
+  await waitFor(
+    () => page.calls.fetch.some((call) => call.url === '/api/posters'),
+    'initial poster lookup did not finish',
+  );
+  await page.settle();
   const row = page.els.games.children[0];
   const actions = row.children.find((child) => child.className === 'game__actions');
   const trigger = actions.children[0];
