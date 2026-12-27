@@ -176,11 +176,11 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   stores are not tracked and are omitted from charts and from the web dashboard.
 - **Sessions:** 1-second polling (`poll_seconds` is clamped to 1 second),
   60-second grace for relaunches, and end time taken from the last sighting.
-  Automatic active sessions stay in memory while the app runs; nothing is
-  written to the data folder on the timer. Sessions save when they end and on a
-  normal exit, and manual sessions still recover through `active_manual.json`.
-  Leftover `active_sessions.json.*` temp files from older versions are removed
-  at startup. Focus-only and idle-pause modes stop counting while a game is in
+  Automatic active sessions write their start and a heartbeat to
+  `session_journal.json` while they run, and recover on the next start up to the
+  last heartbeat if the game, app or PC crashes; a clean stop removes the
+  journal. Manual sessions recover through `active_manual.json`. Leftover
+  `active_sessions.json.*` temp files from older versions are removed at startup. Focus-only and idle-pause modes stop counting while a game is in
   the background or the machine is idle.
 - **Daily goal:** an optional daily playtime goal shows today's progress in the
   sidebar and on the web dashboard. It is off by default.
@@ -307,6 +307,7 @@ force a folder. Debug builds use `data/` in the project folder.
 | `games.json` | manual process name → display name |
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
+| `session_journal.json` | crash-safe start and heartbeat of open automatic sessions; removed on clean stop |
 | `active_sessions.json` | legacy open-session recovery file; read once at startup, then removed |
 | `active_manual.json` | open manual session for recovery after a restart |
 | `identity.json` | local device identity for uploads |

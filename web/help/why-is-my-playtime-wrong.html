@@ -133,7 +133,7 @@
       <p>Only one window can be the foreground window. With two games open, only the one in front is counted. When you switch between them, each game gets its own segments and the other one pauses. Game Hours skips duplicate entries for the same game name in one check, and VODKA's launcher and child processes share one game key, so the same game is not counted twice.</p>
 
       <h3>A crash or PC shutdown</h3>
-      <p>An open automatic session lives in memory and is written when the session ends or Game Hours exits normally. A sudden crash or PC shutdown loses only that open automatic session; sessions already saved remain. A manual session is saved while it runs, so after a crash or restart Track can offer <strong>Stop and save</strong> or <strong>Discard</strong> for the recovered session.</p>
+      <p>An open automatic session writes its start and a heartbeat to <code>session_journal.json</code> while it runs. After a game crash, app crash or reboot, Game Hours recovers the session up to the last heartbeat and asks whether to <strong>Save</strong> or <strong>Discard</strong> it; it is never counted twice. A clean stop removes the journal. A manual session uses <code>active_manual.json</code> and recovers the same way.</p>
       <p>If the PC sleeps or stalls for more than 60 seconds, the gap is closed at the last sighting and is not counted. Gaps of 6 hours to 7 days between saved sessions, when the app was closed or the PC was off, are listed in Settings → <strong>Missed hours</strong>. Use <strong>Review missed hours</strong> to add the real hours, ignore a gap for good, or dismiss it.</p>
 
       <h3>Elevated or protected processes</h3>
