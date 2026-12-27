@@ -431,6 +431,7 @@ impl GameHoursApp {
                     Self::overlay_card,
                     Self::software_card,
                     Self::drafting_card,
+                    Self::limits_card,
                     Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
@@ -1926,6 +1927,129 @@ impl GameHoursApp {
                 }
             } else {
                 "AI drafts are off.".into()
+            });
+        }
+    }
+
+    fn limits_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let show = search.row(
+            &["Daily play limit", "Break reminder", "Limits", "Warnings"],
+            &[
+                "Optional per-day play limit. A tray notification warns once when you are close and once when the limit is hit. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
+                "Optional break reminder after continuous play. A gentle tray reminder suggests a short break. Off by default.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut limit_on = config.daily_limit_minutes > 0;
+        let mut limit_minutes = if config.daily_limit_minutes == 0 {
+            90
+        } else {
+            config.daily_limit_minutes
+        };
+        let mut break_on = config.break_reminder_minutes > 0;
+        let mut break_minutes = if config.break_reminder_minutes == 0 {
+            45
+        } else {
+            config.break_reminder_minutes
+        };
+        let mut changed = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "timer-02",
+                "Daily limits & break reminder",
+                Some(if limit_on || break_on { "On" } else { "Off" }),
+            );
+            if setting_toggle_wrapped(
+                ui,
+                "Daily play limit",
+                "Off by default. When on, the tray shows a short neutral warning near the limit and once more when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
+                &mut limit_on,
+            ) {
+                changed = true;
+            }
+            if limit_on {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Limit (minutes per day)")
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    );
+                    if ui
+                        .add(egui::DragValue::new(&mut limit_minutes).range(15..=1440).speed(5))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+            }
+            ui.add_space(GAP_SM);
+            if setting_toggle_wrapped(
+                ui,
+                "Break reminder",
+                "Off by default. While a game is running, the tray suggests a short break after this many minutes of continuous play and again after each further interval. Easy to change or turn off.",
+                &mut break_on,
+            ) {
+                changed = true;
+            }
+            if break_on {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Remind every (minutes)")
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    );
+                    if ui
+                        .add(egui::DragValue::new(&mut break_minutes).range(15..=240).speed(5))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+            }
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server.")
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        if changed {
+            let limit = if limit_on { limit_minutes } else { 0 };
+            let brk = if break_on { break_minutes } else { 0 };
+            self.shared.update_config(|config| {
+                config.daily_limit_minutes = limit;
+                config.break_reminder_minutes = brk;
+            });
+            // Changing or turning off a limit lets the next check use the new
+            // values cleanly instead of keeping an old day's warning flags.
+            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
+            self.notice = Some(if limit == 0 && brk == 0 {
+                "Daily limits and break reminders are off.".into()
+            } else {
+                format!(
+                    "Saved: {} and {}.",
+                    if limit > 0 {
+                        format!("daily limit {limit} minutes")
+                    } else {
+                        "daily limit off".into()
+                    },
+                    if brk > 0 {
+                        format!("break reminder every {brk} minutes")
+                    } else {
+                        "break reminder off".into()
+                    }
+                )
             });
         }
     }

@@ -468,6 +468,11 @@ pub struct Config {
     pub daily_goal_minutes: u64,
     /// Weekly playtime goal in minutes. 0 means no goal.
     pub weekly_goal_minutes: u64,
+    /// Optional per-day play limit in minutes. 0 means off (default).
+    pub daily_limit_minutes: u64,
+    /// Optional break reminder after this many minutes of continuous play.
+    /// 0 means off (default).
+    pub break_reminder_minutes: u64,
     /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
     /// shown, so the quiet notice shows once per week.
     #[serde(default)]
@@ -561,6 +566,8 @@ impl Default for Config {
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,
             weekly_goal_minutes: 0,
+            daily_limit_minutes: 0,
+            break_reminder_minutes: 0,
             goal_notice_week: None,
             theme_mode: "system".into(),
             winter_theme: true,
