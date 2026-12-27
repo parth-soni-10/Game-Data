@@ -9,6 +9,7 @@ mod confirm;
 mod covers;
 mod detector;
 mod dialogs;
+mod drafts;
 mod extras;
 mod format;
 mod gamedetect;

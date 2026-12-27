@@ -530,6 +530,13 @@ pub struct Config {
     pub steam_id: String,
     /// Always-on-top compact overlay window for windowed/borderless games.
     pub overlay_enabled: bool,
+    /// Session note drafting is off unless the user opts in. With no endpoint
+    /// the draft is generated offline from real local session facts.
+    pub note_drafts_enabled: bool,
+    /// Optional OpenAI-compatible chat-completions endpoint. Empty = offline.
+    pub note_draft_endpoint: String,
+    pub note_draft_model: String,
+    pub note_draft_key: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -577,6 +584,10 @@ impl Default for Config {
             steam_api_key: String::new(),
             steam_id: String::new(),
             overlay_enabled: false,
+            note_drafts_enabled: false,
+            note_draft_endpoint: String::new(),
+            note_draft_model: String::new(),
+            note_draft_key: String::new(),
             extra: Map::new(),
         }
     }
@@ -633,6 +644,7 @@ impl Config {
                     Ok(mut config) => {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
+                        config.note_draft_key = unprotect(&config.note_draft_key);
                         config
                     }
                     Err(err) => Self::recover_corrupt(path, err),
@@ -663,6 +675,7 @@ impl Config {
         let mut copy = self.clone();
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
+        copy.note_draft_key = protect_token(&self.note_draft_key).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 

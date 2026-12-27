@@ -1430,6 +1430,20 @@ impl GameHoursApp {
                                         note_save = Some((id, sstate.note_text.trim().to_string()));
                                     }
                                 }
+                                if self.shared.config().note_drafts_enabled
+                                    && secondary_button(ui, "Draft note").clicked()
+                                {
+                                    if let Some(id) = sstate.note_id.clone() {
+                                        let config = self.shared.config();
+                                        if let Some(draft) = crate::drafts::draft_for_id(
+                                            &self.cache.all,
+                                            &id,
+                                            &config,
+                                        ) {
+                                            sstate.note_text = draft;
+                                        }
+                                    }
+                                }
                                 if primary_button(ui, "Save note").clicked() {
                                     if let Some(id) = sstate.note_id.clone() {
                                         note_save = Some((id, sstate.note_text.trim().to_string()));
