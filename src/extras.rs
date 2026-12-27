@@ -137,6 +137,7 @@ impl Default for TierList {
 }
 
 impl TierList {
+    #[allow(dead_code)]
     pub fn label_for(&self, game: &str) -> Option<&str> {
         let key = game_key(game);
         self.rows
@@ -488,6 +489,7 @@ impl Extras {
         Some(id)
     }
 
+    #[allow(dead_code)]
     pub fn rename_shelf(&mut self, id: &str, name: &str) -> bool {
         let name: String = name.trim().chars().take(60).collect();
         if name.is_empty() {
@@ -553,6 +555,7 @@ impl Extras {
         move_in_list(&mut shelf.games, from, to)
     }
 
+    #[allow(dead_code)]
     pub fn shelf_of(&self, game: &str) -> Option<&str> {
         let key = game_key(game);
         self.shelves

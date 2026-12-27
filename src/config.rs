@@ -537,6 +537,13 @@ pub struct Config {
     pub note_draft_endpoint: String,
     pub note_draft_model: String,
     pub note_draft_key: String,
+    /// Optional Discord Rich Presence. Off by default and needs a Discord
+    /// application client id supplied by the user.
+    pub discord_rpc_enabled: bool,
+    pub discord_client_id: String,
+    /// Optional external goal alerts: desktop notification and https webhook.
+    pub alerts_enabled: bool,
+    pub alert_webhook_url: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -588,6 +595,10 @@ impl Default for Config {
             note_draft_endpoint: String::new(),
             note_draft_model: String::new(),
             note_draft_key: String::new(),
+            discord_rpc_enabled: false,
+            discord_client_id: String::new(),
+            alerts_enabled: false,
+            alert_webhook_url: String::new(),
             extra: Map::new(),
         }
     }
@@ -645,6 +656,7 @@ impl Config {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
                         config.note_draft_key = unprotect(&config.note_draft_key);
+                        config.alert_webhook_url = unprotect(&config.alert_webhook_url);
                         config
                     }
                     Err(err) => Self::recover_corrupt(path, err),
@@ -676,6 +688,8 @@ impl Config {
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
         copy.note_draft_key = protect_token(&self.note_draft_key).map_err(std::io::Error::other)?;
+        copy.alert_webhook_url =
+            protect_token(&self.alert_webhook_url).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 

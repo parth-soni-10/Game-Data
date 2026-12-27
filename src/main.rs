@@ -2,6 +2,7 @@
 
 mod achievements;
 mod aggregate;
+mod alerts;
 mod apprules;
 mod autostart;
 mod config;
@@ -174,6 +175,7 @@ fn main() {
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
     presence::start(shared.clone());
+    alerts::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut
     // or an update restart opens the dashboard window.

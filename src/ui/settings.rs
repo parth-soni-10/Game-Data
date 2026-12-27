@@ -430,6 +430,7 @@ impl GameHoursApp {
                     Self::overlay_card,
                     Self::software_card,
                     Self::drafting_card,
+                    Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1838,6 +1839,105 @@ impl GameHoursApp {
             } else {
                 "AI drafts are off.".into()
             });
+        }
+    }
+
+    fn alerts_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let show = search.row(
+            &["Discord presence", "External alerts", "Webhook", "Notifications"],
+            &[
+                "Optional Discord Rich Presence shows the current game and session time. Off by default and needs your own Discord application client ID.",
+                "External alerts show a desktop notification and can call an https webhook when your daily play goal is hit. Nothing is sent unless you turn it on; local-only mode stops both.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut rpc = config.discord_rpc_enabled;
+        let mut client_id = config.discord_client_id.clone();
+        let mut alerts = config.alerts_enabled;
+        let mut webhook = config.alert_webhook_url.clone();
+        let mut save = false;
+        let mut change_rpc = false;
+        let mut change_alerts = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "notification-01", "Discord presence & alerts", Some("Off by default"));
+            if setting_toggle_wrapped(
+                ui,
+                "Discord Rich Presence",
+                "Shares the current game name and session start time with the Discord app running on this PC over its local pipe. Off by default. Needs a Discord application client ID you create; no client ID is invented.",
+                &mut rpc,
+            ) {
+                change_rpc = true;
+            }
+            if rpc {
+                ui.add_space(GAP_XS);
+                let id_field = text_field(
+                    ui,
+                    "discord-client-id",
+                    &mut client_id,
+                    "Discord application client ID",
+                    240.0,
+                    32.0,
+                );
+                if id_field.lost_focus() {
+                    save = true;
+                }
+            }
+            ui.add_space(GAP_SM);
+            if setting_toggle_wrapped(
+                ui,
+                "Goal alerts",
+                "Shows a desktop notification when your daily play goal is reached and, if you add one, posts the same real numbers to an https webhook. Nothing is sent unless this is on.",
+                &mut alerts,
+            ) {
+                change_alerts = true;
+            }
+            if alerts {
+                ui.add_space(GAP_XS);
+                let url_field = text_field(
+                    ui,
+                    "alert-webhook",
+                    &mut webhook,
+                    "Optional https webhook URL",
+                    260.0,
+                    32.0,
+                );
+                if url_field.lost_focus() {
+                    save = true;
+                }
+                if !webhook.trim().is_empty() && !webhook.trim().starts_with("https://") {
+                    ui.label(
+                        RichText::new("Only an https:// webhook URL is called. Leave it empty for desktop notifications only.")
+                            .font(FontId::proportional(10.0))
+                            .color(crate::ui_theme::bad()),
+                    );
+                }
+            }
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Save alerts").clicked() {
+                save = true;
+            }
+            ui.label(
+                RichText::new("Local-only mode stops Discord presence and webhook calls. The webhook URL is stored encrypted on Windows.")
+                    .font(FontId::proportional(10.0))
+                    .color(muted_color()),
+            );
+        });
+        if save || change_rpc || change_alerts {
+            self.shared.update_config(|config| {
+                config.discord_rpc_enabled = rpc;
+                config.discord_client_id = client_id.trim().to_string();
+                config.alerts_enabled = alerts;
+                config.alert_webhook_url = webhook.trim().to_string();
+            });
+            self.notice = Some("Discord presence and alert settings saved.".into());
         }
     }
 
