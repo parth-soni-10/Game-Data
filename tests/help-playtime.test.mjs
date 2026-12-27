@@ -21,6 +21,7 @@ const footerPages = [
   'web/head-to-head.html',
   'web/roadmap.html',
   'web/open-source.html',
+  'web/steam-backlog-calculator.html',
   'web/how-detection-works.html',
   'web/changelog.html',
   'web/login.html',
