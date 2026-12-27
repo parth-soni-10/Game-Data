@@ -19,15 +19,33 @@ const workflow = readFileSync(new URL('../.github/workflows/release.yml', import
 const version = cargoVersion(toml);
 
 test('the current Cargo version has real CHANGELOG notes for the shipped features', () => {
-  assert.equal(version, '2.20.0');
+  assert.equal(version, '2.21.0');
   const section = versionSection(changelog, version);
-  assert.match(section, /Store-account imports \(read-only\)/);
-  assert.match(section, /Console sync status/);
-  assert.match(section, /Achievements/);
-  assert.match(section, /Game lengths/);
-  assert.match(section, /Missed-hours reconcile/);
-  assert.match(section, /Per-section privacy/);
-  assert.match(section, /Android sync/);
+  const expected = [
+    'AI session notes',
+    'Shelves and tier lists',
+    'Discord Rich Presence and external alerts',
+    'Launcher, favourites and game details',
+    'Wider emulator detection',
+    'Manual web and phone sessions',
+    'Daily limits and break reminders',
+    'Screenshot markup and HDR capture',
+    'Encrypted device pairing',
+    'Away auto-pause',
+    'Sleep, hibernate and lid guard',
+    'Crash-safe sessions',
+    'Splash-screen game chaining',
+    'Xbox, Microsoft Store, Game Pass and Amazon libraries',
+    'Launcher and helper exclusion',
+    'Per-game private mode',
+    'Hours from before Game Hours',
+    'Recorded vs active input',
+    'Save-file calibration',
+    'Detection log for bug reports',
+  ];
+  for (const title of expected) {
+    assert.ok(section.includes(`**${title}.`), `missing 2.21.0 notes for ${title}`);
+  }
   assert.ok((section.match(/^- /gm) || []).length >= 20, 'every batch item has notes');
 });
 
@@ -37,9 +55,11 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
     sha: 'abc123',
     signature: 'unsigned',
   });
-  assert.match(notes, /^- \*\*Store-account imports \(read-only\)\.\*\*/);
-  assert.match(notes, /Console sync status/);
-  assert.match(notes, /Store imports reads owned games and recorded play time/);
+  assert.match(notes, /^- \*\*AI session notes\.\*\*/);
+  assert.match(notes, /Shelves and tier lists/);
+  assert.match(notes, /Sessions can draft a note from real facts on this PC/);
+  assert.match(notes, /Save-file calibration/);
+  assert.match(notes, /Detection log for bug reports/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);
   assert.match(notes, /Parth Soni \(parth-soni-10\)/);
