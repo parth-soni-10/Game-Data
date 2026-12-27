@@ -510,6 +510,44 @@
                 </div>
                 <ul class="games__list" id="games" role="list"></ul>
                 <p class="games__empty" id="games-empty" role="status" hidden>No games with play time yet.</p>
+                <div class="manual-sessions" id="manual-sessions" aria-labelledby="manual-title">
+                  <div class="manual-sessions__head">
+                    <div>
+                      <h3 id="manual-title">Log a session by hand</h3>
+                      <p class="recap-note">Works from the website and your phone. Off until you opt in; nothing is written while it is off. Edits use revisions and report conflicts instead of overwriting another device.</p>
+                    </div>
+                    <label class="manual-optin" for="manual-enabled">
+                      <input type="checkbox" id="manual-enabled">
+                      <span>Allow manual sessions</span>
+                    </label>
+                  </div>
+                  <p class="recap-note" id="manual-privacy-note" hidden></p>
+                  <form class="manual-form" id="manual-form" novalidate hidden>
+                    <div class="manual-form__field">
+                      <label class="leaderboard-label" for="manual-game">Game</label>
+                      <input class="leaderboard-input" id="manual-game" name="game" type="text" maxlength="200" autocomplete="off" placeholder="Game name" required>
+                    </div>
+                    <div class="manual-form__field">
+                      <label class="leaderboard-label" for="manual-date">Day</label>
+                      <input class="leaderboard-input" id="manual-date" name="date" type="date" required>
+                    </div>
+                    <div class="manual-form__field">
+                      <label class="leaderboard-label" for="manual-start">Started</label>
+                      <input class="leaderboard-input" id="manual-start" name="start" type="time" required>
+                    </div>
+                    <div class="manual-form__field">
+                      <label class="leaderboard-label" for="manual-end">Ended</label>
+                      <input class="leaderboard-input" id="manual-end" name="end" type="time" required>
+                    </div>
+                    <div class="manual-form__actions">
+                      <button class="recap-button recap-button--primary" type="submit" id="manual-save">Add session</button>
+                      <button class="recap-button" type="button" id="manual-cancel" hidden>Cancel edit</button>
+                    </div>
+                  </form>
+                  <p class="leaderboard-note" id="manual-note" role="status" aria-live="polite" hidden></p>
+                  <ul class="manual-list" id="manual-list" role="list"></ul>
+                  <p class="leaderboard-empty" id="manual-empty" hidden>No web manual sessions yet.</p>
+                </div>
                 <div class="recap-export">
                   <p class="recap-note">One small JSON file with this week’s sessions. Use <strong>Export</strong> at the top of the page.</p>
                 </div>

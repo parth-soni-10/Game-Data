@@ -946,3 +946,267 @@ function injectExtrasCss() {
   document.head.append(link);
 }
 injectExtrasCss();
+
+// ---------- manual session logging (website and phone) ----------
+// Off until the account opts in. All writes go through /api/manual-session
+// with the signed-in key in the POST body; edits carry a revision so a stale
+// phone tab gets a conflict instead of overwriting another device.
+
+export function manualTimesFrom(date, start, end) {
+  const day = String(date || '').trim();
+  const from = String(start || '').trim();
+  const to = String(end || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}/.test(from) || !/^\d{2}:\d{2}/.test(to)) {
+    return null;
+  }
+  const started = new Date(`${day}T${from.slice(0, 5)}:00`);
+  const ended = new Date(`${day}T${to.slice(0, 5)}:00`);
+  if (!Number.isFinite(started.getTime()) || !Number.isFinite(ended.getTime())) return null;
+  if (ended.getTime() <= started.getTime()) return null;
+  return { startedAt: started.toISOString(), endedAt: ended.toISOString() };
+}
+
+function manualEl(id) {
+  return document.getElementById(id);
+}
+
+async function postManual(payload) {
+  const key = getKey();
+  if (!key) return { res: { ok: false, status: 401 }, body: { error: 'invalid_key' } };
+  const res = await fetch('/api/manual-session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ key, ...payload }),
+  });
+  let body = null;
+  try { body = await res.json(); } catch (_) { body = null; }
+  return { res, body };
+}
+
+function manualNote(text, ok) {
+  const node = manualEl('manual-note');
+  if (!node) return;
+  node.textContent = text || '';
+  node.hidden = !text;
+  if (node.classList) {
+    node.classList.toggle('is-error', ok === false);
+    node.classList.toggle('is-good', ok === true);
+  }
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function manualDateValue(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function manualTimeValue(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function manualHuman(iso, seconds) {
+  const d = new Date(iso);
+  const when = Number.isFinite(d.getTime()) ? d.toLocaleString() : iso;
+  const mins = Math.max(1, Math.round((Number(seconds) || 0) / 60));
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  const length = hours > 0 ? `${hours}h ${rest}m` : `${rest}m`;
+  return `${when} - ${length}`;
+}
+
+let manualEditing = null;
+
+function setManualEditing(session) {
+  manualEditing = session ? { id: session.id, revision: session.revision } : null;
+  const save = manualEl('manual-save');
+  const cancel = manualEl('manual-cancel');
+  if (save) save.textContent = session ? 'Save changes' : 'Add session';
+  if (cancel) cancel.hidden = !session;
+  if (session) {
+    if (manualEl('manual-game')) manualEl('manual-game').value = session.game || '';
+    if (manualEl('manual-date')) manualEl('manual-date').value = manualDateValue(session.startedAt);
+    if (manualEl('manual-start')) manualEl('manual-start').value = manualTimeValue(session.startedAt);
+    if (manualEl('manual-end')) manualEl('manual-end').value = manualTimeValue(session.endedAt);
+  } else {
+    if (manualEl('manual-game')) manualEl('manual-game').value = '';
+    if (manualEl('manual-start')) manualEl('manual-start').value = '';
+    if (manualEl('manual-end')) manualEl('manual-end').value = '';
+  }
+}
+
+function renderManualSessions(sessions) {
+  const list = manualEl('manual-list');
+  const empty = manualEl('manual-empty');
+  if (!list) return;
+  list.textContent = '';
+  const rows = Array.isArray(sessions) ? sessions : [];
+  if (empty) empty.hidden = rows.length > 0;
+  if (empty) empty.textContent = 'No web manual sessions yet.';
+  for (const session of rows) {
+    const li = document.createElement('li');
+    li.className = 'manual-list__item';
+    const info = document.createElement('div');
+    info.className = 'manual-list__info';
+    const game = document.createElement('span');
+    game.className = 'manual-list__game';
+    game.textContent = session.game;
+    const meta = document.createElement('span');
+    meta.className = 'manual-list__meta';
+    meta.textContent = `${manualHuman(session.startedAt, session.seconds)} - revision ${session.revision}`;
+    info.append(game, meta);
+    const actions = document.createElement('div');
+    actions.className = 'manual-list__actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'recap-button';
+    edit.textContent = 'Edit';
+    edit.addEventListener('click', () => {
+      setManualEditing(session);
+      manualNote(`Editing ${session.game}. Save or cancel.`, null);
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'recap-button recap-button--danger';
+    del.textContent = 'Delete';
+    del.addEventListener('click', async () => {
+      const { res, body } = await postManual({
+        action: 'delete',
+        id: session.id,
+        expectedRevision: session.revision,
+      });
+      if (res.ok && body && body.ok) {
+        manualNote('Manual session deleted.', true);
+        if (manualEditing && manualEditing.id === session.id) setManualEditing(null);
+        await refreshManualSessions();
+      } else if (res.status === 409 && body && body.current) {
+        manualNote('That session changed on another device. The latest version is loaded; check it and try again.', false);
+        await refreshManualSessions();
+      } else {
+        manualNote((body && body.message) || 'Could not delete that session.', false);
+      }
+    });
+    actions.append(edit, del);
+    li.append(info, actions);
+    list.append(li);
+  }
+}
+
+async function refreshManualSessions() {
+  const { res, body } = await postManual({ action: 'get' });
+  const toggle = manualEl('manual-enabled');
+  const form = manualEl('manual-form');
+  const privacy = manualEl('manual-privacy-note');
+  if (!res.ok || !body || !body.ok) {
+    if (toggle) {
+      toggle.checked = false;
+      toggle.disabled = true;
+    }
+    if (form) form.hidden = true;
+    if (privacy) {
+      privacy.hidden = false;
+      privacy.textContent = 'Manual session logging is not set up on this server yet. Run web/supabase/manual-sessions.sql.';
+    }
+    manualNote((body && body.message) || 'Could not load manual session settings.', false);
+    return;
+  }
+  const enabled = body.enabled === true;
+  if (toggle) {
+    toggle.disabled = false;
+    toggle.checked = enabled;
+  }
+  if (form) form.hidden = !enabled;
+  if (privacy) {
+    privacy.hidden = false;
+    privacy.textContent = enabled
+      ? 'Manual sessions are on for this account. They are saved to your Game Hours web profile using the same private key and count in totals once added.'
+      : 'Manual sessions are off. Nothing is written from the website or phone until you turn this on.';
+  }
+  if (!enabled) {
+    setManualEditing(null);
+    renderManualSessions([]);
+    return;
+  }
+  renderManualSessions(body.sessions);
+}
+
+function wireManualSessions() {
+  const root = manualEl('manual-sessions');
+  if (!root || root.dataset.wired === '1') return;
+  root.dataset.wired = '1';
+  const today = new Date();
+  if (manualEl('manual-date') && !manualEl('manual-date').value) {
+    manualEl('manual-date').value = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+  }
+  const toggle = manualEl('manual-enabled');
+  if (toggle) toggle.addEventListener('change', async () => {
+    const wanted = toggle.checked === true;
+    const { res, body } = await postManual({ action: 'set_enabled', enabled: wanted });
+    if (!res.ok || !body || !body.ok) {
+      toggle.checked = !wanted;
+      manualNote((body && body.message) || 'Could not save that setting.', false);
+      return;
+    }
+    manualNote(wanted ? 'Manual sessions are on.' : 'Manual sessions are off. Nothing is written.', true);
+    await refreshManualSessions();
+  });
+  const form = manualEl('manual-form');
+  if (form) form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const game = manualEl('manual-game') ? manualEl('manual-game').value.trim() : '';
+    if (!game) {
+      manualNote('Enter the game name.', false);
+      return;
+    }
+    const times = manualTimesFrom(
+      manualEl('manual-date') ? manualEl('manual-date').value : '',
+      manualEl('manual-start') ? manualEl('manual-start').value : '',
+      manualEl('manual-end') ? manualEl('manual-end').value : '',
+    );
+    if (!times) {
+      manualNote('Choose a day and start/end times with the end after the start.', false);
+      return;
+    }
+    const session = { game, ...times };
+    const editing = manualEditing;
+    const { res, body } = await postManual(editing
+      ? { action: 'update', id: editing.id, expectedRevision: editing.revision, session }
+      : { action: 'add', session });
+    if (res.ok && body && body.ok) {
+      manualNote(editing ? 'Manual session updated.' : 'Manual session added. It counts after the next summary refresh.', true);
+      setManualEditing(null);
+      await refreshManualSessions();
+    } else if (res.status === 409 && body && body.current) {
+      manualNote('That session changed on another device. The latest values are loaded; review and save again.', false);
+      setManualEditing(body.current);
+      await refreshManualSessions();
+      setManualEditing(body.current);
+    } else {
+      const messages = {
+        not_opted_in: 'Turn on manual sessions first. Nothing was written.',
+        game_required: 'Enter the game name.',
+        end_before_start: 'The end time must be after the start time.',
+        future_time: 'A session cannot end in the future.',
+        too_long: 'A manual session must be 24 hours or less.',
+        invalid_time: 'Choose a real day and times.',
+      };
+      manualNote(messages[body && body.error] || (body && body.message) || 'Could not save that session.', false);
+    }
+  });
+  const cancel = manualEl('manual-cancel');
+  if (cancel) cancel.addEventListener('click', () => {
+    setManualEditing(null);
+    manualNote('Edit cancelled.', null);
+  });
+  refreshManualSessions();
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireManualSessions);
+  else wireManualSessions();
+}
