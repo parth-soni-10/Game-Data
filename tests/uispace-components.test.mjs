@@ -73,7 +73,7 @@ function walk(node, out = []) {
 }
 
 test('the About FAQ is a real accordion: each question is a button that controls its answer', () => {
-  assert.match(about, /<script src="\/js\/site\.js" defer><\/script>/);
+  assert.match(about, /<script src="\/js\/hashed\/site\.[0-9a-f]{12}\.js" defer><\/script>/);
   const itemCount = (about.match(/class="faq__item"/g) || []).length;
   assert.equal(itemCount, 5, 'all five real FAQ items are in the accordion');
   const triggers = [...about.matchAll(/<button class="faq__trigger" type="button" id="(faq-q\d)" aria-expanded="(true|false)" aria-controls="(faq-a\d)">/g)];

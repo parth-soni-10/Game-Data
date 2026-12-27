@@ -166,6 +166,11 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
   assert.ok(ignored.includes("*.md"));
   assert.ok(ignored.includes("tests/**"));
   assert.ok(ignored.includes("scripts/stamp-sitemap.mjs"));
+  assert.ok(ignored.includes("scripts/bake-release.mjs"));
+  assert.ok(ignored.includes("scripts/stamp-sw.mjs"));
+  assert.ok(ignored.includes("scripts/stamp-assets.mjs"));
+  assert.ok(ignored.includes("scripts/check-supabase-schema.mjs"));
+  assert.ok(ignored.includes("ui-check-shots/**"));
   assert.ok(ignored.includes("scripts/compare-refresh.mjs"));
   assert.ok(ignored.includes(".github/workflows/compare-refresh.yml"));
   assert.ok(ignored.includes(".github/workflows/ci.yml"));
@@ -180,6 +185,13 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
     ["docs/release.md"],
     ["tests/site.test.mjs", "tests/web-css.test.mjs"],
     ["scripts/stamp-sitemap.mjs"],
+    ["scripts/bake-release.mjs"],
+    ["scripts/stamp-sw.mjs"],
+    ["scripts/stamp-assets.mjs"],
+    ["scripts/check-supabase-schema.mjs"],
+    ["ui-check-shots/after/about-1280-dark.png"],
+    ["web/help/why-is-my-playtime-wrong.html", "web/sitemap.xml", "web/sw.js", "scripts/stamp-sitemap.mjs"],
+    ["scripts/bake-release.mjs", "scripts/stamp-assets.mjs", "scripts/stamp-sw.mjs", "scripts/check-supabase-schema.mjs", "ui-check-shots/after/404-390-light.png"],
     ["web/compare.html", "web/data/compare.json", "web/sw.js"],
     ["scripts/compare-refresh.mjs", ".github/workflows/compare-refresh.yml", "tests/compare-refresh.test.mjs"],
     [".github/workflows/ci.yml"],
@@ -197,7 +209,11 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
     ["build.rs"],
     ["installer/install.ps1"],
     ["assets/icon.svg"],
+    ["scripts/gen_icon.py"],
+    ["scripts/update-known-games.py"],
+    ["scripts/release-gate.mjs", "scripts/release-notes.mjs", "scripts/prune-releases.mjs"],
     ["web/index.html", "src/main.rs"],
+    ["scripts/bake-release.mjs", "scripts/stamp-sw.mjs", "ui-check-shots/after/about-1280-dark.png", "src/main.rs"],
   ]) {
     assert.equal(releaseTriggeredFor(files), true, `${files.join(", ")} must still trigger a release`);
   }

@@ -67,7 +67,7 @@ test("apply translates text and aria labels and reports missing keys", () => {
 test("the live pages load the shared layer and use its keys", () => {
   for (const page of ["index.html", "leaderboard.html", "dashboard.html", "login.html"]) {
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), "utf8");
-    assert.ok(html.includes('src="/js/i18n.js"'), `${page} loads i18n.js`);
+    assert.match(html, /src="\/js\/hashed\/i18n\.[0-9a-f]{12}\.js"/, `${page} loads hashed i18n.js`);
     const keys = [...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
     assert.ok(keys.length > 0, `${page} has translated strings`);
     for (const key of keys) assert.ok(catalogue[key], `${page}: ${key} is in en.json`);

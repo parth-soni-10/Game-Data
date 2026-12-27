@@ -93,7 +93,7 @@ function runPage(fetchImpl, { search = '', key = '', startViewTransition = null 
 }
 
 test('the public page is read only, keyless for visitors and linked from the site', () => {
-  assert.match(html, /<script type="module" src="\/js\/leaderboard\.js"><\/script>/);
+  assert.match(html, /<script type="module" src="\/js\/hashed\/leaderboard\.[0-9a-f]{12}\.js"><\/script>/);
   assert.match(html, /id="leaderboard-games"/);
   assert.match(html, /id="leaderboard-users"/);
   assert.match(html, /Only players who turned it on appear here\./);

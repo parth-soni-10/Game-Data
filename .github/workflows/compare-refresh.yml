@@ -40,6 +40,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/compare-refresh.mjs
 
+      - name: Stamp the hashed assets for the changed page
+        run: node scripts/stamp-assets.mjs
+
       - name: Stamp the service worker for the changed page
         run: node scripts/stamp-sw.mjs
 
