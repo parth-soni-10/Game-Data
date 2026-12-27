@@ -400,6 +400,9 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.match(workflow, /git push -u origin "\$branch"/);
   assert.match(workflow, /gh pr create \\\n\s+--repo "\$GITHUB_REPOSITORY" \\\n\s+--base main \\\n\s+--head "\$branch"/);
   assert.doesNotMatch(workflow, /git push origin HEAD:main|git push origin main/, 'main is protected, so the refresh goes through a pull request');
+  const proposeStep = workflow.slice(workflow.indexOf('id: propose'), workflow.indexOf('Dispatch CI for the refresh branch'));
+  assert.match(proposeStep, /echo "changed=false" >> "\$GITHUB_OUTPUT"/, 'the no-change exit reports changed=false');
+  assert.match(proposeStep, /echo "changed=true" >> "\$GITHUB_OUTPUT"/, 'the PR path must report changed=true so CI, merge and deploy run');
   assert.match(workflow, /gh workflow run ci\.yml --ref "\$BRANCH" --repo "\$GITHUB_REPOSITORY"/);
   assert.match(workflow, /gh run watch "\$run_id" --repo "\$GITHUB_REPOSITORY" --exit-status --interval 15/);
   assert.match(workflow, /gh pr merge "\$PR_NUMBER" --repo "\$GITHUB_REPOSITORY" --merge/);
