@@ -1402,6 +1402,7 @@ dependencies = [
  "open",
  "regex",
  "rfd",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

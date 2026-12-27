@@ -424,6 +424,7 @@ impl GameHoursApp {
                 ];
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
+                    Self::devices_card,
                     Self::stores_card,
                     Self::imports_card,
                     Self::emulators_card,
@@ -1322,6 +1323,135 @@ impl GameHoursApp {
 
     /// Optional cost per hour. Off by default. Enter the price you paid for a
     /// game and the dashboard can show what each hour cost.
+    /// Encrypted device pairing and the paired device list with one-click
+    /// revoke. Invite links carry no access key or pairing code.
+    fn devices_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Paired devices", "Device pairing", "Pair phone", "Revoke"],
+            &[
+                "Pair a second device with encrypted X25519 key exchange and AES-256-GCM envelopes. The invite link never contains your access key or 6-digit code.",
+                "Paired devices and one-click revoke.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let registry = self.shared.paired_devices();
+        let mut start_pairing = false;
+        let mut revoke: Option<String> = None;
+        let invite_id = egui::Id::unique("gh-pairing-invite");
+        let pairing = ui.data(|data| data.get_temp::<(String, String)>(invite_id));
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "shield-01",
+                "Paired devices",
+                Some("Encrypted"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Pairing uses real X25519 key agreement, HKDF-SHA256 and AES-256-GCM. The invite link carries only a session id, ephemeral public key and expiry: never your access key or the 6-digit code. The code is shown here for the device to type.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if let Some((uri, code)) = &pairing {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(mono_label(format!("PAIRING CODE {code} · EXPIRES IN 5 MINUTES"), 8.0));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(uri)
+                                .font(mono(8.5))
+                                .color(text_color()),
+                        )
+                        .truncate(),
+                    );
+                    ui.label(
+                        RichText::new("Open the invite on the second device and type the code shown above. No shared key is in the link.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                });
+                ui.add_space(GAP_XS);
+            }
+            if secondary_button(ui, "Create pairing invite").clicked() {
+                start_pairing = true;
+            }
+            ui.add_space(GAP_SM);
+            if registry.devices.is_empty() {
+                ui.label(
+                    RichText::new("No paired devices yet. Phone pairing needs a mobile client that accepts this invite; a second Game Hours PC can use the same encrypted handshake. Live pairing has not been checked without another device.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else {
+                for device in &registry.devices {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(&device.name)
+                                    .font(FontId::proportional(11.5))
+                                    .color(text_color()),
+                            );
+                            ui.label(
+                                RichText::new(format!("Paired {}", device.paired_at))
+                                    .font(mono(8.0))
+                                    .color(faint_color()),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if crate::ui_theme::danger_icon_button(
+                                ui,
+                                "trash",
+                                &format!("Revoke {}", device.name),
+                            )
+                            .clicked()
+                            {
+                                revoke = Some(device.id.clone());
+                            }
+                        });
+                    });
+                }
+            }
+        });
+        if start_pairing {
+            let now = crate::timeutil::utcnow().timestamp();
+            match crate::pairing::DesktopPairing::start(now) {
+                Ok(session) => {
+                    ui.data_mut(|data| {
+                        data.insert_temp(
+                            invite_id,
+                            (session.invite_uri(), session.code().to_string()),
+                        );
+                    });
+                    self.notice = Some(
+                        "Pairing invite created. The code is shown on this PC and is not in the link."
+                            .into(),
+                    );
+                }
+                Err(err) => self.notice = Some(err.to_string()),
+            }
+        }
+        if let Some(id) = revoke {
+            let name = self
+                .shared
+                .revoke_paired_device(&id)
+                .map(|device| device.name)
+                .unwrap_or_else(|| "device".into());
+            self.notice = Some(format!(
+                "Revoked {name}. Its key is no longer accepted for pairing."
+            ));
+        }
+    }
+
     /// Read-only store imports from public data. No sign-in, no passwords and
     /// no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {

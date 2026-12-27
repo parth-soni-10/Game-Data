@@ -25,6 +25,7 @@ mod lengths;
 mod nongames;
 mod notify;
 mod overlay;
+mod pairing;
 mod picker;
 mod playorder;
 mod posters;

@@ -570,6 +570,20 @@ impl Shared {
         result
     }
 
+    pub fn paired_devices(&self) -> crate::pairing::DeviceRegistry {
+        crate::pairing::DeviceRegistry::load(&crate::pairing::registry_path(&self.paths.root))
+    }
+
+    /// Remove one paired device and remember its public key as revoked.
+    pub fn revoke_paired_device(&self, id: &str) -> Option<crate::pairing::PairedDevice> {
+        let path = crate::pairing::registry_path(&self.paths.root);
+        let mut registry = crate::pairing::DeviceRegistry::load(&path);
+        let device = registry.revoke(id)?;
+        let _ = registry.save(&path);
+        self.bump();
+        Some(device)
+    }
+
     pub fn emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {
         self.emulators
             .lock()
