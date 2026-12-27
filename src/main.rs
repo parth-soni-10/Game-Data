@@ -13,6 +13,7 @@ mod details;
 mod detector;
 mod detlog;
 mod dialogs;
+mod discoveries;
 mod drafts;
 mod extras;
 mod format;

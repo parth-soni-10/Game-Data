@@ -689,6 +689,62 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // -------------------------------------------------- discoveries
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "sparkles", "Discoveries");
+                    ui.add_space(GAP_XS);
+                    let details = crate::details::load_cache(&shared.paths.root);
+                    let found = crate::discoveries::discoveries(&sessions, &details, today);
+                    if found.returning.is_none() && found.comfort.is_none() && found.genre.is_none()
+                    {
+                        ui.label(
+                            RichText::new(
+                                "No discoveries yet. They appear from real local history: a game you returned to after months, a comfort game played in three or more sessions, or a recent favourite genre from cached IGDB/Steam details.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        );
+                    }
+                    if let Some(row) = &found.returning {
+                        ui.label(
+                            RichText::new(format!(
+                                "Returning: {} after {} days, back on {}",
+                                row.game, row.gap_days, row.returned_on
+                            ))
+                            .font(mono(9.5))
+                            .color(text_color()),
+                        );
+                    }
+                    if let Some(row) = &found.comfort {
+                        ui.label(
+                            RichText::new(format!(
+                                "Comfort game: {} - {} sessions, {:.1} h",
+                                row.game, row.sessions, row.hours
+                            ))
+                            .font(mono(9.5))
+                            .color(text_color()),
+                        );
+                    }
+                    if let Some(row) = &found.genre {
+                        let source = if details.values().any(|item| !item.genres.is_empty()) {
+                            "cached game details"
+                        } else {
+                            "no cached genre data"
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "Favourite genre in the last 90 days: {} - {:.1} h, {}% of attributed play ({})",
+                                row.genre, row.hours, row.share_percent, source
+                            ))
+                            .font(mono(9.5))
+                            .color(muted_color()),
+                        );
+                    }
+                });
+                ui.add_space(GAP_MD);
+
                 // -------------------------------------------------- milestones
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
