@@ -222,6 +222,10 @@ fn read_manifest(path: &Path) -> Option<SteamGame> {
         })
         .unwrap_or_default();
     if name.is_empty() || install_dir_name.is_empty() || appid.is_empty() {
+        log::warn!(
+            "Steam manifest is missing its name, install folder or app id: {}",
+            path.display()
+        );
         return None;
     }
     if SKIP_APPIDS.contains(&appid.as_str())
@@ -778,6 +782,43 @@ mod tests {
         assert_eq!(games.len(), 1, "{games:?}");
         assert_eq!(games[0].name, "Fixture Quest");
         assert_eq!(games[0].appid, "900001");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_bad_appmanifest_line_is_skipped_while_the_library_game_loads() {
+        let root = std::env::temp_dir().join(format!("gh-steam-bad-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let library = root.join("SteamLibrary");
+        let common = library.join("steamapps").join("common");
+        let good = common.join("Good Game");
+        fs::create_dir_all(&good).expect("good game folder");
+        fs::write(good.join("GoodGame.exe"), vec![0u8; 64]).expect("good exe");
+        // A broken manifest: one line has no closing quote, so its name is
+        // unreadable and the installdir is missing.
+        fs::write(
+            library.join("steamapps").join("appmanifest_900010.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900010\"\n  \"name\" \"Broken Game\n  \"installdir\"\n}\n",
+        )
+        .expect("bad manifest");
+        fs::write(
+            library.join("steamapps").join("appmanifest_900011.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900011\"\n  \"name\" \"Good Game\"\n  \"installdir\" \"Good Game\"\n}\n",
+        )
+        .expect("good manifest");
+        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
+        let library_text = library.to_string_lossy().replace('\\', "/");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
+            ),
+        )
+        .expect("library file");
+        let games = games(Some(&steam));
+        let names: Vec<&str> = games.iter().map(|game| game.name.as_str()).collect();
+        assert_eq!(names, vec!["Good Game"]);
+        assert_eq!(games[0].appid, "900011");
         let _ = fs::remove_dir_all(root);
     }
 
