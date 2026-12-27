@@ -2397,7 +2397,10 @@ mod tests {
     fn opencode_desktop_is_never_a_game() {
         assert!(is_non_game_process("opencode-desktop.exe"));
         assert!(is_non_game_process("opencode-desktop"));
-        assert_eq!(reason_for_process("opencode-desktop.exe"), Some("known app"));
+        assert_eq!(
+            reason_for_process("opencode-desktop.exe"),
+            Some("known app")
+        );
         assert!(DENY.contains(&"opencode-desktop"));
         assert!(!is_non_game_process("eldenring.exe"));
     }
