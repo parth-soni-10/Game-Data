@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Hours roadmap: vote on what comes next</title>
+  <meta name="description" content="See the real Game Hours roadmap planned for the Windows app and website, and vote on which feature you want next. No account and no fake counts.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/roadmap">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Game Hours roadmap: vote on what comes next">
+  <meta property="og:description" content="See the real Game Hours roadmap planned for the Windows app and website, and vote on which feature you want next. No account and no fake counts.">
+  <meta property="og:url" content="https://gamehours.pages.dev/roadmap">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Game Hours roadmap: vote on what comes next">
+  <meta name="twitter:description" content="See the real Game Hours roadmap planned for the Windows app and website, and vote on which feature you want next. No account and no fake counts.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.cd93e7aaa67e.css">
+  <style>
+    /* Roadmap page. Tokens come from site.css; both themes use the same rules. */
+    .roadmap { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
+    .roadmap__head { max-width: 52rem; }
+    .roadmap h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
+    .roadmap__lead { max-width: 50rem; margin-bottom: 0; font-size: var(--text-body); }
+    .roadmap__meta { margin: 1rem 0 0; font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--muted); }
+    .roadmap__status { margin: 1.25rem 0 0; min-height: 1.5rem; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+    .roadmap__status[data-state="error"] { color: var(--error); }
+    .roadmap__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin: 1.5rem 0 0; padding: 0; list-style: none; }
+    .roadmap__item { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; padding: clamp(1rem, 2.2vw, 1.3rem); border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 88%, var(--accent) 12%), var(--panel) 62%, var(--paper)); box-shadow: 0 1px color-mix(in srgb, var(--paper) 70%, transparent) inset, 0 12px 26px -22px color-mix(in srgb, var(--ink) 55%, transparent); }
+    .roadmap__head { display: flex; flex-direction: column; gap: 0.35rem; }
+    .roadmap__area { width: fit-content; padding: 0.12rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; }
+    .roadmap__title { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+    .roadmap__summary { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+    .roadmap__vote-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: auto; padding-top: 0.35rem; }
+    .roadmap__vote { min-height: 44px; }
+    .roadmap__vote:disabled { cursor: default; }
+    .roadmap__count { color: var(--muted); font-family: var(--mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+    .roadmap__note { max-width: 52rem; margin: 1.5rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+    .roadmap__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    @media (max-width: 44rem) {
+      .roadmap__list { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+  <script src="/js/hashed/pwa.cf02b89af5d4.js" defer></script>
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script src="/js/hashed/roadmap.28aa6fd030d7.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/roadmap#webpage",
+        "url": "https://gamehours.pages.dev/roadmap",
+        "name": "Game Hours roadmap: vote on what comes next",
+        "description": "See the real Game Hours roadmap planned for the Windows app and website, and vote on which feature you want next. No account and no fake counts.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-27",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/roadmap#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/roadmap#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Roadmap",
+            "item": "https://gamehours.pages.dev/roadmap"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">Roadmap</li>
+      </ol>
+    </nav>
+
+    <article class="roadmap">
+      <header class="roadmap__head">
+        <h1>Roadmap</h1>
+        <p class="roadmap__lead">These are real features queued for Game Hours. Vote for the ones you want next. Votes are anonymous integer totals only: no account, email, or stored IP address.</p>
+        <p class="roadmap__meta">Roadmap updated <time datetime="2026-12-27">27 December 2026</time>.</p>
+      </header>
+
+      <p class="roadmap__status" id="roadmap-status" role="status" aria-live="polite">Loading vote totals…</p>
+
+      <ol class="roadmap__list" id="roadmap-list">
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">How detection works demo</h2>
+          </div>
+          <p class="roadmap__summary">An interactive page using the real detection rules and a sample running list.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="detection-demo" aria-describedby="roadmap-count-detection-demo">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-detection-demo" data-roadmap-count="detection-demo">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">Open-source page</h2>
+          </div>
+          <p class="roadmap__summary">Licence, where the data file lives and how to back it up.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="open-source-page" aria-describedby="roadmap-count-open-source-page">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-open-source-page" data-roadmap-count="open-source-page">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">Steam backlog calculator</h2>
+          </div>
+          <p class="roadmap__summary">Paste a public Steam profile and see real hours left and the shortest wins.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="steam-backlog-calculator" aria-describedby="roadmap-count-steam-backlog-calculator">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-steam-backlog-calculator" data-roadmap-count="steam-backlog-calculator">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">Burn rate calculator</h2>
+          </div>
+          <p class="roadmap__summary">Hours beaten against hours added, calculated in the browser with no account.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="burn-rate-calculator" aria-describedby="roadmap-count-burn-rate-calculator">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-burn-rate-calculator" data-roadmap-count="burn-rate-calculator">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">Rival alternative pages</h2>
+          </div>
+          <p class="roadmap__summary">Per-rival comparison pages built from real checked comparison data.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="alternative-pages" aria-describedby="roadmap-count-alternative-pages">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-alternative-pages" data-roadmap-count="alternative-pages">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">How long is X pages</h2>
+          </div>
+          <p class="roadmap__summary">Game length pages from real HowLongToBeat and IGDB data with a track-it-locally button.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="game-length-pages" aria-describedby="roadmap-count-game-length-pages">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-game-length-pages" data-roadmap-count="game-length-pages">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">Website</span>
+            <h2 class="roadmap__title">Install guides</h2>
+          </div>
+          <p class="roadmap__summary">How to track playtime on Windows and why Steam playtime can look wrong.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="install-guides" aria-describedby="roadmap-count-install-guides">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-install-guides" data-roadmap-count="install-guides">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">App</span>
+            <h2 class="roadmap__title">Tray quick-add manual session</h2>
+          </div>
+          <p class="roadmap__summary">Add a past or current session from the tray without opening the main window.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="tray-quick-add" aria-describedby="roadmap-count-tray-quick-add">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-tray-quick-add" data-roadmap-count="tray-quick-add">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">App</span>
+            <h2 class="roadmap__title">macOS menu-bar app</h2>
+          </div>
+          <p class="roadmap__summary">Local tracking on MacBooks using the same data format and dashboard sync.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="macos-menubar" aria-describedby="roadmap-count-macos-menubar">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-macos-menubar" data-roadmap-count="macos-menubar">Loading votes…</span>
+          </div>
+        </li>
+        <li class="roadmap__item">
+          <div class="roadmap__head">
+            <span class="roadmap__area">App</span>
+            <h2 class="roadmap__title">TV mode on Windows</h2>
+          </div>
+          <p class="roadmap__summary">A controller-driven full-screen view for the living room.</p>
+          <div class="roadmap__vote-row">
+            <button class="btn btn--quiet roadmap__vote" type="button" data-roadmap-vote="tv-mode" aria-describedby="roadmap-count-tv-mode">Vote</button>
+            <span class="roadmap__count" id="roadmap-count-tv-mode" data-roadmap-count="tv-mode">Loading votes…</span>
+          </div>
+        </li>
+      </ol>
+
+      <p class="roadmap__note">One vote per item per browser. This page keeps your own voted items in this browser only. Counts come from real anonymous totals; when voting is not connected, no counts are invented and the buttons turn off. Read how the site handles data in the <a href="/privacy">privacy note</a>.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/compare">Compare</a>
+        <a href="/head-to-head">Head-to-head</a>
+        <a href="/roadmap">Roadmap</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>
