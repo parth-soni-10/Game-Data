@@ -59,6 +59,8 @@ test('critical pages load the full hashed stylesheet without blocking first pain
   for (const item of pages) {
     const html = read(item.page);
     const hash = `[0-9a-f]{12}`;
+    const hashedCss = `<link rel="preload" href="/css/hashed/${item.sheet}.${hash}.css" as="style" fetchpriority="high">`;
+    assert.match(html, new RegExp(hashedCss.replace('/', '\\/').replaceAll('.', '\\.')));
     assert.match(
       html,
       new RegExp(`<link rel="stylesheet" href="\\/css\\/hashed\\/${item.sheet}\\.${hash}\\.css" media="print" data-async-stylesheet>`),
