@@ -917,18 +917,28 @@
     if (els.searchStatus) els.searchStatus.textContent = '';
   }
 
-  function renderSearch(data) {
+  function renderSearch(data, query) {
     const matches = Array.isArray(data && data.matches) ? data.matches : [];
+    const term = String(query || '').trim();
     if (els.searchResults) {
       els.searchResults.textContent = '';
-      els.searchResults.hidden = matches.length === 0;
+      els.searchResults.hidden = false;
     }
     if (els.searchStatus) {
       els.searchStatus.textContent = matches.length > 0
         ? `${matches.length} ${matches.length === 1 ? 'player' : 'players'} found.`
-        : 'No public players match that name.';
+        : '';
     }
     if (!els.searchResults) return;
+    if (matches.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'leaderboard-search__empty';
+      empty.setAttribute('role', 'status');
+      empty.setAttribute('aria-live', 'polite');
+      empty.textContent = `No player found for “${term}”.`;
+      els.searchResults.appendChild(empty);
+      return;
+    }
     matches.forEach((row, index) => {
       const name = String(row && row.username || '').trim();
       if (!name) return;
@@ -967,7 +977,7 @@
       });
       if (seq !== searchSeq) return;
       if (!res.ok) throw new Error('status');
-      renderSearch(await res.json());
+      renderSearch(await res.json(), query);
     } catch (_) {
       if (seq !== searchSeq) return;
       if (els.searchResults) {
