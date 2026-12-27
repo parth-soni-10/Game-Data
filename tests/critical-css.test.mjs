@@ -91,7 +91,7 @@ test('critical pages load the full hashed stylesheet without blocking first pain
 });
 
 test('other public pages keep their blocking hashed stylesheet', () => {
-  for (const page of ['about.html', 'contact.html', 'privacy.html', 'how-detection-works.html', 'head-to-head.html', 'roadmap.html', 'compare.html', '404.html']) {
+  for (const page of ['about.html', 'contact.html', 'privacy.html', 'how-detection-works.html', 'head-to-head.html', 'roadmap.html', 'open-source.html', 'compare.html', '404.html']) {
     const html = read(page);
     assert.match(html, /<link rel="stylesheet" href="\/css\/hashed\/(?:site|leaderboard|recap)\.[0-9a-f]{12}\.css">/, page);
   }
