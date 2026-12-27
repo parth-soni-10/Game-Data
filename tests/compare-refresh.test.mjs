@@ -28,6 +28,7 @@ const data = JSON.parse(read(DATA_FILE));
 const page = read(PAGE_FILE);
 const sitemap = read(SITEMAP_FILE);
 const workflow = read('.github/workflows/compare-refresh.yml');
+const ciWorkflow = read('.github/workflows/ci.yml');
 const releaseWorkflow = read('.github/workflows/release.yml');
 
 const checks = Object.fromEntries(data.rivals.map((rival) => [rival.id, rival.check]));
@@ -113,12 +114,14 @@ test('Microsoft Store parsing ignores the page version metadata and reads the re
   assert.equal(noNotes.ok, false, 'Altair version comes from the release notes, not page metadata');
 });
 
-test('Google Play parsing reads the listed version and update date', () => {
+test('Google Play parsing reads the listed version and update date from the real page shape', () => {
   const check = checks.gamelog;
-  const body = '<div>Updated on</div><div class="xg1aie">Dec 13, 2026</div><script>[[["2.1.2"]]]</script>';
+  // The live page wraps the version in nested arrays: [[["2.1.2"]],[[[36]],...
+  const body = '<div>Updated on</div><div class="xg1aie">Dec 13, 2026</div><script>[[["2.1.2"]],[[[36]],[[[24,"7.0"]]]]]</script>';
   const ok = parseSourceResult(check, { status: 200, body });
   assert.deepEqual(ok, { ok: true, version: '2.1.2', versionDate: '2026-12-13', versionSource: check.url });
-  assert.equal(parseSourceResult(check, { status: 200, body: '<script>[[["2.1.2"]]]</script>' }).ok, false);
+  assert.equal(parseSourceResult(check, { status: 200, body: '<div>Updated on</div><div class="xg1aie">Dec 13, 2026</div><script>[[["2.1.2"]]]</script>' }).ok, true, 'three closing brackets also work');
+  assert.equal(parseSourceResult(check, { status: 200, body: '<script>[[["2.1.2"]],[[[36]]]]</script>' }).ok, false, 'version without a real date is not enough');
   assert.equal(parseSourceResult(check, { status: 200, body: '<div>Updated on</div><div>Dec 13, 2026</div>' }).ok, false);
 });
 
@@ -216,7 +219,7 @@ test('refreshComparison fetches every source and reports real outcomes', async (
     }
     if (url.includes('play.google.com')) {
       const rival = data.rivals.find((entry) => entry.check?.url === url);
-      return { status: 200, text: async () => `<div>Updated on</div><div class="xg1aie">Dec 13, 2026</div>[[["${rival.version}"]]]` };
+      return { status: 200, text: async () => `<div>Updated on</div><div class="xg1aie">Dec 13, 2026</div>[[["${rival.version}"]],[[[36]]]]` };
     }
     throw new Error(`unexpected fetch ${url}`);
   };
@@ -374,14 +377,16 @@ test('the compare page is real, has 13 rivals, visible checked date and source l
   assert.equal(formatLongDate('2026-12-27'), '27 December 2026');
 });
 
-test('the Compare refresh workflow has manual and monthly triggers, stamps, commits as Parth and deploys', () => {
+test('the Compare refresh workflow has manual and monthly triggers, opens a pull request, waits for CI, merges and deploys', () => {
   assert.match(workflow, /^name: Compare refresh$/m);
   assert.match(workflow, /^on:\s*$/m);
   assert.match(workflow, /^\s{2}workflow_dispatch:\s*$/m);
   assert.match(workflow, /^\s{2}schedule:\s*$/m);
   assert.match(workflow, /^\s{4}- cron: '0 6 1 \* \*'$/m);
   assert.match(workflow, /^\s{2}contents: write$/m);
+  assert.match(workflow, /^\s{2}pull-requests: write$/m);
   assert.match(workflow, /^\s{2}actions: write$/m);
+  assert.match(workflow, /timeout-minutes: 30/);
   assert.match(workflow, /ref: main/);
   assert.match(workflow, /node --test tests\/compare-refresh\.test\.mjs/);
   assert.match(workflow, /run: node scripts\/compare-refresh\.mjs/);
@@ -389,8 +394,15 @@ test('the Compare refresh workflow has manual and monthly triggers, stamps, comm
   assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml web\/sw\.js\)/);
   assert.match(workflow, /git config user\.name "Parth Soni"/);
   assert.match(workflow, /git config user\.email "soni\.soni\.parth@gmail\.com"/);
-  assert.match(workflow, /git commit -m "Refresh comparison page facts for \$\(date -u \+%F\)"/);
-  assert.match(workflow, /git push origin HEAD:main/);
+  assert.match(workflow, /git commit -m "Refresh comparison page facts for \$today"/);
+  assert.match(workflow, /branch="compare-refresh\/\$\(date -u \+%Y%m%d-%H%M%S\)"/);
+  assert.match(workflow, /git switch -c "\$branch"/);
+  assert.match(workflow, /git push -u origin "\$branch"/);
+  assert.match(workflow, /gh pr create \\\n\s+--repo "\$GITHUB_REPOSITORY" \\\n\s+--base main \\\n\s+--head "\$branch"/);
+  assert.doesNotMatch(workflow, /git push origin HEAD:main|git push origin main/, 'main is protected, so the refresh goes through a pull request');
+  assert.match(workflow, /gh workflow run ci\.yml --ref "\$BRANCH" --repo "\$GITHUB_REPOSITORY"/);
+  assert.match(workflow, /gh run watch "\$run_id" --repo "\$GITHUB_REPOSITORY" --exit-status --interval 15/);
+  assert.match(workflow, /gh pr merge "\$PR_NUMBER" --repo "\$GITHUB_REPOSITORY" --merge/);
   assert.match(workflow, /gh workflow run web-deploy\.yml --ref main --repo "\$GITHUB_REPOSITORY"/);
   assert.doesNotMatch(workflow, /Freebuff|Co-Authored-By/i);
   const workflowCode = workflow.split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
@@ -399,13 +411,20 @@ test('the Compare refresh workflow has manual and monthly triggers, stamps, comm
   const refreshStep = workflow.indexOf('run: node scripts/compare-refresh.mjs');
   const stampStep = workflow.indexOf('run: node scripts/stamp-sw.mjs');
   const commitStep = workflow.indexOf('git commit -m "Refresh comparison page facts');
-  const pushStep = workflow.indexOf('git push origin HEAD:main');
+  const prStep = workflow.indexOf('gh pr create');
+  const ciDispatchStep = workflow.indexOf('gh workflow run ci.yml');
+  const ciWaitStep = workflow.indexOf('gh run watch "$run_id"');
+  const mergeStep = workflow.indexOf('gh pr merge');
   const deployStep = workflow.indexOf('gh workflow run web-deploy.yml');
-  assert.ok(testStep < refreshStep && refreshStep < stampStep && stampStep < commitStep && commitStep < pushStep && pushStep < deployStep);
+  assert.ok(
+    testStep < refreshStep && refreshStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciDispatchStep && ciDispatchStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
+    'refresh steps run in order: test, fetch, stamp, commit/PR, CI, merge, deploy',
+  );
 });
 
-test('the Release workflow ignores the Compare refresh workflow and its script', () => {
-  for (const path of ['.github/workflows/compare-refresh.yml', 'scripts/compare-refresh.mjs']) {
+test('CI can be dispatched for the refresh branch and the Release workflow ignores workflow-only changes', () => {
+  assert.match(ciWorkflow, /^on:\s*\n\s+pull_request:\s*\n\s+push:\s*\n\s+branches:\s*\[main\]\s*\n\s+workflow_dispatch:\s*$/m);
+  for (const path of ['.github/workflows/compare-refresh.yml', 'scripts/compare-refresh.mjs', '.github/workflows/ci.yml']) {
     assert.ok(releaseWorkflow.includes(`- '${path}'`), `release.yml must ignore ${path}`);
   }
   assert.doesNotMatch(workflow, /release\.yml/, 'Compare refresh must not trigger a desktop Release');

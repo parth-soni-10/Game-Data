@@ -168,6 +168,7 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
   assert.ok(ignored.includes("scripts/stamp-sitemap.mjs"));
   assert.ok(ignored.includes("scripts/compare-refresh.mjs"));
   assert.ok(ignored.includes(".github/workflows/compare-refresh.yml"));
+  assert.ok(ignored.includes(".github/workflows/ci.yml"));
   assert.ok(ignored.includes(".github/workflows/web-deploy.yml"));
   assert.ok(ignored.includes(".github/workflows/release.yml"));
 
@@ -181,6 +182,7 @@ test("the Release workflow ignores website, docs and website-test-only pushes bu
     ["scripts/stamp-sitemap.mjs"],
     ["web/compare.html", "web/data/compare.json", "web/sw.js"],
     ["scripts/compare-refresh.mjs", ".github/workflows/compare-refresh.yml", "tests/compare-refresh.test.mjs"],
+    [".github/workflows/ci.yml"],
     [".github/workflows/web-deploy.yml"],
     ["web/index.html", "docs/release.md", "tests/site.test.mjs"],
     [".github/workflows/release.yml", "tests/release-gate.test.mjs", "README.md"],

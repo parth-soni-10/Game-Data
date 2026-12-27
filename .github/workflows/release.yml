@@ -14,6 +14,8 @@ on:
       # The Compare refresh workflow only updates website comparison facts.
       - '.github/workflows/compare-refresh.yml'
       - 'scripts/compare-refresh.mjs'
+      # The CI workflow is website checks and never builds the desktop app.
+      - '.github/workflows/ci.yml'
       # The Web deploy workflow only deploys the website.
       - '.github/workflows/web-deploy.yml'
       # A workflow-only change must not publish a desktop build either.
