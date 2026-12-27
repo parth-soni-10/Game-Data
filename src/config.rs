@@ -466,6 +466,10 @@ pub struct Config {
     pub sync_folder: String,
     #[serde(deserialize_with = "deserialize_settings")]
     pub settings: BTreeSet<Setting>,
+    /// Configurable global pause/resume shortcut. Supported presets are listed
+    /// in `hotkey::PAUSE_HOTKEY_PRESETS`; default is Ctrl+Alt+P.
+    #[serde(default = "default_pause_hotkey")]
+    pub pause_hotkey: String,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
     pub idle_pause_seconds: u64,
@@ -560,6 +564,10 @@ pub struct Config {
     pub extra: Map<String, Value>,
 }
 
+pub fn default_pause_hotkey() -> String {
+    "Ctrl+Alt+P".into()
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -568,6 +576,7 @@ impl Default for Config {
             cloud: CloudConfig::default(),
             sync_folder: String::new(),
             settings: Setting::defaults(),
+            pause_hotkey: default_pause_hotkey(),
             poll_seconds: 1,
             grace_seconds: 60,
             idle_pause_seconds: 300,

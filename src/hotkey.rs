@@ -14,8 +14,49 @@ use crate::config::Setting;
 use crate::shared::Shared;
 
 /// Pause shortcut shown in Settings.
-#[allow(dead_code)]
 pub const HOTKEY_LABEL: &str = "Ctrl+Alt+P";
+
+/// Selectable global pause/resume shortcuts. Only these real key combinations
+/// are registered, so there is no unverified free-form parsing.
+pub const PAUSE_HOTKEY_PRESETS: [&str; 4] = ["Ctrl+Alt+P", "Ctrl+Alt+F9", "Ctrl+Shift+P", "F9"];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PauseHotkey {
+    pub label: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub vk: u32,
+}
+
+pub fn parse_pause_hotkey(raw: &str) -> Option<PauseHotkey> {
+    let cleaned = raw.trim();
+    let upper = cleaned.to_ascii_uppercase();
+    let preset = PAUSE_HOTKEY_PRESETS
+        .iter()
+        .find(|label| label.eq_ignore_ascii_case(&upper))?;
+    let (ctrl, alt, shift, key) = match *preset {
+        "Ctrl+Alt+P" => (true, true, false, 'P'),
+        "Ctrl+Alt+F9" => (true, true, false, 'F'),
+        "Ctrl+Shift+P" => (true, false, true, 'P'),
+        "F9" => (false, false, false, 'F'),
+        _ => return None,
+    };
+    let vk = if key == 'F' { 0x78 } else { key as u32 };
+    Some(PauseHotkey {
+        label: (*preset).to_string(),
+        ctrl,
+        alt,
+        shift,
+        vk,
+    })
+}
+
+pub fn active_pause_hotkey(config: &crate::config::Config) -> PauseHotkey {
+    parse_pause_hotkey(&config.pause_hotkey)
+        .or_else(|| parse_pause_hotkey(HOTKEY_LABEL))
+        .expect("default hotkey preset")
+}
 
 /// Screenshot shortcut shown in Settings.
 pub const SCREENSHOT_HOTKEY_LABEL: &str = "Ctrl+Alt+S";
@@ -44,7 +85,7 @@ pub fn start(shared: Arc<Shared>) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+            RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
@@ -53,12 +94,31 @@ pub fn start(shared: Arc<Shared>) {
             .spawn(move || {
                 let pause_id: u32 = 0x4748; // "GH"
                 let screenshot_id: u32 = 0x4749;
+                let pause_key = active_pause_hotkey(&shared.config());
+                let mut pause_modifiers = MOD_NOREPEAT;
+                if pause_key.ctrl {
+                    pause_modifiers |= MOD_CONTROL;
+                }
+                if pause_key.alt {
+                    pause_modifiers |= MOD_ALT;
+                }
+                if pause_key.shift {
+                    pause_modifiers |= MOD_SHIFT;
+                }
                 let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
                 let pause_ok = unsafe {
-                    RegisterHotKey(std::ptr::null_mut(), pause_id as i32, modifiers, 'P' as u32)
+                    RegisterHotKey(
+                        std::ptr::null_mut(),
+                        pause_id as i32,
+                        pause_modifiers,
+                        pause_key.vk,
+                    )
                 };
                 if pause_ok == 0 {
-                    log::warn!("global shortcut {HOTKEY_LABEL} could not be registered");
+                    log::warn!(
+                        "global shortcut {} could not be registered",
+                        pause_key.label
+                    );
                 }
                 let screenshot_ok = unsafe {
                     RegisterHotKey(
@@ -106,8 +166,9 @@ pub fn start(shared: Arc<Shared>) {
     #[cfg(not(windows))]
     {
         if shared.config().enabled(Setting::GlobalShortcut) {
+            let label = active_pause_hotkey(&shared.config()).label;
             log::warn!(
-                "global shortcut {HOTKEY_LABEL} is not available on this platform; use the tray or Pause button"
+                "global shortcut {label} is not available on this platform; use the tray or Pause button"
             );
         }
     }
@@ -120,6 +181,34 @@ mod tests {
     #[test]
     fn hotkey_label_names_the_shortcut() {
         assert_eq!(HOTKEY_LABEL, "Ctrl+Alt+P");
+        let default = parse_pause_hotkey(HOTKEY_LABEL).expect("default");
+        assert!(default.ctrl && default.alt && !default.shift);
+        assert_eq!(default.vk, 'P' as u32);
+        let f9 = parse_pause_hotkey("ctrl+alt+f9").expect("f9");
+        assert_eq!(f9.label, "Ctrl+Alt+F9");
+        assert_eq!(f9.vk, 0x78);
+        let shift = parse_pause_hotkey("Ctrl+Shift+P").expect("shift");
+        assert!(shift.ctrl && !shift.alt && shift.shift);
+        let plain = parse_pause_hotkey("F9").expect("F9");
+        assert!(!plain.ctrl && !plain.alt && !plain.shift);
+        assert!(parse_pause_hotkey("Ctrl+Q").is_none());
+    }
+
+    #[test]
+    fn pause_hotkey_choice_round_trips_through_config() {
+        let root = std::env::temp_dir().join(format!("gh-hotkey-cfg-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let shared = Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        assert_eq!(active_pause_hotkey(&shared.config()).label, "Ctrl+Alt+P");
+        shared.update_config(|config| config.pause_hotkey = "F9".into());
+        let saved = crate::config::Config::load(&root.join("config.json"));
+        assert_eq!(active_pause_hotkey(&saved).label, "F9");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

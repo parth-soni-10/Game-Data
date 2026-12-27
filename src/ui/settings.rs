@@ -1139,7 +1139,7 @@ impl GameHoursApp {
                         "Global shortcut to pause or resume",
                         &format!(
                             "{} works while Game Hours runs in the tray. Off by default.",
-                            crate::hotkey::HOTKEY_LABEL
+                            crate::hotkey::active_pause_hotkey(&config).label
                         ),
                         &mut shortcut,
                     ) {
@@ -1147,6 +1147,31 @@ impl GameHoursApp {
                             config.set_enabled(Setting::GlobalShortcut, shortcut)
                         });
                     }
+                    let mut key_choice = crate::hotkey::active_pause_hotkey(&config).label;
+                    egui::ComboBox::from_id_salt("global-pause-hotkey")
+                        .selected_text(format!("Pause hotkey: {key_choice}"))
+                        .show_ui(ui, |ui| {
+                            for preset in crate::hotkey::PAUSE_HOTKEY_PRESETS {
+                                if ui
+                                    .selectable_value(&mut key_choice, preset.to_string(), preset)
+                                    .clicked()
+                                    && config.pause_hotkey != preset
+                                {
+                                    let chosen = preset.to_string();
+                                    self.shared.update_config(|config| {
+                                        config.pause_hotkey = chosen.clone()
+                                    });
+                                    self.notice = Some(format!(
+                                        "Pause hotkey set to {preset}. Restart Game Hours to register it."
+                                    ));
+                                }
+                            }
+                        });
+                    ui.label(
+                        RichText::new("Choose the global pause/resume key. Changes take effect after restart.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
                 } else {
                     ui.label(
                         RichText::new(
