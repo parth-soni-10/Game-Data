@@ -273,7 +273,11 @@ test('the Top games pager shows ten real rows at a time and pages through the re
   assert.equal(second.getAttribute('aria-current'), 'page');
   assert.equal(first.getAttribute('aria-current'), null);
   const lastRow = page.els['leaderboard-games'].children[3];
-  assert.match(lastRow.children[0].getAttribute('aria-label'), /^14\. Game 14:/);
+  const lastButton = lastRow.children[0];
+  assert.equal(lastButton.getAttribute('aria-label'), null, 'the game button name comes from its visible spans');
+  assert.equal(lastButton.children[0].children[0].textContent, '14');
+  assert.equal(lastButton.children[0].children[1].textContent, 'Game 14');
+  assert.equal(lastButton.children[0].children[2].textContent, '10m 00s');
   const ranks = page.els['leaderboard-games'].children.map((row) => row.children[0].children[0].children[0].textContent);
   assert.deepEqual(ranks, ['11', '12', '13', '14']);
 
