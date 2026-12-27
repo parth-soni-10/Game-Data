@@ -1814,93 +1814,148 @@ fn disk_roots() -> Vec<PathBuf> {
     }
 }
 
-/// Look one and two folders deep on every fixed disk for a folder that holds a
-/// game. A copied game usually sits in `<disk>\Games\<name>` or
-/// `<disk>\<name>`, so this is enough and stays quick. A child folder named
-/// `games` is looked into one level deeper, so `<disk>\<parent>\Games\<name>`
-/// is found too, inside the same time and folder budget.
-fn disk_games() -> Vec<Found> {
-    disk_games_from(&disk_roots())
+/// One disk scan's budget: folders visited and time spent, shared by all
+/// roots. The same limits apply before and after the container walk.
+const DISK_SCAN_MAX_FOLDERS: usize = 3000;
+const DISK_SCAN_MAX_SECONDS: u64 = 20;
+/// Folder names worth stepping into when a copied game or library is nested:
+/// `<disk>\Games\SteamLibrary\steamapps\common\<game>` and
+/// `<disk>\Library\Games\Steam\steamapps\common\<game>`.
+const DISK_CONTAINERS: &[&str] = &[
+    "games",
+    "library",
+    "steamlibrary",
+    "steam",
+    "steamapps",
+    "common",
+];
+/// Deepest folder below a disk root that can hold a game:
+/// `<disk>\Library\Games\Steam\steamapps\common\<game>` is six folders deep.
+const DISK_MAX_DEPTH: usize = 6;
+
+/// Result of one disk scan, with the folder count it spent, for tests and
+/// measurement.
+struct DiskScan {
+    found: Vec<Found>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    visited: usize,
 }
 
-fn disk_games_from(roots: &[PathBuf]) -> Vec<Found> {
-    let started = Instant::now();
-    let mut found = Vec::new();
-    let mut visited = 0usize;
-    let mut seen: HashSet<String> = HashSet::new();
-    for root in roots {
-        let Ok(entries) = fs::read_dir(root) else {
-            continue;
+struct DiskWalk {
+    started: Instant,
+    max_folders: usize,
+    max_time: Duration,
+    visited: usize,
+    /// Folders already looked at, so the same folder is never scanned twice.
+    walked: HashSet<String>,
+    /// Folders already checked by `plausible_folder`.
+    seen: HashSet<String>,
+    found: Vec<Found>,
+}
+
+impl DiskWalk {
+    fn out_of_budget(&self) -> bool {
+        self.visited > self.max_folders || self.started.elapsed() > self.max_time
+    }
+
+    /// Visit the direct children of `dir`. A child is `depth` folders below
+    /// the disk root. A game folder is accepted and not searched any deeper.
+    /// Outside a game, only known container folders are stepped into below
+    /// the first level, up to `DISK_MAX_DEPTH`.
+    fn walk(&mut self, dir: &Path, depth: usize) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
         };
         for entry in entries.flatten() {
-            if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                return finish_disk(found);
+            if self.out_of_budget() {
+                return;
             }
             if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if skip_folder(&name) || name.starts_with('.') {
+            if name.starts_with('.') {
                 continue;
             }
-            let dir = entry.path();
-            visited += 1;
-            if let Some(game) = plausible_folder(&dir, &mut seen) {
-                found.push(game);
+            // System folders stay skipped, except a SteamLibrary that sits
+            // inside a Games or Library container (copied library).
+            let steam_library_in_container = name == "steamlibrary"
+                && dir.file_name().is_some_and(|parent| {
+                    let parent = parent.to_string_lossy().to_lowercase();
+                    parent == "games" || parent == "library"
+                });
+            if skip_folder(&name) && !steam_library_in_container {
                 continue;
             }
-            let Ok(children) = fs::read_dir(&dir) else {
+            let path = entry.path();
+            if !self.walked.insert(normalize_dir(&path.to_string_lossy())) {
                 continue;
-            };
-            for child in children.flatten() {
-                if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                    return finish_disk(found);
-                }
-                if !child.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
-                    continue;
-                }
-                let child_name = child.file_name().to_string_lossy().to_lowercase();
-                if skip_folder(&child_name) || child_name.starts_with('.') {
-                    continue;
-                }
-                visited += 1;
-                let path = child.path();
-                if let Some(game) = plausible_folder(&path, &mut seen) {
-                    found.push(game);
-                    continue;
-                }
-                // `<disk>\<parent>\Games\<name>`: one more level inside a
-                // folder called "games", within the same budget.
-                if child_name != "games" {
-                    continue;
-                }
-                let Ok(grandchildren) = fs::read_dir(&path) else {
-                    continue;
-                };
-                for grandchild in grandchildren.flatten() {
-                    if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                        return finish_disk(found);
-                    }
-                    if !grandchild
-                        .file_type()
-                        .map(|kind| kind.is_dir())
-                        .unwrap_or(false)
-                    {
-                        continue;
-                    }
-                    let grand_name = grandchild.file_name().to_string_lossy().to_lowercase();
-                    if skip_folder(&grand_name) || grand_name.starts_with('.') {
-                        continue;
-                    }
-                    visited += 1;
-                    if let Some(game) = plausible_folder(&grandchild.path(), &mut seen) {
-                        found.push(game);
-                    }
+            }
+            self.visited += 1;
+            if let Some(game) = plausible_folder(&path, &mut self.seen) {
+                self.found.push(game);
+                continue;
+            }
+            let container = DISK_CONTAINERS.contains(&name.as_str()) || steam_library_in_container;
+            let descend = depth == 1 || (container && depth < DISK_MAX_DEPTH);
+            if descend {
+                self.walk(&path, depth + 1);
+                if self.out_of_budget() {
+                    return;
                 }
             }
         }
     }
-    finish_disk(found)
+}
+
+/// Look one and two folders deep on every fixed disk for a folder that holds a
+/// game, and follow the known container names (`Games`, `Library`,
+/// `SteamLibrary`, `steamapps`, `common`, `Steam`) deeper, so layouts like
+/// `<disk>\Games\SteamLibrary\steamapps\common\<name>` and
+/// `<disk>\Library\Games\Steam\steamapps\common\<name>` are found inside the
+/// same time and folder budget.
+fn disk_games() -> Vec<Found> {
+    disk_games_from(&disk_roots())
+}
+
+fn disk_games_from(roots: &[PathBuf]) -> Vec<Found> {
+    disk_scan_limited(
+        roots,
+        DISK_SCAN_MAX_FOLDERS,
+        Duration::from_secs(DISK_SCAN_MAX_SECONDS),
+    )
+    .found
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn disk_scan_from(roots: &[PathBuf]) -> DiskScan {
+    disk_scan_limited(
+        roots,
+        DISK_SCAN_MAX_FOLDERS,
+        Duration::from_secs(DISK_SCAN_MAX_SECONDS),
+    )
+}
+
+fn disk_scan_limited(roots: &[PathBuf], max_folders: usize, max_time: Duration) -> DiskScan {
+    let mut walk = DiskWalk {
+        started: Instant::now(),
+        max_folders,
+        max_time,
+        visited: 0,
+        walked: HashSet::new(),
+        seen: HashSet::new(),
+        found: Vec::new(),
+    };
+    for root in roots {
+        if walk.out_of_budget() {
+            break;
+        }
+        walk.walk(root, 1);
+    }
+    DiskScan {
+        found: finish_disk(walk.found),
+        visited: walk.visited,
+    }
 }
 
 fn finish_disk(found: Vec<Found>) -> Vec<Found> {
@@ -3442,6 +3497,110 @@ mod tests {
             exe_path.ends_with("shortcut quest/shortcutquest.exe"),
             "{exe_path}"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_game_under_games_steamlibrary_steamapps_common_is_found() {
+        let root = std::env::temp_dir().join(format!("gh-scan-nested-{}", uuid::Uuid::new_v4()));
+        let first = root
+            .join("Games")
+            .join("SteamLibrary")
+            .join("steamapps")
+            .join("common")
+            .join("Some Game");
+        fixture_marked_game(&first, "SomeGame.exe");
+        let second = root
+            .join("Library")
+            .join("Games")
+            .join("Steam")
+            .join("steamapps")
+            .join("common")
+            .join("Other Game");
+        fixture_marked_game(&second, "OtherGame.exe");
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        let mut names: Vec<&str> = scan
+            .found
+            .iter()
+            .map(|item| item.game.name.as_str())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Other Game", "Some Game"],
+            "found: {:?}",
+            scan.found
+        );
+        assert_eq!(
+            scan.visited, 11,
+            "each container and game folder is visited once"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_same_tree_is_not_scanned_twice() {
+        let root = std::env::temp_dir().join(format!("gh-scan-once-{}", uuid::Uuid::new_v4()));
+        let games = root.join("Games");
+        let game_dir = games
+            .join("SteamLibrary")
+            .join("steamapps")
+            .join("common")
+            .join("Some Game");
+        fixture_marked_game(&game_dir, "SomeGame.exe");
+        let single = disk_scan_from(std::slice::from_ref(&root));
+        // The same tree offered twice (a root and a folder inside it) still
+        // visits each folder once and lists the game once.
+        let overlap = disk_scan_from(&[root.clone(), games]);
+        assert_eq!(single.visited, 5);
+        assert_eq!(overlap.visited, single.visited);
+        assert_eq!(overlap.found.len(), 1, "found: {:?}", overlap.found);
+        assert_eq!(overlap.found[0].game.name, "Some Game");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_disk_scan_budget_still_stops_a_huge_tree() {
+        let root = std::env::temp_dir().join(format!("gh-scan-budget-{}", uuid::Uuid::new_v4()));
+        for index in 0..40 {
+            fs::create_dir_all(root.join(format!("Folder {index:02}"))).expect("folder");
+        }
+        let limited = disk_scan_limited(std::slice::from_ref(&root), 10, Duration::from_secs(60));
+        assert!(
+            limited.visited <= 11 && limited.visited >= 10,
+            "stopped near the budget, visited {}",
+            limited.visited
+        );
+        // The default budget reaches all 40 folders.
+        let all = disk_scan_from(std::slice::from_ref(&root));
+        assert_eq!(all.visited, 40);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_system_folder_is_still_skipped_in_the_disk_scan() {
+        let root = std::env::temp_dir().join(format!("gh-scan-system-{}", uuid::Uuid::new_v4()));
+        fixture_marked_game(&root.join("Windows").join("Some Game"), "WinGame.exe");
+        fixture_marked_game(
+            &root.join("$Recycle.Bin").join("Recycled Game"),
+            "RecycledGame.exe",
+        );
+        fixture_marked_game(
+            &root.join("Program Files").join("Some Game"),
+            "ProgramGame.exe",
+        );
+        // A top-level SteamLibrary stays skipped; the Steam reader owns it.
+        fixture_marked_game(
+            &root
+                .join("SteamLibrary")
+                .join("steamapps")
+                .join("common")
+                .join("Root Steam Game"),
+            "RootSteam.exe",
+        );
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        assert!(scan.found.is_empty(), "found: {:?}", scan.found);
+        assert_eq!(scan.visited, 0);
         let _ = fs::remove_dir_all(root);
     }
 
