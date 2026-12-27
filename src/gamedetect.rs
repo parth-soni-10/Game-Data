@@ -2758,6 +2758,44 @@ mod tests {
     }
 
     #[test]
+    fn middleware_launcher_left_open_for_hours_is_never_tracked() {
+        // The exact failure mode: a launcher/middleware window stays open in
+        // the background for hours. Even with a visible window, game-sized
+        // memory and a foreground-looking title it must not become a session.
+        let games = detected_with_windows(
+            vec![test_process(
+                70,
+                "ParadoxLauncher.exe",
+                r"C:\Program Files\Paradox Interactive\Paradox Launcher\ParadoxLauncher.exe",
+                None,
+            )],
+            vec![(70, "Paradox Launcher")],
+        );
+        assert!(games.is_empty(), "launcher must not be tracked: {games:?}");
+        // A launcher exe inside the game's own folder is still excluded while
+        // the real game exe is the one tracked.
+        let games = detected_with_windows(
+            vec![
+                test_process(71, "Launcher.exe", r"D:\Games\Hades II\Launcher.exe", None),
+                test_process(72, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None),
+            ],
+            vec![(71, "Hades II"), (72, "Hades II")],
+        );
+        assert!(
+            games
+                .iter()
+                .all(|game| game.name != "Launcher" && !game.exe_path.ends_with("Launcher.exe")),
+            "only the game exe is tracked: {games:?}"
+        );
+        assert!(
+            games
+                .iter()
+                .any(|game| game.exe_path.ends_with("Hades2.exe")),
+            "the real game is still tracked: {games:?}"
+        );
+    }
+
+    #[test]
     fn splash_child_and_grandchild_inherit_the_parent_game_key() {
         let mut parent = test_process(10, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None);
         parent.start_time = 100;
