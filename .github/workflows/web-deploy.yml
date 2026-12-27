@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - 'scripts/minify-assets.mjs'
+      - 'scripts/critical-css/**'
       - 'scripts/stamp-assets.mjs'
       - 'package.json'
       - 'package-lock.json'

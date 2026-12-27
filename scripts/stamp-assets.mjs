@@ -20,6 +20,13 @@ import { minifyCss, minifyJs } from './minify-assets.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HASH_LENGTH = 12;
 const HASHED_DIRS = ['css/hashed', 'js/hashed'];
+const CRITICAL_DIR = join(ROOT, 'scripts', 'critical-css');
+const CRITICAL_PAGES = new Map([
+  ['index.html', 'home.css'],
+  ['login.html', 'login.css'],
+  ['leaderboard.html', 'leaderboard.css'],
+]);
+const CRITICAL_BLOCK = /<!-- critical-css:start -->[\s\S]*?<!-- critical-css:end -->/;
 const REF = /(["'])(\/(?:css|js)\/(?:hashed\/)?([A-Za-z0-9_-]+)(?:\.[0-9a-f]{12})?\.(css|js))\1/g;
 const IMPORT = /(\bfrom\s*|\bimport\s*\(\s*)(['"])(\.\/[A-Za-z0-9._-]+\.js)\2/g;
 const ABSOLUTE_ASSET = /(["'])(\/(?:css|js)\/[A-Za-z0-9_-]+\.(?:css|js))\1/g;
@@ -45,6 +52,17 @@ export function rewriteAssetReferences(text, mapping) {
     const asset = key ? mapping.get(key) : null;
     return asset ? `${quote}${asset.url}${quote}` : whole;
   });
+}
+
+function inlineCriticalCss(html, rel) {
+  const criticalName = CRITICAL_PAGES.get(rel);
+  if (!criticalName) return html;
+  const file = join(CRITICAL_DIR, criticalName);
+  if (!existsSync(file)) throw new Error(`missing critical CSS: ${file}`);
+  const css = minifyCss(readLf(file));
+  const block = `<!-- critical-css:start -->\n  <style data-critical-css="${criticalName.slice(0, -4)}">${css}</style>\n  <!-- critical-css:end -->`;
+  if (!CRITICAL_BLOCK.test(html)) throw new Error(`critical CSS markers missing in ${rel}`);
+  return html.replace(CRITICAL_BLOCK, () => block);
 }
 
 function htmlFiles(webDir) {
@@ -141,7 +159,7 @@ export function computeAssetState(webDir) {
   for (const full of htmlFiles(webDir)) {
     const rel = relative(webDir, full).split(sep).join('/');
     const source = readFileSync(full, 'utf8');
-    html.set(rel, { source, next: rewriteAssetReferences(source, mapping) });
+    html.set(rel, { source, next: inlineCriticalCss(rewriteAssetReferences(source, mapping), rel) });
   }
 
   const swFile = join(webDir, 'sw.js');
