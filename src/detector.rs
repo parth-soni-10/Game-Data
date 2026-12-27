@@ -249,6 +249,26 @@ impl DetectionEngine {
         self.idle_pause = idle_pause.max(0);
     }
 
+    /// Apply a real Windows power event. Suspend/hibernate and lid close trim
+    /// every active segment at the last sighting and mark it paused, so the
+    /// time across sleep is never counted; play resumes only on a new tick
+    /// after wake. Resume/lid open do not add time by themselves.
+    pub fn on_power_event(&mut self, event: crate::power::PowerEvent, now: DateTime<Utc>) -> bool {
+        if !crate::power::pauses_tracking(event) {
+            return false;
+        }
+        for session in self.active.values_mut() {
+            if let Some(segment) = session.segments.last_mut() {
+                if segment.end > session.last_seen {
+                    segment.end = session.last_seen.max(segment.start);
+                }
+            }
+            session.paused = true;
+            session.last_seen = now;
+        }
+        true
+    }
+
     /// Pause every active automatic session before a manual session starts.
     /// When the manual session ends, the next tick opens a new segment at that
     /// time, so the manual minutes are not counted twice.
@@ -733,6 +753,112 @@ pub fn cleanup_active_temp_files(root: &Path) -> usize {
 mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
+
+    #[test]
+    fn sleep_hibernate_and_lid_close_trim_sessions_honestly() {
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        // Sleep/hibernate: long gap excluded, play resumes in a new segment.
+        let now = Utc::now();
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!(
+                "gamehours-power-sleep-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            60,
+            false,
+            0,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        assert!(engine.on_power_event(
+            crate::power::PowerEvent::Suspend,
+            now + Duration::seconds(10)
+        ));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7210),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7220),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].duration, 20,
+            "10s before sleep plus 10s after wake"
+        );
+        assert!(finished[0].extra.contains_key("segments"));
+
+        // Lid close with a short 20-second gap, below the 60s tick-gap guard,
+        // still stops counting because the real lid event arrived.
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!("gamehours-power-lid-{}.json", uuid::Uuid::new_v4())),
+            60,
+            false,
+            0,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(5),
+        );
+        assert!(engine.on_power_event(
+            crate::power::PowerEvent::LidClosed,
+            now + Duration::seconds(5)
+        ));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(25),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(35),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(
+            finished[0].duration, 15,
+            "5s before lid close plus 10s after lid open"
+        );
+        // Resume and lid open events do not count time or pause intentionally.
+        assert!(!engine.on_power_event(crate::power::PowerEvent::Resume, now));
+        assert!(!engine.on_power_event(crate::power::PowerEvent::LidOpened, now));
+    }
 
     #[test]
     fn away_auto_pause_uses_the_configured_limit_and_resumes_on_input() {

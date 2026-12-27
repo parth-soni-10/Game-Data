@@ -29,6 +29,7 @@ mod pairing;
 mod picker;
 mod playorder;
 mod posters;
+mod power;
 mod presence;
 mod procs;
 mod qr;
@@ -179,6 +180,7 @@ fn main() {
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
     presence::start(shared.clone());
+    power::start(shared.clone());
     alerts::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut

@@ -217,6 +217,9 @@ pub struct Shared {
     pub last_tracked_app: Arc<Mutex<Option<LastTrackedApp>>>,
     /// A gentle break note waiting for a long session that just ended.
     pub pending_break_note: Arc<Mutex<Option<String>>>,
+    /// Sleep/hibernate/lid events queued by the Windows power window for the
+    /// tracker thread to trim active sessions.
+    pub power_events: Arc<Mutex<Vec<crate::power::PowerEvent>>>,
 }
 
 /// Real executable path saved on a session, if known.
@@ -508,6 +511,7 @@ impl Shared {
             leaderboard_busy: AtomicBool::new(false),
             last_tracked_app: Arc::new(Mutex::new(None)),
             pending_break_note: Arc::new(Mutex::new(None)),
+            power_events: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),
@@ -585,6 +589,19 @@ impl Shared {
         let _ = registry.save(&path);
         self.bump();
         Some(device)
+    }
+
+    pub fn push_power_event(&self, event: crate::power::PowerEvent) {
+        if let Ok(mut queue) = self.power_events.lock() {
+            queue.push(event);
+        }
+    }
+
+    pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {
+        self.power_events
+            .lock()
+            .map(|mut queue| std::mem::take(&mut *queue))
+            .unwrap_or_default()
     }
 
     pub fn emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {

@@ -62,6 +62,18 @@ fn tracker_loop(shared: Arc<Shared>) {
             break;
         }
         let started = Instant::now();
+        // Sleep, hibernate and lid close arrive from the Windows power window.
+        // Trim active sessions (automatic and manual) before anything can
+        // count the time across the sleep.
+        for event in shared.take_power_events() {
+            if crate::power::pauses_tracking(event) {
+                engine.on_power_event(event, utcnow());
+                if shared.manual_active().is_some() {
+                    shared.trim_manual_on_power();
+                }
+                log::info!("power event {event:?}: active session trimmed");
+            }
+        }
         let config = shared.config();
         engine.set_rules(
             config.grace_seconds as i64,
