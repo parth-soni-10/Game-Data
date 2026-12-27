@@ -639,6 +639,56 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // -------------------------------------------------- completion log
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "checkmark-badge-01", "Completion log");
+                    ui.add_space(GAP_XS);
+                    let log = crate::completion::completion_log(&extras, &sessions);
+                    if log.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No beaten games with a date yet. Mark a backlog game Finished or mark a session finished to see real dates here.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        );
+                    } else {
+                        for row in log.iter().take(8) {
+                            ui.label(
+                                RichText::new(format!("{} - {} ({})", row.date, row.game, row.source))
+                                    .font(mono(9.5))
+                                    .color(text_color()),
+                            );
+                        }
+                    }
+                    let achievements = crate::achievements::load_cache(&shared.paths.root);
+                    let near = crate::completion::near_complete(&achievements);
+                    ui.add_space(GAP_XS);
+                    if near.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No cached achievement data with one or two left yet. Steam achievements load with a real API key and SteamID64.",
+                            )
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                        );
+                    } else {
+                        for row in near.iter().take(6) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} - {} / {} unlocked ({} left)",
+                                    row.game, row.unlocked, row.total, row.remaining
+                                ))
+                                .font(mono(9.0))
+                                .color(muted_color()),
+                            );
+                        }
+                    }
+                });
+                ui.add_space(GAP_MD);
+
                 // -------------------------------------------------- milestones
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
