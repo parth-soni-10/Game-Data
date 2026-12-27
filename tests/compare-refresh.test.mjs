@@ -33,6 +33,18 @@ const releaseWorkflow = read('.github/workflows/release.yml');
 
 const checks = Object.fromEntries(data.rivals.map((rival) => [rival.id, rival.check]));
 
+// Fixed base for renderer and failure tests. The real data and page move with
+// each refresh (new checkedAt, failures and versions); these values stay put.
+function baselineData() {
+  const copy = structuredClone(data);
+  copy.checked = '2026-12-27';
+  copy.checkedAt = '2026-12-27T00:18:22Z';
+  copy.lastAttempt = '2026-12-27';
+  copy.failures = [];
+  for (const rival of copy.rivals) rival.checked = '2026-12-27';
+  return copy;
+}
+
 function githubResponse(overrides = {}) {
   return {
     status: 200,
@@ -234,17 +246,18 @@ test('refreshComparison fetches every source and reports real outcomes', async (
 });
 
 test('the rendered block lists every rival row, source and win link, plus the checked date', () => {
-  const block = renderCompareBlock(data);
+  const fixed = baselineData();
+  const block = renderCompareBlock(fixed);
   assert.match(block, /Facts checked <time datetime="2026-12-27T00:18:22Z">27 December 2026 at 00:18 UTC<\/time>/);
-  assert.equal((block.match(/<tr class="compare__row/g) || []).length, data.rivals.length + 1);
+  assert.equal((block.match(/<tr class="compare__row/g) || []).length, fixed.rivals.length + 1);
   assert.match(block, /class="compare__row compare__row--home"/);
-  for (const rival of data.rivals) {
+  for (const rival of fixed.rivals) {
     assert.ok(block.includes(`<span class="compare__name">${rival.name}</span>`), `${rival.name} row`);
     assert.ok(block.includes(`Sources:`), 'row sources');
     assert.ok(block.includes(rival.versionSource.replaceAll('&', '&amp;')), `${rival.name} version source link`);
     assert.ok(rival.sources.length + 1 > 0);
   }
-  for (const win of data.rivals.flatMap((rival) => rival.wins)) {
+  for (const win of fixed.rivals.flatMap((rival) => rival.wins)) {
     assert.ok(win.sources.length > 0, 'every win claim has a source');
   }
   const winsLists = [...block.matchAll(/<ul class="compare__wins">([\s\S]*?)<\/ul>/g)].map((match) => match[1]);
@@ -258,9 +271,10 @@ test('the rendered block lists every rival row, source and win link, plus the ch
 });
 
 test('the rendered block shows a failure notice and keeps the old date on total failure', () => {
+  const base = baselineData();
   const partial = refreshData(
-    data,
-    data.rivals.map((rival) =>
+    base,
+    base.rivals.map((rival) =>
       rival.id === 'exophase'
         ? { id: rival.id, ok: false, error: 'HTTP 403 from https://www.exophase.com/' }
         : { id: rival.id, ok: true, version: rival.version, versionDate: rival.versionDate, versionSource: rival.versionSource },
@@ -277,8 +291,8 @@ test('the rendered block shows a failure notice and keeps the old date on total 
   assert.match(partialBlock, /Facts checked <time datetime="2027-01-01T06:05:00.000Z">1 January 2027 at 06:05 UTC<\/time>/);
 
   const failed = refreshData(
-    data,
-    data.rivals.map((rival) => ({ id: rival.id, ok: false, error: 'HTTP 503 from source' })),
+    base,
+    base.rivals.map((rival) => ({ id: rival.id, ok: false, error: 'HTTP 503 from source' })),
     { now: new Date('2027-02-01T06:00:00Z') },
   ).data;
   const failedBlock = renderCompareBlock(failed);
@@ -289,7 +303,7 @@ test('the rendered block shows a failure notice and keeps the old date on total 
 });
 
 test('renderComparePage updates only the generated block and JSON-LD dateModified', () => {
-  const next = { ...structuredClone(data), checked: '2027-01-01' };
+  const next = { ...baselineData(), checked: '2027-01-01' };
   const rendered = renderComparePage(page, next);
   assert.ok(rendered.includes('<!-- compare:start -->'));
   assert.ok(rendered.includes('<!-- compare:end -->'));
@@ -298,7 +312,7 @@ test('renderComparePage updates only the generated block and JSON-LD dateModifie
   assert.ok(rendered.includes('<h1>How Game Hours compares</h1>'));
   assert.ok(rendered.includes('<link rel="stylesheet" href="/css/site.css">'));
   assert.throws(() => renderComparePage('<html></html>', next), /markers/);
-  assert.throws(() => renderComparePage(page.replace('"dateModified": "2026-12-27"', ''), next), /dateModified/);
+  assert.throws(() => renderComparePage(page.replace(/"dateModified": "\d{4}-\d{2}-\d{2}"/, ''), next), /dateModified/);
 });
 
 test('sitemap update changes only the compare lastmod and rejects bad input', () => {
@@ -356,8 +370,10 @@ test('the compare page is real, has 13 rivals, visible checked date and source l
   assert.match(page, /<meta name="description" content="[^"]{130,160}">/);
   assert.match(page, /"@type": "WebPage"/);
   assert.match(page, /"@type": "BreadcrumbList"/);
-  assert.match(page, /"dateModified": "2026-12-27"/);
+  const dateModified = page.match(/"dateModified": "(\d{4}-\d{2}-\d{2})"/)?.[1];
+  assert.equal(dateModified, data.checked, 'JSON-LD dateModified matches the stored checked date');
   assert.match(page, /<p class="compare__checked" id="compare-checked">Facts checked <time datetime="/);
+  assert.ok(page.includes(formatChecked(data.checked, data.checkedAt)), 'the page shows the checked date and time from the data');
   assert.equal(data.rivals.length, 13);
   assert.equal(new Set(data.rivals.map((rival) => rival.id)).size, 13);
   assert.ok(page.includes('<span class="compare__name">Kibby</span>'));
