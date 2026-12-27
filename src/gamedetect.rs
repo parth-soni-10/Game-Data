@@ -1093,23 +1093,46 @@ impl AutoDetector {
 /// different sibling folders never share a root.
 fn install_root(path: &str) -> Option<String> {
     let normalized = norm_path(path);
-    let mut parent = Path::new(&normalized).parent()?;
-    let base = parent.file_name()?.to_string_lossy().to_lowercase();
+    let mut parent = split_path_parent(&normalized)?;
+    let base = split_path_file_name(parent).to_lowercase();
     if GENERIC_FOLDERS.contains(&base.as_str())
         || matches!(
             base.as_str(),
             "splash" | "splashscreen" | "launch" | "boot" | "startup" | "start" | "redist"
         )
     {
-        if let Some(up) = parent.parent() {
-            if let Some(name) = up.file_name() {
-                if !name.is_empty() {
-                    parent = up;
-                }
+        if let Some(up) = split_path_parent(parent) {
+            if !split_path_file_name(up).is_empty() {
+                parent = up;
             }
         }
     }
-    Some(parent.to_string_lossy().to_lowercase())
+    Some(parent.to_lowercase())
+}
+
+/// Parent directory of a path using either Windows or Unix separators, so
+/// saved paths and tests behave the same on every OS.
+fn split_path_parent(path: &str) -> Option<&str> {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let index = trimmed.rfind(['\\', '/'])?;
+    let parent = &trimmed[..index];
+    if parent.is_empty() && index == 0 {
+        Some("/")
+    } else if parent.is_empty() {
+        None
+    } else {
+        Some(parent)
+    }
+}
+
+fn split_path_file_name(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let name = trimmed.rsplit(['\\', '/']).next().unwrap_or("");
+    if name.ends_with(':') {
+        ""
+    } else {
+        name
+    }
 }
 
 fn downweight_without_launcher(score: i32, launcher: bool) -> i32 {
@@ -1398,13 +1421,11 @@ fn clean_emulated_name(raw: &str) -> Option<String> {
     // A ROM path in a title or command line: take the file stem.
     let file = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
     let stem = if has_emulated_extension(file) {
-        Path::new(file)
-            .file_stem()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| file.to_string())
+        file.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(file)
     } else {
-        file.to_string()
+        file
     };
+    let stem = stem.to_string();
     let cleaned = clean_name(&stem.replace(['_'], " "));
     if cleaned.chars().count() < 2 || !meaningful(&cleaned) {
         return None;
@@ -1547,35 +1568,28 @@ fn emulated_name_from_cmdline(cmdline: &str) -> Option<String> {
         if !has_emulated_extension(value) {
             continue;
         }
-        let path = Path::new(value);
-        let file_name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
+        let file_name = split_path_file_name(value).to_lowercase();
         // PS3 RPCS3: ...\BLUS30443-[Demon's Souls]\PS3_GAME\USRDIR\EBOOT.BIN
         if file_name == "eboot.bin" || file_name == "eboot.elf" {
-            let mut cursor = path.parent();
+            let mut cursor = split_path_parent(value);
             for _ in 0..4 {
                 let Some(dir) = cursor else { break };
-                let name = dir
-                    .file_name()
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let name = split_path_file_name(dir);
                 if name.eq_ignore_ascii_case("USRDIR") || name.eq_ignore_ascii_case("PS3_GAME") {
-                    cursor = dir.parent();
+                    cursor = split_path_parent(dir);
                     continue;
                 }
-                if let Some(cleaned) = clean_title_id_folder(&name) {
+                if let Some(cleaned) = clean_title_id_folder(name) {
                     return Some(cleaned);
                 }
-                cursor = dir.parent();
+                cursor = split_path_parent(dir);
             }
             continue;
         }
         // Xbox 360 Xenia: ...\4D5307E6\default.xex (or a named .xex)
         if file_name == "default.xex" {
-            if let Some(parent) = path.parent().and_then(Path::file_name) {
-                if let Some(cleaned) = clean_title_id_folder(&parent.to_string_lossy()) {
+            if let Some(parent) = split_path_parent(value) {
+                if let Some(cleaned) = clean_title_id_folder(split_path_file_name(parent)) {
                     return Some(cleaned);
                 }
             }

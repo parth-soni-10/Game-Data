@@ -252,10 +252,10 @@ pub fn discover(
     for base in appdata.iter().chain(localappdata.iter()) {
         for (family, display, names) in APP_FOLDERS {
             for name in *names {
-                let dir = base.join(name);
-                if dir.is_dir() {
-                    app_dirs.push((family.to_string(), display.to_string(), dir));
-                }
+                let Some(dir) = find_app_dir(base, name) else {
+                    continue;
+                };
+                app_dirs.push((family.to_string(), display.to_string(), dir));
             }
         }
     }
@@ -438,6 +438,47 @@ fn read_ryujinx_configs(dir: &Path, out: &mut EmulatorDiscovery) {
     }
 }
 
+/// Parent folder of a config/path value using either Windows or Unix
+/// separators, so a Windows-saved PCSX2.ini parses the same on any OS.
+fn path_parent_folder(path: &str) -> Option<&str> {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let index = trimmed.rfind(['\\', '/'])?;
+    let parent = &trimmed[..index];
+    if parent.is_empty() {
+        if index == 0 {
+            Some("/")
+        } else {
+            None
+        }
+    } else if parent.ends_with(':') {
+        Some(&trimmed[..=index])
+    } else {
+        Some(parent)
+    }
+}
+
+/// Find an emulator app folder, matching Windows folder names
+/// case-insensitively on case-sensitive file systems too.
+fn find_app_dir(base: &Path, name: &str) -> Option<PathBuf> {
+    let exact = base.join(name);
+    if exact.is_dir() {
+        return Some(exact);
+    }
+    let entries = fs::read_dir(base).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir()
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(name)
+        {
+            return Some(path);
+        }
+    }
+    None
+}
+
 /// Parse PCSX2's real `[RecentISOList]` entries and return their parent folders.
 pub fn parse_pcsx2_recent(text: &str) -> Vec<String> {
     let mut folders = BTreeSet::new();
@@ -458,10 +499,9 @@ pub fn parse_pcsx2_recent(text: &str) -> Vec<String> {
             continue;
         }
         let path = value.trim().trim_matches('"').trim();
-        if let Some(parent) = Path::new(path).parent() {
-            let parent = parent.to_string_lossy().to_string();
+        if let Some(parent) = path_parent_folder(path) {
             if !parent.is_empty() {
-                folders.insert(parent);
+                folders.insert(parent.to_string());
             }
         }
     }
