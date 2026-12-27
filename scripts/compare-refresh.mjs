@@ -162,7 +162,7 @@ export function parseSourceResult(check, response) {
   }
 
   if (check.type === 'google-play') {
-    const versionMatch = text.match(/\[\[\[\s*"(\d+(?:\.\d+)+)"\s*\]\]\]/);
+    const versionMatch = text.match(/\[\[\[\s*"(\d+(?:\.\d+)+)"\s*\]{2,3}/);
     if (!versionMatch) return fail('Google Play page has no version');
     const dateMatch = text.match(
       /Updated on[\s\S]{0,320}?((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4})/,
