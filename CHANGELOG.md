@@ -25,13 +25,12 @@
 
 ## 2.20.0
 
-- **Store-account imports (read-only).** Settings → Store imports reads owned games and recorded play time from a public Steam profile into `imports.json`, with no sign-in, no password and no store writes. Epic and GOG are listed as blocked because they have no public read-only library API. Live verification with Parth's account is blocked until he supplies it.
 - **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
 - **Achievements.** Real Steam achievement progress per game is parsed and cached with its source and date; Settings shows cached progress and an honest empty state until a Steam Web API key and SteamID64 are configured.
 - **Game lengths.** HowLongToBeat lookups show main story, main + extras and completionist times with source and date, cached in `lengths.json`. No times are invented.
 - **Play order.** Library has a Plan queue and Play history order saved in `play_order.json`, reordered by dragging the handle or with Up/Down buttons.
 - **Missed-hours reconcile.** Detects real 6-hour to 7-day gaps between saved sessions. Settings → Missed hours opens a small screen to add the real hours as a past session, ignore, or dismiss, saved in `reconcile.json`.
-- **Wishlist sync.** Settings can import a public Steam wishlist read-only into `imports.json`; the account-dependent live check stays blocked until Parth names his Steam account.
+- **Wishlist sync.** Settings can import a public Steam wishlist read-only into `imports.json`; no live account check was run and no account is needed for the feature to work with a public wishlist.
 - **Friends feed.** The dashboard Leaderboard page has a follow form and a feed built only from opted-in public profile data, respecting each player's privacy flags.
 - **Challenges.** Weekly and monthly challenges (hours, sessions, finished games, different games) are computed from real recap data with progress and done state on the Insights page.
 - **Per-section privacy.** Profile settings let each player choose what their public profile shows for hours, library, wrapped, feed and achievements. The server hides disabled sections; SQL is in `web/supabase/social.sql`.
@@ -63,9 +62,9 @@
 - **Plan screen: past hours, backlog, goals and milestones.** A new Plan item in the sidebar keeps imported past hours in `extras.json`, apart from tracked sessions. Add, edit or remove hours per game and platform, import Steam local play time with one click (re-import replaces the same rows, never doubles), and see tracked, imported and total time per game. Epic and GOG local files carry no play time, so they are not read. Backlog games have a status (backlog, playing, finished, dropped), an expected length and a finish date from your real 28-day pace, or a plain note when there is not enough recent play. Set a yearly goal for finished games. Milestones (first session, 1h, 10h and 100h per game, 7-day streak, finished games, completed year) come only from real data. Game notes and platform tags live in the same place, and platform tags and imported hours show in the Library rows. Per-game deaths and bosses totals show in Plan.
 - **Session counters in the review dialog.** Rate a session, mark it finished, and use minus and plus to count deaths and bosses. Counters are saved with the session and sync with it.
 - **Emulator detection.** Dolphin, PCSX2, PPSSPP, DuckStation, mGBA and Cemu sessions are named after the game in the window title or ROM path, not the emulator. The session is the game.
-- **macOS and Linux builds.** The portable jobs now build and test on macOS and Linux, including Steam Deck paths and Flatpak, Snap and `STEAM_ROOT` Steam libraries. Unix path handling, foreground window and idle detection use `xdotool`/`xprop` on Linux and `System Events` on macOS; tray, autostart and second-instance reveal have Unix paths. The Windows global shortcut is hidden on systems where it is not available, and the app says so in Settings. Wayland focus and idle detection are not available yet.
+- **macOS builds.** The portable job builds and tests on macOS; Unix path handling, foreground window and idle detection use System Events on macOS; tray, autostart and second-instance reveal have Unix paths. The Windows global shortcut is hidden on systems where it is not available, and the app says so in Settings.
 - **Per-game leaderboards on the website.** Top games on the leaderboard open a board for that game with the same opt-in, visibility and delete rules. The API reads only opted-in profiles and positive sessions.
-- **Pause when idle** stays next to manual pause in Settings → Tracking, and now works on Linux too through real idle-time parsing.
+- **Pause when idle** stays next to manual pause in Settings → Tracking.
 - **Icons and website basics.** English web strings now come from one shared catalogue, so more languages can be added without touching page scripts. Only English is checked and shipped so far.
 
 ## 2.16.0
@@ -256,7 +255,7 @@
 - API: app rules and games read past 1,000 rows, the upload profile guard
   checks cleaned data, and the rule API returns a consistent 405.
 - The icon script now writes the 256 px favicon; unused images are removed;
-  tests cover the client, PWA shell, responsive assets and API edge cases.
+  tests cover the client, browser shell, responsive assets and API edge cases.
 
 ## 2.6.18
 
@@ -314,7 +313,8 @@
 - **The security audit now fails the build.** `cargo audit` runs in CI without
   `continue-on-error`, so a new vulnerability stops the `check` job. Two
   quick-xml advisories stay on a dated ignore list in `.cargo/audit.toml`: that
-  crate is compiled only for the Linux accessibility bridge, and its fix needs
+  crate is compiled only for the accessibility bridge on non-Windows Unix
+  targets, and its fix needs
   the planned eframe/accesskit update. The README Security section gives the
   reason and the risk.
 - **serde** 1.0.230 replaces the yanked 1.0.229.
@@ -602,9 +602,9 @@
 - Steam cover art: background download from the Steam CDN, local cache in
   `covers/`, thumbnails in the session lists.
 - Cross-platform groundwork: target-gated Windows crates, macOS LaunchAgent
-  and Linux XDG autostart, macOS/Linux notifications and foreground/idle
+  and macOS autostart, notifications and foreground/idle
   detection, a Unix single-instance lock, portable data dirs, and a CI
-  compile check on Ubuntu and macOS.
+  compile check on macOS.
 - Freebuff is excluded from detection and any recorded Freebuff sessions are
   tombstoned.
 - Fix hover flicker: no widget animations, a static live dot, pixel-snapped

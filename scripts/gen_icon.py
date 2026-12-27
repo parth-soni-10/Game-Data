@@ -4,9 +4,8 @@
 The mark is a dark rounded square (#0F110D) with a lime (#C8F04B) clock ring,
 hands at 12 and 3 and a centre dot. Every icon comes from this one drawing:
 the Windows exe/installer icon (assets/gamehours.ico), the in-app and tray
-icon (assets/icon-256.png), the web icons (web/assets/icon-192.png,
-web/assets/icon-256.png, web/assets/icon-512.png), the favicon
-(web/favicon.ico) and the opaque apple-touch-icon (web/apple-touch-icon.png).
+icon (assets/icon-256.png), the web icons (web/assets/icon-256.png and
+web/assets/icon-512.png), and the favicon (web/favicon.ico).
 
 Small sizes use a minimum stroke width so the ring and hands stay sharp at
 16, 20, 24 and 32 px instead of fading to grey. Run: python scripts/gen_icon.py
@@ -23,7 +22,6 @@ SS = 4  # supersample factor for clean edges
 SIZE = 1024  # design units
 INK = (15, 17, 13, 255)      # #0F110D
 LIME = (200, 240, 75, 255)   # #C8F04B
-PAPER = (244, 241, 232)      # #F4F1E8, opaque apple-touch canvas
 
 
 def render(size: int) -> Image.Image:
@@ -90,9 +88,9 @@ def main() -> None:
     (ROOT / "assets" / "gamehours.ico").write_bytes(ico)
     print(f"wrote assets/gamehours.ico ({len(ico)} bytes, {len(app_frames)} sizes)")
 
-    # Web manifest and shortcut icons.
+    # Web site icons.
     web_assets = ROOT / "web" / "assets"
-    for px in (192, 256, 512):
+    for px in (256, 512):
         render(px).save(web_assets / f"icon-{px}.png")
 
     # Browser tab favicon: 16, 32 and 48 px from the same drawing.
@@ -100,14 +98,6 @@ def main() -> None:
     favicon = ico_bytes(web_frames)
     (ROOT / "web" / "favicon.ico").write_bytes(favicon)
     print(f"wrote web/favicon.ico ({len(favicon)} bytes, {len(web_frames)} sizes)")
-
-    # Apple touch icon must be opaque RGB, so the same mark sits on paper.
-    logo = render(180)
-    touch = Image.new("RGB", (180, 180), PAPER)
-    touch.paste(logo, (0, 0), logo)
-    touch.save(ROOT / "web" / "apple-touch-icon.png")
-    print("wrote web/apple-touch-icon.png (180x180 RGB)")
-
 
 if __name__ == "__main__":
     main()

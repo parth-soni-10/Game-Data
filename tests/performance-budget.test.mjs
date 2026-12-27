@@ -13,7 +13,6 @@ const gz = (path) => gzipSync(read(path), { level: 9 }).length;
 
 const BUDGETS = {
   "/js/site.js": 4050,
-  "/js/pwa.js": 2700,
   "/js/suggest.js": 3700,
   "/js/tooltip.js": 1850,
   "/js/stats.js": 800,
@@ -59,22 +58,6 @@ test("public pages keep their critical JS and CSS inside the gzip budget", () =>
   }
 });
 
-test("the service worker precache stays under its byte budget", () => {
-  const source = read("/sw.js").toString("utf8");
-  const shell = source.match(/const SHELL = \[([\s\S]*?)\];/);
-  assert.ok(shell, "SHELL missing from sw.js");
-  const paths = [...shell[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const text = new Set([".html", ".css", ".js", ".json", ".svg", ".webmanifest"]);
-  let total = 0;
-  for (const path of paths) {
-    const bytes = read(path);
-    const rel = path === "/" ? "index.html" : path;
-    total += text.has(extname(rel)) ? gzipSync(bytes, { level: 9 }).length : bytes.length;
-  }
-  assert.ok(paths.length <= 46, `SHELL has ${paths.length} entries; budget is 46`);
-  assert.ok(total <= 330000, `SHELL is ${total} gzip-equivalent bytes; budget is 330000`);
-});
-
 test("the leaderboard loads one compact stylesheet instead of the public and dashboard sheets", () => {
   const leaderboard = read("/leaderboard.html").toString("utf8");
   assert.match(leaderboard, /<link rel="stylesheet" href="\/css\/hashed\/leaderboard\.[0-9a-f]{12}\.css">/);
@@ -109,14 +92,6 @@ test("icon sprites keep only symbols that pages and scripts reference", () => {
     const referenced = used.get(name) || new Set();
     assert.deepEqual([...symbols].sort(), [...referenced].sort(), `${name}.svg matches its references`);
   }
-});
-
-test("the service worker no longer precaches the unused tabler sprite", () => {
-  const source = read("/sw.js").toString("utf8");
-  assert.ok(!source.includes("'/assets/icons/tabler.svg'"), "tabler.svg has no page or stylesheet reference");
-  const pages = readdirSync(web).filter((name) => name.endsWith(".html"));
-  const refs = pages.map((name) => readFileSync(join(web, name), "utf8")).join("\n");
-  assert.ok(!refs.includes("/assets/icons/tabler.svg"), "the sprite is still unused, so it stays out of the shell");
 });
 
 test("the tooltip does not create its DOM node during init", () => {

@@ -42,7 +42,6 @@ test('the playtime help page exists with its own title, heading and canonical UR
   assert.match(html, /<meta name="description" content="[^"]{130,160}">/);
   assert.match(html, /<nav class="crumbs" aria-label="Breadcrumb">/);
   assert.match(html, /<script type="application\/ld\+json">[\s\S]*?"@type": "WebPage"[\s\S]*?"@type": "BreadcrumbList"/);
-  assert.match(html, /<script src="\/js\/hashed\/pwa\.[0-9a-f]{12}\.js" defer><\/script>/);
   assert.match(html, /<script src="\/js\/hashed\/suggest\.[0-9a-f]{12}\.js" defer><\/script>/);
   assert.match(html, /<script src="\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js" defer><\/script>/);
 });

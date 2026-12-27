@@ -42,8 +42,7 @@ Automated Windows build from main at commit 96d1acbe4d6e0b81a27774450a0a9d6dd4b1
       <link>https://github.com/parth-soni-10/Game-Data/releases/tag/v2.20.0-build.259</link>
       <guid isPermaLink="true">https://github.com/parth-soni-10/Game-Data/releases/tag/v2.20.0-build.259</guid>
       <pubDate>Sun, 27 Dec 2026 02:31:27 GMT</pubDate>
-      <description>- **Store-account imports (read-only).** Settings → Store imports reads owned games and recorded play time from a public Steam profile into `imports.json`, with no sign-in, no password and no store writes. Epic and GOG are listed as blocked because they have no public read-only library API. Live verification with Parth&apos;s account is blocked until he supplies it.
-- **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
+      <description>- **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
 - **Achievements.** Real Steam achievement progress per game is parsed and cached with its source and date; Settings shows cached progress and an honest empty state until a Steam Web API key and SteamID64 are configured.
 - **Game lengths.** HowLongToBeat lookups show main story, main + extras and completionist times with source and date, cached in `lengths.json`. No times are invented.
 - **Play order.** Library has a Plan queue and Play history order saved in `play_order.json`, reordered by dragging the handle or with Up/Down buttons.

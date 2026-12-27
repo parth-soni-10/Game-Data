@@ -1013,15 +1013,6 @@ impl GameHoursApp {
             &section,
             &["Pause when idle", idle_note.as_str(), "Idle limit"],
         );
-        let show_call_pause = search.row(
-            &section,
-            &[
-                "Pause during calls and streaming",
-                "Pause during video calls",
-                "Streaming",
-                "Screen share",
-            ],
-        );
         let show_pause = search.row(
             &section,
             &[
@@ -1073,20 +1064,6 @@ impl GameHoursApp {
                 ) {
                     self.shared.update_config(|config| {
                         config.set_enabled(Setting::CountOnlyFocused, focus_only)
-                    });
-                }
-            }
-            if show_call_pause {
-                gaps.gap(ui, GAP_SM);
-                let mut call_pause = config.pause_during_calls;
-                if setting_toggle(
-                    ui,
-                    "Pause during calls and streaming",
-                    "Stop counting while the microphone is in use (Teams, Zoom, Discord, Webex and similar), a streaming or recording app like OBS is running, or a call app is in the foreground. Off by default; no call content or window title is read.",
-                    &mut call_pause,
-                ) {
-                    self.shared.update_config(|config| {
-                        config.pause_during_calls = call_pause
                     });
                 }
             }
@@ -1521,8 +1498,8 @@ impl GameHoursApp {
         }
     }
 
-    /// Read-only store imports from public data. No sign-in, no passwords and
-    /// no writes to any store.
+    /// Read-only wishlist and game-length lookups from public data. No sign-in,
+    /// no passwords and no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
         if *drawn {
             ui.add_space(GAP_MD);
@@ -1532,17 +1509,16 @@ impl GameHoursApp {
         let mut lookup_length = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "download-01", "Store imports", Some("Read-only"));
+            card_heading(ui, "download-01", "Wishlist and lengths", Some("Read-only"));
             ui.add(
                 egui::Label::new(
-                    RichText::new("Read owned games and play time from a public Steam profile. Only public data is read; there is no password prompt and nothing is written to a store.")
+                    RichText::new("Read a public Steam wishlist, cache real HowLongToBeat lengths and Steam achievement progress without a password or any store write.")
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
             ui.add_space(GAP_SM);
-            let mut run_import = false;
             let mut run_wishlist = false;
             ui.horizontal_wrapped(|ui| {
                 text_field(
@@ -1553,21 +1529,10 @@ impl GameHoursApp {
                     200.0,
                     32.0,
                 );
-                if primary_button(ui, "Import Steam").clicked() {
-                    run_import = true;
-                }
                 if secondary_button(ui, "Import wishlist").clicked() {
                     run_wishlist = true;
                 }
             });
-            if run_import {
-                let account = self.steam_account_input.trim().to_string();
-                let message = match self.shared.import_steam_games(&account) {
-                    Ok(message) => message,
-                    Err(err) => err,
-                };
-                self.notice = Some(message);
-            }
             if run_wishlist {
                 let account = self.steam_account_input.trim().to_string();
                 let message = match self.shared.import_steam_wishlist(&account) {
@@ -1577,46 +1542,6 @@ impl GameHoursApp {
                 self.notice = Some(message);
             }
             let cache = self.shared.import_cache();
-            ui.add_space(GAP_SM);
-            if cache.games.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("No import yet. Enter a public Steam profile to read its owned games and recorded play time.")
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    )
-                    .wrap(),
-                );
-            } else {
-                ui.label(mono_label(
-                    format!(
-                        "{} GAMES · FETCHED {}",
-                        cache.games.len(),
-                        cache.games_fetched
-                    ),
-                    8.0,
-                ));
-                for game in cache.games.iter().take(4) {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(&game.name)
-                                .font(FontId::proportional(10.5))
-                                .color(text_color()),
-                        );
-                        let note = match game.hours {
-                            Some(hours) => format!("{hours:.1} h on Steam"),
-                            None => "play time private".into(),
-                        };
-                        ui.label(RichText::new(note).font(mono(8.5)).color(faint_color()));
-                    });
-                }
-                if cache.games.len() > 4 {
-                    ui.label(mono_label(
-                        format!("+ {} MORE", cache.games.len() - 4),
-                        8.0,
-                    ));
-                }
-            }
             ui.add_space(GAP_SM);
             for source in crate::imports::IMPORT_SOURCES {
                 ui.horizontal_wrapped(|ui| {
@@ -1791,14 +1716,6 @@ impl GameHoursApp {
                 refresh_achievements = true;
             }
             ui.add_space(GAP_XS);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::imports::steam_import_unverified_note())
-                        .font(FontId::proportional(9.5))
-                        .color(faint_color()),
-                )
-                .wrap(),
-            );
         });
         if refresh_achievements {
             let games = self.shared.import_cache().games;

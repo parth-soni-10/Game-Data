@@ -5,20 +5,8 @@ use std::path::{Path, PathBuf};
 const SKIP_APPIDS: [&str; 6] = [
     "228980", "1070560", "1391110", "1628350", "1493710", "2180100",
 ];
-const SKIP_NAME_PREFIXES: [&str; 4] = [
-    "proton",
-    "steam linux runtime",
-    "steamworks common redistributables",
-    "steamvr",
-];
-const SKIP_INSTALL_DIRS: [&str; 6] = [
-    "steamworks shared",
-    "steam controller configs",
-    "steamvr",
-    "steam linux runtime",
-    "steam linux runtime - soldier",
-    "steam linux runtime - sniper",
-];
+const SKIP_NAME_PREFIXES: [&str; 3] = ["proton", "steamworks common redistributables", "steamvr"];
+const SKIP_INSTALL_DIRS: [&str; 3] = ["steamworks shared", "steam controller configs", "steamvr"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SteamGame {
@@ -55,20 +43,6 @@ impl SteamGame {
     pub fn prefix(&self) -> String {
         prefix_for(&self.install_dir)
     }
-}
-
-/// Linux Steam roots, including Steam Deck native, Flatpak and Snap installs.
-/// Kept as a pure helper so the list is tested on every platform.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn linux_steam_roots(home: &Path) -> Vec<PathBuf> {
-    vec![
-        home.join(".steam/steam"),
-        home.join(".local/share/Steam"),
-        home.join(".steam/root"),
-        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-        home.join(".var/app/com.valvesoftware.Steam/.steam/steam"),
-        home.join("snap/steam/common/.local/share/Steam"),
-    ]
 }
 
 pub fn steam_root() -> Option<PathBuf> {
@@ -118,21 +92,6 @@ pub fn steam_root() -> Option<PathBuf> {
             .map(|base| format!("{base}\\Steam"))
             .unwrap_or_default(),
     ];
-    #[cfg(target_os = "linux")]
-    let guesses: Vec<String> = {
-        let mut paths = Vec::new();
-        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
-            paths.push(PathBuf::from(custom));
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            paths.extend(linux_steam_roots(&home));
-        }
-        paths
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
-    };
     #[cfg(target_os = "macos")]
     let guesses: Vec<String> = {
         let mut paths = Vec::new();
@@ -148,7 +107,7 @@ pub fn steam_root() -> Option<PathBuf> {
             .map(|path| path.display().to_string())
             .collect()
     };
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let guesses: [&str; 0] = [];
     for guess in guesses {
         let path = PathBuf::from(guess);
@@ -251,11 +210,6 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
         let name_lower = entry.file_name().to_string_lossy().to_lowercase();
-        // Shared libraries can carry the executable bit on Linux/macOS. They
-        // are runtime files, not the game launcher.
-        if name_lower.ends_with(".so") || name_lower.contains(".so.") {
-            continue;
-        }
         let is_exe = {
             #[cfg(windows)]
             {
@@ -473,72 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_family_library_folder_is_scanned_and_merged() {
-        let root = std::env::temp_dir().join(format!("gh-steam-family-{}", uuid::Uuid::new_v4()));
-        let steam = root.join("Steam");
-        let shared = root.join("SteamFamilyLibrary");
-        let family_game = shared.join("steamapps").join("common").join("Family Quest");
-        fs::create_dir_all(&family_game).expect("family game folder");
-        fs::write(family_game.join("FamilyQuest.exe"), vec![0u8; 64]).expect("exe");
-        let loose_game = shared
-            .join("steamapps")
-            .join("common")
-            .join("Shared Loose Game");
-        fs::create_dir_all(&loose_game).expect("loose shared folder");
-        let loose_exe = loose_game.join("SharedLooseGame.exe");
-        fs::write(&loose_exe, vec![0u8; 64]).expect("exe");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(&loose_exe).expect("meta").permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(&loose_exe, permissions).expect("exec bit");
-        }
-        fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
-        let library_text = shared.to_string_lossy().replace('\\', "/");
-        fs::write(
-            steam.join("steamapps").join("libraryfolders.vdf"),
-            format!(
-                "\"libraryfolders\"\n{{\n  \"1\"\n  {{\n    \"path\" \"{library_text}\"\n    \"label\" \"Shared family\"\n  }}\n  \"2\"\n  {{\n    \"path\" \"{library_text}\"\n  }}\n}}\n"
-            ),
-        )
-        .expect("library file");
-        fs::write(
-            shared.join("steamapps").join("appmanifest_900002.acf"),
-            "\"AppState\"\n{\n  \"appid\" \"900002\"\n  \"name\" \"Family Quest\"\n  \"installdir\" \"Family Quest\"\n}\n",
-        )
-        .expect("manifest");
-        let games = games(Some(&steam));
-        let names: Vec<&str> = games.iter().map(|game| game.name.as_str()).collect();
-        assert_eq!(
-            names,
-            vec!["Family Quest", "Shared Loose Game"],
-            "{games:?}"
-        );
-        assert_eq!(games[0].appid, "900002");
-        assert_eq!(games[0].store, "Steam");
-        assert_eq!(games[1].appid, "dir:Shared Loose Game");
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn linux_steam_roots_cover_deck_flatpak_and_native() {
-        let home = Path::new("/home/deck");
-        let roots = linux_steam_roots(home);
-        for expected in [
-            home.join(".steam/steam"),
-            home.join(".local/share/Steam"),
-            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-            home.join("snap/steam/common/.local/share/Steam"),
-        ] {
-            assert!(
-                roots.contains(&expected),
-                "missing {expected:?} in {roots:?}"
-            );
-        }
-    }
-
-    #[test]
     fn a_windows_steam_prefix_matches_the_process_path() {
         let game = SteamGame {
             appid: "730".into(),
@@ -560,19 +448,19 @@ mod tests {
             "verbatim path {verbatim} must match {}",
             game.prefix()
         );
-        let linux = SteamGame {
+        let unix = SteamGame {
             appid: "dir:Fixture Quest".into(),
             name: "Fixture Quest".into(),
-            install_dir: PathBuf::from("/tmp/SteamLibrary/steamapps/common/Fixture Quest"),
+            install_dir: PathBuf::from("/Users/parth/SteamLibrary/steamapps/common/Fixture Quest"),
             store: "Steam".into(),
         };
         assert!(
             normalize_match_path(
-                "/tmp/SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe"
+                "/Users/parth/SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe"
             )
-            .starts_with(&linux.prefix()),
-            "linux prefix {} must match",
-            linux.prefix()
+            .starts_with(&unix.prefix()),
+            "unix prefix {} must match",
+            unix.prefix()
         );
     }
 

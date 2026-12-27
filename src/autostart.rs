@@ -7,12 +7,12 @@ pub fn starts_minimized(args: &[String], setting_enabled: bool, show_key: bool) 
     args.iter().any(|arg| arg == MINIMIZED_FLAG) && setting_enabled && !show_key
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn supported() -> bool {
     true
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn supported() -> bool {
     false
 }
@@ -67,16 +67,6 @@ fn autostart_file() -> Option<std::path::PathBuf> {
     )
 }
 
-#[cfg(target_os = "linux")]
-fn autostart_file() -> Option<std::path::PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
-        })?;
-    Some(config.join("autostart").join("gamehours.desktop"))
-}
-
 #[cfg(target_os = "macos")]
 fn autostart_content(exe: &std::path::Path) -> String {
     let escaped = exe
@@ -90,41 +80,12 @@ fn autostart_content(exe: &std::path::Path) -> String {
     )
 }
 
-#[cfg(target_os = "linux")]
-fn desktop_exec_quote(exe: &std::path::Path) -> String {
-    // Desktop Entry spec: inside double quotes only `"`, `` ` ``, `$` and `\`
-    // need a backslash. Percent signs are doubled because `%` starts a field.
-    let raw = exe.to_string_lossy();
-    let mut out = String::with_capacity(raw.len() + 2);
-    out.push('"');
-    for ch in raw.chars() {
-        match ch {
-            '"' | '`' | '$' | '\\' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            '%' => out.push_str("%%"),
-            _ => out.push(ch),
-        }
-    }
-    out.push('"');
-    out
-}
-
-#[cfg(target_os = "linux")]
-fn autostart_content(exe: &std::path::Path) -> String {
-    format!(
-        "[Desktop Entry]\nType=Application\nName=Game Hours\nExec={} {MINIMIZED_FLAG}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n",
-        desktop_exec_quote(exe)
-    )
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn is_enabled() -> bool {
     autostart_file().map(|path| path.exists()).unwrap_or(false)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn ensure_current_exe() -> bool {
     let Some(file) = autostart_file() else {
         return false;
@@ -141,7 +102,7 @@ pub fn ensure_current_exe() -> bool {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub fn set_enabled(enabled: bool) -> bool {
     let Some(file) = autostart_file() else {
         return false;
@@ -159,17 +120,17 @@ pub fn set_enabled(enabled: bool) -> bool {
     std::fs::write(&file, autostart_content(&exe)).is_ok()
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_enabled() -> bool {
     false
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn ensure_current_exe() -> bool {
     false
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn set_enabled(_enabled: bool) -> bool {
     false
 }
@@ -326,21 +287,6 @@ mod launch_tests {
             command,
             r#""C:\Users\Example\AppData\Local\GameHours\gamehours.exe" --minimized"#
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_autostart_command_requests_a_minimized_start() {
-        let content = autostart_content(std::path::Path::new("/opt/Game Hours/gamehours"));
-        assert!(content.contains("Exec=\"/opt/Game Hours/gamehours\" --minimized"));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_autostart_quotes_special_paths_for_desktop_entry() {
-        let quoted = desktop_exec_quote(std::path::Path::new("/home/a b/$100%/game\"x"));
-        assert_eq!(quoted, "\"/home/a b/\\$100%%/game\\\"x\"");
-        assert!(!quoted.contains('\n'));
     }
 
     #[cfg(target_os = "macos")]

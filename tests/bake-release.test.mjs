@@ -152,17 +152,6 @@ test('the Web deploy workflow also runs after a successful Release to refresh th
   );
 });
 
-test('the Web deploy workflow bakes the release before stamping the service worker', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/web-deploy.yml', import.meta.url), 'utf8');
-  const bake = workflow.indexOf('node scripts/bake-release.mjs');
-  const sw = workflow.indexOf('node scripts/stamp-sw.mjs', bake);
-  assert.ok(bake !== -1, 'deploy must run the release baker');
-  assert.ok(sw > bake, 'bake must run before the service worker stamp');
-  assert.match(workflow, /git add web\/sitemap\.xml web\/sw\.js web\/index\.html web\/release\.json/);
-  assert.match(workflow, /scripts\/bake-release\.mjs/);
-  const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
-  assert.match(headers, /\/release\.json\s*\n\s*Cache-Control:\s*no-store/);
-});
 
 test('the Release workflow still protects the baked tag when the fallback uses grouped spans', () => {
   const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');

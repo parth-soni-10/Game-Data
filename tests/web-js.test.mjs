@@ -19,7 +19,6 @@ function jsFiles(folder) {
 test('every web script parses as JavaScript', () => {
   const scripts = [
     ...jsFiles('web/js'),
-    'web/sw.js',
     ...jsFiles('web/functions/api'),
   ];
   assert.ok(scripts.length >= 8, 'web scripts were not found');
@@ -88,8 +87,6 @@ test('internal links use clean paths instead of .html redirects', () => {
     const js = readFileSync(repoUrl(script), 'utf8');
     assert.doesNotMatch(js, /location\.(?:assign|replace)\(['"][^'"]*\.html['"]\)/, script);
   }
-  const manifest = JSON.parse(readFileSync(repoUrl('web/manifest.webmanifest'), 'utf8'));
-  assert.equal(manifest.start_url, '/dashboard');
 });
 
 test('every page has a focusable main, list roles and the login status region', () => {

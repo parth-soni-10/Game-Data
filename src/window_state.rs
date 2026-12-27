@@ -162,9 +162,8 @@ pub fn tray_open(saved: WindowState) -> WindowState {
 
 /// Show and focus the existing Game Hours window. On Windows this restores a
 /// minimized window, maximizes it above other programs and raises it to the
-/// front. Linux uses wmctrl/xdotool on X11 or XWayland; a pure Wayland session
-/// may refuse the request. macOS uses System Events, which needs the user's
-/// Automation permission. Returns false when the window cannot be raised.
+/// front. macOS uses System Events, which needs the user's Automation
+/// permission. Returns false when the window cannot be raised.
 #[cfg(windows)]
 pub fn reveal_existing_window() -> bool {
     use windows_sys::Win32::Foundation::HWND;
@@ -228,39 +227,6 @@ pub fn reveal_existing_window() -> bool {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub fn reveal_existing_window() -> bool {
-    use std::process::Command;
-    // wmctrl is the simplest X11/XWayland helper when installed.
-    if let Ok(status) = Command::new("wmctrl").args(["-a", "Game Hours"]).status() {
-        if status.success() {
-            return true;
-        }
-    }
-    let search = Command::new("xdotool")
-        .args(["search", "--onlyvisible", "--name", "^Game Hours$"])
-        .output();
-    let Ok(search) = search else {
-        return false;
-    };
-    if !search.status.success() {
-        return false;
-    }
-    let Some(id) = String::from_utf8_lossy(&search.stdout)
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_string)
-    else {
-        return false;
-    };
-    Command::new("xdotool")
-        .args(["windowactivate", "--sync", &id])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
 #[cfg(target_os = "macos")]
 pub fn reveal_existing_window() -> bool {
     use std::process::Command;
@@ -289,7 +255,7 @@ pub fn reveal_existing_window() -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn reveal_existing_window() -> bool {
     false
 }

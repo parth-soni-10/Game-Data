@@ -49,16 +49,13 @@ jobs:
       - name: Stamp the hashed assets for the changed page
         run: node scripts/stamp-assets.mjs
 
-      - name: Stamp the service worker for the changed page
-        run: node scripts/stamp-sw.mjs
-
       - name: Commit changed page files on a refresh branch and open a pull request
         id: propose
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          files=(web/data/compare.json web/compare.html web/sitemap.xml web/sw.js)
+          files=(web/data/compare.json web/compare.html web/sitemap.xml)
           if git diff --quiet -- "${files[@]}"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "The fetched facts match the stored page data. No pull request made."

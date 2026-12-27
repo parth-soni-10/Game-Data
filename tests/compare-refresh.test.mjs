@@ -408,8 +408,7 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.match(workflow, /run: node scripts\/compare-refresh\.mjs/);
   assert.match(workflow, /run: npm ci/);
   assert.match(workflow, /run: node scripts\/minify-assets\.mjs/);
-  assert.match(workflow, /run: node scripts\/stamp-sw\.mjs/);
-  assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml web\/sw\.js\)/);
+  assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml\)/);
   assert.match(workflow, /git config user\.name "Parth Soni"/);
   assert.match(workflow, /git config user\.email "soni\.soni\.parth@gmail\.com"/);
   assert.match(workflow, /git commit -m "Refresh comparison page facts for \$today"/);
@@ -434,7 +433,6 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   const refreshStep = workflow.indexOf('run: node scripts/compare-refresh.mjs');
   const minifyStep = workflow.indexOf('run: node scripts/minify-assets.mjs');
   const stampAssetsStep = workflow.indexOf('run: node scripts/stamp-assets.mjs');
-  const stampStep = workflow.indexOf('run: node scripts/stamp-sw.mjs');
   const commitStep = workflow.indexOf('git commit -m "Refresh comparison page facts');
   const prStep = workflow.indexOf('gh pr create');
   const ciApproveStep = workflow.indexOf('actions/runs/$pending/approve');
@@ -442,10 +440,11 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   const mergeStep = workflow.indexOf('gh pr merge');
   const deployStep = workflow.indexOf('gh workflow run web-deploy.yml');
   assert.ok(
-    testStep < refreshStep && refreshStep < minifyStep && minifyStep < stampAssetsStep && stampAssetsStep < stampStep && stampStep < commitStep && commitStep < prStep && prStep < ciApproveStep && ciApproveStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
-    'refresh steps run in order: test, fetch, minify, stamp assets, stamp sw, commit/PR, approve CI, watch CI, merge, deploy',
+    testStep < refreshStep && refreshStep < minifyStep && minifyStep < stampAssetsStep && stampAssetsStep < commitStep && commitStep < prStep && prStep < ciApproveStep && ciApproveStep < ciWaitStep && ciWaitStep < mergeStep && mergeStep < deployStep,
+    'refresh steps run in order: test, fetch, minify, stamp assets, commit/PR, approve CI, watch CI, merge, deploy',
   );
 });
+
 
 test('CI can be dispatched for the refresh branch and the Release workflow ignores workflow-only changes', () => {
   assert.match(ciWorkflow, /^on:\s*\n\s+pull_request:\s*\n\s+push:\s*\n\s+branches:\s*\[main\]\s*\n\s+workflow_dispatch:\s*$/m);

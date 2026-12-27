@@ -116,21 +116,6 @@ fn appdata_dir() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(base) = env::var_os("XDG_DATA_HOME") {
-            let path = PathBuf::from(base).join("GameHours");
-            if is_writable(&path) {
-                return Some(path);
-            }
-        }
-        if let Some(home) = env::var_os("HOME") {
-            let path = PathBuf::from(home).join(".local/share/GameHours");
-            if is_writable(&path) {
-                return Some(path);
-            }
-        }
-    }
     None
 }
 
@@ -481,11 +466,6 @@ pub struct Config {
     /// Optional break reminder after this many minutes of continuous play.
     /// 0 means off (default).
     pub break_reminder_minutes: u64,
-    /// Pause tracking while a real call, stream or recording is active.
-    /// Off by default; uses the Windows microphone-in-use signal and known
-    /// streaming/call apps.
-    #[serde(default)]
-    pub pause_during_calls: bool,
     /// Low-memory tray mode: start hidden in the tray, skip painting while
     /// hidden and wake the hidden window far less often.
     #[serde(default)]
@@ -593,7 +573,6 @@ impl Default for Config {
             weekly_goal_minutes: 0,
             daily_limit_minutes: 0,
             break_reminder_minutes: 0,
-            pause_during_calls: false,
             low_memory_tray: false,
             goal_notice_week: None,
             theme_mode: "system".into(),

@@ -26,7 +26,6 @@ test('the dashboard has a Friends page with add, accept and remove controls', ()
   assert.match(friends, /action: 'add'/);
   assert.match(friends, /\/api\/friends/);
   assert.match(read('web/_redirects'), /\/dashboard\/friends \/dashboard 200/);
-  assert.match(read('web/sw.js'), /'\/dashboard\/friends': '\/dashboard\.html'/);
   assert.ok(existsSync(new URL('../web/supabase/friends.sql', import.meta.url)));
 });
 

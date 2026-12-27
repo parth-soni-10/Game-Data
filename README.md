@@ -94,8 +94,8 @@ write access to the data folder, so the reach was small, but one bump closes it.
 
 ### Fixed in 2.6.11
 
-`quick-xml` 0.30.0 is gone. It came in only on Linux and the BSDs, through the
-accessibility bridge. eframe 0.38 moves that bridge to accesskit_winit 0.34,
+`quick-xml` 0.30.0 is gone. It came in only on non-Windows Unix targets,
+through the accessibility bridge. eframe 0.38 moves that bridge to accesskit_winit 0.34,
 atspi 0.29, zbus 5 and quick-xml 0.41, so RUSTSEC-2026-0194 (quadratic run time
 on duplicate attribute names) and RUSTSEC-2026-0195 (unbounded namespace
 allocation) no longer apply. The ignore list in `.cargo/audit.toml` is empty.
@@ -223,8 +223,8 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   a sequel or a DLC never shows another game's art. An unmatched game shows a
   plain box with its initials. Lookups and misses are remembered in
   `covers/titles.json`.
-- **Platforms:** Windows is fully supported. macOS/Linux builds share the
-  tracker, dashboard and sync; autostart (LaunchAgent/XDG), notifications, and
+- **Platforms:** Windows is fully supported. macOS builds share the
+  tracker, dashboard and sync; autostart (LaunchAgent), notifications, and
   foreground/idle detection are best-effort there, and universal window/module
   scoring degrades gracefully (manual, SteamLibrary and folder games still
   track).
@@ -254,7 +254,7 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   switches, focus-only tracking, idle pause, daily goal, store switches, title
   rules, updates, backups and restore, import/export, account key, sync
   conflicts, keyboard shortcuts, and Dark/Light/System theme.
-- **Store imports, achievements and lengths (read-only):** Settings imports owned games and play time from a public Steam profile, a public Steam wishlist, and optional real achievement progress with a Steam Web API key and SteamID64 (never uploaded). HowLongToBeat lookups cache main story, main + extras and completionist times with source and date. No store is ever written and no password is asked. Epic, GOG, the consoles and Android sync are reported honestly as blocked where no public read-only source exists.
+- **Wishlist, achievements and lengths (read-only):** Settings can import a public Steam wishlist, and optional real achievement progress with a Steam Web API key and SteamID64 (never uploaded). HowLongToBeat lookups cache main story, main + extras and completionist times with source and date. No store is ever written and no password is asked. Epic, GOG, the consoles and Android sync are reported honestly as blocked where no public read-only source exists.
 - **Play tools:** Library has a Plan queue and saved Play history order (drag or Up/Down, saved in `play_order.json`). Settings → Missed hours reconciles real 6-hour to 7-day gaps by adding hours, ignoring or dismissing them. Settings → Software tracking lists tracked and ignored apps with the real reason from the built-in rules and your answers. A small in-play overlay shows the live session for windowed/borderless games, and a live counter bar sits at the top of every screen while a game runs. The screenshot hotkey (Ctrl+Alt+S by default) saves PNG or JPEG captures per game folder.
 - **Insights and social on the dashboard:** a play-style archetype, weekly and monthly challenges, active-vs-recorded input time, a friends feed from opted-in public profiles, per-section profile privacy, opt-in guilds with join codes, and a controller/keyboard TV mode. The new SQL lives in `web/supabase/social.sql` and `web/supabase/session-active.sql`.
 - **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
@@ -327,7 +327,7 @@ force a folder. Debug builds use `data/` in the project folder.
 | `screenshots/<game>/` | local screenshots from the optional `Ctrl+Alt+S` hotkey (never uploaded) |
 | `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
-| `imports.json` | cached read-only Steam owned-games list, wishlist and fetch dates |
+| `imports.json` | cached read-only Steam wishlist and fetch dates (legacy owned-game rows may remain) |
 | `achievements.json` | cached Steam achievement progress per app, with source and date |
 | `lengths.json` | cached HowLongToBeat game lengths, with source and date |
 | `play_order.json` | saved Plan queue and play-history order |
@@ -444,11 +444,10 @@ there.
 
 ## Web deploy
 
-Pushes to `main` that change `web/`, `scripts/stamp-sw.mjs`,
+Pushes to `main` that change `web/`,
 `scripts/check-supabase-schema.mjs` or `Cargo.toml` run
 `.github/workflows/web-deploy.yml`. It triggers the Cloudflare Pages deploy in
-`parth-soni-10/Irish-Visa-Tracker` and fails if the live `sw.js` VERSION does
-not match the version and stamp built from `main`. It also runs when the
+`parth-soni-10/Irish-Visa-Tracker`. It also runs when the
 Release workflow completes successfully on `main`, so a new GitHub release
 refreshes the baked home page fallback without a manual step.
 

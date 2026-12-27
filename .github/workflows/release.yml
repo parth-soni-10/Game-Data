@@ -11,7 +11,7 @@ on:
       - 'tests/**'
       # The sitemap stamper only writes website sitemap dates.
       - 'scripts/stamp-sitemap.mjs'
-      # The release baker, minifier, service worker stamp and Supabase schema check are website-only.
+      # The release baker, minifier and Supabase schema check are website-only.
       - 'scripts/bake-release.mjs'
       - 'scripts/bake-feed.mjs'
       - 'scripts/minify-assets.mjs'
@@ -19,7 +19,6 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/stamp-assets.mjs'
-      - 'scripts/stamp-sw.mjs'
       - 'scripts/check-supabase-schema.mjs'
       # Website screenshot evidence does not change the desktop app.
       - 'ui-check-shots/**'

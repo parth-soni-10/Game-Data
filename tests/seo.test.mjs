@@ -137,11 +137,9 @@ test('every page has a unique title, a 130-160 character description, canonical 
       const guard = readFileSync(new URL('../web/js/dashboard-guard.js', import.meta.url), 'utf8');
       assert.ok(guard.includes('/favicon.ico'), `${page.file} favicon.ico link`);
       assert.ok(guard.includes('/assets/icon.svg'), `${page.file} svg icon link`);
-      assert.ok(guard.includes('/apple-touch-icon.png'), `${page.file} apple touch icon link`);
     } else {
       assert.equal(html.includes('<link rel="icon" href="/favicon.ico"'), true, `${page.file} favicon.ico link`);
       assert.equal(html.includes('<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">'), true, `${page.file} svg icon link`);
-      assert.equal(html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'), true, `${page.file} apple touch icon link`);
     }
   }
   assert.equal(titles.size, pages.length, 'page titles must be unique');
@@ -345,11 +343,6 @@ test('favicon set, hero image, image alt text and the social card are real and c
   assert.deepEqual([...readFileSync(webUrl('/favicon.ico')).subarray(0, 4)], [0, 0, 1, 0], 'favicon.ico header');
   assert.ok(existsWeb('/assets/icon.svg'));
   assert.match(readWeb('/assets/icon.svg'), /<svg[\s\S]*viewBox="0 0 64 64"/);
-  const touch = readFileSync(webUrl('/apple-touch-icon.png'));
-  assert.equal(touch.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'apple-touch-icon must be PNG');
-  assert.equal(touch.readUInt32BE(16), 180);
-  assert.equal(touch.readUInt32BE(20), 180);
-  assert.equal(touch[25], 2, 'apple-touch-icon must be opaque RGB');
   const pageCards = ['/assets/img/social-card-2026-12.jpg', '/assets/img/about-card-2026-12.jpg', '/assets/img/contact-card-2026-12.jpg', '/assets/img/privacy-card-2026-12.jpg', '/assets/img/leaderboard-card-2026-12.jpg'];
   const seenCards = new Set();
   for (const cardPath of pageCards) {
@@ -457,8 +450,8 @@ test('the Contact page has a working GitHub issue form, real labels and no third
   assert.match(html, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"/);
   assert.match(html, /href="\/privacy"/);
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-  assert.equal(scripts.length, 3);
-  for (const [index, name] of ['pwa', 'suggest', 'tooltip'].entries()) {
+  assert.equal(scripts.length, 2);
+  for (const [index, name] of ['suggest', 'tooltip'].entries()) {
     assert.match(scripts[index], new RegExp(`^/js/hashed/${name}\\.[0-9a-f]{12}\\.js$`));
   }
   assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
@@ -475,7 +468,7 @@ test('security headers stay in place and discovery files are served with sensibl
   assert.match(headers, /X-Frame-Options: DENY/);
   assert.match(headers, /Referrer-Policy: same-origin/);
   assert.match(headers, /Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\)/);
-  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/favicon.ico', '/apple-touch-icon.png', '/assets/icon.svg']) {
+  for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/favicon.ico', '/assets/icon.svg']) {
     const start = headers.indexOf(`${path}\n`);
     assert.notEqual(start, -1, `missing header block ${path}`);
     const next = headers.indexOf('\n\n', start);

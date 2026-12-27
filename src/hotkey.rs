@@ -2,11 +2,10 @@
 //! (Ctrl+Alt+S) on Windows.
 //!
 //! Registering a system-wide key grab needs a platform API. Windows uses
-//! RegisterHotKey. Linux and macOS builds compile and run without it: Wayland
-//! has no portable global grab, and macOS needs an Accessibility permission
-//! the app does not request yet. `supported()` reports this honestly so the
-//! Settings row can be disabled instead of looking broken. The hotkey only
-//! acts while the Global shortcut setting is on.
+//! RegisterHotKey. macOS builds compile and run without it because macOS needs
+//! an Accessibility permission the app does not request yet. `supported()`
+//! reports this honestly so the Settings row can be disabled instead of
+//! looking broken. The hotkey only acts while the Global shortcut setting is on.
 
 use std::sync::Arc;
 
@@ -62,7 +61,7 @@ pub fn active_pause_hotkey(config: &crate::config::Config) -> PauseHotkey {
 pub const SCREENSHOT_HOTKEY_LABEL: &str = "Ctrl+Alt+S";
 
 /// True when this build can register a system-wide hotkey. Windows only for
-/// now; Linux (X11/Wayland) and macOS report false instead of a silent no-op.
+/// now; macOS reports false instead of a silent no-op.
 /// Settings should hide or disable the shortcut row when this is false.
 #[allow(dead_code)]
 pub fn supported() -> bool {

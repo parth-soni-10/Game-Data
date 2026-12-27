@@ -5,7 +5,7 @@
 // is the last-resort fallback, so a failed release proxy or edge request can
 // never leave the version line reading "unavailable".
 //
-// Run by the Web deploy workflow before the service worker stamp, or by hand:
+// Run by the Web deploy workflow before asset stamping, or by hand:
 //   GH_TOKEN=... node scripts/bake-release.mjs
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

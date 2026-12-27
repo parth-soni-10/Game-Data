@@ -80,7 +80,7 @@ pub fn audit(
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     let note = if imported.is_empty() {
-        "No imported Steam library yet. Import a public Steam profile in Settings to audit never-launched games. Store prices are not checked; money uses only prices you entered.".to_string()
+        "No cached owned-games library yet. Owned-games import was removed; audit uses only existing cached library rows and local sessions. Store prices are not checked; money uses only prices you entered.".to_string()
     } else {
         format!(
             "From the cached Steam public library and local sessions: {} game(s) with no recorded play time; {} priced, {} without a price. Store prices are not checked; money uses only prices you entered.",
@@ -147,7 +147,7 @@ mod tests {
         let empty = audit(&[], &[], &BTreeMap::new());
         assert!(empty.games.is_empty());
         assert_eq!(empty.money, 0.0);
-        assert!(empty.note.contains("No imported Steam library"));
+        assert!(empty.note.contains("No cached owned-games library"));
         let imported = vec![game("9", "Mystery", None)];
         let one = audit(&imported, &[], &BTreeMap::new());
         assert_eq!(one.money, 0.0);

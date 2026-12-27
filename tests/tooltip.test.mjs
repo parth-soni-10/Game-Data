@@ -154,24 +154,6 @@ test('the tooltip style is fixed, ignores pointer events, fades in 160 ms and st
   assert.ok(dur >= 120 && dur <= 250, `tooltip duration ${dur} must be 120 to 250 ms`);
 });
 
-test('every page loads the shared tooltip script and the service worker shell caches it', () => {
-  const pages = [
-    ...readdirSync(new URL('../web', import.meta.url)).filter((name) => name.endsWith('.html')),
-    'help/why-is-my-playtime-wrong.html',
-  ];
-  assert.ok(pages.length >= 8);
-  const guard = readFileSync(new URL('../web/js/dashboard-guard.js', import.meta.url), 'utf8');
-  for (const page of pages) {
-    if (page === 'dashboard.html') {
-      assert.match(guard, /\/js\/tooltip\.js/, `${page} guard must load tooltip.js`);
-      continue;
-    }
-    const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
-    assert.match(html, /<script src="\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js" defer><\/script>/, `${page} must load hashed tooltip.js`);
-  }
-  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /'\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js'/);
-});
 
 test('heatmap cells, poster tiles and ranked rows use data-tooltip instead of native title tips', () => {
   const leaderboard = readFileSync(new URL('../web/js/leaderboard.js', import.meta.url), 'utf8');

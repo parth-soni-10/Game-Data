@@ -23,13 +23,5 @@ pub fn notify(title: &str, message: &str) {
         .output();
 }
 
-#[cfg(target_os = "linux")]
-pub fn notify(title: &str, message: &str) {
-    let _ = std::process::Command::new("notify-send")
-        .arg(title)
-        .arg(message)
-        .output();
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn notify(_title: &str, _message: &str) {}

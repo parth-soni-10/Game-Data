@@ -24,8 +24,8 @@ test('the push CI run has no macOS job that can be cancelled while queued', () =
   assert.doesNotMatch(ci, /^\s+portable-macos:/m);
 });
 
-test('the push CI run still checks Windows, portable Ubuntu and the web tests', () => {
-  for (const job of ['check', 'portable', 'web']) {
+test('the push CI run still checks Windows and the web tests', () => {
+  for (const job of ['check', 'web']) {
     assert.ok(jobBlock(ci, job).length > 0);
   }
   assert.match(ci, /on:\s*\n\s+pull_request:/);
