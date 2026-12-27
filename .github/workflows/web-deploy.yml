@@ -10,7 +10,6 @@ on:
       - 'scripts/stamp-assets.mjs'
       - 'package.json'
       - 'package-lock.json'
-      - 'scripts/stamp-sw.mjs'
       - 'scripts/bake-release.mjs'
       - 'scripts/bake-feed.mjs'
       - 'scripts/check-supabase-schema.mjs'
@@ -27,7 +26,7 @@ on:
 
 permissions:
   # The deploy step pushes a deploy/web commit when the sitemap or its
-  # service worker stamp needs the current commit dates.
+  # sitemap stamps need the current commit dates.
   contents: write
 
 concurrency:
@@ -60,10 +59,7 @@ jobs:
       - name: Check the content-hashed assets
         run: node scripts/stamp-assets.mjs --check
 
-      - name: Check the service worker stamp
-        run: node scripts/stamp-sw.mjs --check
-
-      - name: Stamp the sitemap dates, release fallback and service worker
+      - name: Stamp the sitemap dates and release fallbacks
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,21 +70,20 @@ jobs:
           node web/tools/bake-changelog.mjs
           node scripts/bake-feed.mjs
           node scripts/stamp-assets.mjs
-          node scripts/stamp-sw.mjs
           sha="${GITHUB_SHA}"
-          if ! git diff --quiet -- web/sitemap.xml web/sw.js web/index.html web/login.html web/dashboard.html web/leaderboard.html web/privacy.html web/about.html web/contact.html web/changelog.html web/changelog.xml web/compare.html web/404.html web/help/why-is-my-playtime-wrong.html web/release.json web/css/hashed web/js/hashed; then
+          if ! git diff --quiet -- web/sitemap.xml web/index.html web/login.html web/dashboard.html web/leaderboard.html web/privacy.html web/about.html web/contact.html web/changelog.html web/changelog.xml web/compare.html web/404.html web/help/why-is-my-playtime-wrong.html web/release.json web/css/hashed web/js/hashed; then
             git config user.name "Parth Soni"
             git config user.email "76111886+parth-soni-10@users.noreply.github.com"
-            git add web/sitemap.xml web/sw.js web/index.html web/release.json web/css/hashed web/js/hashed
+            git add web/sitemap.xml web/index.html web/release.json web/css/hashed web/js/hashed
             git add web/*.html web/help/why-is-my-playtime-wrong.html
             git add web/changelog.html
             git add web/changelog.xml
-            git commit -m "Stamp sitemap dates, release and changelog fallbacks and service worker for deploy ${GITHUB_SHA}"
+            git commit -m "Stamp sitemap dates, release and changelog fallbacks for deploy ${GITHUB_SHA}"
             sha=$(git rev-parse HEAD)
             git push --force origin "HEAD:refs/heads/deploy/web"
             echo "Deploy ref: deploy/web at ${sha}"
           else
-            echo "Sitemap dates, release and changelog fallbacks and service worker already match main."
+            echo "Sitemap dates, release and changelog fallbacks already match main."
           fi
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
@@ -144,28 +139,4 @@ jobs:
             sleep 10
           done
           echo "Timed out waiting for the web deploy: https://github.com/${DEPLOY_REPO}/actions/runs/${run_id}" >&2
-          exit 1
-
-      - name: Check the live service worker version
-        run: |
-          set -euo pipefail
-          expected=$(node --input-type=module -e "import { readCargoVersion, computeStamp } from './scripts/stamp-sw.mjs'; console.log(computeStamp('web', readCargoVersion('Cargo.toml')))")
-          committed=$(sed -n "s/^const VERSION = '\([^']*\)';$/\1/p" web/sw.js | head -n1)
-          if [ "$committed" != "$expected" ]; then
-            echo "web/sw.js VERSION '${committed}' does not match the main build stamp '${expected}'." >&2
-            exit 1
-          fi
-          echo "Expected live sw.js VERSION: ${expected}"
-          live=""
-          for attempt in $(seq 1 24); do
-            live=$(curl -fsS "https://gamehours.pages.dev/sw.js?deploy=${GITHUB_RUN_ID}-${attempt}" \
-              | sed -n "s/^const VERSION = '\([^']*\)';$/\1/p" | head -n1 || true)
-            if [ "$live" = "$expected" ]; then
-              echo "Live sw.js VERSION matches main: ${live}"
-              exit 0
-            fi
-            echo "Attempt ${attempt}: live sw.js VERSION is '${live:-missing}', expected '${expected}'."
-            sleep 5
-          done
-          echo "Live sw.js VERSION is '${live:-missing}', expected '${expected}'." >&2
           exit 1

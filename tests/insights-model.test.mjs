@@ -1,7 +1,7 @@
-// Pure tests for the play-style archetype, challenges and TV slides.
+// Pure tests for the play-style archetype, challenges and active input split.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { playStyleArchetype, buildChallenges, tvSlides, fmtHours, activeSplit, nextSlide, gamepadAction } from '../web/js/insights.js';
+import { playStyleArchetype, buildChallenges, fmtHours, activeSplit } from '../web/js/insights.js';
 
 function summary(extra = {}) {
   return {
@@ -37,7 +37,6 @@ test('no history gives no archetype and no challenges', () => {
   assert.equal(playStyleArchetype(null), null);
   assert.equal(playStyleArchetype({ totalSeconds: 0, games: [] }), null);
   assert.deepEqual(buildChallenges({ totalSeconds: 0 }), []);
-  assert.deepEqual(tvSlides({ totalSeconds: 0 }), []);
 });
 
 test('focused archetype is justified by the real top-game share', () => {
@@ -143,45 +142,8 @@ test('active input split shows both numbers and stays honest without active data
   assert.equal(capped.pct, 100);
 });
 
-test('TV slides carry only real recap numbers', () => {
-  const slides = tvSlides(summary({
-    recap: {
-      week: { totalSeconds: 7200, gamesPlayed: 2, finished: 1 },
-      month: { totalSeconds: 28800, gamesPlayed: 3, finished: 0 },
-      year: { totalSeconds: 36000 },
-    },
-  }));
-  assert.ok(slides.length >= 5);
-  assert.equal(slides[0].kicker, 'All-time play time');
-  assert.equal(slides[0].title, '10h');
-  assert.equal(slides[1].title, '2h');
-  assert.equal(slides[2].title, 'Hades II');
-  assert.equal(slides[3].kicker, 'Play style');
-  assert.equal(slides[3].title, 'Focused');
-  assert.equal(slides[4].kicker, 'Challenges');
-  assert.match(slides[4].title, /of 6 complete/);
-  assert.ok(slides.every((slide) => slide.kicker && slide.title && slide.body));
-});
-
-test('fmtHours formats real durations and TV navigation wraps', () => {
+test('fmtHours formats real durations', () => {
   assert.equal(fmtHours(3600), '1h');
   assert.equal(fmtHours(5400), '1h 30m');
   assert.equal(fmtHours(120), '2m');
-  assert.equal(nextSlide(0, 1, 3), 1);
-  assert.equal(nextSlide(2, 1, 3), 0);
-  assert.equal(nextSlide(0, -1, 3), 2);
-  assert.equal(nextSlide(0, 1, 0), 0);
-});
-
-test('gamepad D-pad, A/B and Start map to TV actions once per press', () => {
-  const buttons = (pressed) => Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) }));
-  assert.equal(gamepadAction({ buttons: buttons([13]), axes: [0, 0] }), 'next');
-  assert.equal(gamepadAction({ buttons: buttons([13]), axes: [0, 0] }, { 13: true }), null);
-  assert.equal(gamepadAction({ buttons: buttons([12]), axes: [0, 0] }), 'prev');
-  assert.equal(gamepadAction({ buttons: buttons([9]), axes: [0, 0] }), 'toggle');
-  assert.equal(gamepadAction({ buttons: buttons([0]), axes: [0, 0] }), 'next');
-  assert.equal(gamepadAction({ buttons: buttons([1]), axes: [0, 0] }), 'prev');
-  assert.equal(gamepadAction({ buttons: buttons([]), axes: [-0.9, 0] }), 'prev');
-  assert.equal(gamepadAction({ buttons: buttons([]), axes: [-0.9, 0] }, { axisX: -0.9 }), null);
-  assert.equal(gamepadAction(null), null);
 });

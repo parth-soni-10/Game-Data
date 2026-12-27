@@ -21,10 +21,7 @@ const pages = [
   'changelog.html',
   'compare.html',
   'how-detection-works.html',
-  'head-to-head.html',
-  'roadmap.html',
   'open-source.html',
-  'steam-backlog-calculator.html',
   'burn-rate-calculator.html',
   '404.html',
   'help/why-is-my-playtime-wrong.html',
@@ -41,7 +38,7 @@ test('the content-hash check passes and every hash matches the file bytes', () =
   const result = stampAssets({ webDir, check: true });
   assert.equal(result.ok, true, `stale: ${result.stale.join(', ')}`);
   assert.equal(result.css, 4, 'four CSS files are hashed');
-  assert.equal(result.js, 23, 'twenty-three JS files are hashed');
+  assert.equal(result.js, 19, 'nineteen JS files are hashed');
 
   const state = computeAssetState(webDir);
   for (const [source, asset] of state.mapping) {
@@ -76,26 +73,7 @@ test('every page that loads a script or stylesheet uses the hashed paths', () =>
   }
 });
 
-test('the service worker shell uses hashed CSS and JS and dynamic extras uses the hashed file', () => {
-  const sw = read('sw.js');
-  const shell = sw.match(/const SHELL = \[([\s\S]*?)\];/);
-  assert.ok(shell, 'SHELL missing from sw.js');
-  const paths = [...shell[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  const assetPaths = paths.filter((path) => /^\/(?:css|js)\//.test(path));
-  assert.equal(assetPaths.length, 27, 'SHELL has all four CSS and twenty-three JS files');
-  for (const path of assetPaths) {
-    assert.match(path, /^\/(?:css|js)\/hashed\/[A-Za-z0-9_-]+\.[0-9a-f]{12}\.(?:css|js)$/, `SHELL path ${path}`);
-    assert.ok(existsSync(join(webDir, path)), `SHELL path exists ${path}`);
-  }
-  assert.doesNotMatch(sw, /'\/(?:css|js)\/(?!hashed\/)[^']+\.(?:css|js)'/);
-
-  const state = computeAssetState(webDir);
-  const insights = state.mapping.get('/js/insights.js').content;
-  assert.match(insights, /\/css\/hashed\/extras\.[0-9a-f]{12}\.css/);
-  assert.doesNotMatch(insights, /\/css\/extras\.css/);
-});
-
-test('hashed CSS and JS get a one-year immutable cache while HTML and sw.js revalidate', () => {
+test('hashed CSS and JS get a one-year immutable cache while HTML revalidates', () => {
   const headers = read('_headers');
   for (const path of ['/css/hashed/*', '/js/hashed/*']) {
     const rule = block(headers, path);
@@ -103,7 +81,6 @@ test('hashed CSS and JS get a one-year immutable cache while HTML and sw.js reva
   }
   const htmlRule = block(headers, '/*.html');
   assert.match(htmlRule, /Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/, 'HTML revalidates');
-  assert.match(block(headers, '/sw.js'), /Cache-Control:\s*no-cache/, 'sw.js is never cached');
   assert.doesNotMatch(headers, /(?:^|\n)\/\*\n\s+Cache-Control:\s*public,\s*max-age=31536000/, 'no global immutable rule');
   assert.doesNotMatch(headers, /(?:^|\n)\/(?:css|js)\/\*\n\s+Cache-Control:\s*public,\s*max-age=31536000/, 'unhashed CSS and JS stay revalidating');
 });

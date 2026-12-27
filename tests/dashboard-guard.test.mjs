@@ -61,7 +61,7 @@ test('dashboard.html loads only the guard script before its shell markup', () =>
   const head = html.slice(0, html.indexOf('</head>'));
   const scripts = [...head.matchAll(/<script[^>]+src="([^"]+)"/g)].map((match) => match[1]);
   const styles = [...head.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)];
-  const icons = [...head.matchAll(/<link[^>]+rel="(?:icon|apple-touch-icon|manifest|preload)"[^>]*>/g)];
+  const icons = [...head.matchAll(/<link[^>]+rel="(?:icon|preload)"[^>]*>/g)];
   assert.deepEqual(scripts, [guardTag[0].match(/src="([^"]+)"/)[1]]);
   assert.equal(styles.length, 0, 'dashboard styles are added by the guard');
   assert.equal(icons.length, 0, 'dashboard icons and preloads are added by the guard');

@@ -3,8 +3,7 @@
 //
 // Every source file under web/css/ and web/js/ gets a copy in a hashed folder
 // (for example web/css/hashed/site.0123456789ab.css). HTML references, JS
-// imports, the dynamic extras.css load in insights.js and the service worker
-// SHELL point at those hashed files. `_headers` gives /css/hashed/* and
+// imports and the dynamic extras.css load in insights.js point at those hashed files. `_headers` gives /css/hashed/* and
 // /js/hashed/* a one-year immutable cache, so old unhashed URLs keep the
 // revalidating default.
 //
@@ -162,11 +161,7 @@ export function computeAssetState(webDir) {
     html.set(rel, { source, next: inlineCriticalCss(rewriteAssetReferences(source, mapping), rel) });
   }
 
-  const swFile = join(webDir, 'sw.js');
-  const swSource = readFileSync(swFile, 'utf8');
-  const swNext = rewriteAssetReferences(swSource, mapping);
-
-  return { mapping, files, html, swSource, swNext };
+  return { mapping, files, html };
 }
 
 export function stampAssets({ webDir = join(ROOT, 'web'), check = false } = {}) {
@@ -188,7 +183,6 @@ export function stampAssets({ webDir = join(ROOT, 'web'), check = false } = {}) 
   for (const [rel, item] of state.html) {
     if (item.source !== item.next) stale.push(rel);
   }
-  if (state.swSource !== state.swNext) stale.push('sw.js');
 
   if (!stale.length) {
     return { ok: true, changed: false, stale, css: state.files.filter((file) => file.rel.startsWith('css')).length, js: state.files.filter((file) => file.rel.startsWith('js')).length, mapping: state.mapping };
@@ -206,7 +200,6 @@ export function stampAssets({ webDir = join(ROOT, 'web'), check = false } = {}) 
   for (const [rel, item] of state.html) {
     if (item.source !== item.next) writeFileSync(join(webDir, rel), item.next);
   }
-  if (state.swSource !== state.swNext) writeFileSync(join(webDir, 'sw.js'), state.swNext);
   return { ok: true, changed: true, stale, css: state.files.filter((file) => file.rel.startsWith('css')).length, js: state.files.filter((file) => file.rel.startsWith('js')).length, mapping: state.mapping };
 }
 

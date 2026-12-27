@@ -28,12 +28,9 @@
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/hashed/site.cd93e7aaa67e.css">
-  <script src="/js/hashed/pwa.cf02b89af5d4.js" defer></script>
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script type="application/ld+json">
@@ -130,7 +127,7 @@
       <p>Game Hours watches the running game program, not the app that launched it. In the VODKA compatibility layer, the launcher process carries the game and its child processes are skipped. If a game runs inside a host app that is on the non-game list, such as a browser, the host is ignored and the game is not counted automatically. For that, use <strong>Start a session by hand</strong> on Track. For a game Game Hours missed and never asked about, <strong>Add a game yourself</strong> lets you pick its <code>.exe</code> and mark it <strong>This is a game</strong>.</p>
 
       <h3>Minimised or full-screen games</h3>
-      <p>A minimised game or one behind another window is not in the foreground, so that time is not counted. A full-screen game in front is seen, and full-screen is a positive signal for detection. The optional in-play overlay only draws over windowed and borderless games, not exclusive full-screen games; that limit is for the overlay and does not stop tracking.</p>
+      <p>A minimised game or one behind another window is not in the foreground, so that time is not counted. A full-screen game in front is seen, and full-screen is a positive signal for detection.</p>
 
       <h3>Two games open</h3>
       <p>Only one window can be the foreground window. With two games open, only the one in front is counted. When you switch between them, each game gets its own segments and the other one pauses. Game Hours skips duplicate entries for the same game name in one check, and VODKA's launcher and child processes share one game key, so the same game is not counted twice.</p>

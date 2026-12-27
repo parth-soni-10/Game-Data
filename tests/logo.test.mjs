@@ -62,7 +62,7 @@ test('the Windows exe, installer, window and tray icon uses the real logo at all
   assert.match(tray, /max\(78 \* size \/ SIZE, 1\.75 if small else 0\.0\)/, 'hands keep a minimum stroke at small sizes');
 });
 
-test('the favicon, apple-touch icon and manifest icons all come from the same drawing', () => {
+test('the favicon and app icons all come from the same drawing', () => {
   const favicon = icoFrames('web/favicon.ico');
   assert.deepEqual(favicon.map((f) => f.w).sort((a, b) => a - b), [16, 32, 48]);
   for (const frame of favicon) {
@@ -70,24 +70,15 @@ test('the favicon, apple-touch icon and manifest icons all come from the same dr
     assert.equal(frame.pngW, frame.w);
     assert.equal(frame.pngH, frame.h);
   }
-  const touch = pngInfo('web/apple-touch-icon.png');
-  assert.deepEqual(touch, { width: 180, height: 180, bitDepth: 8, colorType: 2 }, 'apple-touch-icon is opaque RGB');
-  for (const px of [192, 256, 512]) {
+  for (const px of [256, 512]) {
     const info = pngInfo(`web/assets/icon-${px}.png`);
     assert.deepEqual(info, { width: px, height: px, bitDepth: 8, colorType: 6 });
   }
-  const manifest = JSON.parse(text('web/manifest.webmanifest'));
-  const sources = manifest.icons.map((icon) => icon.src);
-  assert.ok(sources.includes('/assets/icon-192.png'));
-  assert.ok(sources.includes('/assets/icon-512.png'));
-  for (const src of sources) {
-    assert.ok(existsSync(new URL(`web${src}`, root)), `manifest icon exists: ${src}`);
-  }
   const gen = text('scripts/gen_icon.py');
-  for (const out of ['assets/gamehours.ico', 'assets/icon-256.png', 'web/favicon.ico', 'web/apple-touch-icon.png']) {
+  for (const out of ['assets/gamehours.ico', 'assets/icon-256.png', 'web/favicon.ico']) {
     assert.ok(gen.includes(out), `generator writes ${out}`);
   }
-  for (const px of [192, 256, 512]) assert.ok(gen.includes('icon-{px}.png'), 'generator writes web icon sizes');
+  for (const px of [256, 512]) assert.ok(gen.includes('icon-{px}.png'), 'generator writes web icon sizes');
   assert.ok(gen.includes(INK));
   assert.ok(gen.includes(LIME));
 });
@@ -105,7 +96,7 @@ test('the site logo is the dark rounded square with the lime clock ring and hand
 });
 
 test('every site header uses the same logo image, not an inline look-alike', () => {
-  for (const name of ['index', 'about', 'contact', 'privacy', 'changelog', 'login', '404', 'compare', 'head-to-head', 'roadmap', 'open-source', 'how-detection-works', 'steam-backlog-calculator', 'burn-rate-calculator']) {
+  for (const name of ['index', 'about', 'contact', 'privacy', 'changelog', 'login', '404', 'compare', 'open-source', 'how-detection-works', 'burn-rate-calculator']) {
     const html = text(`web/${name}.html`);
     assert.match(
       html,

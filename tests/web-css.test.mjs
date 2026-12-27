@@ -335,7 +335,7 @@ test('the de-slop pass keeps two typefaces, 4px title gaps and no eyebrow decora
   assert.match(rule(css, '.section-head'), /gap:\s*0\.25rem/);
   assert.match(rule(recapCss, '.recap-note'), /margin:\s*0\.25rem 0 0/);
   assert.match(rule(recapCss, '.leaderboard-public__title'), /margin:\s*0 0 0\.25rem/);
-  for (const page of ['index.html', 'about.html', 'help/why-is-my-playtime-wrong.html', 'contact.html', 'privacy.html', 'changelog.html', 'login.html', 'leaderboard.html', 'dashboard.html', '404.html', 'compare.html', 'head-to-head.html', 'roadmap.html', 'open-source.html', 'how-detection-works.html', 'steam-backlog-calculator.html', 'burn-rate-calculator.html']) {
+  for (const page of ['index.html', 'about.html', 'help/why-is-my-playtime-wrong.html', 'contact.html', 'privacy.html', 'changelog.html', 'login.html', 'leaderboard.html', 'dashboard.html', '404.html', 'compare.html', 'open-source.html', 'how-detection-works.html', 'burn-rate-calculator.html']) {
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
     assert.doesNotMatch(html, /recap-eyebrow|rule-draw|prose__badge|prose__icon|auth__badge|btn__icon--arrow/, page);
     assert.doesNotMatch(html, /<span aria-hidden="true">·<\/span>/, page);
