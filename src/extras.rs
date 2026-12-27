@@ -41,6 +41,16 @@ fn clean_platform(value: &str) -> String {
         .unwrap_or_else(|| "Other".to_string())
 }
 
+/// One manual game entry for retro, demo, Japanese or itch releases.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ManualGame {
+    pub name: String,
+    pub platform: String,
+    pub cover: String,
+    pub added_on: String,
+}
+
 /// One saved Library filter view.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -358,6 +368,10 @@ pub struct Extras {
     pub game_reviews: BTreeMap<String, GameReview>,
     /// Saved Library filter views.
     pub library_views: Vec<LibraryView>,
+    /// Manual game entries for retro, demo, Japanese, itch and disc releases.
+    pub manual_games: Vec<ManualGame>,
+    /// Unreleased games watched for a real Steam release date.
+    pub watchlist: Vec<crate::watchlist::WatchEntry>,
 }
 
 impl Extras {
@@ -410,6 +424,19 @@ impl Extras {
             }
             let _ = key;
         }
+        for game in &mut self.manual_games {
+            game.name = game.name.trim().chars().take(120).collect();
+            game.platform = clean_platform(&game.platform);
+            game.cover = game.cover.trim().chars().take(500).collect();
+            game.added_on = clean_before_date(&game.added_on);
+        }
+        self.manual_games
+            .retain(|game| !game.name.trim().is_empty() && !game.name.trim().starts_with("--"));
+        self.watchlist.retain(|entry| {
+            !entry.appid.trim().is_empty()
+                && !entry.name.trim().is_empty()
+                && !entry.release_date.trim().is_empty()
+        });
         for view in &mut self.library_views {
             view.name = view.name.trim().chars().take(60).collect();
             view.store = view.store.trim().chars().take(60).collect();
@@ -667,6 +694,78 @@ impl Extras {
             }
         }
         (added, already)
+    }
+
+    /// Add or replace one manual game entry with its platform and cover path.
+    pub fn add_manual_game(
+        &mut self,
+        name: &str,
+        platform: &str,
+        cover: &str,
+        today: NaiveDate,
+    ) -> Result<(), String> {
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() {
+            return Err("Enter a game name for the manual entry.".into());
+        }
+        let platform = clean_platform(platform);
+        let cover: String = cover.trim().chars().take(500).collect();
+        let added_on = today.format("%Y-%m-%d").to_string();
+        if let Some(slot) = self
+            .manual_games
+            .iter_mut()
+            .find(|item| item.name.eq_ignore_ascii_case(&name))
+        {
+            slot.platform = platform;
+            slot.cover = cover;
+            return Ok(());
+        }
+        self.manual_games.push(ManualGame {
+            name,
+            platform,
+            cover,
+            added_on,
+        });
+        self.manual_games
+            .sort_by_key(|game| game.name.to_lowercase());
+        Ok(())
+    }
+
+    pub fn remove_manual_game(&mut self, name: &str) -> bool {
+        let before = self.manual_games.len();
+        self.manual_games
+            .retain(|game| !game.name.eq_ignore_ascii_case(name.trim()));
+        self.manual_games.len() != before
+    }
+
+    pub fn add_watch_entry(&mut self, entry: crate::watchlist::WatchEntry) -> bool {
+        if entry.appid.trim().is_empty()
+            || entry.name.trim().is_empty()
+            || entry.release_date.trim().is_empty()
+        {
+            return false;
+        }
+        if let Some(slot) = self
+            .watchlist
+            .iter_mut()
+            .find(|item| item.appid == entry.appid)
+        {
+            *slot = entry;
+            return true;
+        }
+        self.watchlist.push(entry);
+        self.watchlist.sort_by(|a, b| {
+            a.release_date
+                .cmp(&b.release_date)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        true
+    }
+
+    pub fn remove_watch_entry(&mut self, appid: &str) -> bool {
+        let before = self.watchlist.len();
+        self.watchlist.retain(|entry| entry.appid != appid.trim());
+        self.watchlist.len() != before
     }
 
     pub fn game_review(&self, game: &str) -> Option<&GameReview> {
@@ -2184,5 +2283,42 @@ mod library_view_batch_tests {
         assert_eq!(already, vec!["Celeste".to_string()]);
         assert!(extras.has_backlog("Hades II"));
         assert_eq!(extras.backlog.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod manual_watch_tests {
+    use super::*;
+    #[test]
+    fn manual_entries_keep_cover_and_platform_and_watchlist_round_trips() {
+        let mut extras = Extras::default();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        assert!(extras.add_manual_game("  ", "Console", "", day).is_err());
+        extras
+            .add_manual_game(
+                "Mother 3 (fan patch)",
+                "Console",
+                r"C:\covers\mother3.png",
+                day,
+            )
+            .unwrap();
+        extras
+            .add_manual_game("Mother 3 (fan patch)", "Emulator", "", day)
+            .unwrap();
+        assert_eq!(extras.manual_games.len(), 1);
+        assert_eq!(extras.manual_games[0].platform, "Emulator");
+        assert!(extras.remove_manual_game("mother 3 (fan patch)"));
+        assert!(extras.manual_games.is_empty());
+        let entry = crate::watchlist::WatchEntry {
+            appid: "1145360".into(),
+            name: "Hades II".into(),
+            release_date: "2027-02-12".into(),
+            coming_soon: true,
+            fetched_at: "2026-12-27".into(),
+        };
+        assert!(extras.add_watch_entry(entry));
+        assert_eq!(extras.watchlist.len(), 1);
+        assert!(extras.remove_watch_entry("1145360"));
+        assert!(extras.watchlist.is_empty());
     }
 }

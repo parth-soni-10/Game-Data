@@ -24,6 +24,10 @@ struct PlanUiState {
     review_verdict: String,
     review_notes: String,
     batch_input: String,
+    watch_appid: String,
+    manual_name: String,
+    manual_platform: usize,
+    manual_cover: String,
     notice: String,
 }
 
@@ -48,6 +52,10 @@ impl Default for PlanUiState {
             review_verdict: String::new(),
             review_notes: String::new(),
             batch_input: String::new(),
+            watch_appid: String::new(),
+            manual_name: String::new(),
+            manual_platform: 0,
+            manual_cover: String::new(),
             notice: String::new(),
         }
     }
@@ -108,6 +116,10 @@ impl GameHoursApp {
         let mut remove_baseline: Option<String> = None;
         let mut add_backlog = false;
         let mut add_batch = false;
+        let mut add_watch = false;
+        let mut remove_watch: Option<String> = None;
+        let mut add_manual = false;
+        let mut remove_manual: Option<String> = None;
         let mut remove_backlog: Option<String> = None;
         let mut change_status: Option<(String, String)> = None;
         let mut change_hours: Option<(String, f64)> = None;
@@ -458,6 +470,109 @@ impl GameHoursApp {
                                 .color(muted_color()),
                         );
                     });
+                    ui.add_space(GAP_SM);
+                });
+                ui.add_space(GAP_MD);
+
+                // ------------------------------------------------ release watch
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "calendar-03", "Release watch");
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Unreleased games with real Steam release dates. No date is invented; the calendar export only writes entries with a full date.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        text_field(ui, "watch-appid", &mut state.watch_appid, "Steam app id, e.g. 1145360", 160.0, CONTROL_H);
+                        if secondary_button(ui, "Check release date").clicked() {
+                            add_watch = true;
+                        }
+                        if !extras.watchlist.is_empty() && secondary_button(ui, "Export calendar (.ics)").clicked() {
+                            let ics = crate::watchlist::calendar_ics(&extras.watchlist);
+                            let path = shared.paths.root.join("watchlist.ics");
+                            state.notice = match std::fs::write(&path, ics) {
+                                Ok(()) => format!("Release calendar saved to {}", path.display()),
+                                Err(err) => format!("Could not save the release calendar: {err}"),
+                            };
+                        }
+                    });
+                    for entry in &extras.watchlist {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                            ui.label(
+                                RichText::new(format!("{} - {}", entry.name, entry.release_date))
+                                    .font(FontId::proportional(11.0))
+                                    .color(text_color()),
+                            );
+                            ui.label(
+                                RichText::new(format!("app {} - fetched {}", entry.appid, entry.fetched_at))
+                                    .font(mono(8.5))
+                                    .color(faint_color()),
+                            );
+                            if secondary_icon_button(ui, "trash", "Remove from release watch").clicked() {
+                                remove_watch = Some(entry.appid.clone());
+                            }
+                        });
+                    }
+                    ui.add_space(GAP_SM);
+                });
+                ui.add_space(GAP_MD);
+
+                // ------------------------------------------------ manual entries
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "book-02", "Manual entries");
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Retro, demos, Japanese versions, itch games or discs: add a name, platform and optional cover image path. The cover is cropped and kept in covers/.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        text_field(ui, "manual-game-name", &mut state.manual_name, "Game name", 150.0, CONTROL_H);
+                        let platform = crate::extras::PLATFORMS
+                            [state.manual_platform % crate::extras::PLATFORMS.len()];
+                        if secondary_button(ui, platform).clicked() {
+                            state.manual_platform =
+                                (state.manual_platform + 1) % crate::extras::PLATFORMS.len();
+                        }
+                        text_field(ui, "manual-game-cover", &mut state.manual_cover, "Cover image path (optional)", 220.0, CONTROL_H);
+                        if secondary_button(ui, "Add manual entry").clicked() {
+                            add_manual = true;
+                        }
+                    });
+                    for game in &extras.manual_games {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                            let cover = if game.cover.is_empty() {
+                                "no cover".to_string()
+                            } else {
+                                game.cover.clone()
+                            };
+                            ui.label(
+                                RichText::new(format!("{} - {} - {}", game.name, game.platform, cover))
+                                    .font(FontId::proportional(10.5))
+                                    .color(text_color()),
+                            );
+                            if secondary_icon_button(ui, "trash", "Remove manual entry").clicked() {
+                                remove_manual = Some(game.name.clone());
+                            }
+                        });
+                    }
                     ui.add_space(GAP_SM);
                 });
                 ui.add_space(GAP_MD);
@@ -1060,6 +1175,73 @@ impl GameHoursApp {
                 state.backlog_hours.clear();
                 state.notice = "Backlog game saved.".into();
             }
+        }
+        if add_watch {
+            let appid = state.watch_appid.trim().to_string();
+            match crate::watchlist::fetch_steam_release(&appid) {
+                Ok(entry) => {
+                    let label = format!("{} - {}", entry.name, entry.release_date);
+                    shared.update_extras(|extras| {
+                        extras.add_watch_entry(entry);
+                    });
+                    state.watch_appid.clear();
+                    state.notice = format!("Release watch: {label}");
+                }
+                Err(err) => state.notice = err,
+            }
+        }
+        if let Some(appid) = remove_watch {
+            shared.update_extras(|extras| {
+                extras.remove_watch_entry(&appid);
+            });
+            state.notice = "Removed from release watch.".into();
+        }
+        if add_manual {
+            let name = state.manual_name.trim().to_string();
+            let platform =
+                crate::extras::PLATFORMS[state.manual_platform % crate::extras::PLATFORMS.len()];
+            let cover_path = state.manual_cover.trim().to_string();
+            if name.is_empty() {
+                state.notice = "Enter a game name for the manual entry.".into();
+            } else {
+                let mut cover_note = String::new();
+                if !cover_path.is_empty() {
+                    match crate::posters::save_custom_poster(
+                        &shared.paths.root,
+                        &name,
+                        std::path::Path::new(&cover_path),
+                    ) {
+                        Ok(choice) => {
+                            if let Err(err) = shared.set_poster_choice(&name, choice) {
+                                cover_note = format!(" Cover not saved: {err}");
+                            } else {
+                                cover_note = " Cover saved.".into();
+                            }
+                        }
+                        Err(err) => cover_note = format!(" Cover not saved: {err}"),
+                    }
+                }
+                let mut added = false;
+                shared.update_extras(|extras| {
+                    added = extras
+                        .add_manual_game(&name, platform, &cover_path, today)
+                        .is_ok();
+                });
+                if added {
+                    state.manual_name.clear();
+                    state.manual_cover.clear();
+                    state.notice =
+                        format!("Saved manual entry for {name} ({platform}).{cover_note}");
+                } else {
+                    state.notice = "Enter a game name for the manual entry.".into();
+                }
+            }
+        }
+        if let Some(name) = remove_manual {
+            shared.update_extras(|extras| {
+                extras.remove_manual_game(&name);
+            });
+            state.notice = format!("Removed manual entry {name}.");
         }
         if add_batch {
             let input = state.batch_input.clone();
