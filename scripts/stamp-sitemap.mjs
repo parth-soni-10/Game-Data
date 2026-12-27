@@ -20,6 +20,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/', file: 'web/index.html' },
   { loc: 'https://gamehours.pages.dev/about', file: 'web/about.html' },
+  { loc: 'https://gamehours.pages.dev/help/why-is-my-playtime-wrong', file: 'web/help/why-is-my-playtime-wrong.html' },
   { loc: 'https://gamehours.pages.dev/contact', file: 'web/contact.html' },
   { loc: 'https://gamehours.pages.dev/privacy', file: 'web/privacy.html' },
   { loc: 'https://gamehours.pages.dev/leaderboard', file: 'web/leaderboard.html' },

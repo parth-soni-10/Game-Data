@@ -8,6 +8,7 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 
 - [Home](https://gamehours.pages.dev/): Product overview, screenshots, video, download link and requirements.
 - [About and FAQ](https://gamehours.pages.dev/about): How detection works, what stays on your PC, what syncs and answers to common questions.
+- [Why is my playtime wrong?](https://gamehours.pages.dev/help/why-is-my-playtime-wrong): How detection and grace work, what is ignored, why games are missed or miscounted, and how to fix a session or mark an app not a game.
 - [Compare](https://gamehours.pages.dev/compare): Feature table comparing Game Hours with 13 other play time trackers, with where rivals do more and a source link for every rival claim.
 - [Contact](https://gamehours.pages.dev/contact): Report a bug, ask a question or request data removal through GitHub issues.
 - [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.

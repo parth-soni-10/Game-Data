@@ -167,7 +167,7 @@ test('manifest lists real screenshots and shortcuts for the dashboard', () => {
 });
 
 test('all web pages link the manifest and the service worker script', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     const html = readWeb(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
     assert.match(html, /<script src="\/js\/pwa\.js" defer><\/script>/, page);
@@ -585,7 +585,7 @@ function walk(dir, base = dir, out = []) {
 test('every required local script, stylesheet, font and icon is in the service worker shell', () => {
   const shell = new Set(shellPaths());
   const required = new Set();
-  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'];
+  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'];
   for (const page of pages) {
     const html = readWeb(page);
     for (const match of html.matchAll(/<script[^>]+src="(\/[^"#?]+)"/g)) required.add(match[1]);
@@ -613,7 +613,7 @@ test('every image under web/assets/img is referenced by a page, stylesheet, scri
   const files = walk(imgDir);
   assert.ok(files.length > 0, 'no images found');
   const sources = [
-    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'].map(readWeb),
+    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'].map(readWeb),
     readWeb('/css/site.css'),
     readWeb('/manifest.webmanifest'),
     readWeb('/sw.js'),
@@ -790,7 +790,7 @@ test('the film section keeps the open-file link and shows no music credit', () =
 });
 
 test('every page shows the footer credit', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
   }
 });
