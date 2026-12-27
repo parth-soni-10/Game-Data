@@ -696,13 +696,14 @@ fn epic_games() -> Vec<Found> {
             });
         }
     }
+    // Heroic's Legendary installs, added on top of the Epic launcher ones.
+    found.extend(local_store_games(epic_installed_files(), "Epic", "Epic", 1));
     found
 }
 
 /// One install listed in a Heroic or Legendary JSON catalogue. The parsers
 /// below accept the shapes those tools really write, and skip entries without
 /// a real folder on this disk.
-#[cfg_attr(windows, allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LocalInstall {
     pub appid: Option<String>,
@@ -711,64 +712,125 @@ pub(super) struct LocalInstall {
     pub exe: String,
 }
 
-#[cfg_attr(windows, allow(dead_code))]
-fn parse_local_installs(text: &str) -> Vec<LocalInstall> {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
-        return Vec::new();
-    };
-    let Some(map) = value.as_object() else {
-        return Vec::new();
-    };
-    let mut installs = Vec::new();
-    for (key, item) in map {
-        let Some(obj) = item.as_object() else {
-            continue;
-        };
-        let text_field = |names: &[&str]| -> String {
-            names
-                .iter()
-                .find_map(|name| obj.get(*name).and_then(serde_json::Value::as_str))
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or_default()
-                .to_string()
-        };
-        let install = text_field(&["install_path", "installPath", "path", "location"]);
-        if install.is_empty() {
-            continue;
-        }
-        let name = text_field(&["title", "name", "app_name", "appName"]);
-        let appid = text_field(&["app_name", "appName", "game_id", "id"]);
-        let appid = if appid.is_empty() { key.clone() } else { appid };
-        let executable = text_field(&["executable", "exe", "launch_parameters"]);
-        installs.push(LocalInstall {
-            appid: Some(appid).filter(|id| !id.trim().is_empty()),
-            name: if name.is_empty() { key.clone() } else { name },
-            install_dir: install,
-            exe: executable,
-        });
+/// Parse one install entry. `key` is the object key for maps keyed by app
+/// name (`legendaryConfig/legendary/installed.json`), and empty for the
+/// `{"installed": [...]}` list Heroic writes for GOG, Zoom and Amazon.
+fn parse_local_install_entry(
+    key: &str,
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Option<LocalInstall> {
+    if obj
+        .get("is_dlc")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
     }
-    installs
+    let text_field = |names: &[&str]| -> String {
+        names
+            .iter()
+            .find_map(|name| obj.get(*name).and_then(serde_json::Value::as_str))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let install = text_field(&["install_path", "installPath", "path", "location"]);
+    if install.is_empty() {
+        return None;
+    }
+    let name = text_field(&["title", "name", "app_name", "appName"]);
+    let appid = text_field(&["app_name", "appName", "game_id", "id"]);
+    let appid = if appid.is_empty() {
+        key.to_string()
+    } else {
+        appid
+    };
+    let executable = text_field(&["executable", "exe", "launch_parameters"]);
+    Some(LocalInstall {
+        appid: Some(appid).filter(|id| !id.trim().is_empty()),
+        name: if name.is_empty() {
+            key.to_string()
+        } else {
+            name
+        },
+        install_dir: install,
+        exe: executable,
+    })
 }
 
-#[cfg(not(windows))]
+/// Parse a Heroic or Legendary catalogue body and count the entries that
+/// could not be read, so the caller can log one line for the file.
+fn parse_local_installs_report(text: &str) -> (Vec<LocalInstall>, usize) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return (Vec::new(), 1);
+    };
+    let Some(map) = value.as_object() else {
+        return (Vec::new(), 1);
+    };
+    let mut installs = Vec::new();
+    let mut skipped = 0usize;
+    if let Some(items) = map.get("installed").and_then(serde_json::Value::as_array) {
+        for item in items {
+            match item
+                .as_object()
+                .and_then(|obj| parse_local_install_entry("", obj))
+            {
+                Some(install) => installs.push(install),
+                None => skipped += 1,
+            }
+        }
+        return (installs, skipped);
+    }
+    for (key, item) in map {
+        let Some(obj) = item.as_object() else {
+            skipped += 1;
+            continue;
+        };
+        // Bookkeeping keys such as Heroic's or Legendary's version fields are
+        // not entries; legendaries files only hold app entries besides them.
+        match parse_local_install_entry(key, obj) {
+            Some(install) => installs.push(install),
+            None => skipped += 1,
+        }
+    }
+    (installs, skipped)
+}
+
+/// Test helper: the parsed entries only.
+#[cfg(test)]
+fn parse_local_installs(text: &str) -> Vec<LocalInstall> {
+    parse_local_installs_report(text).0
+}
+
+/// Heroic's own config folder: `%APPDATA%\heroic` on Windows (Electron's
+/// userData folder), and the XDG, Flatpak and macOS folders elsewhere.
 fn heroic_config_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
-        let config = PathBuf::from(config);
-        roots.push(config.join("heroic"));
-        roots.push(config.join("legendary"));
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            roots.push(PathBuf::from(appdata).join("heroic"));
+        }
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        roots.push(home.join(".config/heroic"));
-        roots.push(home.join(".config/legendary"));
-        roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"));
-        roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/legendary"));
-        #[cfg(target_os = "macos")]
-        {
-            roots.push(home.join("Library/Application Support/heroic"));
-            roots.push(home.join("Library/Application Support/legendary"));
+    #[cfg(not(windows))]
+    {
+        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+            let config = PathBuf::from(config);
+            roots.push(config.join("heroic"));
+            roots.push(config.join("legendary"));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            roots.push(home.join(".config/heroic"));
+            roots.push(home.join(".config/legendary"));
+            roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"));
+            roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/legendary"));
+            #[cfg(target_os = "macos")]
+            {
+                roots.push(home.join("Library/Application Support/heroic"));
+                roots.push(home.join("Library/Application Support/legendary"));
+            }
         }
     }
     roots.sort();
@@ -776,27 +838,58 @@ fn heroic_config_roots() -> Vec<PathBuf> {
     roots
 }
 
-#[cfg(not(windows))]
-fn epic_installed_files() -> Vec<PathBuf> {
+/// Epic games installed through Heroic's Legendary backend.
+/// Windows: `<heroic>\legendaryConfig\legendary\installed.json`.
+fn heroic_epic_files_in(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for root in heroic_config_roots() {
-        files.push(root.join("legendaryConfig/legendary/installed.json"));
+    for root in roots {
+        files.push(
+            root.join("legendaryConfig")
+                .join("legendary")
+                .join("installed.json"),
+        );
+        #[cfg(not(windows))]
         files.push(root.join("installed.json"));
     }
     files
 }
 
-#[cfg(not(windows))]
-fn gog_installed_files() -> Vec<PathBuf> {
+/// GOG games installed through Heroic's gogdl backend:
+/// `<heroic>\gog_store\installed.json`.
+fn heroic_gog_files_in(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for root in heroic_config_roots() {
-        files.push(root.join("gog_store/installed.json"));
-        files.push(root.join("store_cache/installed.json"));
+    for root in roots {
+        files.push(root.join("gog_store").join("installed.json"));
+        #[cfg(not(windows))]
+        files.push(root.join("store_cache").join("installed.json"));
     }
     files
 }
 
-#[cfg(not(windows))]
+/// Zoom and Amazon (Nile) games installed through Heroic:
+/// `<heroic>\zoom_store\installed.json` and
+/// `<heroic>\nile_config\nile\installed.json`.
+fn heroic_extra_files_in(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for root in roots {
+        files.push(root.join("zoom_store").join("installed.json"));
+        files.push(root.join("nile_config").join("nile").join("installed.json"));
+    }
+    files
+}
+
+fn epic_installed_files() -> Vec<PathBuf> {
+    heroic_epic_files_in(&heroic_config_roots())
+}
+
+fn gog_installed_files() -> Vec<PathBuf> {
+    heroic_gog_files_in(&heroic_config_roots())
+}
+
+fn heroic_extra_files() -> Vec<PathBuf> {
+    heroic_extra_files_in(&heroic_config_roots())
+}
+
 fn local_store_games(
     files: Vec<PathBuf>,
     source: &'static str,
@@ -806,12 +899,39 @@ fn local_store_games(
     let mut found = Vec::new();
     let mut seen = HashSet::new();
     for file in files {
-        let Ok(text) = fs::read_to_string(&file) else {
+        // A missing folder or file is normal: stay quiet.
+        if !file.is_file() {
             continue;
+        }
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) => {
+                log::warn!(
+                    "Heroic library file cannot be read: {} ({error})",
+                    file.display()
+                );
+                continue;
+            }
         };
-        for item in parse_local_installs(&text) {
+        if serde_json::from_str::<serde_json::Value>(&text).is_err() {
+            log::warn!("Heroic library file is malformed JSON: {}", file.display());
+            continue;
+        }
+        let (installs, skipped) = parse_local_installs_report(&text);
+        if skipped > 0 {
+            log::warn!(
+                "Heroic library file has {skipped} malformed entry(s) skipped: {}",
+                file.display()
+            );
+        }
+        for item in installs {
             let dir = PathBuf::from(&item.install_dir);
             if !dir.is_dir() {
+                continue;
+            }
+            // Same marker rule as the disk scan: a folder with no game files
+            // is not a game.
+            if !has_game_marker(&dir) {
                 continue;
             }
             let dir_text = display_path(&dir);
@@ -834,6 +954,13 @@ fn local_store_games(
                 }
             }
             .or_else(|| find_main_exe(&dir));
+            let exe_size = exe
+                .as_deref()
+                .map(|path| fs::metadata(path).map(|meta| meta.len()).unwrap_or(0))
+                .unwrap_or(0);
+            if exe_size < 4 * 1024 * 1024 {
+                continue;
+            }
             let name = title_for(&dir, exe.as_deref());
             if name.is_empty() || crate::nongames::is_non_game_title(&name) {
                 continue;
@@ -929,12 +1056,171 @@ fn gog_games() -> Vec<Found> {
             });
         }
     }
+    // Heroic's GOG installs, added on top of the registry entries.
+    found.extend(local_store_games(gog_installed_files(), "GOG", "GOG", 2));
     found
 }
 
 #[cfg(not(windows))]
 fn gog_games() -> Vec<Found> {
     local_store_games(gog_installed_files(), "GOG", "GOG", 2)
+}
+
+/// Zoom and Amazon games Heroic installed. Their library files share the
+/// `{"installed": [...]}` shape GOG uses.
+fn heroic_extra_games() -> Vec<Found> {
+    local_store_games(heroic_extra_files(), "Heroic", "Heroic", 2)
+}
+
+// ------------------------------------------------------------------ itch
+
+/// Read one itch receipt: `.itch/receipt.json.gz` (gzipped JSON with
+/// `game.title`), or the older plain `.itch/receipt.json`.
+fn read_itch_receipt(folder: &Path) -> Result<Option<serde_json::Value>, String> {
+    use std::io::Read;
+    const LIMIT: u64 = 1024 * 1024;
+    let gz = folder.join(".itch").join("receipt.json.gz");
+    let plain = folder.join(".itch").join("receipt.json");
+    let path = if gz.is_file() {
+        gz
+    } else if plain.is_file() {
+        plain
+    } else {
+        return Ok(None);
+    };
+    let file = fs::File::open(&path).map_err(|error| format!("{} ({error})", path.display()))?;
+    let mut text = String::new();
+    let read = if path.extension().is_some_and(|ext| ext == "gz") {
+        flate2::read::GzDecoder::new(file)
+            .take(LIMIT)
+            .read_to_string(&mut text)
+    } else {
+        file.take(LIMIT).read_to_string(&mut text)
+    };
+    if let Err(error) = read {
+        return Err(format!("{} ({error})", path.display()));
+    }
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|error| format!("{} ({error})", path.display()))
+}
+
+/// Turn one itch app folder into a game when it passes the same marker and
+/// game rules as the disk scan. The receipt's `game.title` is the title.
+fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
+    if !folder.is_dir() || !has_game_marker(folder) {
+        return None;
+    }
+    let exe = find_main_exe(folder)?;
+    let receipt_title = receipt
+        .get("game")
+        .and_then(|game| game.get("title"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string();
+    let name = if receipt_title.is_empty() {
+        title_for(folder, Some(&exe))
+    } else {
+        receipt_title
+    };
+    if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+        return None;
+    }
+    let dir_text = display_path(folder);
+    let publisher = crate::gamedetect::file_publisher(&exe);
+    if let Some(reason) = crate::nongames::reason_for_install(&name, &publisher, &dir_text) {
+        crate::nongames::note_skipped(&name, reason);
+        return None;
+    }
+    let folder_appid = crate::stores::appid_from_dir(folder);
+    if !crate::nongames::looks_like_game_with_id(
+        &name,
+        &publisher,
+        &dir_text,
+        false,
+        folder_appid.as_deref(),
+    ) {
+        crate::nongames::note_skipped(&name, "not a game");
+        return None;
+    }
+    let game_id = receipt
+        .get("game")
+        .and_then(|game| game.get("id"))
+        .and_then(|id| {
+            id.as_i64()
+                .map(|number| number.to_string())
+                .or_else(|| id.as_str().map(str::to_string))
+        });
+    Some(Found {
+        rank: 1,
+        game: ScannedGame {
+            name,
+            store: "itch".into(),
+            source: "itch",
+            install_dir: dir_text,
+            exe_path: display_path(&exe),
+            appid: game_id
+                .filter(|id| !id.trim().is_empty())
+                .map(|id| format!("itch:{id}"))
+                .or(folder_appid),
+            kind: ScanKind::Folder,
+            running: false,
+        },
+    })
+}
+
+/// itch installs under `<apps>`: one folder per game, each with a receipt.
+/// A missing folder stays quiet; a bad receipt logs one line and is skipped.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn itch_games_in(apps: &Path) -> Vec<Found> {
+    let entries = match fs::read_dir(apps) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            log::warn!(
+                "itch apps folder cannot be read: {} ({error})",
+                apps.display()
+            );
+            return Vec::new();
+        }
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    folders.sort();
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for folder in folders {
+        match read_itch_receipt(&folder) {
+            Ok(Some(receipt)) => {
+                if let Some(game) = itch_game(&folder, &receipt) {
+                    if seen.insert(normalize_dir(&game.game.install_dir)) {
+                        found.push(game);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(problem) => log::warn!("itch receipt cannot be read: {problem}"),
+        }
+    }
+    found
+}
+
+/// itch's default install location on Windows: `%APPDATA%\itch\apps`.
+#[cfg(windows)]
+fn itch_games() -> Vec<Found> {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    itch_games_in(&PathBuf::from(appdata).join("itch").join("apps"))
+}
+
+#[cfg(not(windows))]
+fn itch_games() -> Vec<Found> {
+    Vec::new()
 }
 
 /// Honest limits for store detection shown in Settings. Nothing here guesses
@@ -1237,6 +1523,7 @@ pub fn store_installs() -> Vec<ScannedGame> {
     all.extend(steam_games());
     all.extend(epic_games());
     all.extend(gog_games());
+    all.extend(heroic_extra_games());
     all.extend(xbox_games());
     all.extend(amazon_games());
     all.extend(store_games_from_registry());
@@ -1597,6 +1884,26 @@ fn plausible_folder(dir: &Path, seen: &mut HashSet<String>) -> Option<Found> {
 
 // ------------------------------------------------------------------ driver
 
+/// True when another source already put this game, its folder or a parent
+/// folder on the list. Priority order decides which source keeps it.
+fn already_listed(
+    game: &ScannedGame,
+    dirs: &[String],
+    names: &HashSet<String>,
+    exes: &HashSet<String>,
+) -> bool {
+    let dir = normalize_dir(&game.install_dir);
+    let name = crate::nongames::norm(&game.name);
+    let exe = game.exe_path.to_lowercase();
+    let nested = !dir.is_empty()
+        && dirs
+            .iter()
+            .any(|kept| dir == *kept || dir.starts_with(&child_prefix(kept)));
+    nested
+        || (!name.is_empty() && names.contains(&name))
+        || (!exe.is_empty() && exes.contains(&exe))
+}
+
 pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     let snapshot = crate::procs::current_snapshot();
     let mut all: Vec<Found> = Vec::new();
@@ -1604,6 +1911,8 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     all.extend(shortcut_games());
     all.extend(epic_games());
     all.extend(gog_games());
+    all.extend(heroic_extra_games());
+    all.extend(itch_games());
     all.extend(xbox_games());
     all.extend(amazon_games());
     all.extend(store_games_from_registry());
@@ -1671,14 +1980,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
             continue;
         }
         // The same game must not be listed twice, whichever source found it.
-        let nested = !dir.is_empty()
-            && dirs
-                .iter()
-                .any(|kept| dir == *kept || dir.starts_with(&child_prefix(kept)));
-        if nested
-            || (!name.is_empty() && names.contains(&name))
-            || (!exe.is_empty() && exes.contains(&exe))
-        {
+        if already_listed(&game, &dirs, &names, &exes) {
             continue;
         }
         if !dir.is_empty() {
@@ -2332,6 +2634,231 @@ mod tests {
         let counts = by_source(&games);
         assert!(counts.contains(&("Steam".to_string(), 1)));
         assert!(counts.contains(&("Epic".to_string(), 1)));
+    }
+
+    fn fixture_marked_game(dir: &Path, exe_name: &str) {
+        fs::create_dir_all(dir).expect("fixture game dir");
+        fs::write(dir.join(exe_name), vec![0u8; 4 * 1024 * 1024 + 1]).expect("fixture exe");
+        fs::write(dir.join("fmod.dll"), b"dll").expect("fixture marker");
+    }
+
+    fn fixture_itch_receipt(folder: &Path, json: &str) {
+        use flate2::write::GzEncoder;
+        use std::io::Write;
+        let itch_dir = folder.join(".itch");
+        fs::create_dir_all(&itch_dir).expect("itch dir");
+        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(json.as_bytes()).expect("gzip write");
+        let bytes = encoder.finish().expect("gzip finish");
+        fs::write(itch_dir.join("receipt.json.gz"), bytes).expect("receipt");
+    }
+
+    #[test]
+    fn a_heroic_game_in_the_windows_heroic_config_folder_is_found() {
+        let root = std::env::temp_dir().join(format!("gh-scan-heroic-{}", uuid::Uuid::new_v4()));
+        let heroic = root.join("AppData").join("Roaming").join("heroic");
+        let quest = root.join("Games").join("Heroic Quest");
+        fixture_marked_game(&quest, "HeroicQuest.exe");
+        let rune = root.join("Games").join("Heroic Rune");
+        fixture_marked_game(&rune, "HeroicRune.exe");
+        let zoom = root.join("Games").join("Heroic Zoom");
+        fixture_marked_game(&zoom, "HeroicZoom.exe");
+        // Legendary: object keyed by app name.
+        let legendary = heroic.join("legendaryConfig").join("legendary");
+        fs::create_dir_all(&legendary).expect("legendary dir");
+        fs::write(
+            legendary.join("installed.json"),
+            format!(
+                "{{\"QuestApp\":{{\"app_name\":\"QuestApp\",\"title\":\"Heroic Quest\",\"install_path\":\"{}\",\"executable\":\"HeroicQuest.exe\"}}}}",
+                quest.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .expect("legendary file");
+        // GOG and Zoom: {"installed": [...]} list.
+        let gog = heroic.join("gog_store");
+        fs::create_dir_all(&gog).expect("gog dir");
+        fs::write(
+            gog.join("installed.json"),
+            format!(
+                "{{\"installed\":[{{\"appName\":\"1234567890\",\"title\":\"Heroic Rune\",\"install_path\":\"{}\"}}]}}",
+                rune.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .expect("gog file");
+        let zoom_dir = heroic.join("zoom_store");
+        fs::create_dir_all(&zoom_dir).expect("zoom dir");
+        fs::write(
+            zoom_dir.join("installed.json"),
+            format!(
+                "{{\"installed\":[{{\"appName\":\"555\",\"install_path\":\"{}\"}}]}}",
+                zoom.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .expect("zoom file");
+
+        let roots = vec![heroic.clone()];
+        let epic = local_store_games(heroic_epic_files_in(&roots), "Epic", "Epic", 1);
+        assert_eq!(epic.len(), 1, "{epic:?}");
+        assert_eq!(epic[0].game.name, "Heroic Quest");
+        assert_eq!(epic[0].game.store, "Epic");
+        assert_eq!(
+            normalize_dir(&epic[0].game.install_dir),
+            normalize_dir(&display_path(
+                &fs::canonicalize(&quest).expect("real quest dir")
+            ))
+        );
+        assert!(
+            normalize_dir(&epic[0].game.exe_path)
+                .replace('\\', "/")
+                .to_lowercase()
+                .ends_with("heroic quest/heroicquest.exe"),
+            "{}",
+            epic[0].game.exe_path
+        );
+        let gog_found = local_store_games(heroic_gog_files_in(&roots), "GOG", "GOG", 2);
+        assert_eq!(gog_found.len(), 1, "{gog_found:?}");
+        assert_eq!(gog_found[0].game.name, "Heroic Rune");
+        let extra = local_store_games(heroic_extra_files_in(&roots), "Heroic", "Heroic", 2);
+        assert_eq!(extra.len(), 1, "{extra:?}");
+        assert_eq!(extra[0].game.name, "Heroic Zoom");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_itch_game_is_found_and_titled_from_its_receipt() {
+        let root = std::env::temp_dir().join(format!("gh-scan-itch-{}", uuid::Uuid::new_v4()));
+        let apps = root
+            .join("AppData")
+            .join("Roaming")
+            .join("itch")
+            .join("apps");
+        let folder = apps.join("fixture-quest");
+        fixture_marked_game(&folder, "FixtureQuest.exe");
+        fixture_itch_receipt(
+            &folder,
+            r#"{"game":{"id":123,"title":"Fixture Quest"},"upload":{"id":55}}"#,
+        );
+        // A folder without a game marker is not a game, even with a receipt.
+        let tool = apps.join("fixture-tool");
+        fs::create_dir_all(&tool).expect("tool dir");
+        fs::write(tool.join("tool.exe"), vec![0u8; 4 * 1024 * 1024 + 1]).expect("tool exe");
+        fixture_itch_receipt(&tool, r#"{"game":{"id":124,"title":"Fixture Tool"}}"#);
+
+        let found = itch_games_in(&apps);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let game = &found[0].game;
+        assert_eq!(game.name, "Fixture Quest");
+        assert_eq!(game.source, "itch");
+        assert_eq!(game.store, "itch");
+        assert_eq!(game.appid.as_deref(), Some("itch:123"));
+        assert_eq!(
+            normalize_dir(&game.install_dir),
+            normalize_dir(&display_path(
+                &fs::canonicalize(&folder).expect("real app dir")
+            ))
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_heroic_or_itch_folder_stays_quiet() {
+        let root = std::env::temp_dir().join(format!("gh-scan-missing-{}", uuid::Uuid::new_v4()));
+        let roots = vec![root.join("heroic")];
+        assert!(local_store_games(heroic_epic_files_in(&roots), "Epic", "Epic", 1).is_empty());
+        assert!(local_store_games(heroic_gog_files_in(&roots), "GOG", "GOG", 2).is_empty());
+        assert!(local_store_games(heroic_extra_files_in(&roots), "Heroic", "Heroic", 2).is_empty());
+        assert!(itch_games_in(&root.join("itch").join("apps")).is_empty());
+        // An existing but empty folder is quiet too.
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).expect("empty dir");
+        assert!(itch_games_in(&empty).is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_malformed_heroic_entry_and_a_bad_itch_receipt_are_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-scan-bad-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Heroic Good");
+        fixture_marked_game(&game_dir, "HeroicGood.exe");
+        let gog = root.join("heroic").join("gog_store");
+        fs::create_dir_all(&gog).expect("gog dir");
+        let body = format!(
+            "{{\"installed\":[\"not an object\",{{\"appName\":\"7\"}},\"not an object\",{{\"appName\":\"8\",\"install_path\":\"{}\"}}]}}",
+            game_dir.to_string_lossy().replace('\\', "\\\\")
+        );
+        fs::write(gog.join("installed.json"), &body).expect("gog file");
+        let (installs, skipped) = parse_local_installs_report(&body);
+        assert_eq!(installs.len(), 1);
+        assert_eq!(skipped, 3);
+        let found = local_store_games(heroic_gog_files_in(&[root.join("heroic")]), "GOG", "GOG", 2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].game.name, "Heroic Good");
+
+        // itch: one good receipt, one broken receipt, one folder without a receipt.
+        let apps = root.join("itch").join("apps");
+        let good = apps.join("good-game");
+        fixture_marked_game(&good, "GoodGame.exe");
+        fixture_itch_receipt(&good, r#"{"game":{"id":1,"title":"Good Itch Game"}}"#);
+        let broken = apps.join("broken-game");
+        fixture_marked_game(&broken, "BrokenGame.exe");
+        fs::create_dir_all(broken.join(".itch")).expect("broken itch dir");
+        fs::write(broken.join(".itch").join("receipt.json.gz"), b"not gzip")
+            .expect("broken receipt");
+        let bare = apps.join("no-receipt");
+        fixture_marked_game(&bare, "NoReceipt.exe");
+        let itch = itch_games_in(&apps);
+        let names: Vec<&str> = itch.iter().map(|item| item.game.name.as_str()).collect();
+        assert_eq!(names, vec!["Good Itch Game"]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_folder_found_by_heroic_and_itch_is_listed_once() {
+        let root = std::env::temp_dir().join(format!("gh-scan-once-{}", uuid::Uuid::new_v4()));
+        let heroic = root.join("heroic");
+        let apps = root.join("itch").join("apps");
+        let shared = apps.join("Shared Game");
+        fixture_marked_game(&shared, "SharedGame.exe");
+        fixture_itch_receipt(&shared, r#"{"game":{"id":9,"title":"Shared Game"}}"#);
+        let legendary = heroic.join("legendaryConfig").join("legendary");
+        fs::create_dir_all(&legendary).expect("legendary dir");
+        let body = format!(
+            "{{\"SharedApp\":{{\"app_name\":\"SharedApp\",\"title\":\"Shared Game\",\"install_path\":\"{}\"}}}}",
+            shared.to_string_lossy().replace('\\', "\\\\")
+        );
+        fs::write(legendary.join("installed.json"), &body).expect("legendary file");
+
+        let heroic_found = local_store_games(
+            heroic_epic_files_in(std::slice::from_ref(&heroic)),
+            "Epic",
+            "Epic",
+            1,
+        );
+        let itch_found = itch_games_in(&apps);
+        assert_eq!(heroic_found.len(), 1, "{heroic_found:?}");
+        assert_eq!(itch_found.len(), 1, "{itch_found:?}");
+        assert_eq!(
+            normalize_dir(&heroic_found[0].game.install_dir),
+            normalize_dir(&itch_found[0].game.install_dir)
+        );
+        // Whichever reader comes first keeps the row; the second is a duplicate.
+        let first = &heroic_found[0].game;
+        let dirs = vec![normalize_dir(&first.install_dir)];
+        let names: HashSet<String> = [crate::nongames::norm(&first.name)].into_iter().collect();
+        let exes: HashSet<String> = [first.exe_path.to_lowercase()].into_iter().collect();
+        assert!(already_listed(&itch_found[0].game, &dirs, &names, &exes));
+        let other = ScannedGame {
+            name: "Other Game".into(),
+            store: "itch".into(),
+            source: "itch",
+            install_dir: r"C:\Other".into(),
+            exe_path: r"C:\Other\other.exe".into(),
+            appid: None,
+            kind: ScanKind::Folder,
+            running: false,
+        };
+        assert!(!already_listed(&other, &dirs, &names, &exes));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
