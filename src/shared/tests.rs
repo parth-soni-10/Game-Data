@@ -2040,3 +2040,39 @@ fn user_exe_rule_tracks_a_running_process_without_builtin_changes() {
     assert!(paused.set_app_allowed_paused("MyIndieGame.exe", true));
     assert!(super::tracker::user_rule_games(&paused, &snapshot).is_empty());
 }
+
+#[test]
+fn metadata_refresh_refuses_local_only_and_exposes_plain_progress() {
+    let root = std::env::temp_dir().join(format!("gh-meta-refresh-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.local_only = true);
+    assert!(!shared.start_metadata_refresh(vec!["Hades II".into()]));
+    let (done, total, message) = shared.metadata_refresh_status().expect("status");
+    assert_eq!(done, 0);
+    assert_eq!(total, 1);
+    assert!(message.contains("local-only mode"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn data_health_report_reads_the_real_snapshot_and_sqlite_ledger() {
+    let root = std::env::temp_dir().join(format!("gh-health-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "h1",
+        "Hades II",
+        r"D:\Games\Hades II\hades2.exe",
+        3600,
+    ));
+    let report = shared.data_health_report();
+    assert!(
+        report.contains("JSON snapshot readable (1 sessions)"),
+        "{report}"
+    );
+    assert!(report.contains("SQLite ledger healthy"), "{report}");
+    assert!(report.contains("local backup(s)"), "{report}");
+    std::fs::write(root.join("sessions.json"), "not json").unwrap();
+    let damaged = shared.data_health_report();
+    assert!(damaged.contains("JSON snapshot damaged"), "{damaged}");
+    let _ = std::fs::remove_dir_all(root);
+}
