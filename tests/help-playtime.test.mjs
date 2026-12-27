@@ -19,6 +19,7 @@ const footerPages = [
   'web/privacy.html',
   'web/compare.html',
   'web/head-to-head.html',
+  'web/roadmap.html',
   'web/changelog.html',
   'web/login.html',
   'web/404.html',

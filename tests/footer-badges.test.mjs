@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../web/${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const pages = ['index.html', 'about.html', 'help/why-is-my-playtime-wrong.html', 'contact.html', 'privacy.html', 'changelog.html', 'login.html', '404.html', 'head-to-head.html', 'compare.html'];
+const pages = ['index.html', 'about.html', 'help/why-is-my-playtime-wrong.html', 'contact.html', 'privacy.html', 'changelog.html', 'login.html', '404.html', 'head-to-head.html', 'roadmap.html', 'compare.html'];
 const css = read('css/site.css');
 const headers = read('_headers');
 const home = read('index.html');
