@@ -366,7 +366,7 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   const firstGame = firstRow.children[0];
   assert.equal(firstGame.tagName, 'BUTTON');
   assert.equal(firstGame.getAttribute('type'), 'button');
-  assert.match(firstGame.getAttribute('aria-label'), /Open game leaderboard/);
+  assert.equal(firstGame.getAttribute('aria-label'), null, 'the button uses its visible text as the accessible name');
   firstGame.dispatch('click');
   await page.settle();
   assert.ok(requests.includes('/api/game?name=Hades%20II'));
@@ -402,6 +402,19 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   assert.equal(page.els['leaderboard-game'].hidden, false);
   page.els['leaderboard-game-close'].dispatch('click');
   assert.equal(page.els['leaderboard-game'].hidden, true);
+});
+
+test('game buttons take their accessible name from the visible rank, name and duration', async () => {
+  const page = runBoard(async () => ({ ok: true, status: 200, json: async () => boardPayload }));
+  await page.settle();
+  const firstRow = page.els['leaderboard-games'].children[0];
+  const button = firstRow.children[0];
+  assert.equal(button.tagName, 'BUTTON');
+  assert.equal(button.getAttribute('aria-label'), null, 'no aria-label overrides the visible text');
+  assert.equal(button.getAttribute('aria-labelledby'), null, 'no aria-labelledby replaces the visible text');
+  const line = button.children[0];
+  assert.deepEqual(line.children.map((child) => child.textContent), ['1', 'Hades II', '2h 00m 00s']);
+  assert.equal(firstRow.getAttribute('data-tooltip'), '1. Hades II: 2h 00m 00s', 'the tooltip keeps the short label');
 });
 
 test('the game board shows loading, empty and error states and never fake rows', async () => {

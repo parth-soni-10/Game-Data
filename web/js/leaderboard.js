@@ -467,8 +467,9 @@
       const label = `${rank}. ${name}: ${formatFull(seconds)}`;
       li.setAttribute('data-tooltip', label);
       if (selectable) {
-        const button = li.children[0];
-        button.setAttribute('aria-label', `${label}. Open game leaderboard`);
+        // The game button takes its accessible name from the visible rank,
+        // name and duration spans; an aria-label that adds punctuation and
+        // "Open game leaderboard" does not match the visible text.
       } else {
         li.setAttribute('aria-label', label);
       }
