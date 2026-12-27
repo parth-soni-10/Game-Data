@@ -32,6 +32,23 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/steam-backlog-calculator', file: 'web/steam-backlog-calculator.html' },
   { loc: 'https://gamehours.pages.dev/burn-rate-calculator', file: 'web/burn-rate-calculator.html' },
   { loc: 'https://gamehours.pages.dev/compare', file: 'web/compare.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives', file: 'web/alternatives.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/playnite', file: 'web/alternatives/playnite.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/playcounter', file: 'web/alternatives/playcounter.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/vaultime', file: 'web/alternatives/vaultime.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/moth', file: 'web/alternatives/moth.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/kibby', file: 'web/alternatives/kibby.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/altair-play', file: 'web/alternatives/altair-play.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/game-library', file: 'web/alternatives/game-library.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/pyroblast', file: 'web/alternatives/pyroblast.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/gametrack', file: 'web/alternatives/gametrack.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/gamelog', file: 'web/alternatives/gamelog.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/gameshard', file: 'web/alternatives/gameshard.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/exophase', file: 'web/alternatives/exophase.html' },
+  { loc: 'https://gamehours.pages.dev/alternatives/timeplayed', file: 'web/alternatives/timeplayed.html' },
+  { loc: 'https://gamehours.pages.dev/guides', file: 'web/guides.html' },
+  { loc: 'https://gamehours.pages.dev/guides/how-to-track-playtime-on-windows', file: 'web/guides/how-to-track-playtime-on-windows.html' },
+  { loc: 'https://gamehours.pages.dev/guides/steam-playtime-is-wrong', file: 'web/guides/steam-playtime-is-wrong.html' },
 ];
 
 export function sitemapDates(xml) {
