@@ -71,8 +71,8 @@ test("the service worker precache stays under its byte budget", () => {
     const rel = path === "/" ? "index.html" : path;
     total += text.has(extname(rel)) ? gzipSync(bytes, { level: 9 }).length : bytes.length;
   }
-  assert.ok(paths.length <= 50, `SHELL has ${paths.length} entries; budget is 50`);
-  assert.ok(total <= 335000, `SHELL is ${total} gzip-equivalent bytes; budget is 335000`);
+  assert.ok(paths.length <= 52, `SHELL has ${paths.length} entries; budget is 52`);
+  assert.ok(total <= 340000, `SHELL is ${total} gzip-equivalent bytes; budget is 340000`);
 });
 
 test("the leaderboard loads one compact stylesheet instead of the public and dashboard sheets", () => {

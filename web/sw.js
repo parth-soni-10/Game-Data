@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.21.0-112dd1cdec6a';
+const VERSION = '2.21.0-af9180de51d4';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   '/about.html',
   '/contact.html',
   '/changelog.html',
+  '/how-detection-works.html',
   '/head-to-head.html',
   '/roadmap.html',
   '/compare.html',
@@ -40,6 +41,7 @@ const SHELL = [
   '/js/hashed/leaderboard.ef73bbf0eb73.js',
   '/js/hashed/head-to-head.950bf5f2c292.js',
   '/js/hashed/roadmap.28aa6fd030d7.js',
+  '/js/hashed/detection-demo.d152a4d7f936.js',
   '/js/hashed/pwa.cf02b89af5d4.js',
   '/js/hashed/changelog.29fdb72102e1.js',
   '/js/hashed/week-export.97a4b62be875.js',
@@ -78,6 +80,7 @@ const NAV_ALIASES = {
   '/about': '/about.html',
   '/contact': '/contact.html',
   '/changelog': '/changelog.html',
+  '/how-detection-works': '/how-detection-works.html',
   '/head-to-head': '/head-to-head.html',
   '/roadmap': '/roadmap.html',
   '/compare': '/compare.html',
