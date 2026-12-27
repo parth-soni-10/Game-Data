@@ -32,6 +32,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install web dependencies
+        run: npm ci
+
       - name: Test the refresh logic
         run: node --test tests/compare-refresh.test.mjs
 
@@ -39,6 +42,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/compare-refresh.mjs
+
+      - name: Minify the website CSS and JS
+        run: node scripts/minify-assets.mjs
 
       - name: Stamp the hashed assets for the changed page
         run: node scripts/stamp-assets.mjs

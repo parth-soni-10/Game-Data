@@ -1,0 +1,13 @@
+{
+  "name": "gamehours-web",
+  "private": true,
+  "description": "Website build scripts and tests for Game Hours.",
+  "scripts": {
+    "minify": "node scripts/minify-assets.mjs",
+    "stamp": "node scripts/stamp-assets.mjs",
+    "test:web": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

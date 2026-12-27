@@ -15,12 +15,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { minifyCss, minifyJs } from './minify-assets.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HASH_LENGTH = 12;
 const HASHED_DIRS = ['css/hashed', 'js/hashed'];
 const REF = /(["'])(\/(?:css|js)\/(?:hashed\/)?([A-Za-z0-9_-]+)(?:\.[0-9a-f]{12})?\.(css|js))\1/g;
-const IMPORT = /(\bfrom\s+|\bimport\s*\(\s*)(['"])(\.\/[A-Za-z0-9._-]+\.js)\2/g;
+const IMPORT = /(\bfrom\s*|\bimport\s*\(\s*)(['"])(\.\/[A-Za-z0-9._-]+\.js)\2/g;
 const ABSOLUTE_ASSET = /(["'])(\/(?:css|js)\/[A-Za-z0-9_-]+\.(?:css|js))\1/g;
 
 function readLf(file) {
@@ -66,7 +67,7 @@ export function computeAssetState(webDir) {
   for (const name of readdirSync(cssDir).filter((entry) => entry.endsWith('.css')).sort()) {
     const rel = join('css', name);
     const url = `/css/${name}`;
-    const text = readLf(join(webDir, rel));
+    const text = minifyCss(readLf(join(webDir, rel)));
     const hash = contentHash(text);
     const base = name.slice(0, -4);
     const hashedName = `${base}.${hash}.css`;
@@ -86,7 +87,7 @@ export function computeAssetState(webDir) {
   for (const name of readdirSync(jsDir).filter((entry) => entry.endsWith('.js')).sort()) {
     const rel = join('js', name);
     const url = `/js/${name}`;
-    jsSources.set(url, { rel, text: readLf(join(webDir, rel)), kind: 'js' });
+    jsSources.set(url, { rel, text: minifyJs(readLf(join(webDir, rel))), kind: 'js' });
   }
   const building = new Set();
   function buildJs(url) {
