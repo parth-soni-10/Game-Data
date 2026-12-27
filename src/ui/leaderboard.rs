@@ -123,7 +123,6 @@ impl GameHoursApp {
                     }
                 }
                 ui.add_space(GAP_XL);
-                ui.add_space(suggest_scroll_clearance());
             });
         if let Some(name) = open_player {
             self.open_player_popup(ui.ctx(), &name);
