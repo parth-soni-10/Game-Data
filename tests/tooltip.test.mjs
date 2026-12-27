@@ -155,7 +155,10 @@ test('the tooltip style is fixed, ignores pointer events, fades in 160 ms and st
 });
 
 test('every page loads the shared tooltip script and the service worker shell caches it', () => {
-  const pages = readdirSync(new URL('../web', import.meta.url)).filter((name) => name.endsWith('.html'));
+  const pages = [
+    ...readdirSync(new URL('../web', import.meta.url)).filter((name) => name.endsWith('.html')),
+    'help/why-is-my-playtime-wrong.html',
+  ];
   assert.ok(pages.length >= 8);
   for (const page of pages) {
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');

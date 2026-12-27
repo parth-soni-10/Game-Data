@@ -34,7 +34,7 @@ test('every web script parses as JavaScript', () => {
 });
 
 test('every local file linked by a web page or stylesheet exists', () => {
-  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/contact.html', 'web/changelog.html', 'web/404.html', 'web/compare.html'];
+  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/help/why-is-my-playtime-wrong.html', 'web/contact.html', 'web/changelog.html', 'web/404.html', 'web/compare.html'];
   for (const page of pages) {
     const html = readFileSync(repoUrl(page), 'utf8');
     const refs = [...html.matchAll(/\b(?:src|href)="(\/[^"#?]*)(?:[?#][^"]*)?"/g)].map(
@@ -57,6 +57,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/leaderboard': 'web/leaderboard.html',
         '/privacy': 'web/privacy.html',
         '/about': 'web/about.html',
+        '/help/why-is-my-playtime-wrong': 'web/help/why-is-my-playtime-wrong.html',
         '/contact': 'web/contact.html',
         '/changelog': 'web/changelog.html',
         '/compare': 'web/compare.html',
