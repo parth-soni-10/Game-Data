@@ -20,6 +20,8 @@ pub struct PickerEntry {
     pub name: String,
     pub path: String,
     pub appid: Option<String>,
+    /// Store name from the real library row or path, when one is known.
+    pub store: Option<String>,
 }
 
 /// The rows and how many programs the game rule refused.
@@ -36,6 +38,8 @@ struct Candidate {
     publisher: String,
     /// A store app id makes the candidate a game without a name test.
     appid: Option<String>,
+    /// Store name read from the library row, when known.
+    store: Option<String>,
     /// Running is 0, a store or library row is 1, an installed program is 2.
     /// When two sources have the same path, the higher number names the row.
     priority: u8,
@@ -67,6 +71,7 @@ fn running_candidates() -> Vec<Candidate> {
                 path: entry.exe,
                 publisher,
                 appid: None,
+                store: None,
                 priority: 0,
             }
         })
@@ -91,6 +96,7 @@ fn library_candidates(folders: &[String]) -> Vec<Candidate> {
             path: path.to_string(),
             publisher: crate::gamedetect::file_publisher(Path::new(path)),
             appid,
+            store: Some(game.store.clone()).filter(|store| store != "Other"),
             priority: 1,
         });
     }
@@ -115,6 +121,7 @@ fn library_candidates(folders: &[String]) -> Vec<Candidate> {
             path: exe.to_string_lossy().to_string(),
             publisher,
             appid: crate::stores::appid_from_dir(dir),
+            store: None,
             priority: 1,
         });
     }
@@ -253,6 +260,7 @@ fn registry_candidate(row: RegistryRow) -> Option<Candidate> {
         path: exe.to_string_lossy().to_string(),
         publisher: row.publisher,
         appid,
+        store: (!row.steam_appid.trim().is_empty()).then(|| "Steam".to_string()),
         priority: 2,
     })
 }
@@ -413,6 +421,17 @@ fn assemble(
         {
             candidate.appid = crate::stores::appid_from_dir(Path::new(&candidate.path));
         }
+        if candidate
+            .store
+            .as_deref()
+            .map(|store| store.is_empty() || store == "Other")
+            .unwrap_or(true)
+        {
+            let inferred = crate::stores::from_path(&candidate.path);
+            if inferred != "Other" {
+                candidate.store = Some(inferred);
+            }
+        }
         match best.get(&key) {
             Some(current) if current.priority >= candidate.priority => {}
             _ => {
@@ -472,6 +491,7 @@ fn assemble(
                 name: candidate.name,
                 path: crate::scan::display_path(Path::new(&candidate.path)),
                 appid: candidate.appid,
+                store: candidate.store,
             });
         }
     }
@@ -654,6 +674,7 @@ mod tests {
             path: path.into(),
             publisher: "Some Studio".into(),
             appid: None,
+            store: None,
             priority: 1,
         }
     }
@@ -671,6 +692,7 @@ mod tests {
             path: path.into(),
             publisher: publisher.into(),
             appid: None,
+            store: None,
             priority: 2,
         }
     }
@@ -681,6 +703,7 @@ mod tests {
             path: path.into(),
             publisher: "Some Studio".into(),
             appid: Some(appid.into()),
+            store: None,
             priority: 1,
         }
     }
@@ -810,6 +833,7 @@ mod tests {
             path: dir.join("Flux.exe").to_string_lossy().to_string(),
             publisher: "Fixture Devices".into(),
             appid: None,
+            store: None,
             priority: 0,
         };
         let list = assemble(vec![game(&with_id), game(&without)], Vec::new(), Vec::new());
@@ -1051,6 +1075,34 @@ mod tests {
             "{exe:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn picker_rows_keep_the_store_name_from_the_library_or_path() {
+        let list = assemble(
+            vec![candidate(
+                "Forza Horizon 5",
+                r"C:\XboxGames\Forza Horizon 5\ForzaHorizon5.exe",
+            )],
+            Vec::new(),
+            vec![store_candidate(
+                "Hades II",
+                r"D:\SteamLibrary\steamapps\common\Hades II\Hades2.exe",
+                "1145350",
+            )],
+        );
+        let hades = list
+            .entries
+            .iter()
+            .find(|entry| entry.name == "Hades II")
+            .expect("Hades II row");
+        assert_eq!(hades.store.as_deref(), Some("Steam"));
+        let forza = list
+            .entries
+            .iter()
+            .find(|entry| entry.name == "Forza Horizon 5")
+            .expect("Forza row");
+        assert_eq!(forza.store.as_deref(), Some("Xbox"));
     }
 
     #[test]

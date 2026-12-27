@@ -907,7 +907,13 @@ impl TrackProcess {
                         }
                         visible += 1;
                         let selected = self.selected.as_deref() == Some(entry.path.as_str());
-                        if choice_row(ui, selected, &entry.name, &entry.path, 42.0).changed() {
+                        let subtitle = match entry.store.as_deref() {
+                            Some(store) if !store.is_empty() && store != "Other" => {
+                                format!("{} — {}", entry.path, store)
+                            }
+                            _ => entry.path.clone(),
+                        };
+                        if choice_row(ui, selected, &entry.name, &subtitle, 42.0).changed() {
                             self.selected = Some(entry.path.clone());
                             if self.display.trim().is_empty() {
                                 let name = entry.name.trim();
