@@ -826,6 +826,7 @@ impl GameHoursApp {
             );
             ui.add_space(GAP_SM);
             let mut run_import = false;
+            let mut run_wishlist = false;
             ui.horizontal_wrapped(|ui| {
                 text_field(
                     ui,
@@ -838,10 +839,21 @@ impl GameHoursApp {
                 if primary_button(ui, "Import Steam").clicked() {
                     run_import = true;
                 }
+                if secondary_button(ui, "Import wishlist").clicked() {
+                    run_wishlist = true;
+                }
             });
             if run_import {
                 let account = self.steam_account_input.trim().to_string();
                 let message = match self.shared.import_steam_games(&account) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                };
+                self.notice = Some(message);
+            }
+            if run_wishlist {
+                let account = self.steam_account_input.trim().to_string();
+                let message = match self.shared.import_steam_wishlist(&account) {
                     Ok(message) => message,
                     Err(err) => err,
                 };
@@ -982,6 +994,46 @@ impl GameHoursApp {
                             .color(faint_color()),
                     );
                 });
+            }
+            if cache.wishlist.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Wishlist: no import yet. Use Import wishlist with a public Steam profile.")
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "WISHLIST · {} GAMES · FETCHED {}",
+                        cache.wishlist.len(),
+                        cache.wishlist_fetched
+                    ),
+                    8.0,
+                ));
+                let names = cache
+                    .wishlist
+                    .iter()
+                    .take(6)
+                    .map(|item| item.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(names)
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                if cache.wishlist.len() > 6 {
+                    ui.label(mono_label(
+                        format!("+ {} MORE", cache.wishlist.len() - 6),
+                        8.0,
+                    ));
+                }
             }
             ui.add_space(GAP_SM);
             ui.label(mono_label("ACHIEVEMENTS", 8.0));

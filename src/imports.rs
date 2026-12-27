@@ -89,7 +89,10 @@ pub struct ImportCache {
     pub steam_account: String,
     /// ISO date when the Steam games list was read.
     pub games_fetched: String,
+    /// ISO date when the Steam wishlist was read.
+    pub wishlist_fetched: String,
     pub games: Vec<StoreGame>,
+    pub wishlist: Vec<StoreGame>,
 }
 
 impl ImportCache {
@@ -156,6 +159,15 @@ pub fn steam_games_url(raw_account: &str) -> Result<String, String> {
     let kind = if is_id { "profiles" } else { "id" };
     Ok(format!(
         "https://steamcommunity.com/{kind}/{value}/games?tab=all&xml=1"
+    ))
+}
+
+/// Steam public wishlist data URL for a profile. Read-only GET.
+pub fn steam_wishlist_url(raw_account: &str) -> Result<String, String> {
+    let (is_id, value) = normalize_steam_account(raw_account)?;
+    let kind = if is_id { "profiles" } else { "id" };
+    Ok(format!(
+        "https://store.steampowered.com/wishlist/{kind}/{value}/wishlistdata/?p=0"
     ))
 }
 
@@ -288,6 +300,42 @@ pub fn parse_steam_games_xml(xml: &str) -> Result<Vec<StoreGame>, String> {
     Ok(games)
 }
 
+/// Parse the public Steam wishlist JSON. Items are keyed by app id.
+pub fn parse_steam_wishlist(json: &str) -> Result<Vec<StoreGame>, String> {
+    let value: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| "Steam returned an unreadable wishlist.".to_string())?;
+    let Some(map) = value.as_object() else {
+        return Err("This Steam wishlist is not public or is empty.".into());
+    };
+    let mut items = Vec::new();
+    for (key, item) in map {
+        let Some(object) = item.as_object() else {
+            continue;
+        };
+        let Some(name) = object.get("name").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() || !key.chars().all(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        items.push(StoreGame {
+            appid: key.clone(),
+            name: name.to_string(),
+            hours: None,
+            hours_last_two_weeks: None,
+        });
+    }
+    if items.is_empty() {
+        return Err(
+            "This Steam wishlist is empty or private. Set the wishlist to public and try again."
+                .into(),
+        );
+    }
+    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(items)
+}
+
 fn imports_file(paths: &crate::config::AppPaths) -> PathBuf {
     paths.root.join("imports.json")
 }
@@ -336,6 +384,40 @@ impl Shared {
     /// The cached result of the last store imports.
     pub fn import_cache(&self) -> ImportCache {
         read_cache(self)
+    }
+
+    /// Read the public Steam wishlist for one profile and save it in
+    /// `imports.json`. Read-only; no sign-in and no store writes.
+    pub fn import_steam_wishlist(&self, account: &str) -> Result<String, String> {
+        let (_, normalized) = normalize_steam_account(account)?;
+        let url = steam_wishlist_url(&normalized)?;
+        let response = http_agent()
+            .get(&url)
+            .set("Accept", "application/json")
+            .call()
+            .map_err(|err| match err {
+                ureq::Error::Status(code, _) => {
+                    format!("Steam wishlist could not be reached (HTTP {code}).")
+                }
+                _ => "Steam wishlist could not be reached. Check the connection and try again."
+                    .into(),
+            })?;
+        let body = response
+            .into_string()
+            .map_err(|_| "Steam returned an unreadable wishlist.".to_string())?;
+        let items = parse_steam_wishlist(&body)?;
+        let mut cache = read_cache(self);
+        if cache.steam_account.trim().is_empty() {
+            cache.steam_account = normalized;
+        }
+        cache.wishlist_fetched = chrono::Local::now().format("%Y-%m-%d").to_string();
+        cache.wishlist = items;
+        cache.save(&imports_file(&self.paths))?;
+        self.bump();
+        Ok(format!(
+            "Imported {} games from the public Steam wishlist (read-only).",
+            cache.wishlist.len()
+        ))
     }
 
     /// Read the public Steam games list for one profile and save it in
@@ -428,6 +510,31 @@ mod tests {
     }
 
     #[test]
+    fn steam_wishlist_parses_items_and_rejects_private_or_empty_lists() {
+        let json = r#"{
+            "1145360": {"name": "Hades II", "capsule": "x.jpg"},
+            "620": {"name": "Portal 2"},
+            "success": 2
+        }"#;
+        let items = parse_steam_wishlist(json).expect("parse");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name, "Hades II");
+        assert_eq!(items[0].appid, "1145360");
+        assert_eq!(items[1].name, "Portal 2");
+        assert!(parse_steam_wishlist("null").is_err());
+        assert!(parse_steam_wishlist(r#"{"success":2}"#).is_err());
+        assert!(parse_steam_wishlist("not json").is_err());
+        assert_eq!(
+            steam_wishlist_url("parth_soni").unwrap(),
+            "https://store.steampowered.com/wishlist/id/parth_soni/wishlistdata/?p=0"
+        );
+        assert_eq!(
+            steam_wishlist_url("76561198000000000").unwrap(),
+            "https://store.steampowered.com/wishlist/profiles/76561198000000000/wishlistdata/?p=0"
+        );
+    }
+
+    #[test]
     fn import_sources_report_only_steam_as_available() {
         assert_eq!(IMPORT_SOURCES.len(), 3);
         let steam = IMPORT_SOURCES.iter().find(|s| s.id == "steam").unwrap();
@@ -477,11 +584,18 @@ mod tests {
         let cache = ImportCache {
             steam_account: "parth_soni".into(),
             games_fetched: "2026-12-27".into(),
+            wishlist_fetched: "2026-12-27".into(),
             games: vec![StoreGame {
                 appid: "1145360".into(),
                 name: "Hades".into(),
                 hours: Some(85.3),
                 hours_last_two_weeks: Some(2.4),
+            }],
+            wishlist: vec![StoreGame {
+                appid: "1145361".into(),
+                name: "Hades II".into(),
+                hours: None,
+                hours_last_two_weeks: None,
             }],
         };
         cache.save(&imports_file(&shared.paths)).expect("save");
