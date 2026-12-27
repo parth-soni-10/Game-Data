@@ -40,6 +40,11 @@ pub struct ScanState {
     pub results: Vec<ScannedGame>,
     /// How many results each source contributed, for the status line.
     pub by_source: Vec<(String, usize)>,
+    /// Saved game folder paths that no longer exist on disk.
+    pub missing_folders: Vec<String>,
+    /// Dead saved folder paths replaced by a tracked game's live folder:
+    /// (old path, new path).
+    pub moved_folders: Vec<(String, String)>,
 }
 
 /// Normalise a folder path for matching. Windows paths use backslashes and
@@ -281,6 +286,7 @@ fn has_game_marker(dir: &Path) -> bool {
     ];
     const EXTENSIONS: &[&str] = &[
         ".pak", ".uasset", ".umap", ".bundle", ".pck", ".assets", ".vpk", ".wad", ".big", ".rpa",
+        ".scs",
     ];
     if is_electron(dir) {
         return false;
@@ -295,6 +301,8 @@ fn has_game_marker(dir: &Path) -> bool {
         dir.join("Binaries").join("Linux64"),
         dir.join("bin"),
         dir.join("bin").join("x64"),
+        dir.join("bin").join("win_x64"),
+        dir.join("bin").join("win32"),
         dir.join("Content").join("Paks"),
         dir.join("game"),
     ];
@@ -327,6 +335,8 @@ fn find_main_exe_shallow(dir: &Path) -> Option<PathBuf> {
         found.push(dir.join(name));
         found.push(dir.join("Binaries").join(name));
     }
+    found.push(dir.join("bin").join("win_x64"));
+    found.push(dir.join("bin").join("win32"));
     let mut best: Option<(u64, PathBuf)> = None;
     for folder in found {
         let Ok(entries) = fs::read_dir(&folder) else {
@@ -344,23 +354,6 @@ fn find_main_exe_shallow(dir: &Path) -> Option<PathBuf> {
         }
     }
     best.map(|(_, path)| path)
-}
-
-fn biggest_exe(dir: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            if !name.ends_with(".exe") {
-                return None;
-            }
-            entry.metadata().ok().map(|meta| meta.len())
-        })
-        .max()
-        .unwrap_or(0)
 }
 
 pub(crate) fn display_path(path: &Path) -> String {
@@ -401,6 +394,27 @@ fn is_running(snapshot: &crate::procs::Snapshot, install_dir: &str, exe_path: &s
 fn title_for(dir: &Path, exe: Option<&Path>) -> String {
     let name = crate::gamedetect::title_for_install(dir, exe);
     if !name.is_empty() && !crate::nongames::is_non_game_title(&name) {
+        // A nested exe names the launcher subfolder (`win_x64`, `bin`) when
+        // it has no version name. The game folder's own name is the title.
+        if let Some(exe) = exe {
+            if exe.parent().is_some_and(|parent| parent != dir) {
+                let parent_name = exe
+                    .parent()
+                    .and_then(|parent| parent.file_name())
+                    .map(|name| crate::gamedetect::clean_name(&name.to_string_lossy()))
+                    .unwrap_or_default();
+                let folder_name = dir
+                    .file_name()
+                    .map(|name| crate::gamedetect::clean_name(&name.to_string_lossy()))
+                    .unwrap_or_default();
+                if !folder_name.is_empty()
+                    && name.eq_ignore_ascii_case(&parent_name)
+                    && !folder_name.eq_ignore_ascii_case(&parent_name)
+                {
+                    return folder_name;
+                }
+            }
+        }
         return name;
     }
     dir.file_name()
@@ -501,6 +515,92 @@ pub fn folder_record_name(dir: &Path) -> Option<String> {
         crate::stores::from_path(&dir.to_string_lossy()),
     )
     .map(|found| found.game.name)
+}
+
+/// Saved game folder paths that no longer exist on disk.
+pub fn dead_game_folders(folders: &[String]) -> Vec<String> {
+    folders
+        .iter()
+        .map(|folder| folder.trim())
+        .filter(|folder| !folder.is_empty() && !Path::new(folder).is_dir())
+        .map(str::to_string)
+        .collect()
+}
+
+fn compact_key(text: &str) -> String {
+    crate::nongames::norm(text)
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect()
+}
+
+/// The folder that holds a tracked game's exe, climbing the usual launcher
+/// subfolders (`bin\win_x64`, `bin`, `binaries\win64`, ...).
+fn tracked_install_root(game: &ScannedGame) -> String {
+    const SUBFOLDERS: &[&str] = &["bin", "win_x64", "win32", "binaries", "win64", "x64", "x86"];
+    let exe = game.exe_path.trim();
+    if !exe.is_empty() {
+        let mut current = Path::new(exe).parent().map(Path::to_path_buf);
+        let mut climbed = 0;
+        while let Some(dir) = current {
+            let name = dir
+                .file_name()
+                .map(|name| name.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if climbed < 4 && SUBFOLDERS.contains(&name.as_str()) {
+                current = dir.parent().map(Path::to_path_buf);
+                climbed += 1;
+                continue;
+            }
+            if !name.is_empty() {
+                return display_path(&dir);
+            }
+            break;
+        }
+    }
+    game.install_dir.clone()
+}
+
+/// Replace each dead saved folder whose name names a tracked game (a
+/// "From tracking" row) with that game's live install folder. Returns the new
+/// list and the (old, new) pairs, so the change can be shown to the user.
+pub fn replace_dead_folders(
+    folders: &[String],
+    tracked: &[ScannedGame],
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut out: Vec<String> = Vec::with_capacity(folders.len());
+    let mut moved = Vec::new();
+    for folder in folders {
+        let trimmed = folder.trim();
+        if trimmed.is_empty() || Path::new(trimmed).is_dir() {
+            out.push(folder.clone());
+            continue;
+        }
+        let name_key = compact_key(file_name_of(trimmed));
+        let live = tracked.iter().find_map(|game| {
+            let game_key = compact_key(&game.name);
+            if name_key.is_empty() || game_key.len() < 4 {
+                return None;
+            }
+            if name_key.contains(&game_key) || game_key.contains(&name_key) {
+                let root = tracked_install_root(game);
+                (!root.trim().is_empty()).then_some(root)
+            } else {
+                None
+            }
+        });
+        match live {
+            Some(root) => {
+                let key = normalize_dir(&root);
+                if !out.iter().any(|kept| normalize_dir(kept) == key) {
+                    out.push(root.clone());
+                }
+                moved.push((trimmed.to_string(), root));
+            }
+            None => out.push(folder.clone()),
+        }
+    }
+    (out, moved)
 }
 
 fn configured_folders(config: &Config) -> Vec<Found> {
@@ -1364,14 +1464,20 @@ fn disk_roots() -> Vec<PathBuf> {
 
 /// Look one and two folders deep on every fixed disk for a folder that holds a
 /// game. A copied game usually sits in `<disk>\Games\<name>` or
-/// `<disk>\<name>`, so this is enough and stays quick.
+/// `<disk>\<name>`, so this is enough and stays quick. A child folder named
+/// `games` is looked into one level deeper, so `<disk>\<parent>\Games\<name>`
+/// is found too, inside the same time and folder budget.
 fn disk_games() -> Vec<Found> {
+    disk_games_from(&disk_roots())
+}
+
+fn disk_games_from(roots: &[PathBuf]) -> Vec<Found> {
     let started = Instant::now();
     let mut found = Vec::new();
     let mut visited = 0usize;
     let mut seen: HashSet<String> = HashSet::new();
-    for root in disk_roots() {
-        let Ok(entries) = fs::read_dir(&root) else {
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -1409,6 +1515,35 @@ fn disk_games() -> Vec<Found> {
                 let path = child.path();
                 if let Some(game) = plausible_folder(&path, &mut seen) {
                     found.push(game);
+                    continue;
+                }
+                // `<disk>\<parent>\Games\<name>`: one more level inside a
+                // folder called "games", within the same budget.
+                if child_name != "games" {
+                    continue;
+                }
+                let Ok(grandchildren) = fs::read_dir(&path) else {
+                    continue;
+                };
+                for grandchild in grandchildren.flatten() {
+                    if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
+                        return finish_disk(found);
+                    }
+                    if !grandchild
+                        .file_type()
+                        .map(|kind| kind.is_dir())
+                        .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    let grand_name = grandchild.file_name().to_string_lossy().to_lowercase();
+                    if skip_folder(&grand_name) || grand_name.starts_with('.') {
+                        continue;
+                    }
+                    visited += 1;
+                    if let Some(game) = plausible_folder(&grandchild.path(), &mut seen) {
+                        found.push(game);
+                    }
                 }
             }
         }
@@ -1431,7 +1566,8 @@ fn plausible_folder(dir: &Path, seen: &mut HashSet<String>) -> Option<Found> {
         return None;
     }
     let exe = find_main_exe_shallow(dir)?;
-    if biggest_exe(dir) < 4 * 1024 * 1024 {
+    let exe_size = fs::metadata(&exe).map(|meta| meta.len()).unwrap_or(0);
+    if exe_size < 4 * 1024 * 1024 {
         return None;
     }
     let name = title_for(dir, Some(&exe));
@@ -2191,5 +2327,60 @@ mod tests {
         let counts = by_source(&games);
         assert!(counts.contains(&("Steam".to_string(), 1)));
         assert!(counts.contains(&("Epic".to_string(), 1)));
+    }
+
+    #[test]
+    fn a_copied_game_under_a_games_subfolder_is_found_by_the_disk_scan() {
+        let root = std::env::temp_dir().join(format!("gh-scan-games-sub-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Some Game");
+        let exe_dir = game_dir.join("bin").join("win_x64");
+        fs::create_dir_all(&exe_dir).expect("temp exe dir");
+        fs::write(exe_dir.join("game.exe"), vec![0u8; 4 * 1024 * 1024 + 1]).expect("write exe");
+        fs::write(game_dir.join("base.scs"), b"scs").expect("write scs");
+        fs::write(exe_dir.join("fmod.dll"), b"dll").expect("write dll");
+        let found = disk_games_from(std::slice::from_ref(&root));
+        let names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
+        assert_eq!(names, vec!["Some Game"], "found: {found:?}");
+        assert!(found[0]
+            .game
+            .exe_path
+            .to_lowercase()
+            .ends_with(r"bin\win_x64\game.exe"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_dead_game_folder_is_reported_and_replaced_by_the_live_install_dir() {
+        let root = std::env::temp_dir().join(format!("gh-scan-dead-{}", uuid::Uuid::new_v4()));
+        let live = root.join("Euro.Truck.Simulator.2.v1.62.4.2-P2P");
+        let exe_dir = live.join("bin").join("win_x64");
+        fs::create_dir_all(&exe_dir).expect("temp exe dir");
+        let exe = exe_dir.join("eurotrucks2.exe");
+        fs::write(&exe, b"stub").expect("write exe");
+        let dead = root.join("Euro Truck Simulator 2 Latest");
+        let live_text = live.to_string_lossy().to_string();
+        let dead_text = dead.to_string_lossy().to_string();
+        let folders = vec![live_text.clone(), dead_text.clone()];
+        // The dead path is reported while it is still saved.
+        assert_eq!(dead_game_folders(&folders), vec![dead_text.clone()]);
+        // A "From tracking" row for the same game replaces it with the live folder.
+        let tracked = vec![ScannedGame {
+            name: "Euro Truck Simulator 2".into(),
+            store: "Tracked".into(),
+            source: "From tracking",
+            install_dir: exe_dir.to_string_lossy().to_string(),
+            exe_path: exe.to_string_lossy().to_string(),
+            appid: None,
+            kind: ScanKind::Folder,
+            running: false,
+        }];
+        let (replaced, moved) = replace_dead_folders(&folders, &tracked);
+        assert_eq!(moved.len(), 1, "moved: {moved:?}");
+        assert_eq!(moved[0].0, dead_text);
+        assert_eq!(normalize_dir(&moved[0].1), normalize_dir(&live_text));
+        assert!(dead_game_folders(&replaced).is_empty());
+        // The live folder is kept once, not twice.
+        assert_eq!(replaced, vec![live_text]);
+        let _ = fs::remove_dir_all(root);
     }
 }
