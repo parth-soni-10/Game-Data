@@ -22,7 +22,6 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
   assert.equal(version, '2.21.0');
   const section = versionSection(changelog, version);
   const expected = [
-    'AI session notes',
     'Shelves and tier lists',
     'Launcher, favourites and game details',
     'Wider emulator detection',
@@ -53,9 +52,8 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
     sha: 'abc123',
     signature: 'unsigned',
   });
-  assert.match(notes, /^- \*\*AI session notes\.\*\*/);
+  assert.doesNotMatch(notes, /AI session notes/);
   assert.match(notes, /Shelves and tier lists/);
-  assert.match(notes, /Sessions can draft a note from real facts on this PC/);
   assert.match(notes, /Detection log for bug reports/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);
