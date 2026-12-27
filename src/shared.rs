@@ -148,6 +148,9 @@ pub struct Snapshot {
     pub game_running: bool,
     /// True while the user paused tracking, so the UI can show it.
     pub paused: bool,
+    /// True while an automatic session is held because input has been idle
+    /// past the configured limit. Shows plainly on the Track screen.
+    pub idle_paused: bool,
 }
 
 pub struct Shared {

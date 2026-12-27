@@ -236,6 +236,11 @@ impl DetectionEngine {
         engine
     }
 
+    /// True when the away auto-pause should hold tracking while input is idle.
+    pub fn idle_held(&self, idle_seconds: u64) -> bool {
+        self.idle_pause > 0 && idle_seconds >= self.idle_pause as u64
+    }
+
     /// Apply the tracking switches while the tracker runs, so a change in
     /// Settings takes effect on the next tick instead of after a restart.
     pub fn set_rules(&mut self, grace_seconds: i64, focus_only: bool, idle_pause: i64) {
@@ -415,7 +420,7 @@ impl DetectionEngine {
                 }
             }
         }
-        if self.idle_pause > 0 && snapshot.idle_seconds >= self.idle_pause as u64 {
+        if self.idle_held(snapshot.idle_seconds) {
             active.clear();
         }
 
@@ -728,6 +733,111 @@ pub fn cleanup_active_temp_files(root: &Path) -> usize {
 mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
+
+    #[test]
+    fn away_auto_pause_uses_the_configured_limit_and_resumes_on_input() {
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!("gamehours-away-test-{}.json", uuid::Uuid::new_v4())),
+            60,
+            false,
+            0,
+        );
+        let limit: u64 = 120;
+        engine.set_rules(60, false, limit as i64);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        assert!(!engine.idle_held(119));
+        assert!(engine.idle_held(limit));
+        assert_eq!(
+            engine
+                .tick(&active, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        // Away for 10 minutes with no input: the gap is not counted.
+        let away = Snapshot {
+            idle_seconds: 600,
+            ..active.clone()
+        };
+        assert!(engine.idle_held(away.idle_seconds));
+        engine.tick(
+            &away,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(600),
+        );
+        // Input returns and the game is still focused: a new segment starts.
+        let back = Snapshot {
+            idle_seconds: 0,
+            ..active.clone()
+        };
+        assert!(!engine.idle_held(back.idle_seconds));
+        engine.tick(
+            &back,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(610),
+        );
+        engine.tick(
+            &back,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(620),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].duration, 10,
+            "10s after input returned only; away gap excluded"
+        );
+        // Once paused, 30 minutes idle closes the forgotten session.
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!(
+                "gamehours-away-close-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            60,
+            false,
+            60,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        let long_idle = Snapshot {
+            idle_seconds: 4000,
+            ..active.clone()
+        };
+        let finished = engine
+            .tick(
+                &long_idle,
+                &manual,
+                &[],
+                &[],
+                &stores,
+                now + Duration::seconds(4000),
+            )
+            .finished;
+        assert_eq!(finished.len(), 1);
+        let auto_closed = finished[0]
+            .extra
+            .get("autoClosed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        assert!(auto_closed, "forgotten session closes and is flagged");
+    }
 
     #[test]
     fn focus_and_idle_gate_tracking() {

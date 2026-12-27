@@ -145,6 +145,21 @@ impl GameHoursApp {
                     ui.add_space(GAP_MD);
                 }
 
+                let idle_paused = self.shared.snapshot().idle_paused;
+                if idle_paused && self.shared.manual_active().is_none() {
+                    soft_frame().show(ui, |ui| {
+                        ui.set_width((content_w - 32.0).max(200.0));
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "clock-01", "Paused - no input");
+                            ui.label(
+                                RichText::new("Tracking is paused because there was no keyboard or mouse input. It resumes by itself on your next input, and the idle time is not counted.")
+                                    .font(FontId::proportional(11.0))
+                                    .color(muted_color()),
+                            );
+                        });
+                    });
+                    ui.add_space(GAP_MD);
+                }
                 if let Some(manual) = self.shared.manual_active() {
                     self.track_manual_card(ui, content_w, &manual);
                 } else {

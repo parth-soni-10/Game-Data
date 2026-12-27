@@ -77,6 +77,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 snapshot.live.clear();
                 snapshot.game_running = false;
                 snapshot.paused = true;
+                snapshot.idle_paused = false;
                 snapshot.tracking_ready = true;
             }
             let elapsed = started.elapsed();
@@ -213,6 +214,8 @@ fn tracker_loop(shared: Arc<Shared>) {
             utcnow(),
         );
         let game_running = result.game_running;
+        let idle_paused =
+            config.idle_pause_seconds > 0 && snapshot.idle_seconds >= config.idle_pause_seconds;
         for session in result.started {
             info!(
                 "session started: {} ({}) at {}",
@@ -248,6 +251,7 @@ fn tracker_loop(shared: Arc<Shared>) {
                 .collect();
             snapshot.game_running = game_running;
             snapshot.paused = false;
+            snapshot.idle_paused = idle_paused;
             snapshot.tracking_ready = true;
         }
         let elapsed = started.elapsed();
