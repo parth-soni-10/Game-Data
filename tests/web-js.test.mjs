@@ -65,6 +65,10 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/open-source': 'web/open-source.html',
         '/steam-backlog-calculator': 'web/steam-backlog-calculator.html',
         '/burn-rate-calculator': 'web/burn-rate-calculator.html',
+        '/alternatives': 'web/alternatives.html',
+        '/guides': 'web/guides.html',
+        '/guides/how-to-track-playtime-on-windows': 'web/guides/how-to-track-playtime-on-windows.html',
+        '/guides/steam-playtime-is-wrong': 'web/guides/steam-playtime-is-wrong.html',
         '/how-detection-works': 'web/how-detection-works.html',
       }[ref];
       const file = clean || `web${ref}`;

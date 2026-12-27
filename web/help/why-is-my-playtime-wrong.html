@@ -154,6 +154,7 @@
       <p>Settings → <strong>Titles</strong> hides a title and stops tracking it; its sessions are kept. Switch it back on to show it again. On the web dashboard, <strong>Manage games</strong> has <strong>This is not a game</strong> (it hides the app and sends the rule to the desktop app, where you can undo it under Settings) and <strong>Delete from library</strong>. The tray menu also has <strong>Not a game</strong> for the current or last app.</p>
 
       <h2>If the number is still wrong</h2>
+      <p>For setup steps see <a href="/guides/how-to-track-playtime-on-windows">How to track playtime on Windows</a>. For why two playtime numbers differ see <a href="/guides/steam-playtime-is-wrong">Steam playtime is wrong, here is why</a>.</p>
       <p>Your real data is on your PC in the Game Hours data folder. <code>sessions.db</code> is the main session ledger, <code>sessions.json</code> is a copy, <code>config.json</code> holds settings and <code>games.json</code> holds manual games. The <code>logs</code> folder holds the app debug log. The folder sits next to the app when that is writable, otherwise in <code>%APPDATA%\GameHours</code>; a per-user install keeps it in <code>%LOCALAPPDATA%\GameHours</code>.</p>
       <p>Settings → <strong>Data &amp; maintenance</strong> has <strong>Open folder</strong>, <strong>Export JSON</strong>, <strong>Export CSV</strong> and <strong>Restore backup…</strong>. The app keeps daily backup copies of <code>sessions.json</code> in the <code>backups</code> folder, newest 30 kept. See the <a href="/privacy">privacy page</a> for what each file holds.</p>
       <p>If it is still wrong, open an issue on <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a> or use the <a href="/contact">contact page</a>. Say which game, what you expected, what Sessions shows, and your Game Hours version. Do not share your private key or <code>identity.json</code>.</p>
@@ -168,6 +169,8 @@
         <a href="/">Home</a>
         <a href="/about">About</a>
         <a href="/help/why-is-my-playtime-wrong" aria-current="page">Help</a>
+        <a href="/guides">Guides</a>
+        <a href="/alternatives">Alternatives</a>
         <a href="/compare">Compare</a>
         <a href="/contact">Contact</a>
         <a href="/changelog">Changelog</a>
