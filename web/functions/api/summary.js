@@ -10,6 +10,7 @@
 
 import { buildRecap, gameStoreInfo, steamIconFromPoster } from '../lib/recap.js';
 import { findCover } from './posters.js';
+import { cleanLayout, defaultTiers } from '../lib/layout.js';
 
 const SCHEMA = 'gamehours';
 const PAGE_SIZE = 1000;
@@ -166,6 +167,21 @@ async function fetchActive(env, pid) {
     return { map, truncated: false };
   } catch {
     return { map: new Map(), truncated: false };
+  }
+}
+
+// Custom shelves and tier list live in an optional table (shelves.sql).
+async function fetchLayout(env, pid) {
+  try {
+    const rows = await fetchAll(
+      env,
+      `profile_layout?select=shelves,tiers&profile_id=eq.${encodeURIComponent(pid)}&limit=1`,
+    );
+    const row = rows.rows[0];
+    if (!row) return { shelves: [], tiers: defaultTiers() };
+    return cleanLayout(row.shelves, row.tiers);
+  } catch {
+    return { shelves: [], tiers: defaultTiers() };
   }
 }
 
@@ -415,6 +431,7 @@ export function buildSummary(
   anchorDate = undefined,
   lastUpdated = null,
   activeBySession = null,
+  layout = null,
 ) {
   const tz = { tzOffset, timeZone: normalizeTimeZone(timeZone) };
   const todayNum = localDayNumber(nowMs, tz);
@@ -573,6 +590,8 @@ export function buildSummary(
     games: gameList,
     weekSessions,
     recap,
+    shelves: layout && Array.isArray(layout.shelves) ? layout.shelves : [],
+    tiers: layout && layout.tiers ? layout.tiers : defaultTiers(),
     lastUpdated: isoOrNull(lastUpdated),
     truncated: false,
   };
@@ -618,12 +637,13 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions, ignoredApps, lastUpdated, active] = await Promise.all([
+    const [games, sessions, ignoredApps, lastUpdated, active, layout] = await Promise.all([
       fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
       fetchIgnoredApps(env, pid),
       fetchLastUpdated(env, pid),
       fetchActive(env, pid),
+      fetchLayout(env, pid),
     ]);
     await enrichCovers(env, profile.id, games.rows);
     const summary = buildSummary(
@@ -637,6 +657,7 @@ export async function onRequest(context) {
       anchor,
       lastUpdated,
       active.map,
+      layout,
     );
     summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated;
     return json(summary);

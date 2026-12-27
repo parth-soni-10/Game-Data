@@ -295,6 +295,7 @@ fn save_png(
 #[cfg(windows)]
 mod platform {
     use super::*;
+    use std::time::{Duration, Instant};
 
     use std::ffi::c_void;
     use std::mem::size_of;
@@ -344,17 +345,26 @@ mod platform {
         let Some(session) = matching_live(live, &path) else {
             return CaptureOutcome::NotTrackedWindow;
         };
-        let Some((width, height)) = window_size(hwnd) else {
-            return CaptureOutcome::Failed("the game window has no drawable size".into());
+        let (width, height, pixels) = match capture_window_wgc(hwnd) {
+            Ok(capture) => capture,
+            Err(err) => {
+                log::debug!("Windows Graphics Capture fallback to PrintWindow: {err}");
+                let Some((width, height)) = window_size(hwnd) else {
+                    return CaptureOutcome::Failed("the game window has no drawable size".into());
+                };
+                if i64::from(width) * i64::from(height) > MAX_CAPTURE_PIXELS {
+                    return CaptureOutcome::Failed(
+                        "the game window is too large to capture safely".into(),
+                    );
+                }
+                let pixels = match capture_window(hwnd, width, height) {
+                    Ok(pixels) => pixels,
+                    Err(reason) => return CaptureOutcome::Failed(reason),
+                };
+                (width as u32, height as u32, pixels)
+            }
         };
-        if i64::from(width) * i64::from(height) > MAX_CAPTURE_PIXELS {
-            return CaptureOutcome::Failed("the game window is too large to capture safely".into());
-        }
-        let pixels = match capture_window(hwnd, width, height) {
-            Ok(pixels) => pixels,
-            Err(reason) => return CaptureOutcome::Failed(reason),
-        };
-        let Some(image) = image::RgbaImage::from_raw(width as u32, height as u32, pixels) else {
+        let Some(image) = image::RgbaImage::from_raw(width, height, pixels) else {
             return CaptureOutcome::Failed("the screenshot pixels were unreadable".into());
         };
         match save_png(root, &session.game, &session.session_id, image) {
@@ -405,6 +415,205 @@ mod platform {
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
         (width > 0 && height > 0).then_some((width, height))
+    }
+
+    /// Windows Graphics Capture of one window. It requests half-float HDR
+    /// frames first (Windows 11) and tone maps them to SDR with ACES, so HDR
+    /// games do not save washed out. On systems without float capture it uses
+    /// the normal BGRA8 SDR capture. The caller falls back to PrintWindow when
+    /// the capture API is unavailable for this window.
+    fn capture_window_wgc(hwnd: HWND) -> Result<(u32, u32, Vec<u8>), String> {
+        use windows::core::Interface;
+        use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem};
+        use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+        use windows::Graphics::DirectX::DirectXPixelFormat;
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        };
+        use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+        use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11DeviceFromDXGIDevice;
+        use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+        use windows::UI::WindowId;
+
+        unsafe {
+            let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        }
+        if !matches!(
+            windows::Graphics::Capture::GraphicsCaptureSession::IsSupported(),
+            Ok(true)
+        ) {
+            return Err("Windows Graphics Capture is not supported".into());
+        }
+        let mut device: Option<ID3D11Device> = None;
+        let mut context: Option<ID3D11DeviceContext> = None;
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                Default::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                7,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        }
+        .map_err(|err| format!("D3D11 device failed: {err}"))?;
+        let device = device.ok_or_else(|| "D3D11 device missing".to_string())?;
+        let context = context.ok_or_else(|| "D3D11 context missing".to_string())?;
+        let dxgi: IDXGIDevice = device
+            .cast()
+            .map_err(|err| format!("DXGI device failed: {err}"))?;
+        let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
+            .map_err(|err| format!("WinRT device failed: {err}"))?;
+        let direct: IDirect3DDevice = inspectable
+            .cast()
+            .map_err(|err| format!("WinRT device cast failed: {err}"))?;
+        let item = GraphicsCaptureItem::TryCreateFromWindowId(WindowId {
+            Value: hwnd as usize as u64,
+        })
+        .map_err(|err| format!("window capture item failed: {err}"))?;
+        let size = item
+            .Size()
+            .map_err(|err| format!("capture size failed: {err}"))?;
+        if size.Width <= 0 || size.Height <= 0 {
+            return Err("capture size is empty".into());
+        }
+        if i64::from(size.Width) * i64::from(size.Height) > MAX_CAPTURE_PIXELS {
+            return Err("window is too large".into());
+        }
+        let (pool, hdr) = match Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &direct,
+            DirectXPixelFormat::R16G16B16A16Float,
+            2,
+            size,
+        ) {
+            Ok(pool) => (pool, true),
+            Err(_) => (
+                Direct3D11CaptureFramePool::CreateFreeThreaded(
+                    &direct,
+                    DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    2,
+                    size,
+                )
+                .map_err(|err| format!("frame pool failed: {err}"))?,
+                false,
+            ),
+        };
+        let session = pool
+            .CreateCaptureSession(&item)
+            .map_err(|err| format!("capture session failed: {err}"))?;
+        let _ = session.SetIsCursorCaptureEnabled(false);
+        session
+            .StartCapture()
+            .map_err(|err| format!("start capture failed: {err}"))?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let frame = loop {
+            match pool.TryGetNextFrame() {
+                Ok(frame) => break frame,
+                Err(_) => {
+                    if Instant::now() >= deadline {
+                        let _ = session.Close();
+                        let _ = pool.Close();
+                        return Err("no capture frame arrived".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        let copied = copy_capture_frame(&device, &context, &frame, hdr);
+        let _ = frame.Close();
+        let _ = session.Close();
+        let _ = pool.Close();
+        copied
+    }
+
+    fn copy_capture_frame(
+        device: &windows::Win32::Graphics::Direct3D11::ID3D11Device,
+        context: &windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+        frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
+        hdr: bool,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Direct3D11::{
+            ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
+            D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+        };
+        use windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess;
+        let surface = frame
+            .Surface()
+            .map_err(|err| format!("frame surface failed: {err}"))?;
+        let access: IDirect3DDxgiInterfaceAccess = surface
+            .cast()
+            .map_err(|err| format!("frame interface failed: {err}"))?;
+        let texture: ID3D11Texture2D = unsafe { access.GetInterface() }
+            .map_err(|err| format!("frame texture failed: {err}"))?;
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut desc) };
+        if desc.Width == 0 || desc.Height == 0 {
+            return Err("captured texture is empty".into());
+        }
+        let mut staging_desc = desc;
+        staging_desc.Usage = D3D11_USAGE_STAGING;
+        staging_desc.BindFlags = 0;
+        staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        staging_desc.MiscFlags = 0;
+        staging_desc.ArraySize = 1;
+        staging_desc.MipLevels = 1;
+        staging_desc.SampleDesc.Count = 1;
+        staging_desc.SampleDesc.Quality = 0;
+        let mut staging: Option<ID3D11Texture2D> = None;
+        unsafe { device.CreateTexture2D(&staging_desc, None, Some(&mut staging)) }
+            .map_err(|err| format!("staging texture failed: {err}"))?;
+        let staging = staging.ok_or_else(|| "staging texture missing".to_string())?;
+        unsafe {
+            context.CopyResource(&staging, &texture);
+        }
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }
+            .map_err(|err| format!("frame map failed: {err}"))?;
+        let width = desc.Width;
+        let height = desc.Height;
+        let row_pitch = mapped.RowPitch as usize;
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        let result = if hdr {
+            let mut ok = true;
+            for row in 0..height as usize {
+                let converted = unsafe {
+                    let start = mapped.pData as *const u8;
+                    let row_bytes =
+                        std::slice::from_raw_parts(start.add(row * row_pitch), width as usize * 8);
+                    hdr_half_float_to_rgba8(row_bytes)
+                };
+                if converted.len() != width as usize * 4 {
+                    ok = false;
+                    break;
+                }
+                pixels.extend_from_slice(&converted);
+            }
+            if ok {
+                Ok((width, height, pixels))
+            } else {
+                Err("HDR frame conversion failed".to_string())
+            }
+        } else {
+            let row_bytes = width as usize * 4;
+            for row in 0..height as usize {
+                let start = mapped.pData as *const u8;
+                let slice =
+                    unsafe { std::slice::from_raw_parts(start.add(row * row_pitch), row_bytes) };
+                for texel in slice.as_chunks::<4>().0 {
+                    pixels.extend_from_slice(&[texel[2], texel[1], texel[0], 255]);
+                }
+            }
+            Ok((width, height, pixels))
+        };
+        unsafe {
+            context.Unmap(&staging, 0);
+        }
+        result
     }
 
     /// Draw the window's own surface into an off-screen bitmap. No screen or
@@ -608,5 +817,575 @@ mod tests {
         shared.update_config(|config| config.set_enabled(Setting::ScreenshotCapture, true));
         assert_eq!(requested(&shared), CaptureOutcome::NoTrackedGame);
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+// --------------------------------------------------------------- markup & HDR
+
+/// One markup operation on a screenshot, in normalized 0..1 image coordinates
+/// so it stays correct at any resolution.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Markup {
+    Box {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: [u8; 3],
+    },
+    Arrow {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        color: [u8; 3],
+    },
+    Text {
+        x: f32,
+        y: f32,
+        text: String,
+        color: [u8; 3],
+    },
+}
+
+impl Markup {
+    pub fn color_rgb(color: [u8; 3]) -> image::Rgba<u8> {
+        image::Rgba([color[0], color[1], color[2], 255])
+    }
+}
+
+pub const MARKUP_YELLOW: [u8; 3] = [255, 210, 63];
+pub const MARKUP_WHITE: [u8; 3] = [255, 255, 255];
+
+fn clamp01(value: f32) -> f32 {
+    if !value.is_finite() {
+        0.0
+    } else {
+        value.clamp(0.0, 1.0)
+    }
+}
+
+fn paint_rect(
+    buffer: &mut image::RgbaImage,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    color: image::Rgba<u8>,
+) {
+    let (iw, ih) = (buffer.width() as i32, buffer.height() as i32);
+    for py in y.max(0)..(y + h).min(ih) {
+        for px in x.max(0)..(x + w).min(iw) {
+            buffer.put_pixel(px as u32, py as u32, color);
+        }
+    }
+}
+
+fn draw_thick_line(
+    buffer: &mut image::RgbaImage,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    thickness: i32,
+    color: image::Rgba<u8>,
+) {
+    let steps = ((x2 - x1).abs().max((y2 - y1).abs()) * 1.5).ceil().max(1.0) as i32;
+    let half = (thickness / 2).max(0);
+    for step in 0..=steps {
+        let t = step as f32 / steps as f32;
+        let x = (x1 + (x2 - x1) * t).round() as i32;
+        let y = (y1 + (y2 - y1) * t).round() as i32;
+        paint_rect(buffer, x - half, y - half, thickness, thickness, color);
+    }
+}
+
+/// Tiny 5x7 pixel font for uppercase A-Z, digits and common punctuation. Only
+/// what is needed for short screenshot labels; unknown characters draw '?'.
+fn glyph_rows(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        'A' => [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'B' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+        ],
+        'C' => [
+            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+        ],
+        'D' => [
+            0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110,
+        ],
+        'E' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111,
+        ],
+        'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        'J' => [
+            0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100,
+        ],
+        'K' => [
+            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+        ],
+        'L' => [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        'M' => [
+            0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+        ],
+        'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'Q' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+        ],
+        'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'U' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'V' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+        ],
+        'W' => [
+            0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+        ],
+        'X' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+        ],
+        'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'Z' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+        ],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b00001, 0b00001, 0b11110,
+        ],
+        '6' => [
+            0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110,
+        ],
+        '!' => [
+            0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100,
+        ],
+        '?' => [
+            0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b00000, 0b00100,
+        ],
+        '-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
+        '.' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00100,
+        ],
+        ':' => [
+            0b00000, 0b00100, 0b00000, 0b00000, 0b00100, 0b00000, 0b00000,
+        ],
+        ' ' => [0; 7],
+        _ => [
+            0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b00000, 0b00100,
+        ],
+    }
+}
+
+fn draw_text(
+    buffer: &mut image::RgbaImage,
+    x: i32,
+    y: i32,
+    text: &str,
+    scale: i32,
+    color: image::Rgba<u8>,
+) {
+    let scale = scale.max(1);
+    let outline = image::Rgba([0, 0, 0, 255]);
+    let mut pen_x = x;
+    let line_h = 7 * scale;
+    let width = text.chars().count() as i32 * 6 * scale;
+    // Dark backing strip keeps short labels readable on bright scenes.
+    paint_rect(
+        buffer,
+        x - 2 * scale,
+        y - 2 * scale,
+        width + 4 * scale,
+        line_h + 4 * scale,
+        image::Rgba([16, 18, 14, 255]),
+    );
+    for ch in text.chars() {
+        if ch == '\n' {
+            pen_x = x;
+            continue;
+        }
+        let rows = glyph_rows(ch);
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (1 << (4 - col)) != 0 {
+                    // Outline first then fill for legibility.
+                    paint_rect(
+                        buffer,
+                        pen_x + col * scale - 1,
+                        y + row as i32 * scale - 1,
+                        scale + 2,
+                        scale + 2,
+                        outline,
+                    );
+                }
+            }
+        }
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (1 << (4 - col)) != 0 {
+                    paint_rect(
+                        buffer,
+                        pen_x + col * scale,
+                        y + row as i32 * scale,
+                        scale,
+                        scale,
+                        color,
+                    );
+                }
+            }
+        }
+        pen_x += 6 * scale;
+    }
+}
+
+/// Burn markup operations onto a copy of the screenshot pixels.
+pub fn apply_markup(source: &image::RgbaImage, items: &[Markup]) -> image::RgbaImage {
+    let mut out = source.clone();
+    let width = out.width() as f32;
+    let height = out.height() as f32;
+    let thickness = ((out.width().min(out.height()) as f32 / 260.0).round() as i32).clamp(2, 12);
+    for item in items {
+        match item {
+            Markup::Box { x, y, w, h, color } => {
+                let color = Markup::color_rgb(*color);
+                let x0 = (clamp01(*x) * width).round() as i32;
+                let y0 = (clamp01(*y) * height).round() as i32;
+                let x1 = (clamp01(*x + *w) * width).round() as i32;
+                let y1 = (clamp01(*y + *h) * height).round() as i32;
+                let (x0, x1) = (x0.min(x1), x0.max(x1));
+                let (y0, y1) = (y0.min(y1), y0.max(y1));
+                paint_rect(&mut out, x0, y0, x1 - x0, thickness, color);
+                paint_rect(&mut out, x0, y1 - thickness, x1 - x0, thickness, color);
+                paint_rect(&mut out, x0, y0, thickness, y1 - y0, color);
+                paint_rect(&mut out, x1 - thickness, y0, thickness, y1 - y0, color);
+            }
+            Markup::Arrow {
+                x1,
+                y1,
+                x2,
+                y2,
+                color,
+            } => {
+                let color = Markup::color_rgb(*color);
+                let ax = clamp01(*x1) * width;
+                let ay = clamp01(*y1) * height;
+                let bx = clamp01(*x2) * width;
+                let by = clamp01(*y2) * height;
+                draw_thick_line(&mut out, ax, ay, bx, by, thickness, color);
+                let angle = (by - ay).atan2(bx - ax);
+                let head = (thickness as f32 * 4.0).max(12.0);
+                for delta in [2.55_f32, -2.55_f32] {
+                    let hx = bx + (angle + delta).cos() * head;
+                    let hy = by + (angle + delta).sin() * head;
+                    draw_thick_line(&mut out, bx, by, hx, hy, thickness, color);
+                }
+            }
+            Markup::Text { x, y, text, color } => {
+                let clean: String = text
+                    .chars()
+                    .filter(|ch| !ch.is_control() || *ch == '\n')
+                    .take(120)
+                    .collect();
+                if clean.trim().is_empty() {
+                    continue;
+                }
+                let scale =
+                    ((out.width().min(out.height()) as f32 / 240.0).round() as i32).clamp(2, 8);
+                draw_text(
+                    &mut out,
+                    (clamp01(*x) * width).round() as i32,
+                    (clamp01(*y) * height).round() as i32,
+                    &clean,
+                    scale,
+                    Markup::color_rgb(*color),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Save a marked copy next to the original. The original file is untouched.
+pub fn save_marked_copy(
+    root: &Path,
+    shot: &Screenshot,
+    items: &[Markup],
+) -> Result<Screenshot, String> {
+    if items.is_empty() {
+        return Err("Add a box, arrow or text first.".into());
+    }
+    let path = shot.path(root);
+    let bytes = std::fs::read(&path).map_err(|err| format!("could not read screenshot: {err}"))?;
+    let decoded = image::load_from_memory(&bytes)
+        .map_err(|err| format!("could not decode screenshot: {err}"))?
+        .to_rgba8();
+    let marked = apply_markup(&decoded, items);
+    save_png(root, &shot.game, &shot.session_id, marked)
+}
+
+// ---------------------------------------------------------- HDR tone mapping
+
+/// Convert an IEEE 754 binary16 half float (stored as two little-endian bytes)
+/// to f32. Used for Windows Graphics Capture's R16G16B16A16Float HDR frames.
+pub fn half_to_f32(bits: u16) -> f32 {
+    let sign = ((bits >> 15) & 1) as u32;
+    let exponent = ((bits >> 10) & 0x1f) as u32;
+    let mantissa = (bits & 0x3ff) as u32;
+    let value = if exponent == 0 {
+        if mantissa == 0 {
+            0.0
+        } else {
+            (mantissa as f32 / 1024.0) * 2.0_f32.powi(-14)
+        }
+    } else if exponent == 0x1f {
+        if mantissa == 0 {
+            f32::INFINITY
+        } else {
+            f32::NAN
+        }
+    } else {
+        (1.0 + mantissa as f32 / 1024.0) * 2.0_f32.powi(exponent as i32 - 15)
+    };
+    if sign == 1 {
+        -value
+    } else {
+        value
+    }
+}
+
+/// sRGB transfer for a linear 0..1 channel.
+pub fn linear_to_srgb(value: f32) -> f32 {
+    let v = clamp01(value);
+    if v <= 0.0031308 {
+        12.92 * v
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// ACES filmic tone map for linear HDR values, then sRGB encode to 8-bit.
+/// Keeps highlights from clipping to flat white and avoids the washed-out
+/// result of writing linear scene values straight into an sRGB PNG.
+pub fn tonemap_hdr_channel(value: f32) -> u8 {
+    let x = if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    };
+    let mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    let srgb = linear_to_srgb(mapped.clamp(0.0, 1.0));
+    (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// Convert a WGC R16G16B16A16Float frame into opaque RGBA8 using ACES tone
+/// mapping. `pixels` is tightly packed 8-byte half-float RGBA texels.
+pub fn hdr_half_float_to_rgba8(pixels: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity((pixels.len() / 8) * 4);
+    for texel in pixels.as_chunks::<8>().0 {
+        let r = half_to_f32(u16::from_le_bytes([texel[0], texel[1]]));
+        let g = half_to_f32(u16::from_le_bytes([texel[2], texel[3]]));
+        let b = half_to_f32(u16::from_le_bytes([texel[4], texel[5]]));
+        out.extend_from_slice(&[
+            tonemap_hdr_channel(r),
+            tonemap_hdr_channel(g),
+            tonemap_hdr_channel(b),
+            255,
+        ]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod markup_tests {
+    use super::*;
+
+    fn solid(width: u32, height: u32) -> image::RgbaImage {
+        image::RgbaImage::from_pixel(width, height, image::Rgba([30, 30, 30, 255]))
+    }
+
+    #[test]
+    fn markup_burns_box_arrow_and_text_and_leaves_the_original_alone() {
+        let original = solid(200, 120);
+        let before = original.clone();
+        let items = vec![
+            Markup::Box {
+                x: 0.1,
+                y: 0.1,
+                w: 0.3,
+                h: 0.3,
+                color: MARKUP_YELLOW,
+            },
+            Markup::Arrow {
+                x1: 0.2,
+                y1: 0.8,
+                x2: 0.8,
+                y2: 0.8,
+                color: MARKUP_YELLOW,
+            },
+            Markup::Text {
+                x: 0.1,
+                y: 0.5,
+                text: "GOAL!".into(),
+                color: MARKUP_WHITE,
+            },
+            Markup::Box {
+                x: -2.0,
+                y: 3.0,
+                w: 9.0,
+                h: 9.0,
+                color: MARKUP_YELLOW,
+            },
+        ];
+        let marked = apply_markup(&original, &items);
+        assert_eq!(original, before, "source pixels are not changed");
+        assert_ne!(marked, original);
+        // Box border at x=0.1*200=20, y=0.1*120=12; interior stays untouched.
+        assert!(marked.get_pixel(21, 12).0[0] > 200, "box border is yellow");
+        assert_eq!(
+            marked.get_pixel(35, 22).0,
+            [30, 30, 30, 255],
+            "box interior stays clear"
+        );
+        // Arrow shaft around the midpoint (100, 96) and text pixels changed.
+        assert!(marked.get_pixel(100, 96).0[0] > 180, "arrow shaft drawn");
+        let head_changed = (98..106).any(|y| (146..158).any(|x| marked.get_pixel(x, y).0[0] > 180));
+        assert!(head_changed, "arrow head drawn");
+        let text_changed = (60..78).any(|y| (20..42).any(|x| marked.get_pixel(x, y).0[0] > 180));
+        assert!(text_changed, "text draws visible pixels");
+        assert_eq!(marked.dimensions(), original.dimensions());
+    }
+
+    #[test]
+    fn save_marked_copy_writes_a_new_png_and_keeps_the_original() {
+        let root = std::env::temp_dir().join(format!("gh-markup-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let game = "Hades II";
+        let dir = screenshot_dir(&root, game);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = Screenshot {
+            game: game.into(),
+            session_id: "s1".into(),
+            captured_at_ms: 1_700_000_000_000,
+            file_name: make_file_name("s1", 1_700_000_000_000),
+        };
+        let original = solid(160, 90);
+        original.save(shot.path(&root)).unwrap();
+        let before = std::fs::read(shot.path(&root)).unwrap();
+        assert!(
+            save_marked_copy(&root, &shot, &[]).is_err(),
+            "empty markup is refused"
+        );
+        let saved = save_marked_copy(
+            &root,
+            &shot,
+            &[Markup::Box {
+                x: 0.2,
+                y: 0.2,
+                w: 0.4,
+                h: 0.4,
+                color: MARKUP_YELLOW,
+            }],
+        )
+        .expect("marked copy saved");
+        assert_ne!(saved.file_name, shot.file_name);
+        assert_eq!(
+            std::fs::read(shot.path(&root)).unwrap(),
+            before,
+            "original untouched"
+        );
+        let decoded = image::open(saved.path(&root)).expect("new png decodes");
+        assert_eq!((decoded.width(), decoded.height()), (160, 90));
+        assert!(load_screenshots(&root, game).len() >= 2);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn half_float_hdr_frames_are_tone_mapped_instead_of_washed_out() {
+        assert_eq!(half_to_f32(0x0000), 0.0);
+        assert_eq!(half_to_f32(0x3c00), 1.0);
+        assert_eq!(half_to_f32(0x4000), 2.0);
+        assert_eq!(half_to_f32(0xbc00), -1.0);
+        assert!(half_to_f32(0x7c00).is_infinite());
+        assert!((linear_to_srgb(0.5) - 0.7354).abs() < 0.002);
+        // One texel: linear R=1.0, G=2.0 (HDR highlight), B=0.18, A=1.0.
+        let mut bytes = Vec::new();
+        for half in [0x3c00_u16, 0x4000, 0x3200, 0x3c00] {
+            bytes.extend_from_slice(&half.to_le_bytes());
+        }
+        let rgba = hdr_half_float_to_rgba8(&bytes);
+        assert_eq!(rgba.len(), 4);
+        assert_eq!(rgba[3], 255, "opaque output");
+        // Mid tones are lifted by sRGB encoding and highlights keep detail.
+        assert!(rgba[0] > 200 && rgba[0] < 255, "R={}", rgba[0]);
+        assert!(rgba[1] > rgba[0], "brighter HDR highlight stays brighter");
+        assert!(rgba[2] > 80 && rgba[2] < 200, "B={}", rgba[2]);
+        assert_ne!(
+            (rgba[0], rgba[1], rgba[2]),
+            (255, 255, 255),
+            "not clipped flat white"
+        );
+        let black = hdr_half_float_to_rgba8(&[0u8; 8]);
+        assert_eq!(&black[..3], &[0, 0, 0]);
+        // Out-of-range values never panic.
+        assert_eq!(tonemap_hdr_channel(f32::NAN), 0);
+        assert_eq!(tonemap_hdr_channel(-5.0), 0);
     }
 }

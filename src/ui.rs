@@ -201,9 +201,10 @@ pub(super) fn copy_key_with(
     copy(key).map_err(|_| "Copy failed — try again".into())
 }
 
-/// Writes the key to the system clipboard. egui copies text without reporting
-/// a failure, so this calls the clipboard crate directly and keeps its error.
-fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
+/// Writes text to the system clipboard for copy actions (the key, detection
+/// log). egui copies text without reporting a failure, so this calls the
+/// clipboard crate directly and keeps its error.
+pub(super) fn copy_key_to_clipboard(text: &str) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|err| err.to_string())?;
     clipboard
         .set_text(text.to_string())

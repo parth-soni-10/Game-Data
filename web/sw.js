@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.20.0-cc716518bc19';
+const VERSION = '2.21.0-fc192a49ac96';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/index.html',
@@ -19,14 +19,14 @@ const SHELL = [
   '/compare.html',
   '/css/hashed/site.b0ab026f5575.css',
   '/css/hashed/recap.3183af879667.css',
-  '/css/hashed/extras.f65722052714.css',
+  '/css/hashed/extras.f3ac29c6c333.css',
   '/css/hashed/leaderboard.f1db16a8ec4a.css',
   '/js/hashed/site.5fcca4a8fa8b.js',
-  '/js/hashed/suggest.0c8ecf699cc2.js',
+  '/js/hashed/suggest.a4cfb984e04b.js',
   '/js/hashed/tooltip.6bf1af5e540f.js',
   '/js/hashed/login.7d3dd5cac71a.js',
-  '/js/hashed/dashboard.1e5d7d228dac.js',
-  '/js/hashed/insights.53b2e5d4d6ab.js',
+  '/js/hashed/dashboard.9ffb1508ea50.js',
+  '/js/hashed/insights.a3f478e47c52.js',
   '/js/hashed/friends.9fe9ea523277.js',
   '/js/hashed/recap-image.c1bae8f8419b.js',
   '/js/hashed/store-links.573d55457561.js',

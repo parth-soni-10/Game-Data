@@ -269,6 +269,21 @@ impl Shared {
         self.commit_manual(&manual, end)
     }
 
+    /// End a running manual session at its last saved sighting when the PC
+    /// sleeps, hibernates or closes its lid. The time while asleep is not
+    /// counted and the session is in the ledger like a normal Stop.
+    pub fn trim_manual_on_power(&self) -> Option<Session> {
+        let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
+        remove_manual_file(&self.paths.root);
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            snapshot
+                .live
+                .retain(|live| !(live.game == manual.game && live.start == manual.start));
+        }
+        let end = parse_iso(&manual.last_seen).unwrap_or_else(utcnow);
+        self.commit_manual(&manual, end)
+    }
+
     /// Save the recovered session with its last known end time.
     pub fn save_recovered_manual(&self) -> Option<Session> {
         let manual = self

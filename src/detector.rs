@@ -218,6 +218,9 @@ fn exe_details(
 pub struct DetectionEngine {
     active: HashMap<String, ActiveSession>,
     state_path: PathBuf,
+    /// When set, active sessions are written on every change so a crash or
+    /// reboot can offer to recover them. Tests/legacy engines leave it None.
+    journal_path: Option<PathBuf>,
     grace_seconds: i64,
     focus_only: bool,
     idle_pause: i64,
@@ -228,12 +231,60 @@ impl DetectionEngine {
         let mut engine = Self {
             active: HashMap::new(),
             state_path,
+            journal_path: None,
             grace_seconds: 0,
             focus_only: false,
             idle_pause: 0,
         };
         engine.set_rules(grace_seconds, focus_only, idle_pause);
         engine
+    }
+
+    /// Turn on the crash-safe journal for this engine.
+    pub fn set_journal_path(&mut self, path: PathBuf) {
+        self.journal_path = Some(path);
+    }
+
+    fn persist_journal(&self) {
+        let Some(path) = &self.journal_path else {
+            return;
+        };
+        if self.active.is_empty() {
+            let _ = fs::remove_file(path);
+            return;
+        }
+        let records = self
+            .active
+            .values()
+            .map(|session| ActiveRecord {
+                id: session.id.clone(),
+                game: session.game.clone(),
+                exe: session.exe.clone(),
+                exe_path: session.exe_path.clone(),
+                install_dir: session.install_dir.clone(),
+                store: session.store.clone(),
+                start: format_iso(session.start),
+                last_seen: format_iso(session.last_seen),
+                paused: session.paused,
+                segments: session
+                    .segments
+                    .iter()
+                    .map(|segment| SegmentRecord {
+                        start: format_iso(segment.start),
+                        end: format_iso(segment.end),
+                    })
+                    .collect(),
+                active_seconds: session.active_seconds,
+            })
+            .collect::<Vec<_>>();
+        if let Err(err) = crate::config::write_json(path, &records) {
+            log::warn!("could not write session journal: {err}");
+        }
+    }
+
+    /// True when the away auto-pause should hold tracking while input is idle.
+    pub fn idle_held(&self, idle_seconds: u64) -> bool {
+        self.idle_pause > 0 && idle_seconds >= self.idle_pause as u64
     }
 
     /// Apply the tracking switches while the tracker runs, so a change in
@@ -244,6 +295,27 @@ impl DetectionEngine {
         self.idle_pause = idle_pause.max(0);
     }
 
+    /// Apply a real Windows power event. Suspend/hibernate and lid close trim
+    /// every active segment at the last sighting and mark it paused, so the
+    /// time across sleep is never counted; play resumes only on a new tick
+    /// after wake. Resume/lid open do not add time by themselves.
+    pub fn on_power_event(&mut self, event: crate::power::PowerEvent, now: DateTime<Utc>) -> bool {
+        if !crate::power::pauses_tracking(event) {
+            return false;
+        }
+        for session in self.active.values_mut() {
+            if let Some(segment) = session.segments.last_mut() {
+                if segment.end > session.last_seen {
+                    segment.end = session.last_seen.max(segment.start);
+                }
+            }
+            session.paused = true;
+            session.last_seen = now;
+        }
+        self.persist_journal();
+        true
+    }
+
     /// Pause every active automatic session before a manual session starts.
     /// When the manual session ends, the next tick opens a new segment at that
     /// time, so the manual minutes are not counted twice.
@@ -251,6 +323,7 @@ impl DetectionEngine {
         for session in self.active.values_mut() {
             session.paused = true;
         }
+        self.persist_journal();
     }
 
     pub fn recover(&mut self) -> Vec<Session> {
@@ -415,7 +488,7 @@ impl DetectionEngine {
                 }
             }
         }
-        if self.idle_pause > 0 && snapshot.idle_seconds >= self.idle_pause as u64 {
+        if self.idle_held(snapshot.idle_seconds) {
             active.clear();
         }
 
@@ -544,11 +617,13 @@ impl DetectionEngine {
                 finished.push(self.finish_record(&session));
             }
         }
-        TickResult {
+        let result = TickResult {
             started,
             finished,
             game_running: !running.is_empty(),
-        }
+        };
+        self.persist_journal();
+        result
     }
 
     pub fn live(&self) -> Vec<LiveSession> {
@@ -573,6 +648,7 @@ impl DetectionEngine {
         }
         let sessions = self.active.values().cloned().collect::<Vec<_>>();
         self.active.clear();
+        self.persist_journal();
         sessions
             .iter()
             .map(|session| self.finish_record(session))
@@ -690,6 +766,44 @@ impl DetectionEngine {
     }
 }
 
+/// Read a crash-safe journal into finished sessions without saving them.
+/// The journal file stays on disk until the user saves or discards the
+/// recovered sessions. A corrupt journal is backed up like active state.
+pub fn load_journal(path: &Path) -> Vec<Session> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let records = match serde_json::from_str::<Vec<ActiveRecord>>(&text) {
+        Ok(records) => records,
+        Err(err) => {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or(0);
+            let backup = PathBuf::from(format!("{}.corrupt-{stamp}.json", path.display()));
+            let _ = fs::copy(path, &backup);
+            log::warn!(
+                "session journal unreadable ({err}); backup kept at {}",
+                backup.display()
+            );
+            return Vec::new();
+        }
+    };
+    let engine = DetectionEngine::new(path.to_path_buf(), 0, false, 0);
+    let mut out = Vec::new();
+    for record in records {
+        let Some(session) = record.into_session() else {
+            continue;
+        };
+        let finished = engine.finish_record(&session);
+        if finished.duration > 0 && !finished.game.trim().is_empty() {
+            out.push(finished);
+        }
+    }
+    out.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
+    out
+}
+
 const ACTIVE_TEMP_PREFIX: &str = "active_sessions.json.";
 const ACTIVE_CORRUPT_PREFIX: &str = "active_sessions.json.corrupt-";
 
@@ -728,6 +842,369 @@ pub fn cleanup_active_temp_files(root: &Path) -> usize {
 mod tests {
     use super::*;
     use crate::gamedetect::AutoGame;
+
+    #[test]
+    fn sleep_hibernate_and_lid_close_trim_sessions_honestly() {
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        // Sleep/hibernate: long gap excluded, play resumes in a new segment.
+        let now = Utc::now();
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!(
+                "gamehours-power-sleep-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            60,
+            false,
+            0,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        assert!(engine.on_power_event(
+            crate::power::PowerEvent::Suspend,
+            now + Duration::seconds(10)
+        ));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7210),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(7220),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].duration, 20,
+            "10s before sleep plus 10s after wake"
+        );
+        assert!(finished[0].extra.contains_key("segments"));
+
+        // Lid close with a short 20-second gap, below the 60s tick-gap guard,
+        // still stops counting because the real lid event arrived.
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!("gamehours-power-lid-{}.json", uuid::Uuid::new_v4())),
+            60,
+            false,
+            0,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(5),
+        );
+        assert!(engine.on_power_event(
+            crate::power::PowerEvent::LidClosed,
+            now + Duration::seconds(5)
+        ));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(25),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(35),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(
+            finished[0].duration, 15,
+            "5s before lid close plus 10s after lid open"
+        );
+        // Resume and lid open events do not count time or pause intentionally.
+        assert!(!engine.on_power_event(crate::power::PowerEvent::Resume, now));
+        assert!(!engine.on_power_event(crate::power::PowerEvent::LidOpened, now));
+    }
+
+    #[test]
+    fn crash_journal_records_start_and_ticks_and_is_removed_on_clean_stop() {
+        let root = std::env::temp_dir().join(format!("gh-journal-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let journal = root.join("session_journal.json");
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Hades II".to_string())]);
+        let stores = HashMap::new();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let mut engine = DetectionEngine::new(root.join("active_sessions.json"), 60, false, 0);
+        engine.set_journal_path(journal.clone());
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        assert!(journal.exists(), "session start is written to disk");
+        let first = std::fs::read_to_string(&journal).unwrap();
+        assert!(first.contains("Hades II"));
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(45),
+        );
+        let second = std::fs::read_to_string(&journal).unwrap();
+        assert_ne!(first, second, "journal heartbeat moves forward");
+        // Simulate a crash: the journal alone must yield the real play time.
+        let recovered = load_journal(&journal);
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].game, "Hades II");
+        assert_eq!(recovered[0].duration, 45);
+        // A normal stop clears the journal; nothing is offered on next start.
+        import_cleanup(&mut engine);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn import_cleanup(engine: &mut DetectionEngine) {
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert!(!engine
+            .state_path
+            .with_file_name("session_journal.json")
+            .exists());
+    }
+
+    #[test]
+    fn recovered_crash_session_is_asked_for_and_never_double_counted() {
+        let root = std::env::temp_dir().join(format!("gh-recover-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let config = crate::config::Config::default();
+        let paths = crate::config::AppPaths { root: root.clone() };
+        let shared = crate::shared::Shared::new(
+            paths,
+            config,
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        let journal = root.join("session_journal.json");
+        let mut engine = DetectionEngine::new(root.join("active_sessions.json"), 60, false, 0);
+        engine.set_journal_path(journal.clone());
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Celeste".to_string())]);
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        engine.tick(&active, &manual, &[], &[], &HashMap::new(), now);
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &HashMap::new(),
+            now + Duration::seconds(30),
+        );
+        engine.tick(
+            &active,
+            &manual,
+            &[],
+            &[],
+            &HashMap::new(),
+            now + Duration::seconds(45),
+        );
+        assert!(journal.exists(), "journal exists after ticks");
+        assert_eq!(
+            load_journal(&journal).len(),
+            1,
+            "journal parses after ticks"
+        );
+        // Restart loads the journal as a question, not a silent save.
+        let shared2 = crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        let recovered = shared2.recovered_sessions();
+        assert_eq!(
+            recovered.len(),
+            1,
+            "restart asks about the recovered session"
+        );
+        assert_eq!(recovered[0].duration, 45);
+        assert!(
+            journal.exists(),
+            "journal stays until the question is answered"
+        );
+        let saved = shared2
+            .save_recovered_session(&recovered[0].id)
+            .expect("saved once");
+        assert_eq!(saved.duration, 45);
+        assert!(!journal.exists(), "journal removed after the answer");
+        assert_eq!(shared2.recovered_sessions().len(), 0);
+        // Reloading the same journal must never add the session twice.
+        fs::write(
+            &journal,
+            serde_json::to_string(&serde_json::json!([{
+                "id": recovered[0].id,
+                "game": "Celeste",
+                "exe": "game.exe",
+                "start": recovered[0].start,
+                "last_seen": recovered[0].end,
+                "segments": [{"start": recovered[0].start, "end": recovered[0].end}],
+            }]))
+            .unwrap(),
+        )
+        .unwrap();
+        let shared3 = crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(root.join("games.json")),
+            crate::store::SessionStore::load(root.join("sessions.json")),
+        );
+        assert!(
+            shared3.recovered_sessions().is_empty(),
+            "already in ledger, no prompt"
+        );
+        assert!(!journal.exists());
+        let _ = shared;
+        let _ = fs::remove_dir_all(&root);
+        let _ = shared2;
+        let _ = shared3;
+    }
+
+    #[test]
+    fn away_auto_pause_uses_the_configured_limit_and_resumes_on_input() {
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!("gamehours-away-test-{}.json", uuid::Uuid::new_v4())),
+            60,
+            false,
+            0,
+        );
+        let limit: u64 = 120;
+        engine.set_rules(60, false, limit as i64);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let active = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        assert!(!engine.idle_held(119));
+        assert!(engine.idle_held(limit));
+        assert_eq!(
+            engine
+                .tick(&active, &manual, &[], &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        // Away for 10 minutes with no input: the gap is not counted.
+        let away = Snapshot {
+            idle_seconds: 600,
+            ..active.clone()
+        };
+        assert!(engine.idle_held(away.idle_seconds));
+        engine.tick(
+            &away,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(600),
+        );
+        // Input returns and the game is still focused: a new segment starts.
+        let back = Snapshot {
+            idle_seconds: 0,
+            ..active.clone()
+        };
+        assert!(!engine.idle_held(back.idle_seconds));
+        engine.tick(
+            &back,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(610),
+        );
+        engine.tick(
+            &back,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(620),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(
+            finished[0].duration, 10,
+            "10s after input returned only; away gap excluded"
+        );
+        // Once paused, 30 minutes idle closes the forgotten session.
+        let mut engine = DetectionEngine::new(
+            std::env::temp_dir().join(format!(
+                "gamehours-away-close-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            60,
+            false,
+            60,
+        );
+        engine.tick(&active, &manual, &[], &[], &stores, now);
+        let long_idle = Snapshot {
+            idle_seconds: 4000,
+            ..active.clone()
+        };
+        let finished = engine
+            .tick(
+                &long_idle,
+                &manual,
+                &[],
+                &[],
+                &stores,
+                now + Duration::seconds(4000),
+            )
+            .finished;
+        assert_eq!(finished.len(), 1);
+        let auto_closed = finished[0]
+            .extra
+            .get("autoClosed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        assert!(auto_closed, "forgotten session closes and is flagged");
+    }
 
     #[test]
     fn focus_and_idle_gate_tracking() {

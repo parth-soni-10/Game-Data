@@ -2,13 +2,17 @@
 
 mod achievements;
 mod aggregate;
+mod alerts;
 mod apprules;
 mod autostart;
 mod config;
 mod confirm;
 mod covers;
+mod details;
 mod detector;
+mod detlog;
 mod dialogs;
+mod drafts;
 mod extras;
 mod format;
 mod gamedetect;
@@ -16,19 +20,24 @@ mod hotkey;
 mod icons;
 mod imports;
 mod known_games;
+mod launcher;
 mod leaderboard;
 mod lengths;
 mod nongames;
 mod notify;
 mod overlay;
+mod pairing;
 mod picker;
 mod playorder;
 mod posters;
+mod power;
 mod presence;
 mod procs;
 mod qr;
 mod recap;
 mod reconcile;
+mod roms;
+mod savecal;
 mod scan;
 mod screenshots;
 mod shared;
@@ -173,6 +182,8 @@ fn main() {
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
     presence::start(shared.clone());
+    power::start(shared.clone());
+    alerts::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut
     // or an update restart opens the dashboard window.

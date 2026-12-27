@@ -2715,7 +2715,7 @@ import { gameStoreUrl } from './store-links.573d55457561.js';
 // gh-extras-loader: insights, social panels and TV mode are loaded after the
 // critical dashboard render so the recap keeps its initial JS+CSS budget.
 if (typeof document !== 'undefined') {
-  const loadExtras = () => import('./insights.53b2e5d4d6ab.js').catch(() => null);
+  const loadExtras = () => import('./insights.a3f478e47c52.js').catch(() => null);
   const boot = () => {
     if (typeof setTimeout === 'function') setTimeout(loadExtras, 300);
     else loadExtras();

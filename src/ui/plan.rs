@@ -9,6 +9,7 @@ struct PlanUiState {
     baseline_game: String,
     baseline_hours: String,
     baseline_platform: usize,
+    baseline_date: String,
     baseline_edit: Option<String>,
     backlog_game: String,
     backlog_hours: String,
@@ -124,7 +125,7 @@ impl GameHoursApp {
                         .sum();
                     ui.label(
                         RichText::new(format!(
-                            "Tracked sessions: {} · Imported past hours: {} · Shown apart",
+                            "Tracked sessions: {} · Before Game Hours: {} · Shown apart",
                             hours_text(tracked_total),
                             hours_text(extras.baseline_total())
                         ))
@@ -145,7 +146,7 @@ impl GameHoursApp {
                         );
                     });
                     ui.add_space(GAP_MD);
-                    let field_w = ((ui.available_width() - GAP_SM * 3.0 - 80.0) / 3.0).max(90.0);
+                    let field_w = ((ui.available_width() - GAP_SM * 4.0 - 80.0) / 4.0).max(90.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
                         text_field(
@@ -164,6 +165,14 @@ impl GameHoursApp {
                             field_w,
                             CONTROL_H,
                         );
+                        text_field(
+                            ui,
+                            "plan-baseline-date",
+                            &mut state.baseline_date,
+                            "Date (YYYY-MM-DD)",
+                            field_w,
+                            CONTROL_H,
+                        );
                         let platform = crate::extras::PLATFORMS
                             [state.baseline_platform % crate::extras::PLATFORMS.len()];
                         if secondary_button(ui, platform).clicked() {
@@ -173,7 +182,7 @@ impl GameHoursApp {
                         let label = if state.baseline_edit.is_some() {
                             "Save changes"
                         } else {
-                            "Add hours"
+                            "Add old hours"
                         };
                         if secondary_button(ui, label).clicked() {
                             save_baseline = true;
@@ -182,6 +191,7 @@ impl GameHoursApp {
                             state.baseline_edit = None;
                             state.baseline_game.clear();
                             state.baseline_hours.clear();
+                            state.baseline_date.clear();
                         }
                     });
                     if !extras.baselines.is_empty() {
@@ -194,7 +204,7 @@ impl GameHoursApp {
                                         "{} · {} · {} · {}",
                                         row.game,
                                         row.platform,
-                                        hours_text(row.seconds),
+                                        row.before_game_label(),
                                         row.source_label()
                                     ))
                                     .font(FontId::proportional(11.0))
@@ -437,7 +447,7 @@ impl GameHoursApp {
                     } else {
                         for row in summaries {
                             let mut meta = format!(
-                                "Tracked {} · Imported {} · Total {}",
+                                "Tracked {} · Before Game Hours {} · Total {}",
                                 hours_text(row.tracked_seconds),
                                 hours_text(row.imported_seconds),
                                 hours_text(row.total_seconds)
@@ -590,14 +600,19 @@ impl GameHoursApp {
         if save_baseline {
             let game = state.baseline_game.trim().to_string();
             let hours = parse_hours(&state.baseline_hours);
+            let date = state.baseline_date.trim().to_string();
             if game.is_empty() {
-                state.notice = "Type a game name for the past hours.".into();
+                state.notice = "Type a game name for the old hours.".into();
+            } else if !crate::extras::valid_before_date(&date) {
+                state.notice =
+                    "Enter the date those hours are from as YYYY-MM-DD, for example 2013-11-15."
+                        .into();
             } else if let Some(hours) = hours {
                 let platform = crate::extras::PLATFORMS
                     [state.baseline_platform % crate::extras::PLATFORMS.len()]
                 .to_string();
                 let id = state.baseline_edit.clone().unwrap_or_default();
-                fallback_baseline(&shared, &mut state, id, game, platform, hours, &now);
+                fallback_baseline(&shared, &mut state, id, game, platform, date, hours, &now);
             } else {
                 state.notice = "Enter a positive number of hours, for example 12.5.".into();
             }
@@ -606,6 +621,7 @@ impl GameHoursApp {
             state.baseline_edit = Some(row.id.clone());
             state.baseline_game = row.game.clone();
             state.baseline_hours = format!("{:.2}", row.hours());
+            state.baseline_date = row.played_on.clone();
             if let Some(index) = crate::extras::PLATFORMS
                 .iter()
                 .position(|item| item.eq_ignore_ascii_case(&row.platform))
@@ -708,12 +724,14 @@ impl GameHoursApp {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fallback_baseline(
     shared: &std::sync::Arc<crate::shared::Shared>,
     state: &mut PlanUiState,
     id: String,
     game: String,
     platform: String,
+    date: String,
     hours: f64,
     now: &str,
 ) {
@@ -726,14 +744,19 @@ fn fallback_baseline(
                 seconds: (hours * 3600.0).round() as i64,
                 source: "manual".into(),
                 added: String::new(),
+                played_on: date.clone(),
             },
             now,
         );
     });
-    state.notice = format!("Saved {:.2}h of past play for {game} ({platform}).", hours);
+    state.notice = format!(
+        "Saved {:.2}h before Game Hours for {game} ({platform}, {date}).",
+        hours
+    );
     state.baseline_edit = None;
     state.baseline_game.clear();
     state.baseline_hours.clear();
+    state.baseline_date.clear();
 }
 
 #[cfg(test)]

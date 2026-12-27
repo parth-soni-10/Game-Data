@@ -119,6 +119,11 @@ pub(super) struct LibraryUiState {
     pub bulk: bool,
     pub selected: BTreeSet<String>,
     pub confirm_bulk_delete: bool,
+    pub shelf_name: String,
+    pub shelf_inputs: BTreeMap<String, String>,
+    pub tier_game: String,
+    pub tier_target: String,
+    pub launch_pick: String,
 }
 
 pub(super) const LIBRARY_UI_ID: &str = "gamehours-library-ui";
@@ -186,8 +191,8 @@ pub(super) struct LibraryEntry<'a> {
 pub(super) struct LibraryRowOptions {
     pub bulk: bool,
     pub selected: bool,
-    /// Imported past hours for this game, shown apart from tracked time.
-    pub imported_seconds: i64,
+    /// Old hours before Game Hours, shown apart with the date they are from.
+    pub imported_before_label: String,
     /// Platform tags recorded for this game.
     pub platforms: Vec<String>,
 }
@@ -204,7 +209,7 @@ pub(super) fn library_row(
     let LibraryRowOptions {
         bulk,
         selected,
-        imported_seconds,
+        imported_before_label,
         platforms,
     } = opts;
     let game = entry.game;
@@ -286,11 +291,8 @@ pub(super) fn library_row(
         format!("{} · {}", game.source, game.install_dir)
     };
     let mut extra_note = String::new();
-    if imported_seconds > 0 {
-        extra_note.push_str(&format!(
-            " · {} imported",
-            crate::format::fmt_duration(imported_seconds, false)
-        ));
+    if !imported_before_label.is_empty() {
+        extra_note.push_str(&format!(" · {imported_before_label}"));
     }
     if !platforms.is_empty() {
         extra_note.push_str(&format!(" · {}", platforms.join(", ")));
@@ -760,7 +762,9 @@ impl GameHoursApp {
                                 LibraryRowOptions {
                                     bulk: lib_state.bulk,
                                     selected,
-                                    imported_seconds: extras.baseline_seconds(&scan_game.name),
+                                    imported_before_label: extras
+                                        .before_game_label(&scan_game.name)
+                                        .unwrap_or_default(),
                                     platforms: extras.platforms_for(&scan_game.name),
                                 },
                             ) {
@@ -788,6 +792,10 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_LG);
                 self.play_order_card(ui);
+                ui.add_space(GAP_LG);
+                self.launcher_card(ui, &mut lib_state, &state.results);
+                ui.add_space(GAP_LG);
+                self.shelves_card(ui, &mut lib_state);
                 ui.add_space(GAP_LG);
                 ui.add_space(suggest_scroll_clearance());
             });
@@ -1112,6 +1120,558 @@ impl GameHoursApp {
                 self.notice = Some(err);
             }
         }
+    }
+
+    /// Game launcher, favourites and real metadata lookup. The target is a
+    /// scanned installed game; launching uses its real executable or Steam id.
+    fn launcher_card(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut LibraryUiState,
+        results: &[crate::scan::ScannedGame],
+    ) {
+        let extras = self.shared.extras_snapshot();
+        let key = |game: &crate::scan::ScannedGame| format!("{}\u{1f}{}", game.name, game.exe_path);
+        let selected = results
+            .iter()
+            .find(|game| key(game) == state.launch_pick)
+            .or_else(|| results.first())
+            .cloned();
+        let mut launch_now = false;
+        let mut details_now = false;
+        let mut toggle_favourite = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "library", "Launcher & favourites", Some("Installed games"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Launch an installed game from the Library scan, keep favourites, and look up real IGDB or Steam details through the existing poster endpoint. Nothing is launched or fetched until you click.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if results.is_empty() {
+                ui.label(
+                    RichText::new("No installed games are listed yet. Wait for the Library scan or click Rescan.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else if let Some(game) = &selected {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    egui::ComboBox::from_id_salt("launcher-game-pick")
+                        .width(240.0)
+                        .selected_text(
+                            RichText::new(format!("{} ({})", game.name, game.store))
+                                .font(FontId::proportional(10.5)),
+                        )
+                        .show_ui(ui, |ui| {
+                            for item in results.iter().take(300) {
+                                let item_key = key(item);
+                                if ui
+                                    .selectable_label(
+                                        state.launch_pick == item_key,
+                                        format!("{} ({})", item.name, item.store),
+                                    )
+                                    .clicked()
+                                {
+                                    state.launch_pick = item_key;
+                                }
+                            }
+                        });
+                });
+                let is_favourite = extras.is_favourite(&game.name);
+                let metadata = self.shared.game_details(&game.name);
+                ui.add_space(GAP_XS);
+                let meta_line = match (&metadata, is_favourite) {
+                    (Some(details), true) => format!(
+                        "Favourite · {} · {}",
+                        details.source_label(),
+                        details.release_label()
+                    ),
+                    (Some(details), false) => format!(
+                        "{} · {}",
+                        details.source_label(),
+                        details.release_label()
+                    ),
+                    (None, true) => "Favourite · metadata not looked up yet".into(),
+                    (None, false) => "Metadata not looked up yet".into(),
+                };
+                ui.label(
+                    RichText::new(format!("{} — {}", game.name, meta_line.trim_end_matches(" · ")))
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                ui.add_space(GAP_XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    if primary_button(ui, "Launch").clicked() {
+                        launch_now = true;
+                    }
+                    if secondary_button(ui, "Details & metadata").clicked() {
+                        details_now = true;
+                    }
+                    if secondary_button(
+                        ui,
+                        if is_favourite { "Unfavourite" } else { "Favourite" },
+                    )
+                    .clicked()
+                    {
+                        toggle_favourite = true;
+                    }
+                });
+            }
+            if !extras.favourites.is_empty() {
+                ui.add_space(GAP_SM);
+                ui.label(mono_label(
+                    format!("FAVOURITES · {}", extras.favourites.len()),
+                    8.0,
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_XS;
+                    for name in &extras.favourites {
+                        ui.label(
+                            RichText::new(name)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                    }
+                });
+            }
+        });
+        if toggle_favourite {
+            if let Some(game) = &selected {
+                let name = game.name.clone();
+                let next = !extras.is_favourite(&name);
+                self.shared.update_extras(|extras| {
+                    extras.set_favourite(&name, next);
+                });
+            }
+        }
+        if launch_now {
+            if let Some(game) = &selected {
+                self.notice = Some(match crate::launcher::launch(game) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                });
+            }
+        }
+        if details_now {
+            if let Some(game) = &selected {
+                self.dialog = Some(Dialog::GameDetails(crate::dialogs::GameDetailsDialog::new(
+                    &self.shared,
+                    game.clone(),
+                )));
+            }
+        }
+    }
+
+    /// Custom shelves and tier ranking. Games move by dragging the handle or
+    /// with the Up/Down buttons; everything saves in extras.json.
+    fn shelves_card(&mut self, ui: &mut Ui, state: &mut LibraryUiState) {
+        #[derive(Clone, Debug, PartialEq)]
+        struct ShelfDrag {
+            shelf: String,
+            from: usize,
+        }
+        #[derive(Clone, Debug, PartialEq)]
+        struct TierDrag {
+            row: String,
+            from: usize,
+        }
+        fn tiny(ui: &mut Ui, label: &str) -> bool {
+            ui.add(
+                egui::Button::new(RichText::new(label).font(mono(8.0)).color(muted_color()))
+                    .frame(false),
+            )
+            .clicked()
+        }
+        let extras = self.shared.extras_snapshot();
+        let mut create_shelf = false;
+        let mut delete_shelf: Option<String> = None;
+        let mut add_game: Option<(String, String)> = None;
+        let mut remove_game: Option<(String, String)> = None;
+        let mut shelf_move: Option<(String, usize, usize)> = None;
+        let mut tier_assign: Option<(String, String)> = None;
+        let mut tier_unassign: Option<String> = None;
+        let mut tier_move: Option<(String, usize, usize)> = None;
+        let mut tier_row_move: Option<(usize, usize)> = None;
+        let shelf_drag_id = ui.make_persistent_id("shelf-game-drag");
+        let mut shelf_drag: Option<ShelfDrag> = ui.data(|data| data.get_temp(shelf_drag_id));
+        let tier_drag_id = ui.make_persistent_id("tier-game-drag");
+        let mut tier_drag: Option<TierDrag> = ui.data(|data| data.get_temp(tier_drag_id));
+
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "list-view", "Shelves & tier list", Some("Drag to reorder"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Custom shelves and a tier ranking of your games. Drag the handle or use Up/Down. Saved in extras.json and shown on your web profile.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("SHELVES", 8.0));
+            if extras.shelves.is_empty() {
+                ui.label(
+                    RichText::new("No shelves yet. Create a named shelf, then add games to it.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            }
+            for shelf in &extras.shelves {
+                ui.add_space(GAP_XS);
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(&shelf.name)
+                                .font(FontId::proportional(11.5))
+                                .color(text_color()),
+                        );
+                        ui.label(mono_label(format!("{} GAMES", shelf.games.len()), 8.0));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if tiny(ui, "Delete") {
+                                delete_shelf = Some(shelf.id.clone());
+                            }
+                        });
+                    });
+                    for (index, game) in shelf.games.iter().enumerate() {
+                        let response = ui.horizontal(|ui| {
+                            let handle = ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new("::").font(mono(9.0)).color(faint_color()),
+                                    )
+                                    .sense(Sense::click_and_drag()),
+                                )
+                                .on_hover_text("Drag to reorder");
+                            if handle.drag_started() {
+                                shelf_drag = Some(ShelfDrag {
+                                    shelf: shelf.id.clone(),
+                                    from: index,
+                                });
+                            }
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(game)
+                                        .font(FontId::proportional(11.0))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if tiny(ui, "Remove") {
+                                    remove_game = Some((shelf.id.clone(), game.clone()));
+                                }
+                                if index + 1 < shelf.games.len() && tiny(ui, "Down") {
+                                    shelf_move = Some((shelf.id.clone(), index, index + 1));
+                                }
+                                if index > 0 && tiny(ui, "Up") {
+                                    shelf_move = Some((shelf.id.clone(), index, index - 1));
+                                }
+                            });
+                        });
+                        let rect = response.response.rect;
+                        if shelf_drag
+                            .as_ref()
+                            .map(|drag| drag.shelf == shelf.id)
+                            .unwrap_or(false)
+                        {
+                            if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                                if rect.contains(pointer) {
+                                    if let Some(drag) = shelf_drag.as_ref() {
+                                        if drag.from != index {
+                                            shelf_move =
+                                                Some((shelf.id.clone(), drag.from, index));
+                                        }
+                                    }
+                                    ui.painter()
+                                        .rect_filled(rect, RADIUS, with_alpha(accent(), 16));
+                                }
+                            }
+                        }
+                    }
+                    ui.add_space(GAP_XS);
+                    let input = state.shelf_inputs.entry(shelf.id.clone()).or_default();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP_SM;
+                        text_field(
+                            ui,
+                            &format!("shelf-add-{}", shelf.id),
+                            input,
+                            "Add a game to this shelf",
+                            170.0,
+                            30.0,
+                        );
+                        if secondary_button(ui, "Add").clicked() && !input.trim().is_empty() {
+                            add_game = Some((shelf.id.clone(), input.trim().to_string()));
+                        }
+                    });
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "shelf-name",
+                    &mut state.shelf_name,
+                    "New shelf name",
+                    180.0,
+                    32.0,
+                );
+                if secondary_button(ui, "Create shelf").clicked() {
+                    create_shelf = true;
+                }
+            });
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("TIER LIST (DRAG GAMES BETWEEN TIERS)", 8.0));
+            for (row_index, row) in extras.tiers.rows.iter().enumerate() {
+                ui.add_space(GAP_XS);
+                let row_frame = soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(&row.label)
+                                .font(mono_medium(11.0))
+                                .color(accent()),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if row_index + 1 < extras.tiers.rows.len() && tiny(ui, "Down") {
+                                tier_row_move = Some((row_index, row_index + 1));
+                            }
+                            if row_index > 0 && tiny(ui, "Up") {
+                                tier_row_move = Some((row_index, row_index - 1));
+                            }
+                        });
+                    });
+                    if row.games.is_empty() {
+                        ui.label(
+                            RichText::new("No games in this tier yet.")
+                                .font(FontId::proportional(10.0))
+                                .color(faint_color()),
+                        );
+                    }
+                    for (index, game) in row.games.iter().enumerate() {
+                        let response = ui.horizontal(|ui| {
+                            let handle = ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new("::").font(mono(9.0)).color(faint_color()),
+                                    )
+                                    .sense(Sense::click_and_drag()),
+                                )
+                                .on_hover_text("Drag to another tier or position");
+                            if handle.drag_started() {
+                                tier_drag = Some(TierDrag {
+                                    row: row.id.clone(),
+                                    from: index,
+                                });
+                            }
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(game)
+                                        .font(FontId::proportional(11.0))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if tiny(ui, "Unrank") {
+                                    tier_unassign = Some(game.clone());
+                                }
+                                if index + 1 < row.games.len() && tiny(ui, "Down") {
+                                    tier_move = Some((row.id.clone(), index, index + 1));
+                                }
+                                if index > 0 && tiny(ui, "Up") {
+                                    tier_move = Some((row.id.clone(), index, index - 1));
+                                }
+                            });
+                        });
+                        let rect = response.response.rect;
+                        if tier_drag.is_some() {
+                            if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                                if rect.contains(pointer) {
+                                    tier_assign = Some((game.clone(), row.id.clone()));
+                                    ui.painter()
+                                        .rect_filled(rect, RADIUS, with_alpha(accent(), 16));
+                                }
+                            }
+                        }
+                    }
+                });
+                // Dropping on the row background moves the dragged game into this tier.
+                if tier_drag.is_some() {
+                    let rect = row_frame.response.rect;
+                    if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                        if rect.contains(pointer) {
+                            if let Some(drag) = tier_drag.as_ref() {
+                                if drag.row != row.id {
+                                    if let Some(trailing) = extras
+                                        .tiers
+                                        .rows
+                                        .iter()
+                                        .find(|candidate| candidate.id == drag.row)
+                                        .and_then(|candidate| candidate.games.get(drag.from))
+                                    {
+                                        tier_assign = Some((trailing.clone(), row.id.clone()));
+                                    }
+                                }
+                            }
+                            ui.painter()
+                                .rect_stroke(rect, RADIUS, Stroke::new(1.0_f32, accent()), StrokeKind::Inside);
+                        }
+                    }
+                }
+            }
+            if !extras.tiers.unranked.is_empty() {
+                ui.add_space(GAP_XS);
+                ui.label(mono_label("UNRANKED", 8.0));
+                for game in &extras.tiers.unranked {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(game)
+                                .font(FontId::proportional(11.0))
+                                .color(muted_color()),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if tiny(ui, "Remove") {
+                                tier_unassign = Some(game.clone());
+                            }
+                        });
+                    });
+                }
+            }
+            ui.add_space(GAP_XS);
+            let target_label = extras
+                .tiers
+                .rows
+                .iter()
+                .find(|row| row.id == state.tier_target)
+                .map(|row| row.label.clone())
+                .unwrap_or_else(|| extras.tiers.rows.first().map(|row| row.label.clone()).unwrap_or_default());
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "tier-game",
+                    &mut state.tier_game,
+                    "Game to place in a tier",
+                    170.0,
+                    30.0,
+                );
+                egui::ComboBox::from_id_salt("tier-row-pick")
+                    .selected_text(target_label)
+                    .show_ui(ui, |ui| {
+                        for row in &extras.tiers.rows {
+                            if ui
+                                .selectable_label(state.tier_target == row.id, &row.label)
+                                .clicked()
+                            {
+                                state.tier_target = row.id.clone();
+                            }
+                        }
+                    });
+                if secondary_button(ui, "Place").clicked() && !state.tier_game.trim().is_empty() {
+                    let row_id = if extras.tiers.rows.iter().any(|row| row.id == state.tier_target) {
+                        state.tier_target.clone()
+                    } else {
+                        extras.tiers.rows.first().map(|row| row.id.clone()).unwrap_or_default()
+                    };
+                    tier_assign = Some((state.tier_game.trim().to_string(), row_id));
+                }
+            });
+            ui.data_mut(|data| data.insert_temp(shelf_drag_id, shelf_drag));
+            ui.data_mut(|data| data.insert_temp(tier_drag_id, tier_drag));
+            if ui.input(|input| input.pointer.any_released()) {
+                ui.data_mut(|data| {
+                    data.insert_temp(shelf_drag_id, Option::<ShelfDrag>::None);
+                    data.insert_temp(tier_drag_id, Option::<TierDrag>::None);
+                });
+                // A release over a shelf/tier row already queued the move.
+            }
+        });
+
+        if shelf_move.is_none() && tier_assign.is_none() {
+            // Nothing queued for drag.
+        }
+        let mut changed = false;
+        if create_shelf {
+            let name = state.shelf_name.clone();
+            let mut created = false;
+            self.shared.update_extras(|extras| {
+                created = extras.create_shelf(&name).is_some();
+            });
+            if created {
+                state.shelf_name.clear();
+                changed = true;
+            } else if !name.trim().is_empty() {
+                self.notice = Some("Shelf names must be unique and not blank.".into());
+            }
+        }
+        if let Some(id) = delete_shelf {
+            self.shared.update_extras(|extras| {
+                extras.delete_shelf(&id);
+            });
+            state.shelf_inputs.remove(&id);
+            changed = true;
+        }
+        if let Some((shelf, game)) = add_game {
+            let mut error = None;
+            self.shared.update_extras(|extras| {
+                if let Err(reason) = extras.add_to_shelf(&shelf, &game) {
+                    error = Some(reason.to_string());
+                }
+            });
+            if let Some(reason) = error {
+                self.notice = Some(reason);
+            } else {
+                state.shelf_inputs.remove(&shelf);
+                changed = true;
+            }
+        }
+        if let Some((shelf, game)) = remove_game {
+            self.shared.update_extras(|extras| {
+                extras.remove_from_shelf(&shelf, &game);
+            });
+            changed = true;
+        }
+        if let Some((shelf, from, to)) = shelf_move {
+            self.shared.update_extras(|extras| {
+                extras.reorder_shelf(&shelf, from, to);
+            });
+            changed = true;
+        }
+        if let Some((game, row)) = tier_assign {
+            self.shared.update_extras(|extras| {
+                extras.tiers.assign(&game, &row);
+            });
+            if state.tier_game.trim().eq_ignore_ascii_case(game.trim()) {
+                state.tier_game.clear();
+            }
+            changed = true;
+        }
+        if let Some(game) = tier_unassign {
+            self.shared.update_extras(|extras| {
+                extras.tiers.unassign(&game);
+            });
+            changed = true;
+        }
+        if let Some((row, from, to)) = tier_move {
+            self.shared.update_extras(|extras| {
+                extras.tiers.reorder_row_games(Some(&row), from, to);
+            });
+            changed = true;
+        }
+        if let Some((from, to)) = tier_row_move {
+            self.shared.update_extras(|extras| {
+                extras.tiers.reorder_rows(from, to);
+            });
+            changed = true;
+        }
+        let _ = changed;
     }
 }
 

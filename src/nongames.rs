@@ -112,6 +112,28 @@ pub const KNOWN: &[&str] = &[
     "xboxpcapp",
     "gamingapp",
     "gamepass",
+    "launchbox",
+    "paradoxlauncher",
+    "2klauncher",
+    "ealauncher",
+    "ubisoftgamelauncher",
+    "r2modman",
+    "thunderstoremodmanager",
+    "curseforge",
+    "wemod",
+    "cheatengine",
+    "battleye_setup",
+    "battleye_launcher",
+    "faceit",
+    "esea",
+    "nprotect",
+    "gameguard",
+    "xigncode",
+    "mhyprot",
+    "repair",
+    "redistributable",
+    "dxwebsetup",
+    "vc_redist",
     // Antivirus and security
     "avastui",
     "avast",
@@ -581,6 +603,16 @@ pub const SUBSTRINGS: &[&str] = &[
     "headless",
     "service",
     "emulator",
+    "launcher",
+    "modorganizer",
+    "modmanager",
+    "curseforge",
+    "r2modman",
+    "wemod",
+    "cheatengine",
+    "repair",
+    "anticheat",
+    "setup",
 ];
 
 /// Publishers that ship utilities and system software, not games. The detector
@@ -728,6 +760,20 @@ pub const TITLES: &[&str] = &[
     "riot client",
     "rockstar games launcher",
     "amazon games",
+    "launchbox",
+    "paradox launcher",
+    "2k launcher",
+    "ea launcher",
+    "ubisoft game launcher",
+    "mod organizer",
+    "vortex",
+    "curseforge",
+    "r2modman",
+    "easy anti-cheat setup",
+    "easyanticheat setup",
+    "battleye setup",
+    "game repair",
+    "setup",
     "discord",
     "discord canary",
     "discord ptb",
@@ -1082,7 +1128,39 @@ pub fn helper_process(name: &str) -> bool {
         return false;
     }
     let lower = stem.to_lowercase();
-    lower == "electron"
+    // Launchers, mod managers, anti-cheat repair tools and setup windows are
+    // never playtime, even when they sit inside a game's own folder or stay
+    // open in the background for hours.
+    let helper_like = lower.contains("launcher")
+        || lower == "launchbox"
+        || lower.starts_with("playnite")
+        || lower == "vortex"
+        || lower == "mo2"
+        || lower == "r2modman"
+        || lower == "curseforge"
+        || lower == "wemod"
+        || lower == "cheatengine"
+        || lower.starts_with("modorganizer")
+        || lower.contains("modmanager")
+        || lower.contains("anticheat")
+        || lower.starts_with("easyanticheat")
+        || lower.starts_with("battleye")
+        || lower.contains("repair")
+        || lower == "setup"
+        || lower.starts_with("dxsetup")
+        || lower.starts_with("dxwebsetup")
+        || lower.starts_with("vc_redist")
+        || lower.starts_with("vcredist")
+        || lower.starts_with("redist")
+        || lower.starts_with("dotnet")
+        || lower == "faceit"
+        || lower == "esea"
+        || lower == "nprotect"
+        || lower == "gameguard"
+        || lower == "xigncode"
+        || lower == "mhyprot";
+    helper_like
+        || lower == "electron"
         || lower.starts_with("electron ")
         || lower == "helper"
         || lower.ends_with("helper")
@@ -2390,6 +2468,90 @@ mod tests {
                 r"C:\Program Files\Some Tools\Half-Life 2\hl2.exe"
             ),
             Some("utility publisher")
+        );
+    }
+
+    #[test]
+    fn middleware_launchers_mod_managers_anticheat_repair_and_setup_are_never_games() {
+        let launchers = [
+            "ParadoxLauncher.exe",
+            "2KLauncher.exe",
+            "EALauncher.exe",
+            "UbisoftGameLauncher.exe",
+            "LaunchBox.exe",
+            "Playnite.DesktopApp.exe",
+            "Launcher.exe",
+            "HadesLauncher.exe",
+        ];
+        for name in launchers {
+            assert!(helper_process(name), "{name} is a launcher helper");
+            assert!(
+                reason_for_install(
+                    name,
+                    "",
+                    r"C:\Program Files\Paradox Interactive\Paradox Launcher\ParadoxLauncher.exe"
+                )
+                .is_some(),
+                "{name} outside a game library"
+            );
+            assert!(
+                reason_for_install(
+                    name,
+                    "",
+                    r"D:\SteamLibrary\steamapps\common\Hades II\HadesLauncher.exe"
+                )
+                .is_some(),
+                "{name} is refused even inside a launcher game folder"
+            );
+        }
+        for name in [
+            "vortex.exe",
+            "ModOrganizer.exe",
+            "r2modman.exe",
+            "CurseForge.exe",
+            "ThunderstoreModManager.exe",
+            "EasyAntiCheat_Setup.exe",
+            "BattlEye_setup.exe",
+            "AntiCheatRepair.exe",
+            "Game_Repair.exe",
+            "setup.exe",
+            "DXSETUP.exe",
+            "vc_redist.x64.exe",
+            "dotnet-runtime-8.0.exe",
+        ] {
+            assert!(
+                helper_process(name) || is_non_game_process(name),
+                "{name} must be excluded as a helper"
+            );
+            assert!(
+                reason_for_install(
+                    name,
+                    "",
+                    r"D:\SteamLibrary\steamapps\common\Some Game\helper.exe"
+                )
+                .is_some(),
+                "{name} must stay out inside a game folder"
+            );
+        }
+        for title in [
+            "Paradox Launcher",
+            "2K Launcher",
+            "LaunchBox",
+            "Mod Organizer",
+            "Vortex",
+            "Easy Anti-Cheat Setup",
+            "BattlEye Setup",
+        ] {
+            assert!(is_non_game_title(title), "{title} title must be refused");
+        }
+        // A real game next to a launcher still passes.
+        assert_eq!(
+            reason_for_install(
+                "Hades II",
+                "",
+                r"D:\SteamLibrary\steamapps\common\Hades II\Hades2.exe"
+            ),
+            None
         );
     }
 

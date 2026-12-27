@@ -45,6 +45,7 @@
 // Functions: SUPABASE_URL and SUPABASE_SERVICE_KEY.
 
 const SCHEMA = 'gamehours';
+import { cleanShelves, cleanTiers, defaultTiers } from '../lib/layout.js';
 const PAGE_SIZE = 1000;
 const MAX_GAMES = 2000;
 const MAX_SESSIONS = 20000;
@@ -704,6 +705,28 @@ async function removeDeletedGames(env, profileId, rawNames) {
   return targets.length;
 }
 
+// Optional profile_layout table (shelves.sql): a missing table never fails
+// an upload. Saves the sanitized shelves and tier list from the desktop app.
+async function saveLayout(env, profileId, shelves, tiers) {
+  try {
+    await rest(env, 'profile_layout?on_conflict=profile_id', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify({
+        profile_id: profileId,
+        shelves,
+        tiers,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch (_) {
+    // Optional table: the rest of the upload still succeeds.
+  }
+}
+
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   const activeRows = new Map();
   const byId = new Map();
@@ -944,6 +967,8 @@ export async function onRequest(context) {
   const rawGames = Array.isArray(body.games) ? body.games.slice(0, MAX_GAMES) : [];
   const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames.slice(0, MAX_DELETES) : [];
   const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps.slice(0, MAX_RULES) : [];
+  const hasShelves = Object.prototype.hasOwnProperty.call(body, 'shelves');
+  const hasTiers = Object.prototype.hasOwnProperty.call(body, 'tiers');
   const rawGoal = Object.prototype.hasOwnProperty.call(body, 'dailyGoalMinutes')
     ? cleanGoalMinutes(body.dailyGoalMinutes)
     : null;
@@ -1035,6 +1060,14 @@ export async function onRequest(context) {
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);
     const gamesByName = await ensureGames(env, profileId, games);
+    if (hasShelves || hasTiers) {
+      await saveLayout(
+        env,
+        profileId,
+        hasShelves ? cleanShelves(body.shelves) : [],
+        hasTiers ? cleanTiers(body.tiers) : defaultTiers(),
+      );
+    }
     const pushed = await pushSessions(env, profileId, deviceId, rawSessions, gamesByName);
     const saved = pushed.saved;
     const removed = await removeSessions(env, profileId, rawDeleted);

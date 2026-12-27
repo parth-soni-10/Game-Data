@@ -93,3 +93,32 @@ test('the dashboard shows active time next to recorded time in Insights', () => 
   assert.match(js, /Active input time vs recorded time/);
   assert.match(js, /export function activeSplit/);
 });
+
+test('web dashboard shows a side-by-side recorded and active input table with clear labels', async () => {
+  const { activeTableRows } = await import('../web/js/insights.js');
+  const summary = {
+    weekSessions: [
+      { game: 'Hades II', startedAt: '2026-12-21T10:00:00Z', seconds: 3600, activeSeconds: 2400 },
+      { game: 'Celeste', startedAt: '2026-12-22T10:00:00Z', seconds: 1800 },
+    ],
+  };
+  const rows = activeTableRows(summary);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].game, 'Celeste', 'newest first');
+  assert.equal(rows[0].active, null, 'missing active time is not invented');
+  assert.equal(rows[1].recorded, 3600);
+  assert.equal(rows[1].active, 2400);
+  const js = readWeb('/js/insights.js');
+  assert.match(js, /export function activeTableRows/);
+  assert.match(js, /Recorded \(full session time\)/);
+  assert.match(js, /Active input \(keyboard or mouse\)/);
+  assert.match(js, /Not recorded yet/);
+  const css = readWeb('/css/extras.css');
+  assert.match(css, /\.active-table/);
+  assert.match(css, /overflow-wrap: anywhere/);
+  const sessions = readFileSync(new URL('../src/ui/sessions.rs', import.meta.url), 'utf8');
+  assert.match(sessions, /"RECORDED"/);
+  assert.match(sessions, /Recorded = full session time\. Active input = time with keyboard or mouse input/);
+  assert.match(sessions, /Active \{\}/);
+  assert.doesNotMatch(sessions, /"PLAYED"/);
+});

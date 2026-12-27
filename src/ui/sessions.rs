@@ -548,7 +548,7 @@ pub(super) fn session_row_accessible(session: &Session) -> String {
         fmt_duration(session.duration, false)
     );
     match session.active_seconds() {
-        Some(active) => format!("{base}, {} active", fmt_duration(active, false)),
+        Some(active) => format!("{base}, Active input {}", fmt_duration(active, false)),
         None => base,
     }
 }
@@ -678,7 +678,7 @@ pub(super) fn table_header(ui: &mut Ui) {
         paint_cell_text(
             ui,
             cols.hours,
-            "PLAYED",
+            "RECORDED",
             font.clone(),
             color,
             Align2::RIGHT_CENTER,
@@ -800,7 +800,7 @@ pub(super) fn session_row(
                     egui::pos2(hours_center.x, hours_center.y + 7.0),
                     Vec2::new(cols.hours.width(), 16.0),
                 ),
-                &format!("{} active", fmt_duration(active, false)),
+                &format!("Active {}", fmt_duration(active, false)),
                 mono(7.5),
                 faint_color(),
                 Align2::RIGHT_CENTER,
@@ -1117,6 +1117,11 @@ impl GameHoursApp {
             "Session ledger",
             "Every tracked session — searchable, editable, stored locally.",
         );
+        ui.label(
+            RichText::new("Recorded = full session time. Active input = time with keyboard or mouse input within the last minute. Both come from real input detection.")
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+        );
         ui.add_space(GAP_LG);
         let games = session_games(&self.cache.all);
         let mut game_filter = self.session_game.clone();
@@ -1428,6 +1433,20 @@ impl GameHoursApp {
                                 {
                                     if let Some(id) = sstate.note_id.clone() {
                                         note_save = Some((id, sstate.note_text.trim().to_string()));
+                                    }
+                                }
+                                if self.shared.config().note_drafts_enabled
+                                    && secondary_button(ui, "Draft note").clicked()
+                                {
+                                    if let Some(id) = sstate.note_id.clone() {
+                                        let config = self.shared.config();
+                                        if let Some(draft) = crate::drafts::draft_for_id(
+                                            &self.cache.all,
+                                            &id,
+                                            &config,
+                                        ) {
+                                            sstate.note_text = draft;
+                                        }
                                     }
                                 }
                                 if primary_button(ui, "Save note").clicked() {

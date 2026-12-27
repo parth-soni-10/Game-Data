@@ -431,12 +431,13 @@ impl Worker {
                     Err(err) => return self.refuse_corrupt(&err),
                 }
             };
+            let remote_sessions = visible_to_sync(remote_sessions, config);
             self.sessions.merge(remote_sessions.clone());
             if !self.sessions.conflicts().is_empty() {
                 self.refresh_conflict_status();
                 return true;
             }
-            let local = self.sessions.records();
+            let local = visible_to_sync(self.sessions.records(), config);
             if canonical_records(&local) == canonical_records(&remote_sessions) {
                 self.synced();
                 return true;
@@ -482,7 +483,10 @@ impl Worker {
         {
             Ok(response) => {
                 let payload = response.into_json::<Value>().unwrap_or(Value::Null);
-                let sessions = parse_sessions(payload.get("sessions").unwrap_or(&Value::Null));
+                let sessions = visible_to_sync(
+                    parse_sessions(payload.get("sessions").unwrap_or(&Value::Null)),
+                    config,
+                );
                 if self.sessions.merge(sessions) {
                     info!("pulled cloud sessions");
                 }
@@ -502,7 +506,7 @@ impl Worker {
     }
 
     fn cloud_push(&self, config: &Config) -> bool {
-        let local = self.sessions.records();
+        let local = visible_to_sync(self.sessions.records(), config);
         let body = json!({ "sessions": local });
         match self
             .agent
@@ -512,7 +516,10 @@ impl Worker {
         {
             Ok(response) => {
                 let payload = response.into_json::<Value>().unwrap_or(Value::Null);
-                let sessions = parse_sessions(payload.get("sessions").unwrap_or(&Value::Null));
+                let sessions = visible_to_sync(
+                    parse_sessions(payload.get("sessions").unwrap_or(&Value::Null)),
+                    config,
+                );
                 self.sessions.merge(sessions);
                 self.synced();
                 true
@@ -548,7 +555,7 @@ impl Worker {
     fn folder_pull(&self, config: &Config) -> bool {
         match self.folder_remote(config) {
             Ok(Some(sessions)) => {
-                if self.sessions.merge(sessions) {
+                if self.sessions.merge(visible_to_sync(sessions, config)) {
                     info!("pulled folder sessions");
                 }
                 self.synced();
@@ -571,6 +578,7 @@ impl Worker {
             Ok(None) => Vec::new(),
             Err(err) => return self.refuse_corrupt(&err),
         };
+        let remote_sessions = visible_to_sync(remote_sessions, config);
         if self.sessions.merge(remote_sessions) {
             info!("pulled folder sessions before push");
         }
@@ -578,7 +586,7 @@ impl Worker {
             self.refresh_conflict_status();
             return true;
         }
-        let local = self.sessions.records();
+        let local = visible_to_sync(self.sessions.records(), config);
         let value = serde_json::to_value(&local).unwrap_or(Value::Null);
         let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "[]".into()) + "\n";
         match crate::store::write_atomic(&path, &text) {
@@ -592,6 +600,15 @@ impl Worker {
             }
         }
     }
+}
+
+/// Per-game private mode is excluded from every remote/push payload in both
+/// directions, so private hours and last-played times never leave this PC.
+fn visible_to_sync(records: Vec<Session>, config: &Config) -> Vec<Session> {
+    records
+        .into_iter()
+        .filter(|session| !config.is_game_private(&session.game))
+        .collect()
 }
 
 struct RemoteFile {
@@ -845,6 +862,31 @@ mod tests {
             },
             ..Config::default()
         }))
+    }
+
+    #[test]
+    fn private_games_are_kept_out_of_sync_payloads_in_both_directions() {
+        let mut config = Config::default();
+        config.set_game_private("Secret Game", true);
+        let public = Session {
+            id: "pub".into(),
+            game: "Hades II".into(),
+            start: "2026-12-27T10:00:00Z".into(),
+            end: "2026-12-27T11:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        };
+        let secret = Session {
+            id: "sec".into(),
+            game: "Secret Game".into(),
+            ..public.clone()
+        };
+        let visible = visible_to_sync(vec![public.clone(), secret], &config);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].game, "Hades II");
+        config.set_game_private("Secret Game", false);
+        assert_eq!(visible_to_sync(vec![public], &config).len(), 1);
     }
 
     #[test]

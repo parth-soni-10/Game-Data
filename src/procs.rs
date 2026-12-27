@@ -11,6 +11,8 @@ pub struct ProcEntry {
     pub cpu: f32,
     pub start_time: u64,
     pub parent_pid: Option<u32>,
+    /// Full command line when the OS exposes it. Empty when unavailable.
+    pub command_line: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -53,6 +55,12 @@ pub fn scan(system: &mut System) -> Snapshot {
         if !exe.is_empty() {
             snapshot.paths.push(exe.clone());
         }
+        let command_line = process
+            .cmd()
+            .iter()
+            .map(|part| part.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
         snapshot.entries.push(ProcEntry {
             pid,
             name,
@@ -61,6 +69,7 @@ pub fn scan(system: &mut System) -> Snapshot {
             cpu: process.cpu_usage(),
             start_time: process.start_time(),
             parent_pid: process.parent().map(|pid| pid.as_u32()),
+            command_line,
         });
     }
     snapshot.idle_seconds = system_idle_seconds();

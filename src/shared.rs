@@ -148,6 +148,9 @@ pub struct Snapshot {
     pub game_running: bool,
     /// True while the user paused tracking, so the UI can show it.
     pub paused: bool,
+    /// True while an automatic session is held because input has been idle
+    /// past the configured limit. Shows plainly on the Track screen.
+    pub idle_paused: bool,
 }
 
 pub struct Shared {
@@ -179,6 +182,8 @@ pub struct Shared {
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
     /// Local progress extras kept apart from tracked sessions.
     pub extras: Arc<Mutex<crate::extras::Extras>>,
+    /// Discovered emulator installs and ROM folders from emulators.json.
+    pub emulators: Arc<Mutex<crate::roms::EmulatorDiscovery>>,
     /// Chosen posters, keyed by game name, from `posters.json`.
     pub poster_index: Arc<Mutex<crate::posters::PosterIndex>>,
     pub poster_inflight: Arc<Mutex<HashSet<String>>>,
@@ -187,6 +192,9 @@ pub struct Shared {
     pub manual: Arc<Mutex<Option<ManualSession>>>,
     /// A manual session left open by a previous run, waiting on Track.
     pub manual_recovered: Arc<Mutex<Option<ManualSession>>>,
+    /// Automatic sessions left in the crash-safe journal by a previous run,
+    /// waiting for Save or Discard on Track. Never saved twice.
+    pub recovered_sessions: Arc<Mutex<Vec<Session>>>,
     pub pending_review: Arc<Mutex<Vec<String>>>,
     /// Reviews put off with "Remind me later": session id -> ISO time when the
     /// prompt may return.
@@ -212,6 +220,9 @@ pub struct Shared {
     pub last_tracked_app: Arc<Mutex<Option<LastTrackedApp>>>,
     /// A gentle break note waiting for a long session that just ended.
     pub pending_break_note: Arc<Mutex<Option<String>>>,
+    /// Sleep/hibernate/lid events queued by the Windows power window for the
+    /// tracker thread to trim active sessions.
+    pub power_events: Arc<Mutex<Vec<crate::power::PowerEvent>>>,
 }
 
 /// Real executable path saved on a session, if known.
@@ -436,6 +447,35 @@ impl Shared {
         games: GameList,
         sessions: SessionStore,
     ) -> Arc<Self> {
+        let emulators_file = paths.root.join("emulators.json");
+        crate::detlog::set_path(paths.root.join("detection-log.txt"));
+        let emulators =
+            crate::roms::EmulatorDiscovery::load(&emulators_file).unwrap_or_else(|| {
+                let found = crate::roms::discover_system(&config.game_folders);
+                let _ = found.save(&emulators_file);
+                found
+            });
+        // Crash-safe journal from a previous run. Rows already in the ledger
+        // (same id or same real span) are not prompted again and never double
+        // count.
+        let journal_path = paths.session_journal_file();
+        let existing = sessions.records();
+        let recovered_sessions: Vec<Session> = crate::detector::load_journal(&journal_path)
+            .into_iter()
+            .filter(|session| {
+                !existing.iter().any(|row| {
+                    row.id == session.id
+                        || (!row.deleted
+                            && row.game.eq_ignore_ascii_case(&session.game)
+                            && row.start == session.start
+                            && row.end == session.end
+                            && row.duration == session.duration)
+                })
+            })
+            .collect();
+        if recovered_sessions.is_empty() && journal_path.exists() {
+            let _ = std::fs::remove_file(&journal_path);
+        }
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
         let revision = Arc::new(AtomicU64::new(1));
@@ -482,6 +522,7 @@ impl Shared {
             poster_inflight: Arc::new(Mutex::new(HashSet::new())),
             manual: Arc::new(Mutex::new(None)),
             manual_recovered,
+            recovered_sessions: Arc::new(Mutex::new(recovered_sessions)),
             pending_review: Arc::new(Mutex::new(Vec::new())),
             snoozed_reviews: Arc::new(Mutex::new(HashMap::new())),
             pending_unknown_apps: Arc::new(Mutex::new(Vec::new())),
@@ -496,6 +537,7 @@ impl Shared {
             leaderboard_busy: AtomicBool::new(false),
             last_tracked_app: Arc::new(Mutex::new(None)),
             pending_break_note: Arc::new(Mutex::new(None)),
+            power_events: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
                 status: "Not scanned yet".into(),
@@ -503,6 +545,7 @@ impl Shared {
                 by_source: Vec::new(),
             })),
             extras,
+            emulators: Arc::new(Mutex::new(emulators)),
         })
     }
 
@@ -560,6 +603,118 @@ impl Shared {
         result
     }
 
+    pub fn paired_devices(&self) -> crate::pairing::DeviceRegistry {
+        crate::pairing::DeviceRegistry::load(&crate::pairing::registry_path(&self.paths.root))
+    }
+
+    /// Remove one paired device and remember its public key as revoked.
+    pub fn revoke_paired_device(&self, id: &str) -> Option<crate::pairing::PairedDevice> {
+        let path = crate::pairing::registry_path(&self.paths.root);
+        let mut registry = crate::pairing::DeviceRegistry::load(&path);
+        let device = registry.revoke(id)?;
+        let _ = registry.save(&path);
+        self.bump();
+        Some(device)
+    }
+
+    pub fn push_power_event(&self, event: crate::power::PowerEvent) {
+        if let Ok(mut queue) = self.power_events.lock() {
+            queue.push(event);
+        }
+    }
+
+    pub fn recovered_sessions(&self) -> Vec<Session> {
+        self.recovered_sessions
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    fn finish_recovered_journal_if_empty(&self) {
+        let empty = self
+            .recovered_sessions
+            .lock()
+            .map(|guard| guard.is_empty())
+            .unwrap_or(false);
+        if empty {
+            let _ = std::fs::remove_file(self.paths.session_journal_file());
+        }
+    }
+
+    /// Save one recovered journal session with its original id and real last
+    /// sighting. A row already in the ledger is skipped so it is never counted
+    /// twice. Returns the saved session, or None when it was already present
+    /// or the write failed.
+    pub fn save_recovered_session(&self, id: &str) -> Option<Session> {
+        let recovered = self.recovered_sessions.lock().ok().and_then(|mut guard| {
+            let index = guard.iter().position(|item| item.id == id)?;
+            Some(guard.remove(index))
+        })?;
+        self.finish_recovered_journal_if_empty();
+        let duplicate = self.sessions.records().into_iter().any(|row| {
+            row.id == recovered.id
+                || (!row.deleted
+                    && row.game.eq_ignore_ascii_case(&recovered.game)
+                    && row.start == recovered.start
+                    && row.end == recovered.end
+                    && row.duration == recovered.duration)
+        });
+        if duplicate {
+            self.bump();
+            return None;
+        }
+        let saved = self.sessions.add_session(recovered)?;
+        self.record_last_tracked(&saved);
+        self.bump();
+        self.sync.request_push();
+        self.upload.request_session(&saved.id);
+        Some(saved)
+    }
+
+    pub fn discard_recovered_session(&self, id: &str) -> bool {
+        let removed = self
+            .recovered_sessions
+            .lock()
+            .map(|mut guard| {
+                let before = guard.len();
+                guard.retain(|item| item.id != id);
+                guard.len() != before
+            })
+            .unwrap_or(false);
+        if removed {
+            self.finish_recovered_journal_if_empty();
+            self.bump();
+        }
+        removed
+    }
+
+    pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {
+        self.power_events
+            .lock()
+            .map(|mut queue| std::mem::take(&mut *queue))
+            .unwrap_or_default()
+    }
+
+    pub fn emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {
+        self.emulators
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Rediscover installed emulators and ROM folders from configured game
+    /// folders and per-user app folders, then save `emulators.json`.
+    pub fn refresh_emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {
+        let folders = self.config().game_folders;
+        let found = crate::roms::discover_system(&folders);
+        let _ = found.save(&self.paths.root.join("emulators.json"));
+        if let Ok(mut guard) = self.emulators.lock() {
+            *guard = found.clone();
+        }
+        self.bump();
+        found
+    }
+
     pub fn extras_snapshot(&self) -> crate::extras::Extras {
         self.extras
             .lock()
@@ -578,6 +733,7 @@ impl Shared {
                     *guard = next;
                 }
                 self.bump();
+                self.upload.request_sync();
             }
             Err(err) => report_save_error(format!("extras.json could not be saved: {err}")),
         }

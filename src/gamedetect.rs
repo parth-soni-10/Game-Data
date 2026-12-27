@@ -250,11 +250,15 @@ struct WindowInfo {
 struct ProcessContext<'a, 'b> {
     windows: &'a HashMap<u32, WindowInfo>,
     children: &'a HashMap<u32, Vec<&'b ProcEntry>>,
+    by_pid: &'a HashMap<u32, &'b ProcEntry>,
     suppressed_children: &'a HashSet<u32>,
 }
 
 pub struct AutoDetector {
     recent: HashMap<String, Recent>,
+    /// Process id -> game key for the current/recent chain, so splash windows
+    /// and child processes stay on one session key and display name.
+    recent_pids: HashMap<u32, (String, Instant)>,
     modules: HashMap<(u32, u64), (Instant, HashSet<String>)>,
     versions: HashMap<PathBuf, (Instant, HashMap<String, String>)>,
     game_files: HashMap<PathBuf, (Instant, bool)>,
@@ -267,6 +271,7 @@ impl AutoDetector {
     pub fn new() -> Self {
         Self {
             recent: HashMap::new(),
+            recent_pids: HashMap::new(),
             modules: HashMap::new(),
             versions: HashMap::new(),
             game_files: HashMap::new(),
@@ -311,13 +316,24 @@ impl AutoDetector {
             }
         }
         let suppressed_children = launcher_suppressed_children(snapshot, windows, &children);
+        let by_pid = snapshot
+            .entries
+            .iter()
+            .map(|entry| (entry.pid, entry))
+            .collect::<HashMap<_, _>>();
         let context = ProcessContext {
             windows,
             children: &children,
+            by_pid: &by_pid,
             suppressed_children: &suppressed_children,
         };
         let now = Instant::now();
-        for entry in &snapshot.entries {
+        // Parents start before their children, so evaluating oldest first
+        // lets a splash/child process inherit the game key from its parent in
+        // the same scan.
+        let mut ordered = snapshot.entries.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|entry| (entry.start_time, entry.pid));
+        for entry in ordered {
             self.evaluate(
                 entry,
                 &context,
@@ -344,12 +360,23 @@ impl AutoDetector {
         now: Instant,
     ) {
         let windows = context.windows;
+        let win_title = windows
+            .get(&proc.pid)
+            .map(|window| window.title.as_str())
+            .unwrap_or("");
         let children = context.children;
         let suppressed_children = context.suppressed_children;
         let name_lower = proc.name.to_lowercase();
         if ignored_names.contains(&name_lower)
             || ignored_names.contains(&crate::nongames::stem(&proc.name))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &proc.exe,
+                crate::detlog::Action::Ignored,
+                "ignored process name (Settings)",
+            );
             return;
         }
         let path = if proc.exe.is_empty() {
@@ -359,12 +386,26 @@ impl AutoDetector {
         };
         let norm = norm_path(&path);
         if !norm.is_empty() && ignored_paths.iter().any(|prefix| norm.starts_with(prefix)) {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "ignored folder path (Settings)",
+            );
             return;
         }
         let launcher_layer = launcher_family(&proc.name);
         if launcher_layer.is_none() && suppressed_children.contains(&proc.pid) {
             // The compatible game child is recorded through its launcher
             // process, so one game is not counted twice.
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "child of a launcher process; tracked through the launcher",
+            );
             return;
         }
         // Name, app type and known vendor folder all decide here. A known
@@ -375,6 +416,13 @@ impl AutoDetector {
             launcher_layer,
             crate::nongames::reason_for_install(&proc.name, "", &path),
         ) {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                reason,
+            );
             crate::nongames::note_skipped(&proc.name, reason);
             return;
         }
@@ -388,6 +436,13 @@ impl AutoDetector {
                 || path_lower.contains("\\windowsapps\\")
                 || path_lower.contains("\\microsoft office\\"))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "generic non-game name in a system folder",
+            );
             return;
         }
         if path_lower.contains("\\site-packages\\") || path_lower.contains("\\node_modules\\") {
@@ -399,6 +454,13 @@ impl AutoDetector {
             .map(|w| is_freebuff(&proc.name, &w.title))
             .unwrap_or_else(|| is_non_game_name(&proc.name))
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "known non-game window or name",
+            );
             return;
         }
         let has_window = window.map(|w| w.visible).unwrap_or(false);
@@ -407,6 +469,13 @@ impl AutoDetector {
 
         let uwp = path_lower.contains("\\windowsapps\\");
         if !path.is_empty() && uwp && !self.windows_game(&path) && !aggressive {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "WindowsApps package without MicrosoftGame.config",
+            );
             return;
         }
         let windows_game = !path.is_empty() && self.windows_game(&path);
@@ -421,6 +490,13 @@ impl AutoDetector {
             && !(path_hint || crack_hint)
             && launcher_layer.is_none()
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "Chromium/Electron app",
+            );
             return;
         }
         if !has_window {
@@ -431,6 +507,13 @@ impl AutoDetector {
         if let (Some(family), None) = (launcher_layer, launcher_game.as_ref()) {
             let prefix = format!("auto:launcher:{family}:");
             self.recent.retain(|key, _| !key.starts_with(&prefix));
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::NotCounted,
+                "launcher window with no game title",
+            );
             return;
         }
         let window_title = launcher_game
@@ -479,6 +562,13 @@ impl AutoDetector {
             && exe_game.is_none()
             && NON_GAME_COMPANIES.contains(&company.as_str())
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "non-game publisher metadata",
+            );
             return;
         }
         let modules = if has_window || path_hint || crack_hint || proc.memory > 400 * 1024 * 1024 {
@@ -493,6 +583,13 @@ impl AutoDetector {
             && launcher_game.is_none()
             && exe_game.is_none()
         {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "known non-game module loaded",
+            );
             return;
         }
         let game_files = if !path.is_empty() && (has_window || path_hint || crack_hint) {
@@ -630,7 +727,11 @@ impl AutoDetector {
         // them, never as the emulator window itself. Menu titles with no game
         // are skipped, so idle emulator time is not recorded as a game.
         let emulated = if emulator_family(&proc.name).is_some() {
-            let cmdline = process_cmdline(proc.pid);
+            let cmdline = if !proc.command_line.trim().is_empty() {
+                Some(proc.command_line.clone())
+            } else {
+                process_cmdline(proc.pid)
+            };
             match emulator_game_for(
                 &proc.name,
                 window.map(|w| w.title.as_str()).unwrap_or(""),
@@ -647,6 +748,13 @@ impl AutoDetector {
                     let current = norm_path(&path);
                     self.recent
                         .retain(|_, recent| norm_path(&recent.game.exe_path) != current);
+                    crate::detlog::record(
+                        &proc.name,
+                        win_title,
+                        &path,
+                        crate::detlog::Action::NotCounted,
+                        "emulator menu with no game title",
+                    );
                     return;
                 }
             }
@@ -678,6 +786,18 @@ impl AutoDetector {
             && proc.memory >= 8 * 1024 * 1024
             && age_seconds >= 2;
         if !strong_pass && !fallback_pass {
+            if has_window {
+                crate::detlog::record(
+                    &proc.name,
+                    win_title,
+                    &path,
+                    crate::detlog::Action::NotCounted,
+                    &format!(
+                        "detection score {score} below threshold; signals: {}",
+                        reasons.join(", ")
+                    ),
+                );
+            }
             return;
         }
         if !strong_pass && fallback_pass {
@@ -770,6 +890,19 @@ impl AutoDetector {
             .into_iter()
             .collect::<Vec<_>>();
         let store = crate::stores::from_path(&path);
+        // Splash-screen chain: a visible splash window or child process keeps
+        // the game identity of its parent or of the same install root, so the
+        // launch chain does not split into a second game/session key.
+        let mut chained = false;
+        if let Some((chain_key, chain_name)) = self.splash_chain_for(proc, context, &path, now) {
+            key = chain_key;
+            display = chain_name;
+            chained = true;
+        }
+        let mut reasons = reasons;
+        if chained {
+            reasons.push("splash/process chain".to_string());
+        }
         let game = AutoGame {
             key: key.clone(),
             name: display,
@@ -780,6 +913,19 @@ impl AutoDetector {
             reasons,
             store,
         };
+        crate::detlog::record(
+            &proc.name,
+            &game.window_title,
+            &game.exe_path,
+            crate::detlog::Action::Counted,
+            &format!(
+                "{} [{}] score {}: {}",
+                game.name,
+                game.store,
+                game.score,
+                game.reasons.join(", ")
+            ),
+        );
         if emulated.is_some() {
             // One emulator process plays one game at a time. Drop the previous
             // game's recent entry for this exe, or the tracker would see both
@@ -797,7 +943,7 @@ impl AutoDetector {
                 .retain(|old_key, _| old_key == &key || !old_key.starts_with(&prefix));
         }
         self.recent
-            .entry(key)
+            .entry(key.clone())
             .and_modify(|recent| {
                 recent.game = game.clone();
                 recent.last_seen = now;
@@ -806,6 +952,56 @@ impl AutoDetector {
                 game,
                 last_seen: now,
             });
+        self.recent_pids.insert(proc.pid, (key, now));
+    }
+
+    /// Resolve a game key for a splash window, child process or main process
+    /// that follows its splash: first by walking the real parent process tree,
+    /// then by the same install root when a launcher (such as LaunchBox) makes
+    /// the splash and main process siblings under one visible chain.
+    fn splash_chain_for(
+        &self,
+        proc: &ProcEntry,
+        context: &ProcessContext<'_, '_>,
+        path: &str,
+        now: Instant,
+    ) -> Option<(String, String)> {
+        let chain_window = 300;
+        let mut parent = proc.parent_pid;
+        for _ in 0..6 {
+            let Some(pid) = parent else { break };
+            if let Some((key, seen)) = self.recent_pids.get(&pid) {
+                if now.duration_since(*seen) <= Duration::from_secs(chain_window) {
+                    if let Some(recent) = self.recent.get(key) {
+                        return Some((key.clone(), recent.game.name.clone()));
+                    }
+                }
+            }
+            parent = context.by_pid.get(&pid).and_then(|entry| entry.parent_pid);
+        }
+        let candidate_root = install_root(path)?;
+        let mut best: Option<(String, String, Instant)> = None;
+        for (key, recent) in &self.recent {
+            if key == &format!("auto:{}", short_hash(&norm_path(path))) {
+                continue;
+            }
+            if now.duration_since(recent.last_seen) > Duration::from_secs(chain_window) {
+                continue;
+            }
+            let Some(root) = install_root(&recent.game.exe_path) else {
+                continue;
+            };
+            if root == candidate_root {
+                let fresher = best
+                    .as_ref()
+                    .map(|(_, _, seen)| recent.last_seen > *seen)
+                    .unwrap_or(true);
+                if fresher {
+                    best = Some((key.clone(), recent.game.name.clone(), recent.last_seen));
+                }
+            }
+        }
+        best.map(|(key, name, _)| (key, name))
     }
 
     fn prune(&mut self, now: Instant) {
@@ -813,6 +1009,8 @@ impl AutoDetector {
             return;
         }
         self.last_prune = now;
+        self.recent_pids
+            .retain(|_, (_, seen)| now.duration_since(*seen) <= RECENT_SECONDS);
         self.recent
             .retain(|_, recent| now.duration_since(recent.last_seen) <= RECENT_SECONDS);
         self.modules
@@ -889,6 +1087,54 @@ impl AutoDetector {
 }
 
 // ------------------------------------------------------------------ helpers
+/// Install root shared by splash/main executables. Generic wrapper folders
+/// such as `splash`, `bin`, `win64` and `launcher` climb one level so an exe
+/// in `<Game>\splash\splash.exe` matches `<Game>\game.exe`. Two games in
+/// different sibling folders never share a root.
+fn install_root(path: &str) -> Option<String> {
+    let normalized = norm_path(path);
+    let mut parent = split_path_parent(&normalized)?;
+    let base = split_path_file_name(parent).to_lowercase();
+    if GENERIC_FOLDERS.contains(&base.as_str())
+        || matches!(
+            base.as_str(),
+            "splash" | "splashscreen" | "launch" | "boot" | "startup" | "start" | "redist"
+        )
+    {
+        if let Some(up) = split_path_parent(parent) {
+            if !split_path_file_name(up).is_empty() {
+                parent = up;
+            }
+        }
+    }
+    Some(parent.to_lowercase())
+}
+
+/// Parent directory of a path using either Windows or Unix separators, so
+/// saved paths and tests behave the same on every OS.
+fn split_path_parent(path: &str) -> Option<&str> {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let index = trimmed.rfind(['\\', '/'])?;
+    let parent = &trimmed[..index];
+    if parent.is_empty() && index == 0 {
+        Some("/")
+    } else if parent.is_empty() {
+        None
+    } else {
+        Some(parent)
+    }
+}
+
+fn split_path_file_name(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let name = trimmed.rsplit(['\\', '/']).next().unwrap_or("");
+    if name.ends_with(':') {
+        ""
+    } else {
+        name
+    }
+}
+
 fn downweight_without_launcher(score: i32, launcher: bool) -> i32 {
     if launcher {
         score
@@ -951,8 +1197,10 @@ struct EmulatedGame {
     name: String,
 }
 
-/// The six emulators that get per-game detection. Their exe names and common
-/// variants (`-qt`, `-sdl`, `windows64`) map to one family.
+/// Console emulators that get per-game detection. Their exe names and common
+/// variants map to one family. This covers Dolphin, PCSX2, PPSSPP, DuckStation,
+/// mGBA, Cemu, RetroArch, Switch (yuzu/Ryujinx), PS3 (RPCS3), PS4 (shadPS4),
+/// Xbox (xemu) and Xbox 360 (xenia).
 fn emulator_family(process_name: &str) -> Option<&'static str> {
     let stem = crate::nongames::stem(process_name).to_lowercase();
     if stem.starts_with("dolphin") {
@@ -967,6 +1215,23 @@ fn emulator_family(process_name: &str) -> Option<&'static str> {
         Some("mgba")
     } else if stem == "cemu" || stem.starts_with("cemu-") || stem.starts_with("cemu_") {
         Some("cemu")
+    } else if stem == "retroarch" || stem == "retroarch_debug" || stem.starts_with("retroarch-") {
+        Some("retroarch")
+    } else if stem.starts_with("ryujinx") {
+        Some("ryujinx")
+    } else if stem.starts_with("yuzu") || stem.starts_with("suyu") || stem.starts_with("sudachi") {
+        Some("yuzu")
+    } else if stem.starts_with("rpcs3") {
+        Some("rpcs3")
+    } else if stem.starts_with("shadps4") {
+        Some("shadps4")
+    } else if stem.starts_with("xemu") {
+        Some("xemu")
+    } else if stem.starts_with("xenia") {
+        Some("xenia")
+    } else if stem.starts_with("citra") || stem.starts_with("lime3ds") || stem.starts_with("azahar")
+    {
+        Some("citra")
     } else {
         None
     }
@@ -974,7 +1239,10 @@ fn emulator_family(process_name: &str) -> Option<&'static str> {
 
 const EMULATED_EXTENSIONS: &[&str] = &[
     "iso", "gcm", "ciso", "wbfs", "wia", "rvz", "nkit", "gcz", "wad", "chd", "cue", "bin", "gba",
-    "gbc", "gb", "nds", "3ds", "cia", "cso", "pbp", "elf", "dol", "rpx", "wud", "wux", "zip", "7z",
+    "gbc", "gb", "nds", "3ds", "3dsx", "cia", "cci", "cxi", "cso", "pbp", "elf", "dol", "rpx",
+    "wud", "wux", "zip", "7z", "nro", "nso", "xci", "nsp", "pkg", "xiso", "xex", "nes", "fds",
+    "sfc", "smc", "n64", "z64", "v64", "md", "gen", "sms", "gg", "pce", "ws", "wsc", "lnx", "a26",
+    "col", "vec", "int", "sfc", "srl",
 ];
 
 fn has_emulated_extension(path: &str) -> bool {
@@ -1018,7 +1286,20 @@ fn is_emulator_label(family: &str, text: &str) -> bool {
                             | 'c'
                             | '/'
                     )
-            }) || matches!(word, "qt" | "sdl" | "nogui" | "build" | "x64" | "win64")
+            }) || matches!(
+                word,
+                "qt" | "sdl"
+                    | "nogui"
+                    | "build"
+                    | "x64"
+                    | "win64"
+                    | "canary"
+                    | "early"
+                    | "access"
+                    | "stable"
+                    | "headless"
+                    | "ava"
+            )
         })
 }
 
@@ -1082,8 +1363,48 @@ fn strip_emulator_suffix(family: &str, rest: &str) -> String {
             }
         }
     }
-    let tail =
-        trimmed[skip..].trim_start_matches(|c: char| c.is_whitespace() || "|:-–—".contains(c));
+    let mut tail =
+        trimmed[skip..].trim_start_matches(|c: char| c.is_whitespace() || "|:---".contains(c));
+    // Optional channel tags after the emulator name: `Early Access 4176`,
+    // `canary 1.0.0`, `stable`, `headless`, `ava`.
+    loop {
+        let word = tail
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        let is_tag = matches!(
+            word.as_str(),
+            "early" | "access" | "canary" | "stable" | "headless" | "ava" | "nightly"
+        );
+        if is_tag {
+            let cut = tail
+                .find(char::is_whitespace)
+                .map(|idx| idx + 1)
+                .unwrap_or(tail.len());
+            tail = &tail[cut..];
+            continue;
+        }
+        let first = tail.split_whitespace().next().unwrap_or_default();
+        let version_like = !first.is_empty()
+            && first
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_digit() || ch == 'v' || ch == 'V')
+            && first
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'));
+        if version_like {
+            let cut = tail
+                .find(char::is_whitespace)
+                .map(|idx| idx + 1)
+                .unwrap_or(tail.len());
+            tail = &tail[cut..];
+            continue;
+        }
+        break;
+    }
+    let tail = tail.trim_start_matches(|c: char| c.is_whitespace() || "|:---".contains(c));
     let tail = tail.trim();
     if is_emulator_label(family, tail) {
         String::new()
@@ -1100,13 +1421,11 @@ fn clean_emulated_name(raw: &str) -> Option<String> {
     // A ROM path in a title or command line: take the file stem.
     let file = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
     let stem = if has_emulated_extension(file) {
-        Path::new(file)
-            .file_stem()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| file.to_string())
+        file.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(file)
     } else {
-        file.to_string()
+        file
     };
+    let stem = stem.to_string();
     let cleaned = clean_name(&stem.replace(['_'], " "));
     if cleaned.chars().count() < 2 || !meaningful(&cleaned) {
         return None;
@@ -1136,16 +1455,150 @@ fn split_command_line(text: &str) -> Vec<String> {
     args
 }
 
+/// Core suffixes RetroArch adds to some window titles, e.g. `Super Mario
+/// World (Snes9x)`. Only known core names are removed, and only when they are
+/// trailing parentheses, so a real title with brackets is kept.
+const RETROARCH_CORE_SUFFIXES: &[&str] = &[
+    "snes9x",
+    "snes9x - current",
+    "bsnes",
+    "mesen",
+    "nestopia",
+    "fceumm",
+    "quicknes",
+    "genesis plus gx",
+    "picodrive",
+    "blastem",
+    "mgba",
+    "vbam",
+    "gambatte",
+    "sameboy",
+    "beetle gba",
+    "beetle snes",
+    "beetle psx",
+    "beetle psx hw",
+    "beetle saturn",
+    "beetle pce",
+    "beetle pce fast",
+    "beetle ngp",
+    "beetle lynx",
+    "beetle wonderswan",
+    "mednafen",
+    "mupen64plus",
+    "parallel n64",
+    "cen64",
+    "dolphin",
+    "flycast",
+    "ppsspp",
+    "citra",
+    "melonDS",
+    "desmume",
+    "duckstation",
+    "swanstation",
+    "pcsx rearmed",
+    "yabause",
+    "kronos",
+    "fuse",
+    "vice",
+    "81",
+    "scummvm",
+    "dosbox-pure",
+    "dosbox pure",
+    "stella",
+    "prosystem",
+    "handy",
+    "vba-m",
+    "vba next",
+    "gpsp",
+    "tyrquake",
+    "prboom",
+    "ecwolf",
+    "chocolate doom",
+];
+
+fn strip_retroarch_core_suffix(name: &str) -> String {
+    let trimmed = name.trim();
+    if let Some(open) = trimmed.rfind('(') {
+        if trimmed.ends_with(')') {
+            let inside = trimmed[open + 1..trimmed.len() - 1].trim().to_lowercase();
+            if RETROARCH_CORE_SUFFIXES.contains(&inside.as_str()) {
+                return trimmed[..open]
+                    .trim_end_matches(['-', '-', ' '])
+                    .to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+/// A title-id folder such as `BLUS30443-[Demon's Souls]` or `CUSA00900` becomes
+/// the readable game name. Real folder format used by RPCS3 and shadPS4; if no
+/// readable title follows the id, the id itself is kept rather than invented.
+fn clean_title_id_folder(folder: &str) -> Option<String> {
+    let raw = folder.trim().trim_matches(['[', ']']);
+    if raw.is_empty() {
+        return None;
+    }
+    let mut rest = raw;
+    let bytes = raw.as_bytes();
+    if bytes.len() > 9
+        && bytes[0..4].iter().all(|b| b.is_ascii_uppercase())
+        && bytes[4..9].iter().all(|b| b.is_ascii_digit())
+    {
+        rest = raw[9..].trim_start_matches(['-', '_', ' ', '[']);
+        rest = rest.trim_end_matches(']');
+    }
+    if rest.trim().is_empty() {
+        rest = raw;
+    }
+    let cleaned = clean_emulated_name(rest)?;
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 fn emulated_name_from_cmdline(cmdline: &str) -> Option<String> {
     for arg in split_command_line(cmdline) {
         let value = arg
             .rsplit_once('=')
             .map(|(_, value)| value)
             .unwrap_or(arg.as_str());
-        if has_emulated_extension(value) {
-            if let Some(name) = clean_emulated_name(value) {
-                return Some(name);
+        if !has_emulated_extension(value) {
+            continue;
+        }
+        let file_name = split_path_file_name(value).to_lowercase();
+        // PS3 RPCS3: ...\BLUS30443-[Demon's Souls]\PS3_GAME\USRDIR\EBOOT.BIN
+        if file_name == "eboot.bin" || file_name == "eboot.elf" {
+            let mut cursor = split_path_parent(value);
+            for _ in 0..4 {
+                let Some(dir) = cursor else { break };
+                let name = split_path_file_name(dir);
+                if name.eq_ignore_ascii_case("USRDIR") || name.eq_ignore_ascii_case("PS3_GAME") {
+                    cursor = split_path_parent(dir);
+                    continue;
+                }
+                if let Some(cleaned) = clean_title_id_folder(name) {
+                    return Some(cleaned);
+                }
+                cursor = split_path_parent(dir);
             }
+            continue;
+        }
+        // Xbox 360 Xenia: ...\4D5307E6\default.xex (or a named .xex)
+        if file_name == "default.xex" {
+            if let Some(parent) = split_path_parent(value) {
+                if let Some(cleaned) = clean_title_id_folder(split_path_file_name(parent)) {
+                    return Some(cleaned);
+                }
+            }
+            continue;
+        }
+        // PS4 shadPS4: ...\CUSA00900\eboot.bin is handled above; a direct
+        // titled executable keeps its own clean name.
+        if let Some(name) = clean_emulated_name(value) {
+            return Some(name);
         }
     }
     None
@@ -1161,7 +1614,13 @@ fn emulator_game_for(
     let family = emulator_family(process_name)?;
     let title = window_title.trim();
     let mut name = None;
-    if !title.is_empty() {
+    if family == "retroarch" {
+        let stripped = strip_emulator_label(family, title);
+        if !stripped.is_empty() && !is_emulator_label(family, &stripped) {
+            let without_core = strip_retroarch_core_suffix(&stripped);
+            name = clean_emulated_name(&without_core);
+        }
+    } else if !title.is_empty() {
         let game_part = strip_emulator_label(family, title);
         if !game_part.is_empty() && !is_emulator_label(family, &game_part) {
             // Some titles are `Game | Emulator | extra`; keep the longest
@@ -2081,6 +2540,170 @@ mod tests {
     }
 
     #[test]
+    fn wider_emulators_parse_real_title_formats_and_menus_stay_idle() {
+        let cases: &[(&str, &str, &str, &str)] = &[
+            (
+                "retroarch.exe",
+                "Super Mario World (Snes9x)",
+                "retroarch",
+                "Super Mario World",
+            ),
+            (
+                "retroarch.exe",
+                "Castlevania: Aria of Sorrow (mGBA)",
+                "retroarch",
+                "Castlevania: Aria of Sorrow",
+            ),
+            (
+                "Ryujinx.exe",
+                "Ryujinx 1.1.0 | The Legend of Zelda: Tears of the Kingdom",
+                "ryujinx",
+                "The Legend of Zelda: Tears of the Kingdom",
+            ),
+            (
+                "Ryujinx.exe",
+                "Metroid Dread | Ryujinx 1.1.0",
+                "ryujinx",
+                "Metroid Dread",
+            ),
+            (
+                "yuzu.exe",
+                "Super Mario Odyssey - yuzu 1734",
+                "yuzu",
+                "Super Mario Odyssey",
+            ),
+            (
+                "yuzu.exe",
+                "yuzu Early Access 4176 | Fire Emblem: Three Houses",
+                "yuzu",
+                "Fire Emblem: Three Houses",
+            ),
+            (
+                "rpcs3.exe",
+                "RPCS3 0.0.30-13400 | Demon's Souls",
+                "rpcs3",
+                "Demon's Souls",
+            ),
+            (
+                "rpcs3.exe",
+                "Metal Gear Solid 4 - RPCS3 0.0.30",
+                "rpcs3",
+                "Metal Gear Solid 4",
+            ),
+            (
+                "shadPS4.exe",
+                "Bloodborne | shadPS4 v0.4.0",
+                "shadps4",
+                "Bloodborne",
+            ),
+            (
+                "shadPS4.exe",
+                "shadPS4 v0.4.0 | Gravity Rush",
+                "shadps4",
+                "Gravity Rush",
+            ),
+            (
+                "xemu.exe",
+                "xemu 0.7.132 | Halo: Combat Evolved",
+                "xemu",
+                "Halo: Combat Evolved",
+            ),
+            (
+                "xenia_canary.exe",
+                "Xenia canary | Blue Dragon",
+                "xenia",
+                "Blue Dragon",
+            ),
+            (
+                "xenia.exe",
+                "Lost Odyssey - Xenia 1.0.0",
+                "xenia",
+                "Lost Odyssey",
+            ),
+            (
+                "citra.exe",
+                "Citra 1694 | Pokemon Ultra Sun",
+                "citra",
+                "Pokemon Ultra Sun",
+            ),
+        ];
+        for (process, title, family, expected) in cases {
+            let game = emulator_game_for(process, title, None)
+                .unwrap_or_else(|| panic!("{process} / {title} must resolve to a game"));
+            assert_eq!(game.emulator, *family, "{process}");
+            assert_eq!(game.name, *expected, "{process} / {title}");
+        }
+        for (process, title) in [
+            ("retroarch.exe", "RetroArch 1.19.0"),
+            ("Ryujinx.exe", "Ryujinx 1.1.0"),
+            ("yuzu.exe", "yuzu Early Access 4176"),
+            ("rpcs3.exe", "RPCS3 0.0.30-13400"),
+            ("shadPS4.exe", "shadPS4 v0.4.0"),
+            ("xemu.exe", "xemu 0.7.132"),
+            ("xenia_canary.exe", "Xenia canary 1.0.0"),
+            ("citra.exe", "Citra 1694"),
+        ] {
+            assert!(
+                emulator_game_for(process, title, None).is_none(),
+                "{process} / {title:?} is an emulator menu, not a game"
+            );
+        }
+    }
+
+    #[test]
+    fn wider_emulators_read_real_command_line_rom_and_title_formats() {
+        let banners: &[(&str, &str, &str, &str)] = &[
+            (
+                "retroarch.exe",
+                "RetroArch 1.19.0",
+                r#""C:\RetroArch\retroarch.exe" -L "C:\RetroArch\cores\snes9x_libretro.dll" "D:\Roms\SNES\Chrono Trigger.sfc""#,
+                "Chrono Trigger",
+            ),
+            (
+                "yuzu.exe",
+                "yuzu 1734",
+                r#""C:\yuzu\yuzu.exe" "D:\Roms\Switch\Metroid Dread.nsp""#,
+                "Metroid Dread",
+            ),
+            (
+                "Ryujinx.exe",
+                "Ryujinx 1.1.0",
+                r#""C:\Ryujinx\Ryujinx.exe" "D:\Roms\Switch\Luigi's Mansion 3.xci""#,
+                "Luigi's Mansion 3",
+            ),
+            (
+                "rpcs3.exe",
+                "RPCS3 0.0.30-13400",
+                r#""C:\RPCS3\rpcs3.exe" "D:\Games\BLUS30443-[Demon's Souls]\PS3_GAME\USRDIR\EBOOT.BIN""#,
+                "Demon's Souls",
+            ),
+            (
+                "shadPS4.exe",
+                "shadPS4 v0.4.0",
+                r#""C:\shadPS4\shadPS4.exe" "D:\Games\CUSA00900\eboot.bin""#,
+                "CUSA00900",
+            ),
+            (
+                "xemu.exe",
+                "xemu 0.7.132",
+                r#""C:\xemu\xemu.exe" "D:\Roms\Xbox\Halo.iso""#,
+                "Halo",
+            ),
+            (
+                "xenia_canary.exe",
+                "Xenia canary 1.0.0",
+                r#""C:\Xenia\xenia_canary.exe" "D:\Games\Blue Dragon\default.xex""#,
+                "Blue Dragon",
+            ),
+        ];
+        for (process, banner, cmdline, expected) in banners {
+            let game = emulator_game_for(process, banner, Some(cmdline))
+                .unwrap_or_else(|| panic!("{process} command line must resolve"));
+            assert_eq!(game.name, *expected, "{process}");
+        }
+    }
+
+    #[test]
     fn emulator_menu_titles_do_not_count_as_a_game() {
         for (process, title) in [
             ("dolphin.exe", "Dolphin"),
@@ -2211,7 +2834,13 @@ mod tests {
         assert_eq!(emulator_family("mGBA.exe"), Some("mgba"));
         assert_eq!(emulator_family("mgba-qt.exe"), Some("mgba"));
         assert_eq!(emulator_family("Cemu.exe"), Some("cemu"));
-        assert_eq!(emulator_family("retroarch.exe"), None);
+        assert_eq!(emulator_family("retroarch.exe"), Some("retroarch"));
+        assert_eq!(emulator_family("Ryujinx.exe"), Some("ryujinx"));
+        assert_eq!(emulator_family("yuzu.exe"), Some("yuzu"));
+        assert_eq!(emulator_family("rpcs3.exe"), Some("rpcs3"));
+        assert_eq!(emulator_family("shadPS4.exe"), Some("shadps4"));
+        assert_eq!(emulator_family("xemu.exe"), Some("xemu"));
+        assert_eq!(emulator_family("xenia_canary.exe"), Some("xenia"));
         assert_eq!(emulator_family("notepad.exe"), None);
     }
 
@@ -2231,6 +2860,7 @@ mod tests {
             pid,
             name: name.into(),
             exe: exe.into(),
+            command_line: String::new(),
             memory: 512 * 1024 * 1024,
             cpu: 10.0,
             start_time: 1,
@@ -2252,6 +2882,139 @@ mod tests {
             .collect();
         let mut detector = AutoDetector::new();
         detector.games_with_windows(&snapshot, &windows, &[], &[], false)
+    }
+
+    #[test]
+    fn middleware_launcher_left_open_for_hours_is_never_tracked() {
+        // The exact failure mode: a launcher/middleware window stays open in
+        // the background for hours. Even with a visible window, game-sized
+        // memory and a foreground-looking title it must not become a session.
+        let games = detected_with_windows(
+            vec![test_process(
+                70,
+                "ParadoxLauncher.exe",
+                r"C:\Program Files\Paradox Interactive\Paradox Launcher\ParadoxLauncher.exe",
+                None,
+            )],
+            vec![(70, "Paradox Launcher")],
+        );
+        assert!(games.is_empty(), "launcher must not be tracked: {games:?}");
+        // A launcher exe inside the game's own folder is still excluded while
+        // the real game exe is the one tracked.
+        let games = detected_with_windows(
+            vec![
+                test_process(71, "Launcher.exe", r"D:\Games\Hades II\Launcher.exe", None),
+                test_process(72, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None),
+            ],
+            vec![(71, "Hades II"), (72, "Hades II")],
+        );
+        assert!(
+            games
+                .iter()
+                .all(|game| game.name != "Launcher" && !game.exe_path.ends_with("Launcher.exe")),
+            "only the game exe is tracked: {games:?}"
+        );
+        assert!(
+            games
+                .iter()
+                .any(|game| game.exe_path.ends_with("Hades2.exe")),
+            "the real game is still tracked: {games:?}"
+        );
+    }
+
+    #[test]
+    fn splash_child_and_grandchild_inherit_the_parent_game_key() {
+        let mut parent = test_process(10, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None);
+        parent.start_time = 100;
+        let mut helper = test_process(
+            11,
+            "helper.exe",
+            r"D:\Games\Hades II\bin\helper.exe",
+            Some(10),
+        );
+        helper.start_time = 101;
+        let mut splash = test_process(
+            12,
+            "HadesSplash.exe",
+            r"D:\Games\Hades II\splash\HadesSplash.exe",
+            Some(11),
+        );
+        splash.start_time = 102;
+        let snapshot = Snapshot {
+            entries: vec![parent.clone(), helper, splash],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> =
+            [(10, test_window("Hades II")), (12, test_window("Hades II"))]
+                .into_iter()
+                .collect();
+        let mut detector = AutoDetector::new();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert_eq!(games.len(), 1, "one launch chain is one game: {games:?}");
+        assert_eq!(games[0].name, "Hades II");
+        assert_eq!(
+            games[0].key,
+            format!("auto:{}", short_hash(&norm_path(&parent.exe))),
+            "the main game key wins, not the splash exe key"
+        );
+        assert!(games[0]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("splash/process chain")));
+    }
+
+    #[test]
+    fn launchbox_splash_then_main_process_keeps_one_session_key() {
+        assert_eq!(
+            install_root(r"D:\Games\Hades II\splash\Splash.exe"),
+            install_root(r"D:\Games\Hades II\Hades2.exe"),
+            "splash wrapper folder climbs to the game install root"
+        );
+        let mut launcher = test_process(
+            20,
+            "LaunchBox.exe",
+            r"C:\Program Files\LaunchBox\LaunchBox.exe",
+            None,
+        );
+        launcher.start_time = 100;
+        let mut splash = test_process(
+            21,
+            "Splash.exe",
+            r"D:\Games\Hades II\splash\Splash.exe",
+            Some(20),
+        );
+        splash.start_time = 101;
+        let snapshot1 = Snapshot {
+            entries: vec![launcher.clone(), splash.clone()],
+            ..Snapshot::default()
+        };
+        let windows1: HashMap<u32, WindowInfo> =
+            [(21, test_window("Hades II"))].into_iter().collect();
+        let mut detector = AutoDetector::new();
+        let first = detector.games_with_windows(&snapshot1, &windows1, &[], &[], false);
+        assert_eq!(first.len(), 1, "LaunchBox itself is not a game: {first:?}");
+        assert_eq!(first[0].name, "Hades II");
+        let chain_key = first[0].key.clone();
+        // Splash exits, the main process appears as a sibling under LaunchBox.
+        let mut main = test_process(22, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", Some(20));
+        main.start_time = 102;
+        let snapshot2 = Snapshot {
+            entries: vec![launcher, main],
+            ..Snapshot::default()
+        };
+        let windows2: HashMap<u32, WindowInfo> =
+            [(22, test_window("Hades II"))].into_iter().collect();
+        let second = detector.games_with_windows(&snapshot2, &windows2, &[], &[], false);
+        assert_eq!(second.len(), 1, "{second:?}");
+        assert_eq!(
+            second[0].key, chain_key,
+            "the main process after the splash keeps the same game key"
+        );
+        assert_eq!(second[0].name, "Hades II");
+        assert!(second[0]
+            .reasons
+            .iter()
+            .any(|r| r.contains("splash/process chain")));
     }
 
     #[test]

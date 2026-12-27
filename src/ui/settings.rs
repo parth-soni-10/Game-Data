@@ -424,11 +424,19 @@ impl GameHoursApp {
                 ];
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
+                    Self::devices_card,
                     Self::stores_card,
                     Self::imports_card,
+                    Self::emulators_card,
                     Self::reconcile_card,
                     Self::overlay_card,
                     Self::software_card,
+                    Self::drafting_card,
+                    Self::limits_card,
+                    Self::private_card,
+                    Self::calibration_card,
+                    Self::detection_log_card,
+                    Self::alerts_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1318,6 +1326,135 @@ impl GameHoursApp {
 
     /// Optional cost per hour. Off by default. Enter the price you paid for a
     /// game and the dashboard can show what each hour cost.
+    /// Encrypted device pairing and the paired device list with one-click
+    /// revoke. Invite links carry no access key or pairing code.
+    fn devices_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Paired devices", "Device pairing", "Pair phone", "Revoke"],
+            &[
+                "Pair a second device with encrypted X25519 key exchange and AES-256-GCM envelopes. The invite link never contains your access key or 6-digit code.",
+                "Paired devices and one-click revoke.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let registry = self.shared.paired_devices();
+        let mut start_pairing = false;
+        let mut revoke: Option<String> = None;
+        let invite_id = egui::Id::unique("gh-pairing-invite");
+        let pairing = ui.data(|data| data.get_temp::<(String, String)>(invite_id));
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "shield-01",
+                "Paired devices",
+                Some("Encrypted"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Pairing uses real X25519 key agreement, HKDF-SHA256 and AES-256-GCM. The invite link carries only a session id, ephemeral public key and expiry: never your access key or the 6-digit code. The code is shown here for the device to type.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if let Some((uri, code)) = &pairing {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(mono_label(format!("PAIRING CODE {code} · EXPIRES IN 5 MINUTES"), 8.0));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(uri)
+                                .font(mono(8.5))
+                                .color(text_color()),
+                        )
+                        .truncate(),
+                    );
+                    ui.label(
+                        RichText::new("Open the invite on the second device and type the code shown above. No shared key is in the link.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                });
+                ui.add_space(GAP_XS);
+            }
+            if secondary_button(ui, "Create pairing invite").clicked() {
+                start_pairing = true;
+            }
+            ui.add_space(GAP_SM);
+            if registry.devices.is_empty() {
+                ui.label(
+                    RichText::new("No paired devices yet. Phone pairing needs a mobile client that accepts this invite; a second Game Hours PC can use the same encrypted handshake. Live pairing has not been checked without another device.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else {
+                for device in &registry.devices {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(&device.name)
+                                    .font(FontId::proportional(11.5))
+                                    .color(text_color()),
+                            );
+                            ui.label(
+                                RichText::new(format!("Paired {}", device.paired_at))
+                                    .font(mono(8.0))
+                                    .color(faint_color()),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if crate::ui_theme::danger_icon_button(
+                                ui,
+                                "trash",
+                                &format!("Revoke {}", device.name),
+                            )
+                            .clicked()
+                            {
+                                revoke = Some(device.id.clone());
+                            }
+                        });
+                    });
+                }
+            }
+        });
+        if start_pairing {
+            let now = crate::timeutil::utcnow().timestamp();
+            match crate::pairing::DesktopPairing::start(now) {
+                Ok(session) => {
+                    ui.data_mut(|data| {
+                        data.insert_temp(
+                            invite_id,
+                            (session.invite_uri(), session.code().to_string()),
+                        );
+                    });
+                    self.notice = Some(
+                        "Pairing invite created. The code is shown on this PC and is not in the link."
+                            .into(),
+                    );
+                }
+                Err(err) => self.notice = Some(err.to_string()),
+            }
+        }
+        if let Some(id) = revoke {
+            let name = self
+                .shared
+                .revoke_paired_device(&id)
+                .map(|device| device.name)
+                .unwrap_or_else(|| "device".into());
+            self.notice = Some(format!(
+                "Revoked {name}. Its key is no longer accepted for pairing."
+            ));
+        }
+    }
+
     /// Read-only store imports from public data. No sign-in, no passwords and
     /// no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
@@ -1631,6 +1768,93 @@ impl GameHoursApp {
         }
     }
 
+    /// Discovered emulator installs and ROM folders. Runs automatically on
+    /// first start and can be refreshed after adding a game folder.
+    fn emulators_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let discovery = self.shared.emulator_discovery();
+        let mut refresh = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "gamepad-01",
+                "Emulators & ROM folders",
+                Some("Automatic"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Supported: RetroArch, Switch (yuzu/Ryujinx), PS3 (RPCS3), PS4 (shadPS4), Xbox (xemu), Xbox 360 (Xenia), GameCube/Wii (Dolphin), PS2 (PCSX2), PSP (PPSSPP), PS1 (DuckStation), mGBA, Cemu and Citra. Discovery reads real config files and configured game folders only.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if discovery.emulators.is_empty() && discovery.rom_folders.is_empty() {
+                ui.label(
+                    RichText::new("No emulators or ROM folders found yet. Add the folder that holds them in Settings → Game folders, then discover again.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "{} EMULATOR(S) · {} ROM FOLDER(S)",
+                        discovery.emulators.len(),
+                        discovery.rom_folders.len()
+                    ),
+                    8.0,
+                ));
+                for emulator in discovery.emulators.iter().take(8) {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            emulator.name, emulator.source
+                        ))
+                        .font(FontId::proportional(10.5))
+                        .color(text_color()),
+                    );
+                }
+                for folder in discovery.rom_folders.iter().take(8) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} ROMs: {} ({})",
+                                folder.family, folder.path, folder.source
+                            ))
+                            .font(mono(8.5))
+                            .color(muted_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+                if !discovery.scanned_at.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Last discovered {}", discovery.scanned_at))
+                            .font(mono(8.0))
+                            .color(faint_color()),
+                    );
+                }
+            }
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Discover emulators & ROM folders").clicked() {
+                refresh = true;
+            }
+        });
+        if refresh {
+            let found = self.shared.refresh_emulator_discovery();
+            self.notice = Some(format!(
+                "Found {} emulator(s) and {} ROM folder(s).",
+                found.emulators.len(),
+                found.rom_folders.len()
+            ));
+        }
+    }
+
     /// Missed-hours gaps: opens the small reconcile screen.
     fn reconcile_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
         if *drawn {
@@ -1726,6 +1950,626 @@ impl GameHoursApp {
             self.dialog = Some(Dialog::Software(SoftwareDialog::new(
                 self.shared.software_report(),
             )));
+        }
+    }
+
+    fn drafting_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let show = search.row(
+            &["AI session drafts", "Session notes", "Drafts", "AI"],
+            &[
+                "Draft session notes from real session data only. Off unless you turn it on. With no endpoint the draft runs offline on this PC. The draft is editable before saving and nothing is sent unless you add an endpoint.",
+                "AI session drafting",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut enabled = config.note_drafts_enabled;
+        let mut endpoint = config.note_draft_endpoint.clone();
+        let mut model = config.note_draft_model.clone();
+        let mut key = config.note_draft_key.clone();
+        let mut changed = false;
+        let mut save_fields = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "sparkles",
+                "AI session drafts",
+                Some(if enabled { "On" } else { "Off" }),
+            );
+            if setting_toggle(
+                ui,
+                "Draft session notes",
+                "Off by default. When on, the Sessions note editor can fill an editable draft from this session's real game, length, start time and earlier local sessions. With no endpoint it runs offline and sends nothing.",
+                &mut enabled,
+            ) {
+                changed = true;
+            }
+            if enabled {
+                ui.add_space(GAP_SM);
+                ui.label(mono_label("OPTIONAL ENDPOINT (HTTPS)", 8.0));
+                let url = text_field(
+                    ui,
+                    "draft-endpoint",
+                    &mut endpoint,
+                    "https://api.example.com/v1/chat/completions",
+                    260.0,
+                    32.0,
+                );
+                ui.add_space(GAP_XS);
+                let model_field = text_field(
+                    ui,
+                    "draft-model",
+                    &mut model,
+                    "Model name (optional)",
+                    260.0,
+                    32.0,
+                );
+                ui.add_space(GAP_XS);
+                let key_field = text_field(
+                    ui,
+                    "draft-key",
+                    &mut key,
+                    "API key (optional, stored encrypted on Windows)",
+                    260.0,
+                    32.0,
+                );
+                if !endpoint.trim().is_empty() && !endpoint.trim().starts_with("https://") {
+                    ui.label(
+                        RichText::new("Only an https:// endpoint is called. Leaving it empty keeps drafts offline.")
+                            .font(FontId::proportional(10.0))
+                            .color(crate::ui_theme::bad()),
+                    );
+                }
+                ui.add_space(GAP_XS);
+                if primary_button(ui, "Save draft settings").clicked()
+                    || url.lost_focus()
+                    || model_field.lost_focus()
+                    || key_field.lost_focus()
+                {
+                    save_fields = true;
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Any endpoint failure falls back to the offline draft. Drafts never leave this PC unless an endpoint is set.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+        if changed || save_fields {
+            self.shared.update_config(|config| {
+                config.note_drafts_enabled = enabled;
+                config.note_draft_endpoint = endpoint.trim().to_string();
+                config.note_draft_model = model.trim().to_string();
+                config.note_draft_key = key.trim().to_string();
+            });
+            self.notice = Some(if enabled {
+                if self.shared.config().note_draft_endpoint.is_empty() {
+                    "AI drafts are on and will run offline from real session data.".into()
+                } else {
+                    "AI drafts are on. The configured endpoint is used first, with the offline draft as fallback.".into()
+                }
+            } else {
+                "AI drafts are off.".into()
+            });
+        }
+    }
+
+    fn limits_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let show = search.row(
+            &["Daily play limit", "Break reminder", "Limits", "Warnings"],
+            &[
+                "Optional per-day play limit. A tray notification warns once when you are close and once when the limit is hit. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
+                "Optional break reminder after continuous play. A gentle tray reminder suggests a short break. Off by default.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut limit_on = config.daily_limit_minutes > 0;
+        let mut limit_minutes = if config.daily_limit_minutes == 0 {
+            90
+        } else {
+            config.daily_limit_minutes
+        };
+        let mut break_on = config.break_reminder_minutes > 0;
+        let mut break_minutes = if config.break_reminder_minutes == 0 {
+            45
+        } else {
+            config.break_reminder_minutes
+        };
+        let mut changed = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "timer-02",
+                "Daily limits & break reminder",
+                Some(if limit_on || break_on { "On" } else { "Off" }),
+            );
+            if setting_toggle_wrapped(
+                ui,
+                "Daily play limit",
+                "Off by default. When on, the tray shows a short neutral warning near the limit and once more when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
+                &mut limit_on,
+            ) {
+                changed = true;
+            }
+            if limit_on {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Limit (minutes per day)")
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    );
+                    if ui
+                        .add(egui::DragValue::new(&mut limit_minutes).range(15..=1440).speed(5))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+            }
+            ui.add_space(GAP_SM);
+            if setting_toggle_wrapped(
+                ui,
+                "Break reminder",
+                "Off by default. While a game is running, the tray suggests a short break after this many minutes of continuous play and again after each further interval. Easy to change or turn off.",
+                &mut break_on,
+            ) {
+                changed = true;
+            }
+            if break_on {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Remind every (minutes)")
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    );
+                    if ui
+                        .add(egui::DragValue::new(&mut break_minutes).range(15..=240).speed(5))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+            }
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server.")
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+        });
+        if changed {
+            let limit = if limit_on { limit_minutes } else { 0 };
+            let brk = if break_on { break_minutes } else { 0 };
+            self.shared.update_config(|config| {
+                config.daily_limit_minutes = limit;
+                config.break_reminder_minutes = brk;
+            });
+            // Changing or turning off a limit lets the next check use the new
+            // values cleanly instead of keeping an old day's warning flags.
+            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
+            self.notice = Some(if limit == 0 && brk == 0 {
+                "Daily limits and break reminders are off.".into()
+            } else {
+                format!(
+                    "Saved: {} and {}.",
+                    if limit > 0 {
+                        format!("daily limit {limit} minutes")
+                    } else {
+                        "daily limit off".into()
+                    },
+                    if brk > 0 {
+                        format!("break reminder every {brk} minutes")
+                    } else {
+                        "break reminder off".into()
+                    }
+                )
+            });
+        }
+    }
+
+    /// Per-game private mode switches. A private game is never recorded, is
+    /// left out of totals, the leaderboard and every sync payload.
+    fn private_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let mut titles = self
+            .cache
+            .all
+            .iter()
+            .map(|session| session.game.clone())
+            .collect::<Vec<_>>();
+        for game in self.shared.scan_snapshot().results {
+            if !crate::nongames::is_non_game_title(&game.name) {
+                titles.push(game.name);
+            }
+        }
+        titles.extend(config.private_games.iter().cloned());
+        titles.sort_by_key(|title| title.to_lowercase());
+        titles.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        titles.retain(|title| !crate::nongames::is_non_game_title(title));
+        let section = ["Private games", "Private mode", "Private"];
+        let matching = titles
+            .iter()
+            .filter(|title| search.row(&section, &[title.as_str()]))
+            .cloned()
+            .collect::<Vec<_>>();
+        let show_intro = search.row(
+            &section,
+            &[
+                "Per-game private mode",
+                "never record hours or last played",
+                "totals, leaderboard and sync",
+            ],
+        );
+        if !show_intro && matching.is_empty() {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut change: Option<(String, bool)> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "eye-off",
+                "Private games",
+                Some(&format!(
+                    "{} private",
+                    config.private_games.len()
+                )),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Turn a game private so it never records hours or last played. Private games are left out of local totals, the leaderboard and every upload or sync. Turn it off any time; history is kept locally.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if matching.is_empty() {
+                ui.label(
+                    RichText::new("No game titles yet. Play or add a game first.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            }
+            for title in matching.iter().take(60) {
+                let mut private = config.is_game_private(title);
+                if setting_toggle(
+                    ui,
+                    title,
+                    if private {
+                        "Private: not recorded, not in totals, not synced"
+                    } else {
+                        ""
+                    },
+                    &mut private,
+                ) {
+                    change = Some((title.clone(), private));
+                }
+            }
+            if matching.len() > 60 {
+                ui.label(mono_label(
+                    format!("SHOWING 60 OF {} - SEARCH TO FIND MORE", matching.len()),
+                    8.0,
+                ));
+            }
+        });
+        if let Some((title, private)) = change {
+            self.shared
+                .update_config(|config| config.set_game_private(&title, private));
+            self.shared.bump();
+            self.shared.upload.request_sync();
+            self.shared.refresh_leaderboard();
+            self.notice = Some(if private {
+                format!("{title} is private now. It will not be recorded, counted or synced.")
+            } else {
+                format!("{title} is no longer private.")
+            });
+        }
+    }
+
+    /// Save-file calibration: compare a real save file's play time with the
+    /// tracked total for games with a readable format, and say "not checked"
+    /// honestly for everything else.
+    fn calibration_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Save-file calibration", "Save file", "Playtime calibration"],
+            &[
+                "Read real play time from a game's save file where a readable format exists: Minecraft Java world stats JSON and Stardew Valley SaveGameInfo XML. Other games show not checked with the reason.",
+                "Save-file calibration",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let results_id = egui::Id::unique("gh-savecal-results");
+        let results =
+            ui.data(|data| data.get_temp::<Vec<crate::savecal::CalibrationOutcome>>(results_id));
+        let mut check = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "search-01", "Save-file calibration", Some("Local files"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Reads real play time from Minecraft Java world stats JSON (play_time in ticks / 20) and Stardew Valley SaveGameInfo XML (millisecondsPlayed). Every other game is marked not checked — no unknown binary save is guessed and nothing leaves this PC.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Check save files").clicked() {
+                check = true;
+            }
+            if let Some(rows) = &results {
+                ui.add_space(GAP_SM);
+                if rows.is_empty() {
+                    ui.label(
+                        RichText::new("No tracked games to check yet.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+                for row in rows.iter().take(16) {
+                    ui.label(
+                        RichText::new(row.summary())
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    );
+                    if let crate::savecal::CalibrationOutcome::Read { source, .. } = row {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(source)
+                                    .font(mono(8.0))
+                                    .color(faint_color()),
+                            )
+                            .truncate(),
+                        );
+                    }
+                }
+            }
+        });
+        if check {
+            let mut games = self
+                .cache
+                .all
+                .iter()
+                .map(|session| session.game.clone())
+                .collect::<Vec<_>>();
+            games.extend(
+                self.shared
+                    .scan_snapshot()
+                    .results
+                    .into_iter()
+                    .map(|game| game.name),
+            );
+            games.retain(|game| !crate::nongames::is_non_game_title(game));
+            games.sort_by_key(|game| game.to_lowercase());
+            games.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            games.truncate(24);
+            let rows = games
+                .iter()
+                .map(|game| {
+                    let tracked = self
+                        .cache
+                        .all
+                        .iter()
+                        .filter(|session| session.game.eq_ignore_ascii_case(game))
+                        .map(|session| session.duration.max(0))
+                        .sum::<i64>();
+                    crate::savecal::calibrate(game, tracked)
+                })
+                .collect::<Vec<_>>();
+            ui.data_mut(|data| data.insert_temp(results_id, rows));
+        }
+    }
+
+    /// Copyable, redacted detection log for bug reports. Shows what was seen
+    /// and why an app was counted or ignored; separate from the app log.
+    fn detection_log_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let show = search.row(
+            &["Detection log", "Bug report", "Counted or ignored"],
+            &[
+                "Copy a redacted detection log for a bug report. It shows what was seen and why an app was counted or ignored, with paths and usernames removed. Separate from the crash/application log.",
+                "Copy detection log",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let entries = crate::detlog::entries();
+        let count = entries.len();
+        let mut copy = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "search-01",
+                "Detection log",
+                Some("For bug reports"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Shows each process Game Hours saw and why it was counted, ignored or not counted. Paths and usernames are redacted before saving to detection-log.txt (separate from the application log). Copy it into a bug report.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if count == 0 {
+                ui.label(
+                    RichText::new("No detection decisions recorded yet.")
+                        .font(FontId::proportional(10.5))
+                        .color(faint_color()),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!("{count} RECORDED DECISION(S) - NEWEST FIRST WHEN COPIED"),
+                    8.0,
+                ));
+                for entry in entries.iter().rev().take(3) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} {} — {}",
+                                entry.action.label(),
+                                entry.process,
+                                entry.reason
+                            ))
+                            .font(FontId::proportional(10.0))
+                            .color(text_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+            }
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Copy detection log").clicked() {
+                copy = true;
+            }
+        });
+        if copy {
+            let report = crate::detlog::report();
+            match copy_key_with(&report, copy_key_to_clipboard) {
+                Ok(()) => {
+                    self.notice = Some(
+                        "Copied the redacted detection log. Paths and usernames are removed."
+                            .into(),
+                    );
+                }
+                Err(err) => self.notice = Some(err),
+            }
+        }
+    }
+
+    fn alerts_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let show = search.row(
+            &["Discord presence", "External alerts", "Webhook", "Notifications"],
+            &[
+                "Optional Discord Rich Presence shows the current game and session time. Off by default and needs your own Discord application client ID.",
+                "External alerts show a desktop notification and can call an https webhook when your daily play goal is hit. Nothing is sent unless you turn it on; local-only mode stops both.",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut rpc = config.discord_rpc_enabled;
+        let mut client_id = config.discord_client_id.clone();
+        let mut alerts = config.alerts_enabled;
+        let mut webhook = config.alert_webhook_url.clone();
+        let mut save = false;
+        let mut change_rpc = false;
+        let mut change_alerts = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "notification-01", "Discord presence & alerts", Some("Off by default"));
+            if setting_toggle_wrapped(
+                ui,
+                "Discord Rich Presence",
+                "Shares the current game name and session start time with the Discord app running on this PC over its local pipe. Off by default. Needs a Discord application client ID you create; no client ID is invented.",
+                &mut rpc,
+            ) {
+                change_rpc = true;
+            }
+            if rpc {
+                ui.add_space(GAP_XS);
+                let id_field = text_field(
+                    ui,
+                    "discord-client-id",
+                    &mut client_id,
+                    "Discord application client ID",
+                    240.0,
+                    32.0,
+                );
+                if id_field.lost_focus() {
+                    save = true;
+                }
+            }
+            ui.add_space(GAP_SM);
+            if setting_toggle_wrapped(
+                ui,
+                "Goal alerts",
+                "Shows a desktop notification when your daily play goal is reached and, if you add one, posts the same real numbers to an https webhook. Nothing is sent unless this is on.",
+                &mut alerts,
+            ) {
+                change_alerts = true;
+            }
+            if alerts {
+                ui.add_space(GAP_XS);
+                let url_field = text_field(
+                    ui,
+                    "alert-webhook",
+                    &mut webhook,
+                    "Optional https webhook URL",
+                    260.0,
+                    32.0,
+                );
+                if url_field.lost_focus() {
+                    save = true;
+                }
+                if !webhook.trim().is_empty() && !webhook.trim().starts_with("https://") {
+                    ui.label(
+                        RichText::new("Only an https:// webhook URL is called. Leave it empty for desktop notifications only.")
+                            .font(FontId::proportional(10.0))
+                            .color(crate::ui_theme::bad()),
+                    );
+                }
+            }
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Save alerts").clicked() {
+                save = true;
+            }
+            ui.label(
+                RichText::new("Local-only mode stops Discord presence and webhook calls. The webhook URL is stored encrypted on Windows.")
+                    .font(FontId::proportional(10.0))
+                    .color(muted_color()),
+            );
+        });
+        if save || change_rpc || change_alerts {
+            self.shared.update_config(|config| {
+                config.discord_rpc_enabled = rpc;
+                config.discord_client_id = client_id.trim().to_string();
+                config.alerts_enabled = alerts;
+                config.alert_webhook_url = webhook.trim().to_string();
+            });
+            self.notice = Some("Discord presence and alert settings saved.".into());
         }
     }
 
@@ -1895,6 +2739,16 @@ impl GameHoursApp {
                     }
                 }
             });
+            for note in crate::scan::STORE_DETECTION_NOTES {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(note)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            }
         });
         if changed {
             self.shared

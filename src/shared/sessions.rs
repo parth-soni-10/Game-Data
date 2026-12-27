@@ -14,6 +14,7 @@ impl Shared {
             .filter(|record| !record.deleted)
             .filter(|record| !crate::nongames::is_non_game_title(&record.game))
             .filter(|record| !config.is_hidden_title(&record.game))
+            .filter(|record| !config.is_game_private(&record.game))
             .filter(|record| {
                 !config.is_session_ignored(
                     &record.game,
@@ -226,5 +227,56 @@ impl Shared {
             }
         }
         resolved
+    }
+}
+
+#[cfg(test)]
+mod private_mode_tests {
+    use super::*;
+    use crate::timeutil::{format_iso, parse_iso};
+
+    fn saved(id: &str, game: &str, start: &str, duration: i64) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: start.into(),
+            end: format_iso(parse_iso(start).unwrap() + chrono::Duration::seconds(duration)),
+            duration,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn private_game_is_excluded_from_totals_and_included_sessions() {
+        let root = std::env::temp_dir().join(format!("gh-private-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = crate::store::SessionStore::load(root.join("sessions.json"));
+        store.add_session(saved("pub", "Hades II", "2026-12-27T10:00:00Z", 3600));
+        store.add_session(saved("sec", "Secret Game", "2026-12-27T10:00:00Z", 7200));
+        let mut config = crate::config::Config::default();
+        config.set_game_private("Secret Game", true);
+        let shared = crate::shared::Shared::new(
+            crate::config::AppPaths { root: root.clone() },
+            config,
+            crate::config::GameList::load(root.join("games.json")),
+            store,
+        );
+        let included = shared.included_sessions();
+        assert_eq!(included.len(), 1);
+        assert_eq!(included[0].game, "Hades II");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        assert_eq!(
+            shared.today_playtime_seconds(today),
+            3600,
+            "private hours stay out"
+        );
+        // The ledger still keeps the private session locally.
+        assert_eq!(shared.sessions.records().len(), 2);
+        // Turn private off: it appears again in totals.
+        shared.update_config(|config| config.set_game_private("Secret Game", false));
+        assert_eq!(shared.included_sessions().len(), 2);
+        assert_eq!(shared.today_playtime_seconds(today), 3600 + 7200);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

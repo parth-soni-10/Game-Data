@@ -1,8 +1,9 @@
-pub const ALL: [&str; 11] = [
+pub const ALL: [&str; 12] = [
     "Steam",
     "Epic",
     "GOG",
     "Xbox",
+    "Amazon Games",
     "Riot",
     "Ubisoft",
     "EA",
@@ -20,6 +21,7 @@ pub fn normalize(value: &str) -> String {
         "gog" | "gog galaxy" | "gog.com" => "GOG",
         "xbox" | "xbox app" | "xbox games" | "microsoft store" | "windows store" | "game pass"
         | "pc game pass" => "Xbox",
+        "amazon" | "amazon games" | "amazon games app" => "Amazon Games",
         "riot" | "riot games" => "Riot",
         "ubisoft" | "ubisoft connect" | "uplay" => "Ubisoft",
         "ea" | "ea app" | "origin" | "origin games" => "EA",
@@ -172,6 +174,8 @@ pub fn from_path(path: &str) -> String {
         "GOG".into()
     } else if lower.contains("\\xboxgames\\") || lower.contains("\\windowsapps\\") {
         "Xbox".into()
+    } else if lower.contains("\\amazon games\\") {
+        "Amazon Games".into()
     } else if lower.contains("\\riot games\\") {
         "Riot".into()
     } else if lower.contains("\\ubisoft") {
@@ -223,6 +227,25 @@ mod tests {
         assert_eq!(appid_from_dir(&epic).as_deref(), Some("FixtureApp"));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(epic);
+    }
+
+    #[test]
+    fn amazon_games_and_xbox_paths_keep_their_real_store() {
+        assert_eq!(normalize("amazon games"), "Amazon Games");
+        assert_eq!(normalize("Xbox app"), "Xbox");
+        assert_eq!(
+            from_path(r"D:\Amazon Games\Library\Hades II\Hades2.exe"),
+            "Amazon Games"
+        );
+        assert_eq!(
+            from_path(r"C:\XboxGames\Forza Horizon 5\Content\ForzaHorizon5.exe"),
+            "Xbox"
+        );
+        assert_eq!(
+            from_path(r"C:\Program Files\WindowsApps\Microsoft.Game_1.0\game.exe"),
+            "Xbox"
+        );
+        assert!(ALL.contains(&"Amazon Games"));
     }
 
     #[test]

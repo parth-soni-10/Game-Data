@@ -61,6 +61,10 @@ impl AppPaths {
     pub fn active_file(&self) -> PathBuf {
         self.root.join("active_sessions.json")
     }
+    /// Crash-safe automatic session journal, rewritten while sessions run.
+    pub fn session_journal_file(&self) -> PathBuf {
+        self.root.join("session_journal.json")
+    }
     pub fn window_file(&self) -> PathBuf {
         self.root.join("window.json")
     }
@@ -468,6 +472,11 @@ pub struct Config {
     pub daily_goal_minutes: u64,
     /// Weekly playtime goal in minutes. 0 means no goal.
     pub weekly_goal_minutes: u64,
+    /// Optional per-day play limit in minutes. 0 means off (default).
+    pub daily_limit_minutes: u64,
+    /// Optional break reminder after this many minutes of continuous play.
+    /// 0 means off (default).
+    pub break_reminder_minutes: u64,
     /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
     /// shown, so the quiet notice shows once per week.
     #[serde(default)]
@@ -504,6 +513,9 @@ pub struct Config {
     /// Titles the user hid. They stop tracking and leave the charts, but the
     /// sessions stay in the ledger and can be shown again at any time.
     pub hidden_titles: Vec<String>,
+    /// Per-game private mode: never record hours or last played, keep the game
+    /// out of local totals, leaderboard and uploads/sync.
+    pub private_games: Vec<String>,
     /// Renamed games: normalised old title -> the name the user chose in the
     /// Library. Used by the Library scan and tracker so the name sticks.
     pub game_names: BTreeMap<String, String>,
@@ -530,6 +542,20 @@ pub struct Config {
     pub steam_id: String,
     /// Always-on-top compact overlay window for windowed/borderless games.
     pub overlay_enabled: bool,
+    /// Session note drafting is off unless the user opts in. With no endpoint
+    /// the draft is generated offline from real local session facts.
+    pub note_drafts_enabled: bool,
+    /// Optional OpenAI-compatible chat-completions endpoint. Empty = offline.
+    pub note_draft_endpoint: String,
+    pub note_draft_model: String,
+    pub note_draft_key: String,
+    /// Optional Discord Rich Presence. Off by default and needs a Discord
+    /// application client id supplied by the user.
+    pub discord_rpc_enabled: bool,
+    pub discord_client_id: String,
+    /// Optional external goal alerts: desktop notification and https webhook.
+    pub alerts_enabled: bool,
+    pub alert_webhook_url: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -547,6 +573,8 @@ impl Default for Config {
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,
             weekly_goal_minutes: 0,
+            daily_limit_minutes: 0,
+            break_reminder_minutes: 0,
             goal_notice_week: None,
             theme_mode: "system".into(),
             winter_theme: true,
@@ -565,6 +593,7 @@ impl Default for Config {
             game_folders: Vec::new(),
             steam_ignored: Vec::new(),
             hidden_titles: Vec::new(),
+            private_games: Vec::new(),
             game_names: BTreeMap::new(),
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
@@ -577,6 +606,14 @@ impl Default for Config {
             steam_api_key: String::new(),
             steam_id: String::new(),
             overlay_enabled: false,
+            note_drafts_enabled: false,
+            note_draft_endpoint: String::new(),
+            note_draft_model: String::new(),
+            note_draft_key: String::new(),
+            discord_rpc_enabled: false,
+            discord_client_id: String::new(),
+            alerts_enabled: false,
+            alert_webhook_url: String::new(),
             extra: Map::new(),
         }
     }
@@ -633,6 +670,8 @@ impl Config {
                     Ok(mut config) => {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
+                        config.note_draft_key = unprotect(&config.note_draft_key);
+                        config.alert_webhook_url = unprotect(&config.alert_webhook_url);
                         config
                     }
                     Err(err) => Self::recover_corrupt(path, err),
@@ -663,6 +702,9 @@ impl Config {
         let mut copy = self.clone();
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
+        copy.note_draft_key = protect_token(&self.note_draft_key).map_err(std::io::Error::other)?;
+        copy.alert_webhook_url =
+            protect_token(&self.alert_webhook_url).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 
@@ -692,6 +734,27 @@ impl Config {
             .retain(|item| !item.eq_ignore_ascii_case(title));
         if hidden {
             self.hidden_titles.push(title.to_string());
+        }
+    }
+
+    pub fn is_game_private(&self, title: &str) -> bool {
+        let title = crate::nongames::norm(title);
+        !title.is_empty()
+            && self
+                .private_games
+                .iter()
+                .any(|item| crate::nongames::norm(item) == title)
+    }
+
+    pub fn set_game_private(&mut self, title: &str, private: bool) {
+        let title = title.trim();
+        if title.is_empty() {
+            return;
+        }
+        self.private_games
+            .retain(|item| !item.eq_ignore_ascii_case(title));
+        if private {
+            self.private_games.push(title.to_string());
         }
     }
 
@@ -1161,6 +1224,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).expect("read kept file"), before);
         assert!(!before.contains("new-token"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn private_games_are_per_title_and_cleaned_up() {
+        let mut config = Config::default();
+        assert!(!config.is_game_private("Hades II"));
+        config.set_game_private("Hades II", true);
+        assert!(config.is_game_private(" hades  ii "));
+        config.set_game_private("HADES II", true);
+        assert_eq!(config.private_games.len(), 1);
+        config.set_game_private("Hades II", false);
+        assert!(!config.is_game_private("Hades II"));
+        config.set_game_private("   ", true);
+        assert!(config.private_games.is_empty());
     }
 
     #[test]

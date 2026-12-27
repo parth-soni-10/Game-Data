@@ -338,10 +338,13 @@ impl TrayState {
             .iter()
             .map(|session| live_seconds_today(&session.start, today, now))
             .sum::<i64>();
+        let total_today = saved_today + live_today;
         let base = tray_tooltip_paused(
-            tray_tooltip_text(&snapshot.live, saved_today + live_today, now),
+            tray_tooltip_text(&snapshot.live, total_today, now),
             snapshot.paused,
         );
+        let limit_note = crate::alerts::limit_status(&shared.config(), total_today);
+        let base = crate::alerts::with_limit_status(base, limit_note.as_deref());
         let version = shared.update_info().map(|info| info.version);
         let title = tray_tooltip_with_update(base, version.as_deref());
         if title != self.last_title {
