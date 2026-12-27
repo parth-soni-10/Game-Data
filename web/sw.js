@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.21.0-d06569bd2003';
+const VERSION = '2.21.0-178d44ccaa4e';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   '/roadmap.html',
   '/open-source.html',
   '/steam-backlog-calculator.html',
+  '/burn-rate-calculator.html',
   '/compare.html',
   '/css/hashed/site.cd93e7aaa67e.css',
   '/css/hashed/recap.3ba5056c1ea8.css',
@@ -43,6 +44,7 @@ const SHELL = [
   '/js/hashed/leaderboard.ef73bbf0eb73.js',
   '/js/hashed/head-to-head.950bf5f2c292.js',
   '/js/hashed/roadmap.28aa6fd030d7.js',
+  '/js/hashed/burn-rate-calculator.ac1cb8a54a44.js',
   '/js/hashed/steam-backlog-calculator.ca49c4247348.js',
   '/js/hashed/detection-demo.d152a4d7f936.js',
   '/js/hashed/pwa.cf02b89af5d4.js',
@@ -88,6 +90,7 @@ const NAV_ALIASES = {
   '/roadmap': '/roadmap.html',
   '/open-source': '/open-source.html',
   '/steam-backlog-calculator': '/steam-backlog-calculator.html',
+  '/burn-rate-calculator': '/burn-rate-calculator.html',
   '/compare': '/compare.html',
 };
 

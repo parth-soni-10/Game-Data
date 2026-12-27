@@ -25,6 +25,7 @@ const pages = [
   'roadmap.html',
   'open-source.html',
   'steam-backlog-calculator.html',
+  'burn-rate-calculator.html',
   '404.html',
   'help/why-is-my-playtime-wrong.html',
 ];
@@ -40,7 +41,7 @@ test('the content-hash check passes and every hash matches the file bytes', () =
   const result = stampAssets({ webDir, check: true });
   assert.equal(result.ok, true, `stale: ${result.stale.join(', ')}`);
   assert.equal(result.css, 4, 'four CSS files are hashed');
-  assert.equal(result.js, 22, 'twenty-two JS files are hashed');
+  assert.equal(result.js, 23, 'twenty-three JS files are hashed');
 
   const state = computeAssetState(webDir);
   for (const [source, asset] of state.mapping) {
@@ -81,7 +82,7 @@ test('the service worker shell uses hashed CSS and JS and dynamic extras uses th
   assert.ok(shell, 'SHELL missing from sw.js');
   const paths = [...shell[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
   const assetPaths = paths.filter((path) => /^\/(?:css|js)\//.test(path));
-  assert.equal(assetPaths.length, 26, 'SHELL has all four CSS and twenty-two JS files');
+  assert.equal(assetPaths.length, 27, 'SHELL has all four CSS and twenty-three JS files');
   for (const path of assetPaths) {
     assert.match(path, /^\/(?:css|js)\/hashed\/[A-Za-z0-9_-]+\.[0-9a-f]{12}\.(?:css|js)$/, `SHELL path ${path}`);
     assert.ok(existsSync(join(webDir, path)), `SHELL path exists ${path}`);

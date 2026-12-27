@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Burn rate calculator: when will your backlog clear?</title>
+  <meta name="description" content="Free burn rate calculator for your game backlog. Enter hours beaten and added each month to see if the pile shrinks and its clear date. Runs in your browser.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/burn-rate-calculator">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Burn rate calculator: when will your backlog clear?">
+  <meta property="og:description" content="Free burn rate calculator for your game backlog. Enter hours beaten and added each month to see if the pile shrinks and its clear date. Runs in your browser.">
+  <meta property="og:url" content="https://gamehours.pages.dev/burn-rate-calculator">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Burn rate calculator: when will your backlog clear?">
+  <meta name="twitter:description" content="Free burn rate calculator for your game backlog. Enter hours beaten and added each month to see if the pile shrinks and its clear date. Runs in your browser.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.cd93e7aaa67e.css">
+  <style>
+    /* Burn rate calculator. Tokens come from site.css; both themes use the same rules. */
+    .burn { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
+    .burn__head { max-width: 54rem; }
+    .burn h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
+    .burn__lead { max-width: 52rem; margin-bottom: 0; font-size: var(--text-body); }
+    .burn h2 { margin: 2rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .burn p, .burn li { overflow-wrap: anywhere; }
+    .burn__card { margin-top: 1.4rem; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 86%, var(--accent) 14%), var(--panel) 68%, var(--paper)); box-shadow: 0 1px color-mix(in srgb, var(--paper) 70%, transparent) inset, 0 14px 30px -24px color-mix(in srgb, var(--ink) 55%, transparent); }
+    .burn__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+    .burn__field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+    .burn__field label { font-size: var(--text-sm); font-weight: 600; }
+    .burn__field input { width: 100%; min-height: 44px; padding: 0 0.7rem; border: 1px solid var(--line-control); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; }
+    .burn__field input:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+    .burn__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
+    .burn__hint { margin: 0.65rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+    .burn__result { margin-top: 1.2rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); }
+    .burn__result[hidden] { display: none; }
+    .burn__result p { margin: 0; font-size: var(--text-md); line-height: 1.5; }
+    .burn__result p + p { margin-top: 0.45rem; color: var(--muted); font-size: var(--text-sm); }
+    .burn__result[data-state="growing"] { border-color: var(--error); }
+    .burn__result[data-state="clear"] { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
+    .burn__status { margin: 0.8rem 0 0; min-height: 1.4rem; color: var(--error); font-size: var(--text-sm); }
+    .burn__note { max-width: 52rem; margin: 1.5rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
+    .burn__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    @media (max-width: 42rem) {
+      .burn__grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+  <script src="/js/hashed/pwa.cf02b89af5d4.js" defer></script>
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script src="/js/hashed/burn-rate-calculator.ac1cb8a54a44.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/burn-rate-calculator#webpage",
+        "url": "https://gamehours.pages.dev/burn-rate-calculator",
+        "name": "Burn rate calculator: when will your backlog clear?",
+        "description": "Free burn rate calculator for your game backlog. Enter hours beaten and added each month to see if the pile shrinks and its clear date. Runs in your browser.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-27",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/burn-rate-calculator#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/burn-rate-calculator#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Burn rate calculator",
+            "item": "https://gamehours.pages.dev/burn-rate-calculator"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">Burn rate calculator</li>
+      </ol>
+    </nav>
+
+    <article class="burn">
+      <header class="burn__head">
+        <h1>Burn rate calculator</h1>
+        <p class="burn__lead">Compare the hours you beat each month with the hours you add, and see the date your backlog clears. No account is needed. Everything stays in this browser and nothing is sent or stored.</p>
+      </header>
+
+      <form class="burn__card" id="burn-form" novalidate>
+        <div class="burn__grid">
+          <div class="burn__field">
+            <label for="burn-remaining">Backlog hours left now</label>
+            <input id="burn-remaining" name="remaining" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 120">
+          </div>
+          <div class="burn__field">
+            <label for="burn-beaten">Hours beaten per month</label>
+            <input id="burn-beaten" name="beaten" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 12">
+          </div>
+          <div class="burn__field">
+            <label for="burn-added">Hours added per month</label>
+            <input id="burn-added" name="added" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 4">
+          </div>
+        </div>
+        <div class="burn__actions">
+          <button class="btn btn--primary" type="submit" id="burn-submit">Calculate burn rate</button>
+        </div>
+        <p class="burn__hint">Use your real monthly numbers. The clear date uses net hours per month (beaten minus added) and 30.44 days per month, the same formula as the Game Hours app.</p>
+        <p class="burn__status" id="burn-status" role="alert" aria-live="assertive"></p>
+        <div class="burn__result" id="burn-result" role="status" aria-live="polite" hidden></div>
+      </form>
+
+      <h2>How the date is worked out</h2>
+      <p class="burn__note">Net hours per month are hours beaten minus hours added. If that number is zero or negative, the pile is not shrinking, so no clear date is shown. If it is positive, the calculator adds ceil(remaining / net × 30.44) days to today, with a minimum of one day. Missing or negative numbers are not used. Everything runs locally in this page, so there is nothing to sign in to and no data leaves your browser. Read the <a href="/privacy">privacy note</a> for the site rules.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/compare">Compare</a>
+        <a href="/head-to-head">Head-to-head</a>
+        <a href="/roadmap">Roadmap</a>
+        <a href="/open-source">Open source</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

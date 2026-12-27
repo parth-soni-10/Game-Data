@@ -15,6 +15,7 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Roadmap](https://gamehours.pages.dev/roadmap): The real queued Game Hours roadmap with anonymous feature votes and no invented counts.
 - [Open source](https://gamehours.pages.dev/open-source): The MIT licence, repository links, where the local data file lives and how to back it up.
 - [Steam backlog calculator](https://gamehours.pages.dev/steam-backlog-calculator): Paste a public Steam profile to see real unplayed games, known HowLongToBeat main-story hours left and shortest wins.
+- [Burn rate calculator](https://gamehours.pages.dev/burn-rate-calculator): A free browser-only calculator for hours beaten against hours added and the clear date.
 - [Contact](https://gamehours.pages.dev/contact): Report a bug, ask a question or request data removal through GitHub issues.
 - [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.
 - [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by play time for the week, month or all time.
