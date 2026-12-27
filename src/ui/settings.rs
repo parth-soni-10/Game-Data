@@ -811,6 +811,7 @@ impl GameHoursApp {
     /// no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui) {
         let mut refresh_achievements = false;
+        let mut lookup_length = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "download-01", "Store imports", Some("Read-only"));
@@ -910,6 +911,62 @@ impl GameHoursApp {
                 });
             }
             ui.add_space(GAP_SM);
+            ui.label(mono_label("GAME LENGTHS", 8.0));
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "length-query",
+                    &mut self.length_query,
+                    "Game title for HowLongToBeat",
+                    190.0,
+                    32.0,
+                );
+                if secondary_button(ui, "Look up length").clicked() {
+                    lookup_length = true;
+                }
+            });
+            if !self.length_note.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.length_note.clone())
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            let length_cache = self.shared.length_cache();
+            if length_cache.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No length data yet. Look up a game title to read HowLongToBeat's main story, main + extras and completionist times. Each result is cached with its source and date.")
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for length in length_cache.values().take(5) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&length.game)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        ui.label(
+                            RichText::new(length.summary())
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", length.source, length.fetched_at))
+                                .font(mono(8.0))
+                                .color(faint_color()),
+                        );
+                    });
+                }
+            }
+            ui.add_space(GAP_SM);
             ui.label(mono_label("CONSOLE SYNC", 8.0));
             for source in crate::imports::CONSOLE_SOURCES {
                 ui.horizontal_wrapped(|ui| {
@@ -995,6 +1052,15 @@ impl GameHoursApp {
                 Some(err) => format!("Updated {updated} game(s), then: {err}"),
                 None => format!("Updated real achievement progress for {updated} game(s)."),
             });
+        }
+        if lookup_length {
+            let query = self.length_query.trim().to_string();
+            match self.shared.lookup_game_length(&query) {
+                Ok(length) => {
+                    self.length_note = format!("{} — {}", length.game, length.summary());
+                }
+                Err(err) => self.length_note = err,
+            }
         }
     }
 

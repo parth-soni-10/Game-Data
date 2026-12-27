@@ -16,6 +16,7 @@ mod icons;
 mod imports;
 mod known_games;
 mod leaderboard;
+mod lengths;
 mod nongames;
 mod notify;
 mod picker;
