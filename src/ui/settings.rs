@@ -247,6 +247,7 @@ impl GameHoursApp {
                 ];
                 let right = [
                     Self::stores_card as fn(&mut Self, &mut Ui),
+                    Self::imports_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -806,6 +807,119 @@ impl GameHoursApp {
 
     /// Optional cost per hour. Off by default. Enter the price you paid for a
     /// game and the dashboard can show what each hour cost.
+    /// Read-only store imports from public data. No sign-in, no passwords and
+    /// no writes to any store.
+    fn imports_card(&mut self, ui: &mut Ui) {
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "download-01", "Store imports", Some("Read-only"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Read owned games and play time from a public Steam profile. Only public data is read; there is no password prompt and nothing is written to a store.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            let mut run_import = false;
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "steam-account",
+                    &mut self.steam_account_input,
+                    "Steam profile name or SteamID64",
+                    200.0,
+                    32.0,
+                );
+                if primary_button(ui, "Import Steam").clicked() {
+                    run_import = true;
+                }
+            });
+            if run_import {
+                let account = self.steam_account_input.trim().to_string();
+                let message = match self.shared.import_steam_games(&account) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                };
+                self.notice = Some(message);
+            }
+            let cache = self.shared.import_cache();
+            ui.add_space(GAP_SM);
+            if cache.games.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No import yet. Enter a public Steam profile to read its owned games and recorded play time.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "{} GAMES · FETCHED {}",
+                        cache.games.len(),
+                        cache.games_fetched
+                    ),
+                    8.0,
+                ));
+                for game in cache.games.iter().take(4) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&game.name)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        let note = match game.hours {
+                            Some(hours) => format!("{hours:.1} h on Steam"),
+                            None => "play time private".into(),
+                        };
+                        ui.label(RichText::new(note).font(mono(8.5)).color(faint_color()));
+                    });
+                }
+                if cache.games.len() > 4 {
+                    ui.label(mono_label(
+                        format!("+ {} MORE", cache.games.len() - 4),
+                        8.0,
+                    ));
+                }
+            }
+            ui.add_space(GAP_SM);
+            for source in crate::imports::IMPORT_SOURCES {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(source.label)
+                            .font(mono_medium(8.5))
+                            .color(if source.available {
+                                text_color()
+                            } else {
+                                faint_color()
+                            }),
+                    );
+                    ui.label(
+                        RichText::new(source.note)
+                            .font(FontId::proportional(10.0))
+                            .color(if source.available {
+                                muted_color()
+                            } else {
+                                faint_color()
+                            }),
+                    );
+                });
+            }
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::imports::steam_import_unverified_note())
+                        .font(FontId::proportional(9.5))
+                        .color(faint_color()),
+                )
+                .wrap(),
+            );
+        });
+    }
+
     fn cost_card(&mut self, ui: &mut Ui) {
         let config = self.shared.config();
         let enabled = config.enabled(Setting::ShowCostPerHour);

@@ -225,6 +225,7 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
+    steam_account_input: String,
     username_error: String,
     discard_recovered_confirm: bool,
     session_game: Option<String>,
@@ -258,6 +259,7 @@ impl GameHoursApp {
     ) -> Self {
         let theme_mode = shared.config().theme_mode;
         let cached_username = shared.config().leaderboard_username;
+        let cached_steam = shared.import_cache().steam_account;
         crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
         crate::ui_theme::set_graph_color_hex(&shared.config().graph_color);
         let tray_missing = tray.is_none();
@@ -311,6 +313,7 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
+            steam_account_input: cached_steam,
             username_error: String::new(),
             discard_recovered_confirm: false,
             session_game: None,

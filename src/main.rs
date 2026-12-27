@@ -12,6 +12,7 @@ mod format;
 mod gamedetect;
 mod hotkey;
 mod icons;
+mod imports;
 mod known_games;
 mod leaderboard;
 mod nongames;
