@@ -635,6 +635,68 @@ pub fn shortcuts_in(root: &Path) -> Vec<SteamShortcut> {
     entries
 }
 
+fn shortcut_files_in(root: &Path) -> Vec<PathBuf> {
+    let userdata = root.join("userdata");
+    let Ok(accounts) = fs::read_dir(&userdata) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for account in accounts.flatten() {
+        let path = account.path().join("config").join("shortcuts.vdf");
+        if path.is_file() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Import real Steam shortcut entries from one Steam root into tracked games.
+pub fn import_shortcuts_from_root(
+    shared: &crate::shared::Shared,
+    root: &Path,
+) -> Result<(usize, String), String> {
+    if shortcut_files_in(root).is_empty() {
+        return Err("No Steam userdata shortcuts.vdf was found on this PC.".into());
+    }
+    let entries = shortcuts_in(root);
+    if entries.is_empty() {
+        return Err("No non-Steam shortcuts with a real name and executable were found.".into());
+    }
+    let total = entries.len();
+    let mut added = 0usize;
+    for shortcut in entries {
+        let name = shortcut.name.trim();
+        let exe = shortcut_path(&shortcut.exe);
+        if name.is_empty() || exe.is_empty() {
+            continue;
+        }
+        let dir = Path::new(&exe)
+            .parent()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let before = shared.config().active_allowed_apps().len();
+        shared.allow_exe_as_game(name, &exe, &dir);
+        if shared.config().active_allowed_apps().len() > before {
+            added += 1;
+        }
+    }
+    Ok((
+        added,
+        format!("Read {total} Steam shortcut(s); {added} added as tracked games."),
+    ))
+}
+
+impl crate::shared::Shared {
+    /// Import Steam non-Steam shortcuts from real local shortcuts.vdf files.
+    pub fn import_steam_shortcuts(&self) -> Result<(usize, String), String> {
+        let Some(root) = steam_root() else {
+            return Err("Steam was not found on this PC.".into());
+        };
+        import_shortcuts_from_root(self, &root)
+    }
+}
+
 pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
     let root = match root.map(Path::to_path_buf).or_else(steam_root) {
         Some(root) => root,
@@ -1027,6 +1089,48 @@ mod tests {
         assert!(parse_shortcuts(&[0x00, 0x01, 0x02, 0xff, 0xff])
             .entries
             .is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn import_shortcuts_adds_real_games_from_shortcuts_vdf_and_rejects_missing_files() {
+        let root = std::env::temp_dir().join(format!("gh-steam-import-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let config_dir = steam.join("userdata").join("123").join("config");
+        fs::create_dir_all(&config_dir).expect("userdata config");
+        let data = shortcuts_file(&[
+            shortcut_entry(
+                0,
+                111,
+                "Fixture Quest",
+                "\"D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe\"",
+                "\"D:\\\\Games\\\\Fixture Quest\"",
+            ),
+            shortcut_entry(
+                1,
+                222,
+                "Second Game",
+                "E:\\\\Games\\\\Second.exe",
+                "E:\\\\Games",
+            ),
+        ]);
+        fs::write(config_dir.join("shortcuts.vdf"), data).expect("shortcuts file");
+        let home = root.join("home");
+        fs::create_dir_all(&home).expect("home");
+        let shared = crate::shared::Shared::new(
+            crate::config::AppPaths { root: home.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(home.join("games.json")),
+            crate::store::SessionStore::load(home.join("sessions.json")),
+        );
+        let (added, message) = import_shortcuts_from_root(&shared, &steam).expect("import");
+        assert_eq!(added, 2, "{message}");
+        assert!(message.contains("Read 2 Steam shortcut(s); 2 added"));
+        let rules = shared.config().active_allowed_apps();
+        assert!(rules.iter().any(|rule| rule.exe == "fixturequest.exe"));
+        assert!(rules.iter().any(|rule| rule.exe == "second.exe"));
+        let missing = import_shortcuts_from_root(&shared, &root.join("missing")).unwrap_err();
+        assert!(missing.contains("shortcuts.vdf"));
         let _ = fs::remove_dir_all(root);
     }
 
