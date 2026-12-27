@@ -453,6 +453,7 @@ pub struct GameHoursApp {
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
     overlay_shown: bool,
+    quick_add: Option<QuickAddForm>,
 }
 
 impl GameHoursApp {
@@ -552,6 +553,7 @@ impl GameHoursApp {
             monitor_max: None,
             window_dirty_at: None,
             overlay_shown: false,
+            quick_add: None,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -961,6 +963,10 @@ impl GameHoursApp {
             "start_playing" => {
                 self.dialog = Some(Dialog::StartPlaying(StartPlayingDialog::new()));
                 self.show_window_from_tray(ctx);
+            }
+            "quick_add" => {
+                self.quick_add = Some(QuickAddForm::new());
+                ctx.request_repaint();
             }
             "startup" => {
                 let _ = self.shared.toggle_startup();
@@ -2315,6 +2321,7 @@ impl eframe::App for GameHoursApp {
         }
         self.ensure_fresh();
         sync_overlay(self, ctx);
+        sync_quick_add(self, ctx);
         let interval = home::hidden_repaint_interval(
             self.tray.is_some() && !self.window_visible,
             self.shared.config().low_memory_tray,
@@ -2330,6 +2337,7 @@ impl eframe::App for GameHoursApp {
         if !self.window_visible
             && self.tray.is_some()
             && self.dialog.is_none()
+            && self.quick_add.is_none()
             && self.shared.config().low_memory_tray
         {
             return;
@@ -2422,6 +2430,191 @@ impl eframe::App for GameHoursApp {
             1.0,
         ]
     }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct QuickAddForm {
+    pub game: String,
+    pub date: String,
+    pub time: String,
+    pub hours: String,
+    pub minutes: String,
+    pub error: String,
+}
+
+impl QuickAddForm {
+    pub(super) fn new() -> Self {
+        let now = utcnow();
+        let local = local_naive(now);
+        Self {
+            game: String::new(),
+            date: local_date(now).format("%Y-%m-%d").to_string(),
+            time: local.format("%H:%M").to_string(),
+            hours: "1".into(),
+            minutes: "0".into(),
+            error: String::new(),
+        }
+    }
+}
+
+/// Validate the compact tray form into a real start timestamp and length.
+pub(super) fn quick_add_payload(
+    game: &str,
+    date: &str,
+    time: &str,
+    hours: &str,
+    minutes: &str,
+) -> Result<(String, i64), String> {
+    let name = game.trim();
+    if name.is_empty() {
+        return Err("Enter the game name.".into());
+    }
+    let (hour, minute) = time
+        .trim()
+        .split_once(':')
+        .ok_or_else(|| "Use the start time as HH:MM.".to_string())?;
+    let hour: u32 = hour
+        .parse()
+        .map_err(|_| "Use the start time as HH:MM.".to_string())?;
+    let minute: u32 = minute
+        .parse()
+        .map_err(|_| "Use the start time as HH:MM.".to_string())?;
+    let start = home::past_session_start(date, hour, minute)?;
+    let seconds = home::past_session_length(hours, minutes)?;
+    Ok((start, seconds))
+}
+
+/// A compact tray-opened form for adding a manual session without opening the
+/// dashboard window. Closing it returns to the tray; saving refreshes local data.
+fn sync_quick_add(app: &mut GameHoursApp, ctx: &egui::Context) {
+    let id = egui::ViewportId::from_hash_of("gamehours-quick-add");
+    let Some(mut form) = app.quick_add.clone() else {
+        return;
+    };
+    let mut save = false;
+    let mut close = false;
+    let shared = app.shared.clone();
+    let builder = egui::ViewportBuilder::default()
+        .with_title("Quick add session")
+        .with_inner_size([390.0, 330.0])
+        .with_resizable(false);
+    ctx.show_viewport_immediate(id, builder, |ctx, _class| {
+        egui::CentralPanel::default()
+            .frame(
+                Frame::NONE
+                    .fill(bg())
+                    .inner_margin(Margin::symmetric(16, 14)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("QUICK ADD SESSION")
+                        .font(mono_medium(9.0))
+                        .color(accent()),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new("Add a past session without opening the dashboard.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                ui.add_space(GAP_MD);
+                text_field(
+                    ui,
+                    "quick-add-game",
+                    &mut form.game,
+                    "Game name",
+                    ui.available_width(),
+                    CONTROL_H,
+                );
+                ui.add_space(GAP_SM);
+                ui.horizontal(|ui| {
+                    text_field(
+                        ui,
+                        "quick-add-date",
+                        &mut form.date,
+                        "Date YYYY-MM-DD",
+                        150.0,
+                        CONTROL_H,
+                    );
+                    text_field(
+                        ui,
+                        "quick-add-time",
+                        &mut form.time,
+                        "Start HH:MM",
+                        100.0,
+                        CONTROL_H,
+                    );
+                });
+                ui.add_space(GAP_SM);
+                ui.horizontal(|ui| {
+                    text_field(
+                        ui,
+                        "quick-add-hours",
+                        &mut form.hours,
+                        "Hours",
+                        90.0,
+                        CONTROL_H,
+                    );
+                    text_field(
+                        ui,
+                        "quick-add-minutes",
+                        &mut form.minutes,
+                        "Minutes",
+                        90.0,
+                        CONTROL_H,
+                    );
+                });
+                if !form.error.is_empty() {
+                    ui.add_space(GAP_SM);
+                    ui.label(
+                        RichText::new(&form.error)
+                            .font(FontId::proportional(10.5))
+                            .color(crate::ui_theme::colors().bad),
+                    );
+                }
+                ui.add_space(GAP_MD);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, "Save session").clicked() {
+                        save = true;
+                    }
+                    if quiet_button(ui, "Cancel").clicked() {
+                        close = true;
+                    }
+                });
+            });
+    });
+    if close {
+        app.quick_add = None;
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
+        return;
+    }
+    if save {
+        match quick_add_payload(
+            &form.game,
+            &form.date,
+            &form.time,
+            &form.hours,
+            &form.minutes,
+        ) {
+            Ok((start_iso, seconds)) => {
+                match shared.add_past_session(&form.game, &start_iso, seconds) {
+                    Ok(saved) => {
+                        app.notice = Some(format!(
+                            "Added {} for {}.",
+                            crate::format::fmt_duration(saved.duration, false),
+                            saved.game
+                        ));
+                        app.quick_add = None;
+                        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
+                        return;
+                    }
+                    Err(err) => form.error = err,
+                }
+            }
+            Err(err) => form.error = err,
+        }
+    }
+    app.quick_add = Some(form);
 }
 
 /// In-play counters at the top of every screen while a game runs, from the

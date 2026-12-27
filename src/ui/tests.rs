@@ -1845,3 +1845,18 @@ fn session_pages_reach_every_row_with_load_more() {
     assert_eq!(pages, 10);
     assert_eq!(total.min(limit), total);
 }
+
+#[test]
+fn tray_quick_add_validates_and_builds_a_real_past_session() {
+    let (start, seconds) =
+        quick_add_payload("Hades II", "2026-12-20", "10:30", "1", "30").expect("payload");
+    assert!(start.starts_with("2026-12-20T"), "{start}");
+    assert_eq!(seconds, 5400);
+    assert!(quick_add_payload("", "2026-12-20", "10:30", "1", "0").is_err());
+    assert!(quick_add_payload("Hades II", "not-a-date", "10:30", "1", "0").is_err());
+    assert!(quick_add_payload("Hades II", "2026-12-20", "25:99", "1", "0").is_err());
+    assert!(quick_add_payload("Hades II", "2026-12-20", "10:30", "0", "0").is_err());
+    let form = QuickAddForm::new();
+    assert_eq!(form.hours, "1");
+    assert!(form.date.len() == 10 && form.time.len() == 5);
+}
