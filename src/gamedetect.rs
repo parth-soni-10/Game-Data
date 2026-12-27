@@ -250,11 +250,15 @@ struct WindowInfo {
 struct ProcessContext<'a, 'b> {
     windows: &'a HashMap<u32, WindowInfo>,
     children: &'a HashMap<u32, Vec<&'b ProcEntry>>,
+    by_pid: &'a HashMap<u32, &'b ProcEntry>,
     suppressed_children: &'a HashSet<u32>,
 }
 
 pub struct AutoDetector {
     recent: HashMap<String, Recent>,
+    /// Process id -> game key for the current/recent chain, so splash windows
+    /// and child processes stay on one session key and display name.
+    recent_pids: HashMap<u32, (String, Instant)>,
     modules: HashMap<(u32, u64), (Instant, HashSet<String>)>,
     versions: HashMap<PathBuf, (Instant, HashMap<String, String>)>,
     game_files: HashMap<PathBuf, (Instant, bool)>,
@@ -267,6 +271,7 @@ impl AutoDetector {
     pub fn new() -> Self {
         Self {
             recent: HashMap::new(),
+            recent_pids: HashMap::new(),
             modules: HashMap::new(),
             versions: HashMap::new(),
             game_files: HashMap::new(),
@@ -311,13 +316,24 @@ impl AutoDetector {
             }
         }
         let suppressed_children = launcher_suppressed_children(snapshot, windows, &children);
+        let by_pid = snapshot
+            .entries
+            .iter()
+            .map(|entry| (entry.pid, entry))
+            .collect::<HashMap<_, _>>();
         let context = ProcessContext {
             windows,
             children: &children,
+            by_pid: &by_pid,
             suppressed_children: &suppressed_children,
         };
         let now = Instant::now();
-        for entry in &snapshot.entries {
+        // Parents start before their children, so evaluating oldest first
+        // lets a splash/child process inherit the game key from its parent in
+        // the same scan.
+        let mut ordered = snapshot.entries.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|entry| (entry.start_time, entry.pid));
+        for entry in ordered {
             self.evaluate(
                 entry,
                 &context,
@@ -774,6 +790,19 @@ impl AutoDetector {
             .into_iter()
             .collect::<Vec<_>>();
         let store = crate::stores::from_path(&path);
+        // Splash-screen chain: a visible splash window or child process keeps
+        // the game identity of its parent or of the same install root, so the
+        // launch chain does not split into a second game/session key.
+        let mut chained = false;
+        if let Some((chain_key, chain_name)) = self.splash_chain_for(proc, context, &path, now) {
+            key = chain_key;
+            display = chain_name;
+            chained = true;
+        }
+        let mut reasons = reasons;
+        if chained {
+            reasons.push("splash/process chain".to_string());
+        }
         let game = AutoGame {
             key: key.clone(),
             name: display,
@@ -801,7 +830,7 @@ impl AutoDetector {
                 .retain(|old_key, _| old_key == &key || !old_key.starts_with(&prefix));
         }
         self.recent
-            .entry(key)
+            .entry(key.clone())
             .and_modify(|recent| {
                 recent.game = game.clone();
                 recent.last_seen = now;
@@ -810,6 +839,56 @@ impl AutoDetector {
                 game,
                 last_seen: now,
             });
+        self.recent_pids.insert(proc.pid, (key, now));
+    }
+
+    /// Resolve a game key for a splash window, child process or main process
+    /// that follows its splash: first by walking the real parent process tree,
+    /// then by the same install root when a launcher (such as LaunchBox) makes
+    /// the splash and main process siblings under one visible chain.
+    fn splash_chain_for(
+        &self,
+        proc: &ProcEntry,
+        context: &ProcessContext<'_, '_>,
+        path: &str,
+        now: Instant,
+    ) -> Option<(String, String)> {
+        let chain_window = 300;
+        let mut parent = proc.parent_pid;
+        for _ in 0..6 {
+            let Some(pid) = parent else { break };
+            if let Some((key, seen)) = self.recent_pids.get(&pid) {
+                if now.duration_since(*seen) <= Duration::from_secs(chain_window) {
+                    if let Some(recent) = self.recent.get(key) {
+                        return Some((key.clone(), recent.game.name.clone()));
+                    }
+                }
+            }
+            parent = context.by_pid.get(&pid).and_then(|entry| entry.parent_pid);
+        }
+        let candidate_root = install_root(path)?;
+        let mut best: Option<(String, String, Instant)> = None;
+        for (key, recent) in &self.recent {
+            if key == &format!("auto:{}", short_hash(&norm_path(path))) {
+                continue;
+            }
+            if now.duration_since(recent.last_seen) > Duration::from_secs(chain_window) {
+                continue;
+            }
+            let Some(root) = install_root(&recent.game.exe_path) else {
+                continue;
+            };
+            if root == candidate_root {
+                let fresher = best
+                    .as_ref()
+                    .map(|(_, _, seen)| recent.last_seen > *seen)
+                    .unwrap_or(true);
+                if fresher {
+                    best = Some((key.clone(), recent.game.name.clone(), recent.last_seen));
+                }
+            }
+        }
+        best.map(|(key, name, _)| (key, name))
     }
 
     fn prune(&mut self, now: Instant) {
@@ -817,6 +896,8 @@ impl AutoDetector {
             return;
         }
         self.last_prune = now;
+        self.recent_pids
+            .retain(|_, (_, seen)| now.duration_since(*seen) <= RECENT_SECONDS);
         self.recent
             .retain(|_, recent| now.duration_since(recent.last_seen) <= RECENT_SECONDS);
         self.modules
@@ -893,6 +974,31 @@ impl AutoDetector {
 }
 
 // ------------------------------------------------------------------ helpers
+/// Install root shared by splash/main executables. Generic wrapper folders
+/// such as `splash`, `bin`, `win64` and `launcher` climb one level so an exe
+/// in `<Game>\splash\splash.exe` matches `<Game>\game.exe`. Two games in
+/// different sibling folders never share a root.
+fn install_root(path: &str) -> Option<String> {
+    let normalized = norm_path(path);
+    let mut parent = Path::new(&normalized).parent()?;
+    let base = parent.file_name()?.to_string_lossy().to_lowercase();
+    if GENERIC_FOLDERS.contains(&base.as_str())
+        || matches!(
+            base.as_str(),
+            "splash" | "splashscreen" | "launch" | "boot" | "startup" | "start" | "redist"
+        )
+    {
+        if let Some(up) = parent.parent() {
+            if let Some(name) = up.file_name() {
+                if !name.is_empty() {
+                    parent = up;
+                }
+            }
+        }
+    }
+    Some(parent.to_string_lossy().to_lowercase())
+}
+
 fn downweight_without_launcher(score: i32, launcher: bool) -> i32 {
     if launcher {
         score
@@ -2649,6 +2755,101 @@ mod tests {
             .collect();
         let mut detector = AutoDetector::new();
         detector.games_with_windows(&snapshot, &windows, &[], &[], false)
+    }
+
+    #[test]
+    fn splash_child_and_grandchild_inherit_the_parent_game_key() {
+        let mut parent = test_process(10, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None);
+        parent.start_time = 100;
+        let mut helper = test_process(
+            11,
+            "helper.exe",
+            r"D:\Games\Hades II\bin\helper.exe",
+            Some(10),
+        );
+        helper.start_time = 101;
+        let mut splash = test_process(
+            12,
+            "HadesSplash.exe",
+            r"D:\Games\Hades II\splash\HadesSplash.exe",
+            Some(11),
+        );
+        splash.start_time = 102;
+        let snapshot = Snapshot {
+            entries: vec![parent.clone(), helper, splash],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> =
+            [(10, test_window("Hades II")), (12, test_window("Hades II"))]
+                .into_iter()
+                .collect();
+        let mut detector = AutoDetector::new();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert_eq!(games.len(), 1, "one launch chain is one game: {games:?}");
+        assert_eq!(games[0].name, "Hades II");
+        assert_eq!(
+            games[0].key,
+            format!("auto:{}", short_hash(&norm_path(&parent.exe))),
+            "the main game key wins, not the splash exe key"
+        );
+        assert!(games[0]
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("splash/process chain")));
+    }
+
+    #[test]
+    fn launchbox_splash_then_main_process_keeps_one_session_key() {
+        assert_eq!(
+            install_root(r"D:\Games\Hades II\splash\Splash.exe"),
+            install_root(r"D:\Games\Hades II\Hades2.exe"),
+            "splash wrapper folder climbs to the game install root"
+        );
+        let mut launcher = test_process(
+            20,
+            "LaunchBox.exe",
+            r"C:\Program Files\LaunchBox\LaunchBox.exe",
+            None,
+        );
+        launcher.start_time = 100;
+        let mut splash = test_process(
+            21,
+            "Splash.exe",
+            r"D:\Games\Hades II\splash\Splash.exe",
+            Some(20),
+        );
+        splash.start_time = 101;
+        let snapshot1 = Snapshot {
+            entries: vec![launcher.clone(), splash.clone()],
+            ..Snapshot::default()
+        };
+        let windows1: HashMap<u32, WindowInfo> =
+            [(21, test_window("Hades II"))].into_iter().collect();
+        let mut detector = AutoDetector::new();
+        let first = detector.games_with_windows(&snapshot1, &windows1, &[], &[], false);
+        assert_eq!(first.len(), 1, "LaunchBox itself is not a game: {first:?}");
+        assert_eq!(first[0].name, "Hades II");
+        let chain_key = first[0].key.clone();
+        // Splash exits, the main process appears as a sibling under LaunchBox.
+        let mut main = test_process(22, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", Some(20));
+        main.start_time = 102;
+        let snapshot2 = Snapshot {
+            entries: vec![launcher, main],
+            ..Snapshot::default()
+        };
+        let windows2: HashMap<u32, WindowInfo> =
+            [(22, test_window("Hades II"))].into_iter().collect();
+        let second = detector.games_with_windows(&snapshot2, &windows2, &[], &[], false);
+        assert_eq!(second.len(), 1, "{second:?}");
+        assert_eq!(
+            second[0].key, chain_key,
+            "the main process after the splash keeps the same game key"
+        );
+        assert_eq!(second[0].name, "Hades II");
+        assert!(second[0]
+            .reasons
+            .iter()
+            .any(|r| r.contains("splash/process chain")));
     }
 
     #[test]
