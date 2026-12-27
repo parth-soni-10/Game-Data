@@ -908,6 +908,22 @@ impl GameHoursApp {
                     );
                 });
             }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("CONSOLE SYNC", 8.0));
+            for source in crate::imports::CONSOLE_SOURCES {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(source.label)
+                            .font(mono_medium(8.5))
+                            .color(faint_color()),
+                    );
+                    ui.label(
+                        RichText::new(source.note)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    );
+                });
+            }
             ui.add_space(GAP_XS);
             ui.add(
                 egui::Label::new(

@@ -37,7 +37,7 @@ pub struct ImportSource {
 
 /// Every source considered for the import screen. Only Steam has a public
 /// read-only path that works without an account sign-in.
-pub const IMPORT_SOURCES: [ImportSource; 5] = [
+pub const IMPORT_SOURCES: [ImportSource; 3] = [
     ImportSource {
         id: "steam",
         label: "Steam",
@@ -56,17 +56,29 @@ pub const IMPORT_SOURCES: [ImportSource; 5] = [
         available: false,
         note: "Blocked: GOG has no public read-only library API; it needs an account sign-in.",
     },
+];
+
+/// Console playtime sources checked for a real read-only public path. None of
+/// the three has one, so every entry is reported honestly as blocked instead
+/// of inventing a source or fake playtime.
+pub const CONSOLE_SOURCES: [ImportSource; 3] = [
     ImportSource {
         id: "xbox",
         label: "Xbox",
         available: false,
-        note: "Blocked: Xbox library data needs a signed-in Microsoft account.",
+        note: "Blocked: Microsoft has no public read-only playtime API; it needs a signed-in Xbox account.",
+    },
+    ImportSource {
+        id: "playstation",
+        label: "PlayStation",
+        available: false,
+        note: "Blocked: Sony has no public read-only playtime API.",
     },
     ImportSource {
         id: "switch",
         label: "Nintendo Switch",
         available: false,
-        note: "Blocked: Nintendo has no public read-only play-time API.",
+        note: "Blocked: Nintendo has no public read-only playtime API (the Parental Controls app needs a signed-in account).",
     },
 ];
 
@@ -417,7 +429,7 @@ mod tests {
 
     #[test]
     fn import_sources_report_only_steam_as_available() {
-        assert_eq!(IMPORT_SOURCES.len(), 5);
+        assert_eq!(IMPORT_SOURCES.len(), 3);
         let steam = IMPORT_SOURCES.iter().find(|s| s.id == "steam").unwrap();
         assert!(steam.available);
         for source in IMPORT_SOURCES.iter().filter(|s| s.id != "steam") {
@@ -425,6 +437,31 @@ mod tests {
             assert!(source.note.starts_with("Blocked:"), "{}", source.id);
         }
         assert!(steam_import_unverified_note().contains("No Steam account"));
+    }
+
+    #[test]
+    fn every_console_is_reported_with_no_public_source() {
+        let names: Vec<&str> = CONSOLE_SOURCES.iter().map(|s| s.id).collect();
+        assert_eq!(names, ["xbox", "playstation", "switch"]);
+        for source in CONSOLE_SOURCES {
+            assert!(
+                !source.available,
+                "{} must not pretend to have a source",
+                source.id
+            );
+            assert!(
+                source.note.starts_with("Blocked:"),
+                "{}: {}",
+                source.id,
+                source.note
+            );
+            assert!(
+                source.note.contains("no public read-only"),
+                "{}: {}",
+                source.id,
+                source.note
+            );
+        }
     }
 
     #[test]
