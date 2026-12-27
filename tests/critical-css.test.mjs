@@ -1,0 +1,89 @@
+// Regression checks and budgets for the inline critical CSS on the pages that
+// used to wait for a render-blocking stylesheet (home, login, leaderboard).
+// Run with: node --test tests/critical-css.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { minifyCss } from '../scripts/minify-assets.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const web = join(root, 'web');
+const read = (rel) => readFileSync(join(web, rel), 'utf8');
+
+const pages = [
+  {
+    page: 'index.html',
+    name: 'home',
+    sheet: 'site',
+    budget: 12000,
+    selectors: ['.hero__title', '.site-header__row', '.btn--primary'],
+  },
+  {
+    page: 'login.html',
+    name: 'login',
+    sheet: 'site',
+    budget: 10500,
+    selectors: ['.auth', '.field__input', '.site-header__row'],
+  },
+  {
+    page: 'leaderboard.html',
+    name: 'leaderboard',
+    sheet: 'leaderboard',
+    budget: 29000,
+    selectors: ['.leaderboard-public__title', '.leaderboard-ranges', '.recap-panel', '.ranked'],
+  },
+];
+
+test('critical pages inline minified critical CSS inside the byte budget', () => {
+  for (const item of pages) {
+    const html = read(item.page);
+    const match = html.match(new RegExp(`<style data-critical-css="${item.name}">([\\s\\S]*?)</style>`));
+    assert.ok(match, `${item.page} has inline critical CSS`);
+    const source = readFileSync(join(root, 'scripts', 'critical-css', `${item.name}.css`), 'utf8');
+    assert.equal(match[1], minifyCss(source), `${item.page} inline critical CSS matches the source`);
+    const bytes = Buffer.byteLength(match[1], 'utf8');
+    assert.ok(bytes <= item.budget, `${item.page} critical CSS is ${bytes} bytes; budget is ${item.budget}`);
+    const sheetFile = join(web, 'css', item.sheet + '.css');
+    assert.ok(bytes < statSync(sheetFile).size, `${item.page} critical CSS is smaller than the full sheet`);
+    for (const selector of item.selectors) {
+      assert.ok(match[1].includes(selector), `${item.page} critical CSS keeps ${selector}`);
+    }
+    assert.match(html, /<!-- critical-css:start -->/);
+    assert.match(html, /<!-- critical-css:end -->/);
+  }
+});
+
+test('critical pages load the full hashed stylesheet without blocking first paint', () => {
+  for (const item of pages) {
+    const html = read(item.page);
+    const hash = `[0-9a-f]{12}`;
+    assert.match(
+      html,
+      new RegExp(`<link rel="stylesheet" href="\\/css\\/hashed\\/${item.sheet}\\.${hash}\\.css" media="print" data-async-stylesheet>`),
+      `${item.page} loads the full sheet without blocking`,
+    );
+    assert.match(
+      html,
+      new RegExp(`<noscript><link rel="stylesheet" href="\\/css\\/hashed\\/${item.sheet}\\.${hash}\\.css"><\\/noscript>`),
+      `${item.page} has a no-JS stylesheet fallback`,
+    );
+    assert.match(html, /<script src="\/js\/hashed\/css-async\.[0-9a-f]{12}\.js" defer><\/script>/);
+    const asyncScript = readFileSync(join(web, 'js', 'css-async.js'), 'utf8');
+    assert.match(asyncScript, /addEventListener\('load', activate/);
+    assert.match(asyncScript, /link\.media = 'all'/);
+    const headWithoutNoscript = html.slice(0, html.indexOf('</head>')).replace(/<noscript>[\s\S]*?<\/noscript>/g, '');
+    const headStyles = [...headWithoutNoscript.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)].map((match) => match[0]);
+    assert.equal(headStyles.length, 1, `${item.page} has one deferred stylesheet link in the head`);
+    assert.match(headStyles[0], /media="print"/, `${item.page} stylesheet link does not block first paint`);
+    assert.doesNotMatch(headWithoutNoscript, /<link[^>]+rel="stylesheet"[^>]*media="all"/);
+  }
+});
+
+test('other public pages keep their blocking hashed stylesheet', () => {
+  for (const page of ['about.html', 'contact.html', 'privacy.html', 'compare.html', '404.html', 'dashboard.html']) {
+    const html = read(page);
+    assert.match(html, /<link rel="stylesheet" href="\/css\/hashed\/(?:site|leaderboard|recap)\.[0-9a-f]{12}\.css">/, page);
+  }
+});

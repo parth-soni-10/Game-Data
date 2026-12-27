@@ -40,7 +40,7 @@ function pageAssets(page) {
   const html = readFileSync(join(web, page), "utf8");
   const scripts = [...html.matchAll(/<script[^>]+src="(\/js\/[^"]+)"/g)].map((m) => m[1]);
   const styles = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="(\/css\/[^"]+)"/g)].map((m) => m[1]);
-  return [...scripts, ...styles];
+  return [...new Set([...scripts, ...styles])];
 }
 
 function pageBytes(page) {
