@@ -1525,6 +1525,17 @@ body.suggest-dialog-open {
 .leaderboard-search__results[hidden] {
   display: none;
 }
+.leaderboard-search__empty {
+  margin: 0;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--recap-line);
+  border-radius: 14px;
+  background: var(--recap-panel);
+  color: var(--recap-muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .leaderboard-player-row {
   display: block;
   min-height: 44px;
