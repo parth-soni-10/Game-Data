@@ -361,6 +361,7 @@ impl GameHoursApp {
                     self.recap_hero(ui, content_w);
                     ui.add_space(GAP_LG);
                     self.weekly_goal_card(ui, content_w);
+                    self.weekly_digest_card(ui, content_w);
                     self.past_session_card(ui, content_w);
                     self.recap_empty(ui);
                     ui.add_space(suggest_scroll_clearance());
@@ -369,6 +370,7 @@ impl GameHoursApp {
                 self.recap_top(ui, content_w);
                 ui.add_space(GAP_LG);
                 self.weekly_goal_card(ui, content_w);
+                self.weekly_digest_card(ui, content_w);
                 self.recap_stats(ui, content_w);
                 ui.add_space(GAP_LG);
                 self.recap_charts(ui, content_w);
@@ -1672,6 +1674,58 @@ impl GameHoursApp {
     }
 
     /// Small form to add a past session by hand: date, game name and length.
+    fn weekly_digest_card(&mut self, ui: &mut Ui, width: f32) {
+        let today = local_date(utcnow());
+        let digest = crate::digest::weekly_digest(&self.cache.all, today);
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = GAP_XS;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                    ui.label(
+                        RichText::new("This week's digest")
+                            .font(display_font(13.0))
+                            .color(text_color()),
+                    );
+                    ui.label(
+                        RichText::new(format!("{} to {}", digest.start, digest.end))
+                            .font(mono(8.5))
+                            .color(faint_color()),
+                    );
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} across {} session{} on {} day{}; top game: {}; streak: {} day{}",
+                            fmt_duration(digest.seconds, true),
+                            digest.sessions,
+                            if digest.sessions == 1 { "" } else { "s" },
+                            digest.days_played,
+                            if digest.days_played == 1 { "" } else { "s" },
+                            digest
+                                .top_game
+                                .as_ref()
+                                .map(|(game, _)| game.as_str())
+                                .unwrap_or("-"),
+                            digest.streak_days,
+                            if digest.streak_days == 1 { "" } else { "s" },
+                        ))
+                        .font(FontId::proportional(11.0))
+                        .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.label(
+                    RichText::new(&digest.insight)
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            });
+        });
+        ui.add_space(GAP_LG);
+    }
+
     fn past_session_card(&mut self, ui: &mut Ui, width: f32) {
         let id = egui::Id::unique("home-past-session-form");
         let mut form = ui
