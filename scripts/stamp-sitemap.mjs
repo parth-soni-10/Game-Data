@@ -28,6 +28,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/how-detection-works', file: 'web/how-detection-works.html' },
   { loc: 'https://gamehours.pages.dev/head-to-head', file: 'web/head-to-head.html' },
   { loc: 'https://gamehours.pages.dev/roadmap', file: 'web/roadmap.html' },
+  { loc: 'https://gamehours.pages.dev/open-source', file: 'web/open-source.html' },
   { loc: 'https://gamehours.pages.dev/compare', file: 'web/compare.html' },
 ];
 
