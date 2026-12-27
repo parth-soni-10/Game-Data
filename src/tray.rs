@@ -19,8 +19,6 @@ pub const PAUSE_HOUR_MENU_ID: &str = "pause_hour";
 pub const PAUSE_TOGGLE_MENU_ID: &str = "pause_toggle";
 pub const LAST_NOT_GAME_MENU_ID: &str = "last_not_game";
 pub const START_PLAYING_MENU_ID: &str = "start_playing";
-pub const QUICK_ADD_MENU_ID: &str = "quick_add";
-pub const QUICK_ADD_LABEL: &str = "Quick add manual session…";
 pub const PAUSE_HOUR_LABEL: &str = "Pause tracking for 1 hour";
 pub const PAUSE_LABEL: &str = "Pause tracking";
 pub const RESUME_LABEL: &str = "Resume tracking";
@@ -226,7 +224,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let remove = MenuItem::with_id("remove", "Remove a game…", true, None);
     let tracked = MenuItem::with_id(TRACKED_MENU_ID, TRACKED_MENU_LABEL, true, None);
     let start_playing = MenuItem::with_id(START_PLAYING_MENU_ID, START_PLAYING_LABEL, true, None);
-    let quick_add = MenuItem::with_id(QUICK_ADD_MENU_ID, QUICK_ADD_LABEL, true, None);
     let pause_hour = MenuItem::with_id(PAUSE_HOUR_MENU_ID, PAUSE_HOUR_LABEL, true, None);
     let pause_toggle = MenuItem::with_id(PAUSE_TOGGLE_MENU_ID, PAUSE_LABEL, true, None);
     let last_not_game = MenuItem::with_id(
@@ -255,7 +252,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let _ = menu.append(&open);
     let _ = menu.append(&track);
     let _ = menu.append(&start_playing);
-    let _ = menu.append(&quick_add);
     let _ = menu.append(&sep1);
     let _ = menu.append(&pause_hour);
     let _ = menu.append(&pause_toggle);
@@ -531,7 +527,6 @@ mod tests {
         assert_eq!(PAUSE_LABEL, "Pause tracking");
         assert_eq!(RESUME_LABEL, "Resume tracking");
         assert_eq!(START_PLAYING_LABEL, "Start playing a game…");
-        assert_eq!(QUICK_ADD_LABEL, "Quick add manual session…");
         assert_eq!(
             last_not_game_label(Some("BatteryHub")),
             "Not a game: BatteryHub"
