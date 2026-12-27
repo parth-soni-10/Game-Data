@@ -485,7 +485,15 @@ mod tests {
             .join("common")
             .join("Shared Loose Game");
         fs::create_dir_all(&loose_game).expect("loose shared folder");
-        fs::write(loose_game.join("SharedLooseGame.exe"), vec![0u8; 64]).expect("exe");
+        let loose_exe = loose_game.join("SharedLooseGame.exe");
+        fs::write(&loose_exe, vec![0u8; 64]).expect("exe");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&loose_exe).expect("meta").permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&loose_exe, permissions).expect("exec bit");
+        }
         fs::create_dir_all(steam.join("steamapps")).expect("steam folder");
         let library_text = shared.to_string_lossy().replace('\\', "/");
         fs::write(
