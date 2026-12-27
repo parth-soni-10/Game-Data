@@ -62,7 +62,7 @@ test('the launch film has an English captions track, no music credit on the site
   const vtt = readWeb('/assets/video/gamehours-film.vtt');
   assert.match(vtt, /^WEBVTT/);
   assert.match(vtt, /00:00:36\.000/);
-  assert.match(vtt, /00:57:45/);
+  assert.match(vtt, /A real session timer counts while a game runs/);
   assert.doesNotMatch(vtt, /\[Music\]|incompetech|Kevin MacLeod|CC BY|NOTE/i);
 });
 
