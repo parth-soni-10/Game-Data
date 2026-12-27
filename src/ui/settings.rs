@@ -2449,6 +2449,16 @@ impl GameHoursApp {
                     }
                 }
             });
+            for note in crate::scan::STORE_DETECTION_NOTES {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(note)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            }
         });
         if changed {
             self.shared

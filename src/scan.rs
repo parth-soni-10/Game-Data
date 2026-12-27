@@ -459,6 +459,7 @@ fn folder_game(
     })
 }
 
+#[derive(Debug)]
 struct Found {
     rank: u8,
     game: ScannedGame,
@@ -832,12 +833,27 @@ fn gog_games() -> Vec<Found> {
     local_store_games(gog_installed_files(), "GOG", "GOG", 2)
 }
 
+/// Honest limits for store detection shown in Settings. Nothing here guesses
+/// a missing game or invents a source.
+pub const STORE_DETECTION_NOTES: [&str; 2] = [
+    "Xbox app / PC Game Pass: games in XboxGames folders and GDK packages with MicrosoftGame.config are scanned. Older Microsoft Store UWP packages without that config, and WindowsApps entries Windows denies reading, cannot be detected automatically; play the game once or add its folder manually.",
+    "Amazon Games: folders under the Amazon Games library roots are scanned and running games from an Amazon Games path are tracked. If Amazon installed a game elsewhere, add that folder in Settings.",
+];
+
 #[cfg(windows)]
-fn xbox_games() -> Vec<Found> {
+fn windowsapps_roots() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramW6432"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|base| PathBuf::from(base).join("WindowsApps"))
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn xbox_library_games_in(roots: &[PathBuf]) -> Vec<Found> {
     let mut found = Vec::new();
-    for drive in disk_roots() {
-        let root = drive.join("XboxGames");
-        let Ok(entries) = fs::read_dir(&root) else {
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -862,6 +878,16 @@ fn xbox_games() -> Vec<Found> {
             if name.is_empty() || crate::nongames::is_non_game_title(&name) {
                 continue;
             }
+            let appid = crate::stores::appid_from_dir(&dir).or_else(|| {
+                ["MicrosoftGame.config", "MicrosoftGame.Config"]
+                    .iter()
+                    .find_map(|file| {
+                        let path = dir.join(file);
+                        fs::read_to_string(path)
+                            .ok()
+                            .and_then(|text| crate::stores::xbox_appid_from_config(&text))
+                    })
+            });
             found.push(Found {
                 rank: 3,
                 game: ScannedGame {
@@ -870,6 +896,102 @@ fn xbox_games() -> Vec<Found> {
                     source: "Xbox",
                     install_dir: display_path(&dir),
                     exe_path: exe.map(|path| display_path(&path)).unwrap_or_default(),
+                    appid,
+                    kind: ScanKind::Store,
+                    running: false,
+                },
+            });
+        }
+    }
+    found
+}
+
+/// Game Pass / Microsoft Store GDK packages under WindowsApps. A package is
+/// only included when its real MicrosoftGame.config exists and an executable
+/// can be found; access-denied packages are skipped. Older UWP packages with
+/// only an AppxManifest have no reliable game marker and are not guessed.
+fn windowsapps_games_in(roots: &[PathBuf]) -> Vec<Found> {
+    let mut found = Vec::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for (index, entry) in entries.flatten().enumerate() {
+            if index >= 400 {
+                break;
+            }
+            let dir = entry.path();
+            if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let config = ["MicrosoftGame.config", "MicrosoftGame.Config"]
+                .iter()
+                .map(|file| dir.join(file))
+                .find(|path| path.is_file());
+            let Some(config) = config else {
+                continue;
+            };
+            let text = fs::read_to_string(&config).unwrap_or_default();
+            let appid = crate::stores::xbox_appid_from_config(&text);
+            let exe = find_main_exe(&dir);
+            let mut name = title_for(&dir, exe.as_deref());
+            if name.is_empty() {
+                if let Some(id) = &appid {
+                    name = crate::gamedetect::clean_name(id);
+                }
+            }
+            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+                continue;
+            }
+            found.push(Found {
+                rank: 3,
+                game: ScannedGame {
+                    name,
+                    store: "Xbox".into(),
+                    source: "Microsoft Store / Game Pass",
+                    install_dir: display_path(&dir),
+                    exe_path: exe.map(|path| display_path(&path)).unwrap_or_default(),
+                    appid,
+                    kind: ScanKind::Store,
+                    running: false,
+                },
+            });
+        }
+    }
+    found
+}
+
+fn amazon_games_in(roots: &[PathBuf]) -> Vec<Found> {
+    let mut found = Vec::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let Some(exe) = find_main_exe(&dir) else {
+                continue;
+            };
+            let marker = has_game_marker(&dir)
+                || crate::nongames::launcher_manifest(&dir.to_string_lossy()).is_some();
+            if !marker {
+                continue;
+            }
+            let name = title_for(&dir, Some(&exe));
+            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+                continue;
+            }
+            found.push(Found {
+                rank: 3,
+                game: ScannedGame {
+                    name,
+                    store: "Amazon Games".into(),
+                    source: "Amazon Games",
+                    install_dir: display_path(&dir),
+                    exe_path: display_path(&exe),
                     appid: crate::stores::appid_from_dir(&dir),
                     kind: ScanKind::Store,
                     running: false,
@@ -880,8 +1002,47 @@ fn xbox_games() -> Vec<Found> {
     found
 }
 
+#[cfg(windows)]
+fn xbox_games() -> Vec<Found> {
+    let mut library_roots = disk_roots()
+        .into_iter()
+        .map(|drive| drive.join("XboxGames"))
+        .filter(|path| path.is_dir())
+        .collect::<Vec<_>>();
+    library_roots.dedup();
+    let mut found = xbox_library_games_in(&library_roots);
+    found.extend(windowsapps_games_in(&windowsapps_roots()));
+    found
+}
+
 #[cfg(not(windows))]
 fn xbox_games() -> Vec<Found> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn amazon_games() -> Vec<Found> {
+    let mut roots = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push(PathBuf::from(&local).join("Amazon Games").join("Library"));
+    }
+    if let Some(public) = std::env::var_os("PUBLIC") {
+        roots.push(
+            PathBuf::from(&public)
+                .join("Documents")
+                .join("Amazon Games")
+                .join("Library"),
+        );
+    }
+    for drive in disk_roots() {
+        roots.push(drive.join("Amazon Games").join("Library"));
+    }
+    roots.retain(|path| path.is_dir());
+    amazon_games_in(&roots)
+}
+
+#[cfg(not(windows))]
+fn amazon_games() -> Vec<Found> {
     Vec::new()
 }
 
@@ -973,6 +1134,7 @@ pub fn store_installs() -> Vec<ScannedGame> {
     all.extend(epic_games());
     all.extend(gog_games());
     all.extend(xbox_games());
+    all.extend(amazon_games());
     all.extend(store_games_from_registry());
     all.sort_by(|a, b| {
         a.rank
@@ -1302,6 +1464,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     all.extend(epic_games());
     all.extend(gog_games());
     all.extend(xbox_games());
+    all.extend(amazon_games());
     all.extend(store_games_from_registry());
     all.extend(installed_programs());
     all.extend(configured_folders(config));
@@ -1505,6 +1668,58 @@ mod tests {
             &manual,
             &[]
         ));
+    }
+
+    #[test]
+    fn xbox_game_pass_amazon_and_microsoft_store_manifests_are_discovered() {
+        let root = std::env::temp_dir().join(format!("gh-store-scan-{}", uuid::Uuid::new_v4()));
+        let xbox_root = root.join("XboxGames");
+        let game = xbox_root.join("Forza Horizon 5").join("Content");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("ForzaHorizon5.exe"), b"MZ").unwrap();
+        fs::write(
+            xbox_root
+                .join("Forza Horizon 5")
+                .join("MicrosoftGame.config"),
+            r#"<Game><Identity Name="FixtureForza" Publisher="Fixture" /></Game>"#,
+        )
+        .unwrap();
+        let xbox = xbox_library_games_in(&[xbox_root]);
+        assert_eq!(xbox.len(), 1, "{xbox:?}");
+        assert_eq!(xbox[0].game.store, "Xbox");
+        assert_eq!(xbox[0].game.appid.as_deref(), Some("FixtureForza"));
+
+        let apps_root = root.join("WindowsApps");
+        let pass = apps_root.join("Fixture.PassGame_1.0_x64__abc");
+        fs::create_dir_all(pass.join("Content")).unwrap();
+        fs::write(pass.join("Content").join("PassGame.exe"), b"MZ").unwrap();
+        fs::write(
+            pass.join("MicrosoftGame.config"),
+            r#"<Game><Identity Name="FixturePassGame" Publisher="Fixture" /></Game>"#,
+        )
+        .unwrap();
+        // A non-game Store package without MicrosoftGame.config is not guessed.
+        fs::create_dir_all(apps_root.join("Fixture.App_1.0_x64__abc")).unwrap();
+        let apps = windowsapps_games_in(&[apps_root]);
+        assert_eq!(apps.len(), 1, "{apps:?}");
+        assert_eq!(apps[0].game.store, "Xbox");
+        assert_eq!(apps[0].game.appid.as_deref(), Some("FixturePassGame"));
+
+        let amazon_root = root.join("Amazon Games").join("Library");
+        let amz = amazon_root.join("Hades II");
+        fs::create_dir_all(&amz).unwrap();
+        fs::write(amz.join("Hades2.exe"), b"MZ").unwrap();
+        fs::write(amz.join("unityplayer.dll"), b"dll").unwrap();
+        let amazon = amazon_games_in(&[amazon_root]);
+        assert_eq!(amazon.len(), 1, "{amazon:?}");
+        assert_eq!(amazon[0].game.store, "Amazon Games");
+        assert!(STORE_DETECTION_NOTES
+            .iter()
+            .any(|note| note.contains("UWP")));
+        assert!(STORE_DETECTION_NOTES
+            .iter()
+            .any(|note| note.contains("Amazon Games")));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
