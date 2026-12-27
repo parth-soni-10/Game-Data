@@ -160,7 +160,12 @@ test('every page loads the shared tooltip script and the service worker shell ca
     'help/why-is-my-playtime-wrong.html',
   ];
   assert.ok(pages.length >= 8);
+  const guard = readFileSync(new URL('../web/js/dashboard-guard.js', import.meta.url), 'utf8');
   for (const page of pages) {
+    if (page === 'dashboard.html') {
+      assert.match(guard, /\/js\/tooltip\.js/, `${page} guard must load tooltip.js`);
+      continue;
+    }
     const html = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
     assert.match(html, /<script src="\/js\/hashed\/tooltip\.[0-9a-f]{12}\.js" defer><\/script>/, `${page} must load hashed tooltip.js`);
   }

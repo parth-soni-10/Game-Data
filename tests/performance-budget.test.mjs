@@ -71,7 +71,7 @@ test("the service worker precache stays under its byte budget", () => {
     const rel = path === "/" ? "index.html" : path;
     total += text.has(extname(rel)) ? gzipSync(bytes, { level: 9 }).length : bytes.length;
   }
-  assert.ok(paths.length <= 45, `SHELL has ${paths.length} entries; budget is 45`);
+  assert.ok(paths.length <= 46, `SHELL has ${paths.length} entries; budget is 46`);
   assert.ok(total <= 330000, `SHELL is ${total} gzip-equivalent bytes; budget is 330000`);
 });
 

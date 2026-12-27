@@ -175,14 +175,18 @@ test('manifest lists real screenshots and shortcuts for the dashboard', () => {
 });
 
 test('all web pages link the manifest and the service worker script', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
+  for (const page of ['/index.html', '/login.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     const html = readWeb(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
     assert.match(html, /<script src="\/js\/hashed\/pwa\.[0-9a-f]{12}\.js" defer><\/script>/, page);
   }
+  const guard = readWeb('/js/hashed/' + readdirSync(webUrl('/js/hashed')).find((name) => /^dashboard-guard\.[0-9a-f]{12}\.js$/.test(name)));
+  assert.match(guard, /"\/manifest\.webmanifest"/, 'dashboard guard adds the manifest');
+  assert.match(guard, /\/js\/hashed\/pwa\.[0-9a-f]{12}\.js/, 'dashboard guard adds the PWA script');
   assert.match(readWeb('/index.html'), /Made by Parth and Aaradhya/);
   assert.match(readWeb('/dashboard.html'), /id="export-week"/);
-  assert.match(readWeb('/dashboard.html'), /<script type="module" src="\/js\/hashed\/dashboard\.[0-9a-f]{12}\.js"><\/script>/);
+  assert.match(readWeb('/dashboard.html'), /<script src="\/js\/hashed\/dashboard-guard\.[0-9a-f]{12}\.js"><\/script>/);
+  assert.match(readWeb('/dashboard.html'), /<template id="dashboard-shell">/);
 });
 
 test('the service worker version stamp comes from Cargo.toml and web content', () => {
