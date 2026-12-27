@@ -595,6 +595,7 @@ pub(super) struct SessionsUiState {
     pub note_id: Option<String>,
     pub note_game: String,
     pub note_text: String,
+    pub note_tags: String,
     pub merge_open: bool,
     pub picks: BTreeMap<String, (String, String)>,
     pub tools_open: bool,
@@ -760,14 +761,40 @@ pub(super) fn session_row(
         egui::pos2(poster_rect.right() + GAP_SM, cols.game.top()),
         egui::pos2(cols.game.right(), cols.game.bottom()),
     );
-    paint_cell_text(
-        ui,
-        name_rect,
-        &session.game,
-        display_font(12.5),
-        text_color(),
-        Align2::LEFT_CENTER,
-    );
+    let tags = session.tags();
+    if tags.is_empty() {
+        paint_cell_text(
+            ui,
+            name_rect,
+            &session.game,
+            display_font(12.5),
+            text_color(),
+            Align2::LEFT_CENTER,
+        );
+    } else {
+        paint_cell_text(
+            ui,
+            Rect::from_min_max(
+                name_rect.min,
+                egui::pos2(name_rect.right(), name_rect.center().y),
+            ),
+            &session.game,
+            display_font(12.5),
+            text_color(),
+            Align2::LEFT_CENTER,
+        );
+        paint_cell_text(
+            ui,
+            Rect::from_min_max(
+                egui::pos2(name_rect.left(), name_rect.center().y),
+                name_rect.max,
+            ),
+            &format!("Tags: {}", tags.join(", ")),
+            mono(8.0),
+            faint_color(),
+            Align2::LEFT_CENTER,
+        );
+    }
     paint_store_badge(ui, cols.store, &session_store(session));
     let started_text = parse_iso(&session.start)
         .map(|moment| local_naive(moment).format("%b %d · %H:%M").to_string())
@@ -1384,6 +1411,10 @@ impl GameHoursApp {
                                             .shared
                                             .session_note(&picked.id)
                                             .unwrap_or_default();
+                                        sstate.note_tags = self
+                                            .shared
+                                            .session_tags(&picked.id)
+                                            .join(", ");
                                     }
                                     let can_split = session_has_idle_gap(&picked);
                                     if ui
@@ -1458,6 +1489,15 @@ impl GameHoursApp {
                                     note_cancel = true;
                                 }
                             });
+                            ui.add_space(GAP_XS);
+                            text_field(
+                                ui,
+                                "session-tags-field",
+                                &mut sstate.note_tags,
+                                "Tags, comma separated (e.g. first run, with Sam)",
+                                ui.available_width(),
+                                CONTROL_H,
+                            );
                         });
                     }
                     if sstate.merge_open {
@@ -1635,19 +1675,30 @@ impl GameHoursApp {
             });
         ui.data_mut(|data| data.insert_temp(sessions_ui_id, sstate.clone()));
         if let Some((id, text)) = note_save {
-            if self.shared.set_session_note(&id, &text) {
-                self.notice = Some(if text.is_empty() {
-                    "Cleared the session note.".into()
+            let tags: Vec<String> = sstate
+                .note_tags
+                .split(',')
+                .map(str::trim)
+                .filter(|tag| !tag.is_empty())
+                .map(str::to_string)
+                .collect();
+            let note_changed = self.shared.set_session_note(&id, &text);
+            let tags_changed = self.shared.set_session_tags(&id, &tags);
+            if note_changed || tags_changed {
+                self.notice = Some(if text.is_empty() && tags.is_empty() {
+                    "Cleared the session note and tags.".into()
                 } else {
-                    "Saved the session note.".into()
+                    "Saved the session note and tags.".into()
                 });
             }
             sstate.note_id = None;
             sstate.note_text.clear();
+            sstate.note_tags.clear();
         }
         if note_cancel {
             sstate.note_id = None;
             sstate.note_text.clear();
+            sstate.note_tags.clear();
         }
         if let Some((a, b)) = merge_now {
             if let Some(id) = self.shared.merge_sessions(&[a, b]) {

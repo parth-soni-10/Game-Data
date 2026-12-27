@@ -55,6 +55,24 @@ impl Default for Session {
 }
 
 impl Session {
+    /// Short editable tags saved on this session, e.g. "first run" or "with Sam".
+    pub fn tags(&self) -> Vec<String> {
+        self.extra
+            .get("tags")
+            .and_then(|value| value.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str())
+                    .map(str::trim)
+                    .filter(|tag| !tag.is_empty())
+                    .take(8)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn updated(&self) -> i64 {
         self.extra
             .get("updated")

@@ -1807,6 +1807,41 @@ fn game_note_price_and_session_note_round_trip() {
 }
 
 #[test]
+fn session_tags_round_trip_and_keep_extra_sync_shape() {
+    let root = std::env::temp_dir().join(format!("gh-tags-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "t1",
+        "Hades II",
+        r"D:\Games\Hades II\Hades2.exe",
+        3600,
+    ));
+    let cleaned = Shared::clean_session_tags(&[
+        " first run ".into(),
+        "With Sam".into(),
+        "FIRST RUN".into(),
+        "".into(),
+        "x".repeat(50),
+    ]);
+    assert_eq!(cleaned[0], "first run");
+    assert_eq!(cleaned[1], "With Sam");
+    assert_eq!(cleaned.len(), 3, "duplicate, blank and capped");
+    assert_eq!(cleaned[2].chars().count(), 32);
+    assert!(shared.set_session_tags("t1", &cleaned));
+    assert_eq!(shared.session_tags("t1"), cleaned);
+    let saved = SessionStore::load(root.join("sessions.json"));
+    let record = saved
+        .records()
+        .into_iter()
+        .find(|record| record.id == "t1")
+        .expect("record");
+    assert_eq!(record.tags(), cleaned, "tags persist in session extra");
+    assert!(shared.set_session_tags("t1", &[]));
+    assert!(shared.session_tags("t1").is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn split_at_idle_gap_and_merge_same_game_sessions_keep_play_time() {
     let root = std::env::temp_dir().join(format!("gh-split-merge-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());

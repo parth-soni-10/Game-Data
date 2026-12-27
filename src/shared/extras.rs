@@ -354,6 +354,78 @@ impl Shared {
         true
     }
 
+    /// Clean a comma-separated tag list: trim, drop empty, cap at 32 characters
+    /// and keep up to eight unique tags in order.
+    pub fn clean_session_tags(tags: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for raw in tags {
+            let tag: String = raw.trim().chars().take(32).collect();
+            if tag.is_empty() {
+                continue;
+            }
+            if out
+                .iter()
+                .any(|old: &String| old.eq_ignore_ascii_case(&tag))
+            {
+                continue;
+            }
+            out.push(tag);
+            if out.len() >= 8 {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Short tags saved on one session.
+    pub fn session_tags(&self, id: &str) -> Vec<String> {
+        self.sessions
+            .records()
+            .into_iter()
+            .find(|record| record.id == id)
+            .map(|record| record.tags())
+            .unwrap_or_default()
+    }
+
+    /// Save or clear the tags on one session. Returns true when it changed.
+    pub fn set_session_tags(&self, id: &str, tags: &[String]) -> bool {
+        let tags = Self::clean_session_tags(tags);
+        let Some(mut record) = self
+            .sessions
+            .records()
+            .into_iter()
+            .find(|record| record.id == id)
+        else {
+            return false;
+        };
+        if record.tags() == tags {
+            return false;
+        }
+        if tags.is_empty() {
+            record.extra.remove("tags");
+        } else {
+            record.extra.insert(
+                "tags".into(),
+                serde_json::Value::Array(
+                    tags.iter()
+                        .map(|tag| serde_json::Value::String(tag.clone()))
+                        .collect(),
+                ),
+            );
+        }
+        record.extra.insert(
+            "updated".into(),
+            serde_json::Value::from(crate::apprules::now_millis()),
+        );
+        if self.sessions.add_session(record).is_none() {
+            return false;
+        }
+        self.bump();
+        self.sync.request_push();
+        self.upload.request_session(id);
+        true
+    }
+
     /// Split one session at its largest recorded idle gap of 15 minutes or
     /// more. Returns the two session ids, or None when there is no such gap.
     pub fn split_session_at_gap(&self, id: &str) -> Option<(String, String)> {
