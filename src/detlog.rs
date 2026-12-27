@@ -244,6 +244,10 @@ pub fn reset_for_tests() {
 mod tests {
     use super::*;
 
+    /// The detection log keeps one process-wide state, so tests that reset or
+    /// write it must not run at the same time.
+    static STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn paths_and_usernames_are_redacted_everywhere() {
         let redacted = redact_path(r"C:\Users\Parth\Games\Hades II\Hades2.exe");
@@ -264,6 +268,9 @@ mod tests {
 
     #[test]
     fn log_records_counted_and_ignored_reasons_once_and_copies_cleanly() {
+        let _guard = STATE_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         reset_for_tests();
         record(
             "Hades2.exe",
@@ -315,6 +322,9 @@ mod tests {
 
     #[test]
     fn persisted_file_is_redacted_and_separate_from_the_app_log() {
+        let _guard = STATE_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         reset_for_tests();
         let root = std::env::temp_dir().join(format!("gh-detlog-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();

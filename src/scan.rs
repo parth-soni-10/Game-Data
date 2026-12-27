@@ -2701,11 +2701,11 @@ mod tests {
         assert_eq!(epic.len(), 1, "{epic:?}");
         assert_eq!(epic[0].game.name, "Heroic Quest");
         assert_eq!(epic[0].game.store, "Epic");
+        // Compare in the same short or long path form the temp path has, so
+        // a Windows runner with an 8.3 user folder (RUNNER~1) matches too.
         assert_eq!(
             normalize_dir(&epic[0].game.install_dir),
-            normalize_dir(&display_path(
-                &fs::canonicalize(&quest).expect("real quest dir")
-            ))
+            normalize_dir(&display_path(&quest))
         );
         assert!(
             normalize_dir(&epic[0].game.exe_path)
@@ -2753,9 +2753,7 @@ mod tests {
         assert_eq!(game.appid.as_deref(), Some("itch:123"));
         assert_eq!(
             normalize_dir(&game.install_dir),
-            normalize_dir(&display_path(
-                &fs::canonicalize(&folder).expect("real app dir")
-            ))
+            normalize_dir(&display_path(&folder))
         );
         let _ = fs::remove_dir_all(root);
     }
