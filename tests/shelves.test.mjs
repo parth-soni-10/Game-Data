@@ -94,8 +94,9 @@ test("desktop shelves and tiers save in extras.json and support drag reorder", (
   assert.match(library, /Sense::click_and_drag\(\)/);
   assert.match(library, /extras\.json/);
   const upload = read("src/upload.rs");
-  assert.match(upload, /"shelves": extras\.shelves/);
-  assert.match(upload, /"tiers": extras\.tiers/);
+  assert.match(upload, /"shelves": shelves,/);
+  assert.match(upload, /"tiers": tiers,/);
+  assert.match(upload, /let shelves = extras/);
 });
 
 test("profile_layout SQL uses safe create-only migration and upload/summary read it", () => {
