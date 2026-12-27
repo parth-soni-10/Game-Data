@@ -27,6 +27,7 @@ mod launcher;
 mod leaderboard;
 mod lengths;
 mod library_value;
+mod meeting;
 mod nongames;
 mod notify;
 mod overlay;

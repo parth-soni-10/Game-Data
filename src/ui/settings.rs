@@ -995,6 +995,15 @@ impl GameHoursApp {
             &section,
             &["Pause when idle", idle_note.as_str(), "Idle limit"],
         );
+        let show_call_pause = search.row(
+            &section,
+            &[
+                "Pause during calls and streaming",
+                "Pause during video calls",
+                "Streaming",
+                "Screen share",
+            ],
+        );
         let show_pause = search.row(
             &section,
             &[
@@ -1046,6 +1055,20 @@ impl GameHoursApp {
                 ) {
                     self.shared.update_config(|config| {
                         config.set_enabled(Setting::CountOnlyFocused, focus_only)
+                    });
+                }
+            }
+            if show_call_pause {
+                gaps.gap(ui, GAP_SM);
+                let mut call_pause = config.pause_during_calls;
+                if setting_toggle(
+                    ui,
+                    "Pause during calls and streaming",
+                    "Stop counting while the microphone is in use (Teams, Zoom, Discord, Webex and similar), a streaming or recording app like OBS is running, or a call app is in the foreground. Off by default; no call content or window title is read.",
+                    &mut call_pause,
+                ) {
+                    self.shared.update_config(|config| {
+                        config.pause_during_calls = call_pause
                     });
                 }
             }

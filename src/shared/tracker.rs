@@ -58,6 +58,7 @@ fn tracker_loop(shared: Arc<Shared>) {
     };
     let mut steam_cache: Vec<steam::SteamGame> = Vec::new();
     let mut steam_loaded = Instant::now() - Duration::from_secs(1000);
+    let mut call_pause_reason: Option<&'static str> = None;
     loop {
         if shared.stop.load(Ordering::SeqCst) {
             break;
@@ -175,6 +176,41 @@ fn tracker_loop(shared: Arc<Shared>) {
             steam_loaded = Instant::now();
         }
         let snapshot = procs::scan(&mut system);
+        let call_reason = if config.pause_during_calls {
+            crate::meeting::active_pause(
+                &snapshot.entries,
+                snapshot.foreground.as_ref(),
+                crate::meeting::microphone_in_use(),
+            )
+        } else {
+            None
+        };
+        if call_reason != call_pause_reason {
+            match call_reason {
+                Some(reason) => log::info!("tracking paused during call/stream: {reason}"),
+                None => log::info!("call/stream pause ended; tracking resumes on the next tick"),
+            }
+            call_pause_reason = call_reason;
+        }
+        if call_reason.is_some() {
+            engine.pause_all();
+            if let Ok(mut snap) = shared.snapshot.lock() {
+                snap.live.clear();
+                snap.game_running = false;
+                snap.paused = false;
+                snap.idle_paused = false;
+                snap.tracking_ready = true;
+            }
+            let elapsed = started.elapsed();
+            let poll = poll_interval(&config);
+            let mut remaining = poll.saturating_sub(elapsed);
+            while remaining > Duration::ZERO && !shared.stop.load(Ordering::SeqCst) {
+                let slice = remaining.min(Duration::from_millis(200));
+                thread::sleep(slice);
+                remaining = remaining.saturating_sub(slice);
+            }
+            continue;
+        }
         let mut auto_games = if config.enabled(Setting::DetectAllGames) {
             detector.games(
                 &snapshot,

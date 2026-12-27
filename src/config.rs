@@ -481,6 +481,11 @@ pub struct Config {
     /// Optional break reminder after this many minutes of continuous play.
     /// 0 means off (default).
     pub break_reminder_minutes: u64,
+    /// Pause tracking while a real call, stream or recording is active.
+    /// Off by default; uses the Windows microphone-in-use signal and known
+    /// streaming/call apps.
+    #[serde(default)]
+    pub pause_during_calls: bool,
     /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
     /// shown, so the quiet notice shows once per week.
     #[serde(default)]
@@ -584,6 +589,7 @@ impl Default for Config {
             weekly_goal_minutes: 0,
             daily_limit_minutes: 0,
             break_reminder_minutes: 0,
+            pause_during_calls: false,
             goal_notice_week: None,
             theme_mode: "system".into(),
             winter_theme: true,
