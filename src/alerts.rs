@@ -407,8 +407,9 @@ pub fn due_alerts(
             });
         }
     }
+    let limit_hit_now = events.iter().any(|event| event.kind == "limit_hit");
     let break_minutes = config.break_reminder_minutes;
-    if break_minutes > 0 && session_seconds > 0 {
+    if break_minutes > 0 && session_seconds > 0 && !limit_hit_now {
         let interval = (break_minutes * 60) as i64;
         let now = crate::timeutil::parse_iso(now_iso).unwrap_or_else(Utc::now);
         let due = if session_seconds < interval {
@@ -820,6 +821,30 @@ mod tests {
         config.alerts_enabled = true;
         config.daily_goal_minutes = 0;
         assert!(due_alerts(&config, &mut state, "2026-12-29", 99999, 0, now).is_empty());
+    }
+
+    #[test]
+    fn break_reminder_does_not_double_notify_when_the_limit_is_hit_that_tick() {
+        let config = Config {
+            daily_limit_minutes: 60,
+            break_reminder_minutes: 60,
+            ..Config::default()
+        };
+        let mut state = AlertState::default();
+        let now = "2026-12-27T12:00:00Z";
+        let events = due_alerts(&config, &mut state, "2026-12-27", 3600, 3600, now);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.kind == "break_reminder")
+                .count(),
+            0,
+            "one limit-hit notification is enough; no duplicate break toast"
+        );
+        assert!(events.iter().any(|event| event.kind == "limit_hit"));
+        // A later continuous-play interval still gives the gentle break nudge.
+        let later = due_alerts(&config, &mut state, "2026-12-27", 3600, 3660, now);
+        assert!(later.iter().any(|event| event.kind == "break_reminder"));
     }
 
     #[test]
