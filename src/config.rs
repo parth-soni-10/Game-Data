@@ -506,6 +506,13 @@ pub struct Config {
     /// achievement lookups. Never uploaded.
     pub steam_api_key: String,
     pub steam_id: String,
+    /// Always-on-top compact overlay window for windowed/borderless games.
+    pub overlay_enabled: bool,
+    /// Screenshot hotkey extras: global hotkey, folder and image format.
+    pub screenshots_enabled: bool,
+    pub screenshot_hotkey: String,
+    pub screenshot_folder: String,
+    pub screenshot_format: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -549,6 +556,11 @@ impl Default for Config {
             leaderboard_opt_in: false,
             steam_api_key: String::new(),
             steam_id: String::new(),
+            overlay_enabled: false,
+            screenshots_enabled: false,
+            screenshot_hotkey: crate::screenshots::DEFAULT_HOTKEY.into(),
+            screenshot_folder: String::new(),
+            screenshot_format: "png".into(),
             extra: Map::new(),
         }
     }

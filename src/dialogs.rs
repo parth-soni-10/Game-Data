@@ -62,6 +62,7 @@ pub enum Dialog {
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
     Reconcile(ReconcileDialog),
+    Software(SoftwareDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
 }
@@ -135,6 +136,7 @@ impl Dialog {
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
                 Self::Reconcile(dialog) => dialog.open = false,
+                Self::Software(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
             }
@@ -159,6 +161,7 @@ impl Dialog {
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
             Self::Reconcile(dialog) => dialog.show(ctx, shared),
+            Self::Software(dialog) => dialog.show(ctx),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
         };
@@ -3576,6 +3579,87 @@ impl ReconcileDialog {
                 Err(err) => self.error = err,
             }
         }
+        self.open = keep;
+        keep
+    }
+}
+
+pub struct SoftwareDialog {
+    entries: Vec<crate::software::SoftwareEntry>,
+    pub open: bool,
+}
+
+impl SoftwareDialog {
+    pub fn new(entries: Vec<crate::software::SoftwareEntry>) -> Self {
+        Self {
+            entries,
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let mut keep = self.open;
+        let entries = &self.entries;
+        modal("Software tracking", 580.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "list-view",
+                "Detection",
+                "Software tracking",
+                "Running apps and saved rules, with the real reason each one is tracked or ignored. Built-in rules come from the non-game list; your answers come from Settings and Library.",
+                &mut keep,
+            );
+            if entries.is_empty() {
+                soft_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("No tracked or ignored software is listed yet. Apps appear here as they run or as rules are saved.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    );
+                });
+            } else {
+                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    for entry in entries {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(&entry.name)
+                                    .font(FontId::proportional(11.5))
+                                    .color(text_color()),
+                            );
+                            ui.label(
+                                RichText::new(entry.status.label())
+                                    .font(mono_medium(8.0))
+                                    .color(if entry.status.is_tracked() {
+                                        accent()
+                                    } else {
+                                        faint_color()
+                                    }),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(&entry.reason)
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        );
+                        if !entry.exe.is_empty() {
+                            ui.label(
+                                RichText::new(truncate(&entry.exe, 90))
+                                    .font(mono(8.0))
+                                    .color(faint_color()),
+                            );
+                        }
+                        ui.add_space(GAP_SM);
+                    }
+                });
+            }
+            ui.add_space(GAP_MD);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, "Done").clicked() {
+                    keep = false;
+                }
+            });
+        });
         self.open = keep;
         keep
     }

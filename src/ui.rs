@@ -15,8 +15,9 @@ use crate::detector::LiveSession;
 use crate::dialogs::{
     AddGameDialog, ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog,
     LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames, RenameGameDialog,
-    RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog, StartPlayingDialog,
-    SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
+    RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog, SoftwareDialog,
+    StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog,
+    WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -251,6 +252,7 @@ pub struct GameHoursApp {
     geometry_enabled: bool,
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
+    overlay_shown: bool,
 }
 
 impl GameHoursApp {
@@ -342,6 +344,7 @@ impl GameHoursApp {
             geometry_enabled,
             monitor_max: None,
             window_dirty_at: None,
+            overlay_shown: false,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -779,6 +782,7 @@ impl GameHoursApp {
         }
         sidebar_panel(ui, |ui| self.sidebar(ui));
         main_panel(ui, |ui| {
+            live_counter_bar(self, ui);
             self.notice_card(ui);
             self.break_note_card(ui);
             self.first_run_tip_card(ui);
@@ -2102,6 +2106,7 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
+        sync_overlay(self, ctx);
         let interval = if self.tray.is_some() && !self.window_visible {
             Duration::from_secs(2)
         } else {
@@ -2202,6 +2207,88 @@ impl eframe::App for GameHoursApp {
             1.0,
         ]
     }
+}
+
+/// In-play counters at the top of every screen while a game runs, from the
+/// real live snapshot. The tray tooltip carries the same numbers.
+fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
+    let live = app.shared.snapshot().live;
+    if live.is_empty() {
+        return;
+    }
+    let now = utcnow();
+    let today = local_date(now);
+    let saved = app.shared.today_playtime_seconds(today);
+    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
+    card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            live_dot(ui, running);
+            ui.label(
+                RichText::new(if running { "IN PLAY" } else { "IDLE" })
+                    .font(mono_medium(8.0))
+                    .color(if running { accent() } else { muted_color() }),
+            );
+            ui.label(
+                RichText::new(heading)
+                    .font(display_font(14.0))
+                    .color(text_color()),
+            );
+            ui.label(RichText::new(detail).font(mono(9.0)).color(muted_color()));
+        });
+    });
+    ui.add_space(GAP_MD);
+}
+
+/// The optional always-on-top in-play overlay window. It draws over windowed
+/// and borderless games. Exclusive full-screen games need DLL injection or
+/// admin hooks, which the app does not use.
+fn sync_overlay(app: &mut GameHoursApp, ctx: &egui::Context) {
+    let id = egui::ViewportId::from_hash_of("gamehours-overlay");
+    if !app.shared.config().overlay_enabled {
+        if app.overlay_shown {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
+            app.overlay_shown = false;
+        }
+        return;
+    }
+    app.overlay_shown = true;
+    let live = app.shared.snapshot().live;
+    let now = utcnow();
+    let today = local_date(now);
+    let saved = app.shared.today_playtime_seconds(today);
+    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
+    let builder = egui::ViewportBuilder::default()
+        .with_title("Game Hours Overlay")
+        .with_inner_size([270.0, 86.0])
+        .with_decorations(false)
+        .with_always_on_top()
+        .with_resizable(false);
+    ctx.show_viewport_immediate(id, builder, |ctx, _class| {
+        let heading = heading.clone();
+        let detail = detail.clone();
+        egui::CentralPanel::default()
+            .frame(
+                Frame::NONE
+                    .fill(with_alpha(panel(), 238))
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(14, 10)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if running { "NOW PLAYING" } else { "GAME HOURS" })
+                        .font(mono_medium(7.5))
+                        .color(if running { accent() } else { faint_color() }),
+                );
+                ui.label(
+                    RichText::new(heading)
+                        .font(display_font(16.0))
+                        .color(text_color()),
+                );
+                ui.label(RichText::new(detail).font(mono(9.0)).color(muted_color()));
+            });
+    });
 }
 
 /// Draws the left sidebar rail and the hairline between the rail and the

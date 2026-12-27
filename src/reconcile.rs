@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::shared::Shared;
 use crate::store::Session;
-use crate::timeutil::{format_iso, parse_iso};
+use crate::timeutil::format_iso;
 
 /// A gap shorter than this is normal time between play sessions.
 pub const MIN_GAP_SECONDS: i64 = 6 * 3600;
@@ -213,6 +213,7 @@ mod tests {
     use super::*;
     use crate::config::{AppPaths, Config, GameList};
     use crate::store::SessionStore;
+    use crate::timeutil::parse_iso;
     use serde_json::{Map, Value};
     use std::sync::Arc;
 

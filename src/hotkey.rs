@@ -1,9 +1,13 @@
-//! Global pause/resume hotkey (Ctrl+Alt+P) on Windows.
+//! Global pause/resume hotkey (Ctrl+Alt+P) and the configurable screenshot
+//! hotkey on Windows.
 //!
 //! On other systems this is a no-op stub, so the app ports stay simple. The
-//! hotkey only acts while the Global shortcut setting is on.
+//! pause hotkey only acts while the Global shortcut setting is on. The
+//! screenshot hotkey is registered while the screenshot setting is on and the
+//! configured hotkey is valid.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::config::Setting;
 use crate::shared::Shared;
@@ -22,41 +26,124 @@ pub fn toggle_pause(shared: &Shared) -> bool {
     shared.toggle_pause_tracking()
 }
 
-/// Register the hotkey in a small message loop thread on Windows. Does nothing
-/// on other systems.
+#[cfg(windows)]
+fn virtual_key(key: crate::screenshots::HotkeyKey) -> u32 {
+    use crate::screenshots::HotkeyKey;
+    match key {
+        HotkeyKey::Letter(ch) => ch as u32,
+        HotkeyKey::Digit(ch) => ch as u32,
+        HotkeyKey::Function(number) => 0x70 + u32::from(number.saturating_sub(1)),
+    }
+}
+
+#[cfg(windows)]
+fn modifier_flags(spec: crate::screenshots::HotkeySpec) -> u32 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+    };
+    let mut mods = MOD_NOREPEAT;
+    if spec.ctrl {
+        mods |= MOD_CONTROL;
+    }
+    if spec.alt {
+        mods |= MOD_ALT;
+    }
+    if spec.shift {
+        mods |= MOD_SHIFT;
+    }
+    if spec.win {
+        mods |= MOD_WIN;
+    }
+    mods
+}
+
+/// Register the hotkeys in a small message loop thread on Windows. Does
+/// nothing on other systems.
 pub fn start(shared: Arc<Shared>) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
         };
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY,
+        };
 
         let _ = std::thread::Builder::new()
             .name("hotkey".into())
             .spawn(move || {
-                let id = 0x4748; // "GH"
+                let pause_id = 0x4748; // "GH"
+                let shot_id = 0x4749;
                 let ok = unsafe {
                     RegisterHotKey(
                         std::ptr::null_mut(),
-                        id,
+                        pause_id,
                         MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
                         'P' as u32,
                     )
                 };
                 if ok == 0 {
                     log::warn!("global shortcut {HOTKEY_LABEL} could not be registered");
-                    return;
                 }
-                let mut message: MSG = unsafe { std::mem::zeroed() };
+                let mut shot_registered_for: Option<String> = None;
                 loop {
-                    let got = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
-                    if got <= 0 {
+                    if shared.stop.load(std::sync::atomic::Ordering::SeqCst) {
                         break;
                     }
-                    if message.message == WM_HOTKEY && message.wParam == id as usize {
-                        toggle_pause(&shared);
+                    let config = shared.config();
+                    let wanted = if config.screenshots_enabled {
+                        let text = config.screenshot_hotkey.trim().to_string();
+                        crate::screenshots::parse_hotkey(&text).map(|spec| (text, spec))
+                    } else {
+                        None
+                    };
+                    let wanted_key = wanted.as_ref().map(|(text, _)| text.clone());
+                    if wanted_key != shot_registered_for {
+                        if shot_registered_for.is_some() {
+                            unsafe {
+                                UnregisterHotKey(std::ptr::null_mut(), shot_id);
+                            }
+                        }
+                        if let Some((text, spec)) = &wanted {
+                            let registered = unsafe {
+                                RegisterHotKey(
+                                    std::ptr::null_mut(),
+                                    shot_id,
+                                    modifier_flags(*spec),
+                                    virtual_key(spec.key),
+                                )
+                            };
+                            if registered == 0 {
+                                log::warn!(
+                                    "screenshot hotkey {text} could not be registered; it may be used by another app"
+                                );
+                            }
+                        }
+                        shot_registered_for = wanted_key;
                     }
+                    let mut message: MSG = unsafe { std::mem::zeroed() };
+                    while unsafe {
+                        PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE)
+                    } != 0
+                    {
+                        if message.message == WM_HOTKEY {
+                            if message.wParam == pause_id as usize {
+                                toggle_pause(&shared);
+                            } else if message.wParam == shot_id as usize {
+                                let message = match crate::screenshots::capture_and_save(&shared) {
+                                    Ok(text) => text,
+                                    Err(err) => {
+                                        log::warn!("screenshot failed: {err}");
+                                        err
+                                    }
+                                };
+                                if shared.config().enabled(Setting::Notifications) {
+                                    crate::notify::notify("Game Hours", &message);
+                                }
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
                 }
             });
     }

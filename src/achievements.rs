@@ -207,6 +207,7 @@ impl Shared {
     }
 
     /// Cached progress for a game title or Steam app id.
+    #[allow(dead_code)]
     pub fn achievements_for(&self, game: &str, appid: Option<&str>) -> Option<AchievementProgress> {
         let cache = self.achievement_cache();
         if let Some(appid) = appid {

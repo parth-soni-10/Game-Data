@@ -280,6 +280,7 @@ impl Shared {
     }
 
     /// Cached length entry for a game title.
+    #[allow(dead_code)]
     pub fn cached_length(&self, game: &str) -> Option<GameLength> {
         self.length_cache().get(&normalize_name(game)).cloned()
     }

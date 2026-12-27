@@ -540,13 +540,17 @@ fn session_accessible_when(session: &Session) -> String {
 
 /// One spoken line for a session row: game, store, date and time, duration.
 pub(super) fn session_row_accessible(session: &Session) -> String {
-    format!(
+    let base = format!(
         "{} · {} · {} · {}",
         session.game,
         session_store(session),
         session_accessible_when(session),
         fmt_duration(session.duration, false)
-    )
+    );
+    match session.active_seconds() {
+        Some(active) => format!("{base}, {} active", fmt_duration(active, false)),
+        None => base,
+    }
 }
 
 /// Spoken labels for the two row actions, each with the game and its date.
@@ -776,14 +780,41 @@ pub(super) fn session_row(
         muted_color(),
         Align2::LEFT_CENTER,
     );
-    paint_cell_text(
-        ui,
-        cols.hours,
-        &fmt_duration(session.duration, false),
-        mono_semibold(10.0),
-        text_color(),
-        Align2::RIGHT_CENTER,
-    );
+    match session.active_seconds() {
+        Some(active) => {
+            let hours_center = cols.hours.center();
+            paint_cell_text(
+                ui,
+                Rect::from_center_size(
+                    egui::pos2(hours_center.x, hours_center.y - 7.0),
+                    Vec2::new(cols.hours.width(), 18.0),
+                ),
+                &fmt_duration(session.duration, false),
+                mono_semibold(10.0),
+                text_color(),
+                Align2::RIGHT_CENTER,
+            );
+            paint_cell_text(
+                ui,
+                Rect::from_center_size(
+                    egui::pos2(hours_center.x, hours_center.y + 7.0),
+                    Vec2::new(cols.hours.width(), 16.0),
+                ),
+                &format!("{} active", fmt_duration(active, false)),
+                mono(7.5),
+                faint_color(),
+                Align2::RIGHT_CENTER,
+            );
+        }
+        None => paint_cell_text(
+            ui,
+            cols.hours,
+            &fmt_duration(session.duration, false),
+            mono_semibold(10.0),
+            text_color(),
+            Align2::RIGHT_CENTER,
+        ),
+    }
     let action = row_actions(ui, cols.actions, session);
     ui.painter().line_segment(
         [

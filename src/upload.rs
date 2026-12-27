@@ -850,6 +850,9 @@ impl Worker {
             // values on the server.
             row.insert("rating".into(), json!(record.rating()));
             row.insert("finished".into(), json!(record.is_finished()));
+            if let Some(active) = record.active_seconds() {
+                row.insert("activeSeconds".into(), json!(active));
+            }
             rows.push(Value::Object(row));
         }
         let game_rows = games

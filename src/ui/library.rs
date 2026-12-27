@@ -811,6 +811,7 @@ impl GameHoursApp {
             )
             .clicked()
         }
+        #[allow(clippy::too_many_arguments)]
         fn order_row(
             ui: &mut Ui,
             list_id: u8,

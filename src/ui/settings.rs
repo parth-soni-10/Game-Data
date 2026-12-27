@@ -249,6 +249,9 @@ impl GameHoursApp {
                     Self::stores_card as fn(&mut Self, &mut Ui),
                     Self::imports_card,
                     Self::reconcile_card,
+                    Self::overlay_card,
+                    Self::screenshots_card,
+                    Self::software_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1120,20 +1123,13 @@ impl GameHoursApp {
     /// Missed-hours gaps: opens the small reconcile screen.
     fn reconcile_card(&mut self, ui: &mut Ui) {
         let gaps = self.shared.pending_missed_gaps();
+        let decisions = self.shared.reconcile_decisions();
+        let handled = decisions.ignored.len() + decisions.dismissed.len() + decisions.added.len();
         let mut open = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "clock-01", "Missed hours", Some("Gaps"));
-            if gaps.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("No gaps between saved sessions are waiting. Gaps of 6 hours to 7 days appear here when the app was closed or the PC was off.")
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    )
-                    .wrap(),
-                );
-            } else {
+            if !gaps.is_empty() {
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
@@ -1149,10 +1145,149 @@ impl GameHoursApp {
                 if primary_button(ui, "Review missed hours").clicked() {
                     open = true;
                 }
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No gaps between saved sessions are waiting. Gaps of 6 hours to 7 days appear here when the app was closed or the PC was off.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            if handled > 0 {
+                ui.label(mono_label(format!("{handled} GAP(S) RESOLVED"), 8.0));
             }
         });
         if open {
             self.dialog = Some(Dialog::Reconcile(ReconcileDialog::new(gaps)));
+        }
+    }
+
+    fn overlay_card(&mut self, ui: &mut Ui) {
+        let mut enabled = self.shared.config().overlay_enabled;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "timer-02", "In-play overlay", Some("Windowed"));
+            if setting_toggle(
+                ui,
+                "Show a small overlay while tracking",
+                "An always-on-top window shows the current session time and today's total. It works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.",
+                &mut enabled,
+            ) {
+                self.shared
+                    .update_config(|config| config.overlay_enabled = enabled);
+            }
+        });
+    }
+
+    fn screenshots_card(&mut self, ui: &mut Ui) {
+        let config = self.shared.config();
+        let mut enabled = config.screenshots_enabled;
+        let mut hotkey = config.screenshot_hotkey.clone();
+        let mut folder = config.screenshot_folder.clone();
+        let mut format = crate::screenshots::screenshot_format(&config).to_string();
+        let mut save = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "download-01", "Screenshots", Some("Hotkey"));
+            if setting_toggle(
+                ui,
+                "Global screenshot hotkey",
+                "Capture the screen without leaving the game. While a game runs, shots go to <folder>/<Game name>/; with no game running they go to <folder>/Other/. Off by default.",
+                &mut enabled,
+            ) {
+                save = true;
+            }
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "shot-hotkey",
+                    &mut hotkey,
+                    "Ctrl+Alt+S",
+                    140.0,
+                    32.0,
+                );
+                text_field(
+                    ui,
+                    "shot-folder",
+                    &mut folder,
+                    "Folder (default: data/screenshots)",
+                    210.0,
+                    32.0,
+                );
+            });
+            ui.add_space(GAP_XS);
+            if let Some(value) = crate::ui_theme::segmented(
+                ui,
+                &format,
+                &[("png", "PNG"), ("jpg", "JPEG")],
+            ) {
+                format = value;
+                save = true;
+            }
+            if crate::screenshots::parse_hotkey(&hotkey).is_none() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Hotkey needs a modifier (Ctrl, Alt, Shift or Win) plus a letter, number or F1 to F12.")
+                            .font(FontId::proportional(10.0))
+                            .color(crate::ui_theme::bad()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Save screenshot settings").clicked() {
+                save = true;
+            }
+        });
+        if save {
+            if !folder.trim().is_empty() && folder.contains("::") {
+                self.notice = Some("Screenshot folder looks invalid.".into());
+                return;
+            }
+            let hotkey = hotkey.trim().to_string();
+            let folder = folder.trim().to_string();
+            self.shared.update_config(|config| {
+                config.screenshots_enabled = enabled;
+                config.screenshot_hotkey = hotkey.clone();
+                config.screenshot_folder = folder.clone();
+                config.screenshot_format = format.clone();
+            });
+            self.notice = Some(
+                if enabled && crate::screenshots::parse_hotkey(&hotkey).is_none() {
+                    "Saved, but the screenshot hotkey is not valid yet, so it is not registered."
+                        .into()
+                } else {
+                    "Screenshot settings saved.".into()
+                },
+            );
+        }
+    }
+
+    fn software_card(&mut self, ui: &mut Ui) {
+        let mut open = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "list-view", "Software tracking", Some("Reasons"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("See tracked and ignored apps with the real reason from the built-in non-game rules and your own answers.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Open software list").clicked() {
+                open = true;
+            }
+        });
+        if open {
+            self.dialog = Some(Dialog::Software(SoftwareDialog::new(
+                self.shared.software_report(),
+            )));
         }
     }
 

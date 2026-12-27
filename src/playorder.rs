@@ -57,6 +57,7 @@ pub fn add_plan_item(order: &mut PlayOrder, name: &str) -> bool {
 }
 
 /// Remove one game from the plan queue. Returns true when it was present.
+#[allow(dead_code)]
 pub fn remove_plan_item(order: &mut PlayOrder, name: &str) -> bool {
     let before = order.plan.len();
     order

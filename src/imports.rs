@@ -96,7 +96,7 @@ pub struct ImportCache {
 }
 
 impl ImportCache {
-    fn save(&self, path: &PathBuf) -> Result<(), String> {
+    fn save(&self, path: &std::path::Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|err| format!("Could not save imports: {err}"))?;
         crate::store::write_atomic(path, &(text + "\n"))
@@ -228,18 +228,15 @@ fn tag_text(block: &str, tag: &str) -> Option<String> {
     let open_plain = format!("<{tag}>");
     let open_attr = format!("<{tag} ");
     let close = format!("</{tag}>");
-    let (start, open_len) = if let Some(index) = block.find(&open_plain) {
-        (index, open_plain.len())
-    } else if let Some(index) = block.find(&open_attr) {
-        let after = block[index..].find('>')? + index + 1;
-        (after, 0)
-    } else {
-        return None;
-    };
-    let value_start = if open_len == 0 {
-        start
-    } else {
-        start + open_len
+    let plain = block.find(&open_plain);
+    let attr = block.find(&open_attr);
+    let value_start = match (plain, attr) {
+        (Some(index), _) => index + open_plain.len(),
+        (None, Some(index)) => {
+            let offset = block[index..].find('>')?;
+            index + offset + 1
+        }
+        (None, None) => return None,
     };
     let end = block[value_start..].find(&close)? + value_start;
     let raw = &block[value_start..end];
@@ -332,7 +329,7 @@ pub fn parse_steam_wishlist(json: &str) -> Result<Vec<StoreGame>, String> {
                 .into(),
         );
     }
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|item| item.name.to_lowercase());
     Ok(items)
 }
 
