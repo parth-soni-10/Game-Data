@@ -254,6 +254,9 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   switches, focus-only tracking, idle pause, daily goal, store switches, title
   rules, updates, backups and restore, import/export, account key, sync
   conflicts, keyboard shortcuts, and Dark/Light/System theme.
+- **Store imports, achievements and lengths (read-only):** Settings imports owned games and play time from a public Steam profile, a public Steam wishlist, and optional real achievement progress with a Steam Web API key and SteamID64 (never uploaded). HowLongToBeat lookups cache main story, main + extras and completionist times with source and date. No store is ever written and no password is asked. Epic, GOG, the consoles and Android sync are reported honestly as blocked where no public read-only source exists.
+- **Play tools:** Library has a Plan queue and saved Play history order (drag or Up/Down, saved in `play_order.json`). Settings → Missed hours reconciles real 6-hour to 7-day gaps by adding hours, ignoring or dismissing them. Settings → Software tracking lists tracked and ignored apps with the real reason from the built-in rules and your answers. A small in-play overlay shows the live session for windowed/borderless games, and a live counter bar sits at the top of every screen while a game runs. The screenshot hotkey (Ctrl+Alt+S by default) saves PNG or JPEG captures per game folder.
+- **Insights and social on the dashboard:** a play-style archetype, weekly and monthly challenges, active-vs-recorded input time, a friends feed from opted-in public profiles, per-section profile privacy, opt-in guilds with join codes, and a controller/keyboard TV mode. The new SQL lives in `web/supabase/social.sql` and `web/supabase/session-active.sql`.
 - **Keyboard:** `Ctrl+D` dashboard, `Ctrl+S` settings, `Ctrl+F` sessions and
   search, `Ctrl+L` library scan, `Ctrl+R` reload local data, `Ctrl+Q` quit.
 - **Single instance:** launching the exe again focuses the existing dashboard
@@ -279,9 +282,12 @@ Setup steps:
 
 1. Run the migration files in `web/supabase/` once in the Supabase SQL editor:
    `recap.sql`, `downloads.sql`, `ignored-apps.sql`, `app-rule-key.sql`,
-   `leaderboard.sql`, `friends.sql`, `public-profile.sql` and, for an existing
-   database, `drop-moods.sql` after the
-   updated web API is deployed. `recap.sql` adds the optional poster columns to
+   `leaderboard.sql`, `friends.sql`, `public-profile.sql`, `social.sql` and
+   `session-active.sql` and, for an existing database, `drop-moods.sql` after the
+   updated web API is deployed. `social.sql` adds the private `profile_privacy`,
+   `follows`, `guilds` and `guild_members` tables and updates the public profile
+   function to respect privacy flags. `session-active.sql` adds the optional
+   `session_active` table for active input seconds. `recap.sql` adds the optional poster columns to
    `gamehours.games` and the optional `rating` and `finished` columns to
    `gamehours.sessions`. `leaderboard.sql` adds the opt-in, username and
    `username_locked_until` columns to `gamehours.profiles`. Existing rows keep
@@ -321,6 +327,12 @@ force a folder. Debug builds use `data/` in the project folder.
 | `screenshots/<game>/` | local screenshots from the optional `Ctrl+Alt+S` hotkey (never uploaded) |
 | `non-games-removed.txt` | result of the one-time non-game history cleanup |
 | `logs/gamehours.log` | debug log (rotated at 2 MB, 3 kept) |
+| `imports.json` | cached read-only Steam owned-games list, wishlist and fetch dates |
+| `achievements.json` | cached Steam achievement progress per app, with source and date |
+| `lengths.json` | cached HowLongToBeat game lengths, with source and date |
+| `play_order.json` | saved Plan queue and play-history order |
+| `reconcile.json` | decisions for missed-hour gaps (ignored, dismissed, added) |
+| `screenshots/` | default screenshot hotkey output, one folder per game (or `Other`) |
 | `backups/sessions-YYYY-MM-DD.json` | daily snapshots (30 kept) |
 | `backups/pre-restore-*.json` / `*.db` | safety copy made before a backup restore |
 | `sessions-export-*.json` / `*.csv` | exports from Settings → Data |

@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod achievements;
 mod aggregate;
 mod apprules;
 mod autostart;
@@ -13,21 +14,27 @@ mod format;
 mod gamedetect;
 mod hotkey;
 mod icons;
+mod imports;
 mod known_games;
 mod leaderboard;
+mod lengths;
 mod nongames;
 mod notify;
+mod overlay;
 mod picker;
+mod playorder;
 mod posters;
 mod presence;
 mod procs;
 mod qr;
 mod recap;
+mod reconcile;
 mod scan;
 mod screenshots;
 mod shared;
 mod shortcut;
 mod snow;
+mod software;
 mod steam;
 mod store;
 mod stores;
@@ -399,7 +406,7 @@ fn backup_sessions(paths: &AppPaths) {
     let Ok(entries) = fs::read_dir(&dir) else {
         return;
     };
-    let mut backups = entries
+    let mut backups: Vec<_> = entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
@@ -410,10 +417,43 @@ fn backup_sessions(paths: &AppPaths) {
                 })
                 .unwrap_or(false)
         })
-        .collect::<Vec<_>>();
+        .collect();
+    prune_daily_backups(&mut backups, 30);
+}
+
+/// Sort daily backups by name and remove everything older than the newest
+/// `keep` files. Split out so the rotation is testable without a real launch.
+fn prune_daily_backups(backups: &mut Vec<std::path::PathBuf>, keep: usize) {
     backups.sort();
-    let excess = backups.len().saturating_sub(30);
-    for old in backups.into_iter().take(excess) {
+    let excess = backups.len().saturating_sub(keep);
+    for old in backups.drain(..excess) {
         let _ = fs::remove_file(old);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daily_backup_rotation_keeps_the_newest_files() {
+        let dir = std::env::temp_dir().join(format!("gh-backup-rotate-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let mut files = Vec::new();
+        for day in 1..=34 {
+            let path = dir.join(format!("sessions-2026-01-{day:02}.json"));
+            fs::write(&path, "[]").expect("write backup");
+            files.push(path);
+        }
+        let unrelated = dir.join("pre-restore-keep.json");
+        fs::write(&unrelated, "[]").expect("write unrelated");
+        prune_daily_backups(&mut files, 30);
+        assert_eq!(files.len(), 30);
+        assert!(files[0].ends_with("sessions-2026-01-05.json"));
+        assert!(files.last().unwrap().ends_with("sessions-2026-01-34.json"));
+        let remaining = fs::read_dir(&dir).unwrap().flatten().count();
+        assert_eq!(remaining, 31, "30 daily backups plus the unrelated file");
+        assert!(unrelated.exists(), "non-daily files are never removed");
+        let _ = fs::remove_dir_all(dir);
     }
 }

@@ -19,6 +19,9 @@ const MAX_CREDIT_GAP_SECONDS: i64 = 60;
 /// A running game left idle this long (30 minutes) is closed as a forgotten
 /// session. The stop is flagged so the window can offer Undo.
 pub const AUTO_CLOSE_IDLE_SECONDS: i64 = 1800;
+/// Input within this many seconds counts as active input time next to the
+/// recorded session time.
+pub const ACTIVE_INPUT_SECONDS: u64 = 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActiveSegment {
@@ -54,6 +57,9 @@ pub struct ActiveSession {
     /// True when the session was closed because the PC stayed idle for a long
     /// time while the game kept running.
     pub auto_closed: bool,
+    /// Seconds of that play time where real keyboard or mouse input happened
+    /// recently (system idle time at most `ACTIVE_INPUT_SECONDS`).
+    pub active_seconds: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -78,6 +84,8 @@ struct ActiveRecord {
     paused: bool,
     #[serde(default)]
     segments: Vec<SegmentRecord>,
+    #[serde(default)]
+    active_seconds: i64,
 }
 
 fn default_store() -> String {
@@ -126,6 +134,7 @@ impl ActiveRecord {
             segments,
             paused: self.paused,
             auto_closed: false,
+            active_seconds: self.active_seconds.max(0),
         })
     }
 }
@@ -435,6 +444,7 @@ impl DetectionEngine {
                             }],
                             paused: false,
                             auto_closed: false,
+                            active_seconds: 0,
                         };
                         self.active.insert(key.clone(), session.clone());
                         started.push(session);
@@ -442,6 +452,14 @@ impl DetectionEngine {
                     Some(session) => {
                         let stalled =
                             now - session.last_seen > Duration::seconds(MAX_CREDIT_GAP_SECONDS);
+                        let since_last = (now - session.last_seen).num_seconds();
+                        if !session.paused
+                            && !stalled
+                            && since_last > 0
+                            && snapshot.idle_seconds <= ACTIVE_INPUT_SECONDS
+                        {
+                            session.active_seconds += since_last;
+                        }
                         if session.paused || session.segments.is_empty() || stalled {
                             // Play resumed after a pause, or after sleep/resume:
                             // start a new segment so the gap is not counted.
@@ -589,6 +607,10 @@ impl DetectionEngine {
             .map(|segment| (segment.end - segment.start).num_seconds().max(0))
             .sum::<i64>();
         let mut extra = Map::new();
+        let active_seconds = session.active_seconds.clamp(0, duration);
+        if active_seconds > 0 {
+            extra.insert("activeSeconds".into(), json!(active_seconds));
+        }
         if segments.len() > 1 {
             extra.insert(
                 "segments".into(),
@@ -1528,6 +1550,75 @@ mod tests {
                 .get("autoClosed")
                 .and_then(serde_json::Value::as_bool),
             Some(true)
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn active_input_seconds_are_counted_next_to_recorded_time() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-active-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 300);
+        let mut manual = std::collections::BTreeMap::new();
+        manual.insert("game.exe".to_string(), "Game".to_string());
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let base = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            entries: Vec::new(),
+        };
+        engine.tick(&base, &manual, &[], &[], &stores, now);
+        // 10 active seconds.
+        engine.tick(
+            &base,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        // 10 more while input was within the last minute.
+        engine.tick(
+            &Snapshot {
+                idle_seconds: 30,
+                ..base.clone()
+            },
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(20),
+        );
+        // 10 seconds with no input for 2 minutes: recorded time grows, active does not.
+        engine.tick(
+            &Snapshot {
+                idle_seconds: 120,
+                ..base.clone()
+            },
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(30),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].duration, 30);
+        assert_eq!(finished[0].active_seconds(), Some(20));
+        assert_eq!(
+            finished[0]
+                .extra
+                .get("activeSeconds")
+                .and_then(|v| v.as_i64()),
+            Some(20)
         );
         let _ = std::fs::remove_file(path);
     }

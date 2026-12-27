@@ -425,6 +425,10 @@ impl GameHoursApp {
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
                     Self::stores_card,
+                    Self::imports_card,
+                    Self::reconcile_card,
+                    Self::overlay_card,
+                    Self::software_card,
                     Self::cost_card,
                     Self::titles_card,
                     Self::updates_card,
@@ -1314,6 +1318,417 @@ impl GameHoursApp {
 
     /// Optional cost per hour. Off by default. Enter the price you paid for a
     /// game and the dashboard can show what each hour cost.
+    /// Read-only store imports from public data. No sign-in, no passwords and
+    /// no writes to any store.
+    fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut refresh_achievements = false;
+        let mut lookup_length = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "download-01", "Store imports", Some("Read-only"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Read owned games and play time from a public Steam profile. Only public data is read; there is no password prompt and nothing is written to a store.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            let mut run_import = false;
+            let mut run_wishlist = false;
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "steam-account",
+                    &mut self.steam_account_input,
+                    "Steam profile name or SteamID64",
+                    200.0,
+                    32.0,
+                );
+                if primary_button(ui, "Import Steam").clicked() {
+                    run_import = true;
+                }
+                if secondary_button(ui, "Import wishlist").clicked() {
+                    run_wishlist = true;
+                }
+            });
+            if run_import {
+                let account = self.steam_account_input.trim().to_string();
+                let message = match self.shared.import_steam_games(&account) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                };
+                self.notice = Some(message);
+            }
+            if run_wishlist {
+                let account = self.steam_account_input.trim().to_string();
+                let message = match self.shared.import_steam_wishlist(&account) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                };
+                self.notice = Some(message);
+            }
+            let cache = self.shared.import_cache();
+            ui.add_space(GAP_SM);
+            if cache.games.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No import yet. Enter a public Steam profile to read its owned games and recorded play time.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "{} GAMES · FETCHED {}",
+                        cache.games.len(),
+                        cache.games_fetched
+                    ),
+                    8.0,
+                ));
+                for game in cache.games.iter().take(4) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&game.name)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        let note = match game.hours {
+                            Some(hours) => format!("{hours:.1} h on Steam"),
+                            None => "play time private".into(),
+                        };
+                        ui.label(RichText::new(note).font(mono(8.5)).color(faint_color()));
+                    });
+                }
+                if cache.games.len() > 4 {
+                    ui.label(mono_label(
+                        format!("+ {} MORE", cache.games.len() - 4),
+                        8.0,
+                    ));
+                }
+            }
+            ui.add_space(GAP_SM);
+            for source in crate::imports::IMPORT_SOURCES {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(source.label)
+                            .font(mono_medium(8.5))
+                            .color(if source.available {
+                                text_color()
+                            } else {
+                                faint_color()
+                            }),
+                    );
+                    ui.label(
+                        RichText::new(source.note)
+                            .font(FontId::proportional(10.0))
+                            .color(if source.available {
+                                muted_color()
+                            } else {
+                                faint_color()
+                            }),
+                    );
+                });
+            }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("GAME LENGTHS", 8.0));
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "length-query",
+                    &mut self.length_query,
+                    "Game title for HowLongToBeat",
+                    190.0,
+                    32.0,
+                );
+                if secondary_button(ui, "Look up length").clicked() {
+                    lookup_length = true;
+                }
+            });
+            if !self.length_note.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.length_note.clone())
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            let length_cache = self.shared.length_cache();
+            if length_cache.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No length data yet. Look up a game title to read HowLongToBeat's main story, main + extras and completionist times. Each result is cached with its source and date.")
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for length in length_cache.values().take(5) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&length.game)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        ui.label(
+                            RichText::new(length.summary())
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", length.source, length.fetched_at))
+                                .font(mono(8.0))
+                                .color(faint_color()),
+                        );
+                    });
+                }
+            }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("CONSOLE SYNC", 8.0));
+            for source in crate::imports::CONSOLE_SOURCES {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(source.label)
+                            .font(mono_medium(8.5))
+                            .color(faint_color()),
+                    );
+                    ui.label(
+                        RichText::new(source.note)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    );
+                });
+            }
+            if cache.wishlist.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Wishlist: no import yet. Use Import wishlist with a public Steam profile.")
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "WISHLIST · {} GAMES · FETCHED {}",
+                        cache.wishlist.len(),
+                        cache.wishlist_fetched
+                    ),
+                    8.0,
+                ));
+                let names = cache
+                    .wishlist
+                    .iter()
+                    .take(6)
+                    .map(|item| item.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(names)
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                if cache.wishlist.len() > 6 {
+                    ui.label(mono_label(
+                        format!("+ {} MORE", cache.wishlist.len() - 6),
+                        8.0,
+                    ));
+                }
+            }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("ACHIEVEMENTS", 8.0));
+            let achievement_cache = self.shared.achievement_cache();
+            if achievement_cache.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(crate::achievements::NO_ACHIEVEMENT_KEY_NOTE)
+                            .font(FontId::proportional(10.0))
+                            .color(faint_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for progress in achievement_cache.values().take(5) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&progress.game)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                        ui.label(
+                            RichText::new(progress.label())
+                                .font(mono(8.5))
+                                .color(muted_color()),
+                        );
+                        ui.label(
+                            RichText::new(format!("{} · {}", progress.source, progress.fetched_at))
+                                .font(mono(8.0))
+                                .color(faint_color()),
+                        );
+                    });
+                }
+            }
+            if crate::achievements::steam_achievements_configured(&self.shared)
+                && secondary_button(ui, "Refresh achievements").clicked()
+            {
+                refresh_achievements = true;
+            }
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::imports::steam_import_unverified_note())
+                        .font(FontId::proportional(9.5))
+                        .color(faint_color()),
+                )
+                .wrap(),
+            );
+        });
+        if refresh_achievements {
+            let games = self.shared.import_cache().games;
+            let mut updated = 0usize;
+            let mut error = None;
+            for game in games
+                .iter()
+                .filter(|game| game.appid.chars().all(|ch| ch.is_ascii_digit()))
+                .take(10)
+            {
+                match self.shared.refresh_achievements(&game.appid, &game.name) {
+                    Ok(_) => updated += 1,
+                    Err(err) => {
+                        error = Some(err);
+                        break;
+                    }
+                }
+            }
+            self.notice = Some(match error {
+                Some(err) if updated == 0 => err,
+                Some(err) => format!("Updated {updated} game(s), then: {err}"),
+                None => format!("Updated real achievement progress for {updated} game(s)."),
+            });
+        }
+        if lookup_length {
+            let query = self.length_query.trim().to_string();
+            match self.shared.lookup_game_length(&query) {
+                Ok(length) => {
+                    self.length_note = format!("{} — {}", length.game, length.summary());
+                }
+                Err(err) => self.length_note = err,
+            }
+        }
+    }
+
+    /// Missed-hours gaps: opens the small reconcile screen.
+    fn reconcile_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let gaps = self.shared.pending_missed_gaps();
+        let decisions = self.shared.reconcile_decisions();
+        let handled = decisions.ignored.len() + decisions.dismissed.len() + decisions.added.len();
+        let mut open = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "clock-01", "Missed hours", Some("Gaps"));
+            if !gaps.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} gap(s) between saved sessions of 6 hours to 7 days. Add the real hours, ignore, or dismiss them.",
+                            gaps.len()
+                        ))
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_SM);
+                if primary_button(ui, "Review missed hours").clicked() {
+                    open = true;
+                }
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("No gaps between saved sessions are waiting. Gaps of 6 hours to 7 days appear here when the app was closed or the PC was off.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            if handled > 0 {
+                ui.label(mono_label(format!("{handled} GAP(S) RESOLVED"), 8.0));
+            }
+        });
+        if open {
+            self.dialog = Some(Dialog::Reconcile(ReconcileDialog::new(gaps)));
+        }
+    }
+
+    fn overlay_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut enabled = self.shared.config().overlay_enabled;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "timer-02", "In-play overlay", Some("Windowed"));
+            if setting_toggle(
+                ui,
+                "Show a small overlay while tracking",
+                "An always-on-top window shows the current session time and today's total. It works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.",
+                &mut enabled,
+            ) {
+                self.shared
+                    .update_config(|config| config.overlay_enabled = enabled);
+            }
+        });
+    }
+
+    fn software_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut open = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "list-view", "Software tracking", Some("Reasons"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("See tracked and ignored apps with the real reason from the built-in non-game rules and your own answers.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Open software list").clicked() {
+                open = true;
+            }
+        });
+        if open {
+            self.dialog = Some(Dialog::Software(SoftwareDialog::new(
+                self.shared.software_report(),
+            )));
+        }
+    }
+
     fn cost_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let config = self.shared.config();
         let enabled = config.enabled(Setting::ShowCostPerHour);

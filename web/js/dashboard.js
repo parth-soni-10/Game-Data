@@ -2711,3 +2711,32 @@ import { gameStoreUrl } from './store-links.js';
 
   load({ showLoading: true });
 })();
+
+// gh-extras-loader: insights, social panels and TV mode are loaded after the
+// critical dashboard render so the recap keeps its initial JS+CSS budget.
+if (typeof document !== 'undefined') {
+  const loadExtras = () => import('./insights.js').catch(() => null);
+  const boot = () => {
+    if (typeof setTimeout === 'function') setTimeout(loadExtras, 300);
+    else loadExtras();
+  };
+  if (document.readyState === 'complete') boot();
+  else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('load', boot, { once: true });
+  }
+  const tv = document.getElementById('tv-toggle');
+  if (tv && typeof tv.addEventListener === 'function') {
+    tv.addEventListener('click', () => {
+      if (typeof window !== 'undefined' && window.__ghExtrasReady) return;
+      loadExtras().then((mod) => { if (mod && typeof mod.openTvMode === 'function') mod.openTvMode(); });
+    }, true);
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (event) => {
+      if (!event || (event.key !== 't' && event.key !== 'T')) return;
+      if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName || '')) return;
+      if (typeof window !== 'undefined' && window.__ghExtrasReady) return;
+      loadExtras().then((mod) => { if (mod && typeof mod.openTvMode === 'function') mod.openTvMode(); });
+    }, true);
+  }
+}

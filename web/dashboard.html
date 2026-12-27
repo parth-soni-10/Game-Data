@@ -211,6 +211,7 @@
                   </button>
                 </div>
               </div>
+              <button class="recap-button recap-tv-btn" type="button" id="tv-toggle" aria-pressed="false" title="TV mode (T)">TV mode</button>
               <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
                 <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="4"></circle>
@@ -501,6 +502,22 @@
                   <p class="recap-note">One small JSON file with this week’s sessions. Use <strong>Export</strong> at the top of the page.</p>
                 </div>
               </section>
+
+              <!-- Play style, challenges and TV-friendly insights -->
+              <section class="recap-section" id="insights-extra" data-page-section="insights" aria-labelledby="insights-extra-title">
+                <div class="recap-section__head">
+                  <div>
+                    <h2 id="insights-extra-title" tabindex="-1">Play style &amp; challenges</h2>
+                    <p class="recap-note">Built from your real play history and this period’s recap. No fake players or numbers.</p>
+                  </div>
+                  <span class="recap-chip recap-chip--muted">Insights</span>
+                </div>
+                <div class="insights-grid">
+                  <article class="recap-panel" id="archetype-panel" aria-label="Play style archetype"></article>
+                  <article class="recap-panel" id="challenge-panel" aria-label="Weekly and monthly challenges"></article>
+                  <article class="recap-panel" id="active-panel" aria-label="Active input time versus recorded time"></article>
+                </div>
+              </section>
             </div>
           </div>
 
@@ -548,6 +565,15 @@
                   <p class="leaderboard-note" id="delete-account-note" hidden>This deletes your play data from the web account and cannot be undone. Click again to delete.</p>
                   <p class="leaderboard-note" id="account-data-note" role="status" aria-live="polite"></p>
                 </div>
+                <div class="leaderboard-privacy" id="privacy-block" aria-labelledby="privacy-title">
+                  <h3 id="privacy-title">Profile sections</h3>
+                  <p class="leaderboard-note">Choose which sections of your public profile other players can see. The server hides the sections you turn off.</p>
+                  <div class="privacy-options" id="privacy-options"></div>
+                  <div class="leaderboard-form__row">
+                    <button class="recap-button recap-button--primary" type="button" id="save-privacy">Save privacy</button>
+                  </div>
+                  <p class="leaderboard-note" id="privacy-note" role="status" aria-live="polite" hidden></p>
+                </div>
               </article>
               <div class="leaderboard-lists">
                 <article class="recap-panel" aria-labelledby="leaderboard-games-title">
@@ -571,6 +597,56 @@
                   <p class="leaderboard-empty" id="leaderboard-users-empty" hidden>No opted-in players yet.</p>
                 </article>
               </div>
+            </div>
+            <div class="leaderboard-grid social-grid" aria-label="Friends and guild">
+              <article class="recap-panel" aria-labelledby="friends-title">
+                <div class="recap-panel__head">
+                  <div>
+                    <h2 id="friends-title">Friends feed</h2>
+                    <p class="recap-note">Public activity from players you follow. Only opted-in public profiles appear, and each player’s privacy flags are respected.</p>
+                  </div>
+                </div>
+                <form class="leaderboard-form" id="follow-form" novalidate>
+                  <label class="leaderboard-label" for="follow-username">Follow a player</label>
+                  <div class="leaderboard-form__row">
+                    <input class="leaderboard-input" id="follow-username" name="username" type="text" maxlength="20" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Public username">
+                    <button class="recap-button recap-button--primary" type="submit">Follow</button>
+                  </div>
+                </form>
+                <p class="leaderboard-note" id="follow-note" role="status" aria-live="polite" hidden></p>
+                <ul class="social-feed" id="friend-feed"></ul>
+                <p class="leaderboard-empty" id="friend-feed-empty" hidden>Follow a public player by username to see their opted-in public activity here.</p>
+              </article>
+              <article class="recap-panel" aria-labelledby="guild-panel-title">
+                <div class="recap-panel__head">
+                  <div>
+                    <h2 id="guild-panel-title">Guild</h2>
+                    <p class="recap-note">A shared leaderboard for a group, built from the same public play-time totals as the leaderboard. Join with a 6-character code or start a guild.</p>
+                  </div>
+                </div>
+                <div class="guild-active" id="guild-code-box" hidden>
+                  <p class="leaderboard-note">Guild <strong id="guild-current-name"></strong> · join code <code id="guild-code"></code></p>
+                  <button class="recap-button" type="button" id="guild-leave">Leave guild</button>
+                </div>
+                <div class="guild-forms">
+                  <form class="guild-form" id="guild-form" novalidate>
+                    <label class="leaderboard-label" for="guild-name">Start a guild</label>
+                    <div class="leaderboard-form__row">
+                      <input class="leaderboard-input" id="guild-name" name="name" type="text" maxlength="40" placeholder="Guild name">
+                      <button class="recap-button" type="submit">Create</button>
+                    </div>
+                  </form>
+                  <form class="guild-form" id="guild-join-form" novalidate>
+                    <label class="leaderboard-label" for="guild-code-input">Join with a code</label>
+                    <div class="leaderboard-form__row">
+                      <input class="leaderboard-input" id="guild-code-input" name="code" type="text" maxlength="12" placeholder="ABC234" autocapitalize="characters" spellcheck="false">
+                      <button class="recap-button" type="submit">Join</button>
+                    </div>
+                  </form>
+                </div>
+                <p class="leaderboard-note" id="guild-note" role="status" aria-live="polite" hidden></p>
+                <div id="guild-board"></div>
+              </article>
             </div>
             <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite" hidden></p>
           </section>
@@ -667,6 +743,16 @@
         <button class="recap-button" type="button" id="confirm-cancel">Cancel</button>
         <button class="recap-button recap-button--primary" type="button" id="confirm-ok">Confirm</button>
       </div>
+    </div>
+  </div>
+
+  <div class="tv-mode" id="tv-mode" hidden>
+    <div class="tv-mode__stage" id="tv-canvas" tabindex="-1" role="dialog" aria-modal="true" aria-label="TV mode">
+      <p class="tv-mode__kicker" id="tv-kicker"></p>
+      <h2 class="tv-mode__title" id="tv-title"></h2>
+      <p class="tv-mode__body" id="tv-body"></p>
+      <p class="tv-mode__counter" id="tv-counter"></p>
+      <p class="tv-mode__hint">D-pad or arrow keys to move · A/Enter next · B/Esc close · Start or T toggles</p>
     </div>
   </div>
 </body>

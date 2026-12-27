@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.20.0
+
+- **Store-account imports (read-only).** Settings → Store imports reads owned games and recorded play time from a public Steam profile into `imports.json`, with no sign-in, no password and no store writes. Epic and GOG are listed as blocked because they have no public read-only library API. Live verification with Parth's account is blocked until he supplies it.
+- **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
+- **Achievements.** Real Steam achievement progress per game is parsed and cached with its source and date; Settings shows cached progress and an honest empty state until a Steam Web API key and SteamID64 are configured.
+- **Game lengths.** HowLongToBeat lookups show main story, main + extras and completionist times with source and date, cached in `lengths.json`. No times are invented.
+- **Play order.** Library has a Plan queue and Play history order saved in `play_order.json`, reordered by dragging the handle or with Up/Down buttons.
+- **Missed-hours reconcile.** Detects real 6-hour to 7-day gaps between saved sessions. Settings → Missed hours opens a small screen to add the real hours as a past session, ignore, or dismiss, saved in `reconcile.json`.
+- **Wishlist sync.** Settings can import a public Steam wishlist read-only into `imports.json`; the account-dependent live check stays blocked until Parth names his Steam account.
+- **Friends feed.** The dashboard Leaderboard page has a follow form and a feed built only from opted-in public profile data, respecting each player's privacy flags.
+- **Challenges.** Weekly and monthly challenges (hours, sessions, finished games, different games) are computed from real recap data with progress and done state on the Insights page.
+- **Per-section privacy.** Profile settings let each player choose what their public profile shows for hours, library, wrapped, feed and achievements. The server hides disabled sections; SQL is in `web/supabase/social.sql`.
+- **Guild server.** Opt-in guilds with a 6-character join code and a shared leaderboard built from the same public play-time totals as the leaderboard.
+- **In-play overlay.** Settings → In-play overlay adds a small always-on-top window showing the live session time and today's total. It works over windowed and borderless games; exclusive full-screen games need DirectX hooks or admin rights, which the app does not use.
+- **Controller and TV mode.** The dashboard has a full-screen TV mode (button, T key or Start on a gamepad) driven by D-pad, A/B, arrow keys and Escape, showing real play time, top game, play style, challenges and top games.
+- **Play-style archetype.** Insights shows a real play-style summary (Finisher, Marathoner, Focused, Sampler, Regular or Explorer) with the numbers that justify it.
+- **Screenshot hotkey extras.** Configurable global screenshot hotkey (default Ctrl+Alt+S), save folder and PNG/JPEG format. While a game runs screenshots save under `<folder>/<Game name>/`; otherwise under `<folder>/Other/`.
+- **In-play counters.** While a game runs, a live counter bar at the top of every screen shows the game, session elapsed time and today's total, matching the tray tooltip.
+- **Software tracking page.** Settings → Software tracking lists running apps and saved rules with the real reason each app is tracked or ignored from the built-in non-game rules and the user's answers.
+- **Android sync.** Not shipped: there is no real Android counterpart or native sync code to connect to. Existing cloud upload works in any browser, including Android, but no device sync was invented.
+- **Active and idle split.** The tracker records active input time next to recorded time (input within the last minute); the Sessions table shows both numbers and the web Insights page shows active vs recorded from `session_active`. Older sessions show recorded time alone.
+- **Save backups.** Daily automatic backups in `backups/` (30 kept) and one-click restore with a safety copy already existed; backup rotation now has an explicit unit test.
+
 ## 2.19.0
 
 - **Copied sessions no longer land on a new account.** When a reinstall or a new key uploads old local sessions, the server now drops a new session when the same game, start time, end time and length already exist under another profile. Old play time no longer appears on the new account. Sessions already owned by the account are kept as they are.

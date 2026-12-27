@@ -164,6 +164,16 @@ impl Session {
             .unwrap_or(false)
     }
 
+    /// Real active input time recorded next to the session duration, when the
+    /// tracker measured it. Old sessions have no value.
+    pub fn active_seconds(&self) -> Option<i64> {
+        self.extra
+            .get("activeSeconds")
+            .and_then(Value::as_i64)
+            .filter(|value| *value >= 0)
+            .map(|value| value.min(self.duration.max(0)))
+    }
+
     /// Manual per-session counters saved in `extra` (for example deaths and
     /// bosses). Zero is not stored, so empty sessions keep the old shape.
     pub fn deaths(&self) -> i64 {
