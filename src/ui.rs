@@ -434,6 +434,8 @@ pub struct GameHoursApp {
     username_input: String,
     username_synced: String,
     steam_account_input: String,
+    hotkey_pause_input: String,
+    hotkey_screenshot_input: String,
     length_query: String,
     length_note: String,
     plan_input: String,
@@ -473,6 +475,10 @@ impl GameHoursApp {
         let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
         let cached_steam = shared.import_cache().steam_account;
+        let pause_hotkey =
+            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Pause);
+        let screenshot_hotkey =
+            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Screenshot);
         crate::ui_theme::apply_theme(
             &cc.egui_ctx,
             &theme_mode,
@@ -533,6 +539,8 @@ impl GameHoursApp {
             username_input: cached_username.clone(),
             username_synced: cached_username,
             steam_account_input: cached_steam,
+            hotkey_pause_input: pause_hotkey,
+            hotkey_screenshot_input: screenshot_hotkey,
             length_query: String::new(),
             length_note: String::new(),
             plan_input: String::new(),

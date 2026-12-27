@@ -556,6 +556,10 @@ pub struct Config {
     /// Optional external goal alerts: desktop notification and https webhook.
     pub alerts_enabled: bool,
     pub alert_webhook_url: String,
+    /// Global shortcuts chosen in Settings, such as "Ctrl+Alt+F9". Empty uses
+    /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
+    pub hotkey_pause: String,
+    pub hotkey_screenshot: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -614,6 +618,8 @@ impl Default for Config {
             discord_client_id: String::new(),
             alerts_enabled: false,
             alert_webhook_url: String::new(),
+            hotkey_pause: String::new(),
+            hotkey_screenshot: String::new(),
             extra: Map::new(),
         }
     }
