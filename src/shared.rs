@@ -690,6 +690,43 @@ impl Shared {
         removed
     }
 
+    /// Plain health check of the local data files used at start. The store
+    /// already repairs a damaged JSON snapshot from SQLite or the last good
+    /// copy; this reports plainly what is on disk right now.
+    pub fn data_health_report(&self) -> String {
+        let json = self.paths.sessions_file();
+        let db = json.with_extension("db");
+        let json_state = match std::fs::read_to_string(&json) {
+            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(value) => {
+                    let count = value
+                        .get("sessions")
+                        .and_then(|sessions| sessions.as_array())
+                        .map(|rows| rows.len())
+                        .unwrap_or(0);
+                    format!("JSON snapshot readable ({count} sessions)")
+                }
+                Err(_) => "JSON snapshot damaged; SQLite or last good copy is used".into(),
+            },
+            Err(_) => "JSON snapshot not created yet".into(),
+        };
+        let db_state = if db.exists() {
+            match rusqlite::Connection::open(&db).and_then(|conn| {
+                conn.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            }) {
+                Ok(result) if result.eq_ignore_ascii_case("ok") => {
+                    "SQLite ledger healthy".to_string()
+                }
+                Ok(result) => format!("SQLite ledger reported: {result}"),
+                Err(err) => format!("SQLite ledger unreadable: {err}"),
+            }
+        } else {
+            "SQLite ledger not created yet".into()
+        };
+        let backups = self.list_backups().len();
+        format!("{json_state}; {db_state}; {backups} local backup(s) available.")
+    }
+
     pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {
         self.power_events
             .lock()

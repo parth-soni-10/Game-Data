@@ -768,6 +768,30 @@ impl Extras {
         self.watchlist.len() != before
     }
 
+    /// Honest per-game source lines: Game Hours tracked time plus every
+    /// imported or manual baseline with its source, platform and date.
+    pub fn source_rows(&self, game: &str, tracked_seconds: i64) -> Vec<String> {
+        let key = game_key(game);
+        let mut rows = vec![format!(
+            "Game Hours tracked: {}",
+            crate::format::fmt_duration(tracked_seconds.max(0), false)
+        )];
+        for row in self
+            .baselines
+            .iter()
+            .filter(|row| game_key(&row.game) == key)
+        {
+            rows.push(format!(
+                "{}: {} ({}, {})",
+                row.source_label(),
+                crate::format::fmt_duration(row.seconds.max(0), false),
+                row.platform,
+                row.before_game_date()
+            ));
+        }
+        rows
+    }
+
     pub fn game_review(&self, game: &str) -> Option<&GameReview> {
         self.game_reviews.get(&game_key(game))
     }
@@ -2320,5 +2344,38 @@ mod manual_watch_tests {
         assert_eq!(extras.watchlist.len(), 1);
         assert!(extras.remove_watch_entry("1145360"));
         assert!(extras.watchlist.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod source_row_tests {
+    use super::*;
+    #[test]
+    fn source_rows_show_tracked_and_each_real_baseline_source() {
+        let mut extras = Extras::default();
+        let mut row = Baseline {
+            game: "Hades II".into(),
+            platform: "Console".into(),
+            seconds: 7200,
+            source: "manual".into(),
+            played_on: "2019-06-01".into(),
+            ..Baseline::default()
+        };
+        extras.baselines.push(row.clone());
+        row.id = "two".into();
+        row.source = "steam".into();
+        row.platform = "Steam".into();
+        row.seconds = 3600;
+        extras.baselines.push(row);
+        let rows = extras.source_rows("hades ii", 5400);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].contains("Game Hours tracked: 1h 30m"));
+        assert!(rows
+            .iter()
+            .any(|line| line.contains("Added by hand: 2h") && line.contains("2019-06-01")));
+        assert!(rows
+            .iter()
+            .any(|line| line.contains("Steam local files: 1h")));
+        assert_eq!(extras.source_rows("Unknown", 0).len(), 1);
     }
 }

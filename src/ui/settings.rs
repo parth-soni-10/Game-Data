@@ -2737,6 +2737,24 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "database", "Data & maintenance", Some("Local ledger"));
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(self.shared.data_health_report())
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::trustlog::verify(&self.shared.paths.root).label)
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
             let mut gaps = RowGaps::default();
             if show_storage {
                 gaps.gap(ui, 0.0);

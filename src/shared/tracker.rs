@@ -507,6 +507,7 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
                     });
                 }
             }
+            let _ = crate::trustlog::record(&shared.paths.root, &saved);
             shared.note_long_session(&saved.game, duration);
             shared.note_long_session_prompt(&saved);
             shared.bump();

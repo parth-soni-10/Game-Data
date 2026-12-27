@@ -915,6 +915,47 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // ------------------------------------------ sources & heatmap
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "chart-02", "Sources & play rhythm heatmap");
+                    ui.add_space(GAP_XS);
+                    let summaries = crate::extras::game_summaries(&sessions, &extras);
+                    for row in summaries.iter().take(6) {
+                        for line in extras.source_rows(&row.game, row.tracked_seconds) {
+                            ui.label(
+                                RichText::new(format!("{} · {}", row.game, line))
+                                    .font(mono(9.0))
+                                    .color(muted_color()),
+                            );
+                        }
+                    }
+                    let grid = crate::heatmap::weekday_hour_heatmap(&sessions);
+                    let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+                    for (index, day) in days.iter().enumerate() {
+                        let hours: Vec<String> = grid[index]
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, seconds)| **seconds > 0)
+                            .map(|(hour, seconds)| format!("{hour:02}:{}", seconds / 60))
+                            .collect();
+                        let text = if hours.is_empty() {
+                            format!("{day}: no play")
+                        } else {
+                            format!("{day}: {}", hours.join(" "))
+                        };
+                        ui.label(RichText::new(text).font(mono(8.5)).color(muted_color()));
+                    }
+                    ui.label(
+                        RichText::new("Heatmap cells are local weekday and hour with minutes played; empty hours are hidden.")
+                            .font(FontId::proportional(9.5))
+                            .color(faint_color()),
+                    );
+                    ui.add_space(GAP_SM);
+                });
+                ui.add_space(GAP_MD);
+
                 // ------------------------------------------------ per game rows
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
