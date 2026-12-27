@@ -179,6 +179,8 @@ pub struct Shared {
     pub scan: Arc<Mutex<crate::scan::ScanState>>,
     /// Local progress extras kept apart from tracked sessions.
     pub extras: Arc<Mutex<crate::extras::Extras>>,
+    /// Discovered emulator installs and ROM folders from emulators.json.
+    pub emulators: Arc<Mutex<crate::roms::EmulatorDiscovery>>,
     /// Chosen posters, keyed by game name, from `posters.json`.
     pub poster_index: Arc<Mutex<crate::posters::PosterIndex>>,
     pub poster_inflight: Arc<Mutex<HashSet<String>>>,
@@ -436,6 +438,13 @@ impl Shared {
         games: GameList,
         sessions: SessionStore,
     ) -> Arc<Self> {
+        let emulators_file = paths.root.join("emulators.json");
+        let emulators =
+            crate::roms::EmulatorDiscovery::load(&emulators_file).unwrap_or_else(|| {
+                let found = crate::roms::discover_system(&config.game_folders);
+                let _ = found.save(&emulators_file);
+                found
+            });
         let config = Arc::new(Mutex::new(config));
         let sessions = Arc::new(sessions);
         let revision = Arc::new(AtomicU64::new(1));
@@ -503,6 +512,7 @@ impl Shared {
                 by_source: Vec::new(),
             })),
             extras,
+            emulators: Arc::new(Mutex::new(emulators)),
         })
     }
 
@@ -558,6 +568,26 @@ impl Shared {
             self.upload.request_session(id);
         }
         result
+    }
+
+    pub fn emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {
+        self.emulators
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Rediscover installed emulators and ROM folders from configured game
+    /// folders and per-user app folders, then save `emulators.json`.
+    pub fn refresh_emulator_discovery(&self) -> crate::roms::EmulatorDiscovery {
+        let folders = self.config().game_folders;
+        let found = crate::roms::discover_system(&folders);
+        let _ = found.save(&self.paths.root.join("emulators.json"));
+        if let Ok(mut guard) = self.emulators.lock() {
+            *guard = found.clone();
+        }
+        self.bump();
+        found
     }
 
     pub fn extras_snapshot(&self) -> crate::extras::Extras {

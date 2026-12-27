@@ -33,6 +33,7 @@ mod procs;
 mod qr;
 mod recap;
 mod reconcile;
+mod roms;
 mod scan;
 mod screenshots;
 mod shared;

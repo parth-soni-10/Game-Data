@@ -426,6 +426,7 @@ impl GameHoursApp {
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
                     Self::stores_card,
                     Self::imports_card,
+                    Self::emulators_card,
                     Self::reconcile_card,
                     Self::overlay_card,
                     Self::software_card,
@@ -1630,6 +1631,93 @@ impl GameHoursApp {
                 }
                 Err(err) => self.length_note = err,
             }
+        }
+    }
+
+    /// Discovered emulator installs and ROM folders. Runs automatically on
+    /// first start and can be refreshed after adding a game folder.
+    fn emulators_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let discovery = self.shared.emulator_discovery();
+        let mut refresh = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(
+                ui,
+                "gamepad-01",
+                "Emulators & ROM folders",
+                Some("Automatic"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Supported: RetroArch, Switch (yuzu/Ryujinx), PS3 (RPCS3), PS4 (shadPS4), Xbox (xemu), Xbox 360 (Xenia), GameCube/Wii (Dolphin), PS2 (PCSX2), PSP (PPSSPP), PS1 (DuckStation), mGBA, Cemu and Citra. Discovery reads real config files and configured game folders only.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if discovery.emulators.is_empty() && discovery.rom_folders.is_empty() {
+                ui.label(
+                    RichText::new("No emulators or ROM folders found yet. Add the folder that holds them in Settings → Game folders, then discover again.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else {
+                ui.label(mono_label(
+                    format!(
+                        "{} EMULATOR(S) · {} ROM FOLDER(S)",
+                        discovery.emulators.len(),
+                        discovery.rom_folders.len()
+                    ),
+                    8.0,
+                ));
+                for emulator in discovery.emulators.iter().take(8) {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            emulator.name, emulator.source
+                        ))
+                        .font(FontId::proportional(10.5))
+                        .color(text_color()),
+                    );
+                }
+                for folder in discovery.rom_folders.iter().take(8) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} ROMs: {} ({})",
+                                folder.family, folder.path, folder.source
+                            ))
+                            .font(mono(8.5))
+                            .color(muted_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+                if !discovery.scanned_at.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Last discovered {}", discovery.scanned_at))
+                            .font(mono(8.0))
+                            .color(faint_color()),
+                    );
+                }
+            }
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Discover emulators & ROM folders").clicked() {
+                refresh = true;
+            }
+        });
+        if refresh {
+            let found = self.shared.refresh_emulator_discovery();
+            self.notice = Some(format!(
+                "Found {} emulator(s) and {} ROM folder(s).",
+                found.emulators.len(),
+                found.rom_folders.len()
+            ));
         }
     }
 

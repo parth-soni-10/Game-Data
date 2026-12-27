@@ -630,7 +630,11 @@ impl AutoDetector {
         // them, never as the emulator window itself. Menu titles with no game
         // are skipped, so idle emulator time is not recorded as a game.
         let emulated = if emulator_family(&proc.name).is_some() {
-            let cmdline = process_cmdline(proc.pid);
+            let cmdline = if !proc.command_line.trim().is_empty() {
+                Some(proc.command_line.clone())
+            } else {
+                process_cmdline(proc.pid)
+            };
             match emulator_game_for(
                 &proc.name,
                 window.map(|w| w.title.as_str()).unwrap_or(""),
@@ -951,8 +955,10 @@ struct EmulatedGame {
     name: String,
 }
 
-/// The six emulators that get per-game detection. Their exe names and common
-/// variants (`-qt`, `-sdl`, `windows64`) map to one family.
+/// Console emulators that get per-game detection. Their exe names and common
+/// variants map to one family. This covers Dolphin, PCSX2, PPSSPP, DuckStation,
+/// mGBA, Cemu, RetroArch, Switch (yuzu/Ryujinx), PS3 (RPCS3), PS4 (shadPS4),
+/// Xbox (xemu) and Xbox 360 (xenia).
 fn emulator_family(process_name: &str) -> Option<&'static str> {
     let stem = crate::nongames::stem(process_name).to_lowercase();
     if stem.starts_with("dolphin") {
@@ -967,6 +973,23 @@ fn emulator_family(process_name: &str) -> Option<&'static str> {
         Some("mgba")
     } else if stem == "cemu" || stem.starts_with("cemu-") || stem.starts_with("cemu_") {
         Some("cemu")
+    } else if stem == "retroarch" || stem == "retroarch_debug" || stem.starts_with("retroarch-") {
+        Some("retroarch")
+    } else if stem.starts_with("ryujinx") {
+        Some("ryujinx")
+    } else if stem.starts_with("yuzu") || stem.starts_with("suyu") || stem.starts_with("sudachi") {
+        Some("yuzu")
+    } else if stem.starts_with("rpcs3") {
+        Some("rpcs3")
+    } else if stem.starts_with("shadps4") {
+        Some("shadps4")
+    } else if stem.starts_with("xemu") {
+        Some("xemu")
+    } else if stem.starts_with("xenia") {
+        Some("xenia")
+    } else if stem.starts_with("citra") || stem.starts_with("lime3ds") || stem.starts_with("azahar")
+    {
+        Some("citra")
     } else {
         None
     }
@@ -974,7 +997,10 @@ fn emulator_family(process_name: &str) -> Option<&'static str> {
 
 const EMULATED_EXTENSIONS: &[&str] = &[
     "iso", "gcm", "ciso", "wbfs", "wia", "rvz", "nkit", "gcz", "wad", "chd", "cue", "bin", "gba",
-    "gbc", "gb", "nds", "3ds", "cia", "cso", "pbp", "elf", "dol", "rpx", "wud", "wux", "zip", "7z",
+    "gbc", "gb", "nds", "3ds", "3dsx", "cia", "cci", "cxi", "cso", "pbp", "elf", "dol", "rpx",
+    "wud", "wux", "zip", "7z", "nro", "nso", "xci", "nsp", "pkg", "xiso", "xex", "nes", "fds",
+    "sfc", "smc", "n64", "z64", "v64", "md", "gen", "sms", "gg", "pce", "ws", "wsc", "lnx", "a26",
+    "col", "vec", "int", "sfc", "srl",
 ];
 
 fn has_emulated_extension(path: &str) -> bool {
@@ -1018,7 +1044,20 @@ fn is_emulator_label(family: &str, text: &str) -> bool {
                             | 'c'
                             | '/'
                     )
-            }) || matches!(word, "qt" | "sdl" | "nogui" | "build" | "x64" | "win64")
+            }) || matches!(
+                word,
+                "qt" | "sdl"
+                    | "nogui"
+                    | "build"
+                    | "x64"
+                    | "win64"
+                    | "canary"
+                    | "early"
+                    | "access"
+                    | "stable"
+                    | "headless"
+                    | "ava"
+            )
         })
 }
 
@@ -1082,8 +1121,48 @@ fn strip_emulator_suffix(family: &str, rest: &str) -> String {
             }
         }
     }
-    let tail =
-        trimmed[skip..].trim_start_matches(|c: char| c.is_whitespace() || "|:-–—".contains(c));
+    let mut tail =
+        trimmed[skip..].trim_start_matches(|c: char| c.is_whitespace() || "|:---".contains(c));
+    // Optional channel tags after the emulator name: `Early Access 4176`,
+    // `canary 1.0.0`, `stable`, `headless`, `ava`.
+    loop {
+        let word = tail
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        let is_tag = matches!(
+            word.as_str(),
+            "early" | "access" | "canary" | "stable" | "headless" | "ava" | "nightly"
+        );
+        if is_tag {
+            let cut = tail
+                .find(char::is_whitespace)
+                .map(|idx| idx + 1)
+                .unwrap_or(tail.len());
+            tail = &tail[cut..];
+            continue;
+        }
+        let first = tail.split_whitespace().next().unwrap_or_default();
+        let version_like = !first.is_empty()
+            && first
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_digit() || ch == 'v' || ch == 'V')
+            && first
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '+'));
+        if version_like {
+            let cut = tail
+                .find(char::is_whitespace)
+                .map(|idx| idx + 1)
+                .unwrap_or(tail.len());
+            tail = &tail[cut..];
+            continue;
+        }
+        break;
+    }
+    let tail = tail.trim_start_matches(|c: char| c.is_whitespace() || "|:---".contains(c));
     let tail = tail.trim();
     if is_emulator_label(family, tail) {
         String::new()
@@ -1136,16 +1215,157 @@ fn split_command_line(text: &str) -> Vec<String> {
     args
 }
 
+/// Core suffixes RetroArch adds to some window titles, e.g. `Super Mario
+/// World (Snes9x)`. Only known core names are removed, and only when they are
+/// trailing parentheses, so a real title with brackets is kept.
+const RETROARCH_CORE_SUFFIXES: &[&str] = &[
+    "snes9x",
+    "snes9x - current",
+    "bsnes",
+    "mesen",
+    "nestopia",
+    "fceumm",
+    "quicknes",
+    "genesis plus gx",
+    "picodrive",
+    "blastem",
+    "mgba",
+    "vbam",
+    "gambatte",
+    "sameboy",
+    "beetle gba",
+    "beetle snes",
+    "beetle psx",
+    "beetle psx hw",
+    "beetle saturn",
+    "beetle pce",
+    "beetle pce fast",
+    "beetle ngp",
+    "beetle lynx",
+    "beetle wonderswan",
+    "mednafen",
+    "mupen64plus",
+    "parallel n64",
+    "cen64",
+    "dolphin",
+    "flycast",
+    "ppsspp",
+    "citra",
+    "melonDS",
+    "desmume",
+    "duckstation",
+    "swanstation",
+    "pcsx rearmed",
+    "yabause",
+    "kronos",
+    "fuse",
+    "vice",
+    "81",
+    "scummvm",
+    "dosbox-pure",
+    "dosbox pure",
+    "stella",
+    "prosystem",
+    "handy",
+    "vba-m",
+    "vba next",
+    "gpsp",
+    "tyrquake",
+    "prboom",
+    "ecwolf",
+    "chocolate doom",
+];
+
+fn strip_retroarch_core_suffix(name: &str) -> String {
+    let trimmed = name.trim();
+    if let Some(open) = trimmed.rfind('(') {
+        if trimmed.ends_with(')') {
+            let inside = trimmed[open + 1..trimmed.len() - 1].trim().to_lowercase();
+            if RETROARCH_CORE_SUFFIXES.contains(&inside.as_str()) {
+                return trimmed[..open]
+                    .trim_end_matches(['-', '-', ' '])
+                    .to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+/// A title-id folder such as `BLUS30443-[Demon's Souls]` or `CUSA00900` becomes
+/// the readable game name. Real folder format used by RPCS3 and shadPS4; if no
+/// readable title follows the id, the id itself is kept rather than invented.
+fn clean_title_id_folder(folder: &str) -> Option<String> {
+    let raw = folder.trim().trim_matches(['[', ']']);
+    if raw.is_empty() {
+        return None;
+    }
+    let mut rest = raw;
+    let bytes = raw.as_bytes();
+    if bytes.len() > 9
+        && bytes[0..4].iter().all(|b| b.is_ascii_uppercase())
+        && bytes[4..9].iter().all(|b| b.is_ascii_digit())
+    {
+        rest = raw[9..].trim_start_matches(['-', '_', ' ', '[']);
+        rest = rest.trim_end_matches(']');
+    }
+    if rest.trim().is_empty() {
+        rest = raw;
+    }
+    let cleaned = clean_emulated_name(rest)?;
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 fn emulated_name_from_cmdline(cmdline: &str) -> Option<String> {
     for arg in split_command_line(cmdline) {
         let value = arg
             .rsplit_once('=')
             .map(|(_, value)| value)
             .unwrap_or(arg.as_str());
-        if has_emulated_extension(value) {
-            if let Some(name) = clean_emulated_name(value) {
-                return Some(name);
+        if !has_emulated_extension(value) {
+            continue;
+        }
+        let path = Path::new(value);
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        // PS3 RPCS3: ...\BLUS30443-[Demon's Souls]\PS3_GAME\USRDIR\EBOOT.BIN
+        if file_name == "eboot.bin" || file_name == "eboot.elf" {
+            let mut cursor = path.parent();
+            for _ in 0..4 {
+                let Some(dir) = cursor else { break };
+                let name = dir
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                if name.eq_ignore_ascii_case("USRDIR") || name.eq_ignore_ascii_case("PS3_GAME") {
+                    cursor = dir.parent();
+                    continue;
+                }
+                if let Some(cleaned) = clean_title_id_folder(&name) {
+                    return Some(cleaned);
+                }
+                cursor = dir.parent();
             }
+            continue;
+        }
+        // Xbox 360 Xenia: ...\4D5307E6\default.xex (or a named .xex)
+        if file_name == "default.xex" {
+            if let Some(parent) = path.parent().and_then(Path::file_name) {
+                if let Some(cleaned) = clean_title_id_folder(&parent.to_string_lossy()) {
+                    return Some(cleaned);
+                }
+            }
+            continue;
+        }
+        // PS4 shadPS4: ...\CUSA00900\eboot.bin is handled above; a direct
+        // titled executable keeps its own clean name.
+        if let Some(name) = clean_emulated_name(value) {
+            return Some(name);
         }
     }
     None
@@ -1161,7 +1381,13 @@ fn emulator_game_for(
     let family = emulator_family(process_name)?;
     let title = window_title.trim();
     let mut name = None;
-    if !title.is_empty() {
+    if family == "retroarch" {
+        let stripped = strip_emulator_label(family, title);
+        if !stripped.is_empty() && !is_emulator_label(family, &stripped) {
+            let without_core = strip_retroarch_core_suffix(&stripped);
+            name = clean_emulated_name(&without_core);
+        }
+    } else if !title.is_empty() {
         let game_part = strip_emulator_label(family, title);
         if !game_part.is_empty() && !is_emulator_label(family, &game_part) {
             // Some titles are `Game | Emulator | extra`; keep the longest
@@ -2081,6 +2307,170 @@ mod tests {
     }
 
     #[test]
+    fn wider_emulators_parse_real_title_formats_and_menus_stay_idle() {
+        let cases: &[(&str, &str, &str, &str)] = &[
+            (
+                "retroarch.exe",
+                "Super Mario World (Snes9x)",
+                "retroarch",
+                "Super Mario World",
+            ),
+            (
+                "retroarch.exe",
+                "Castlevania: Aria of Sorrow (mGBA)",
+                "retroarch",
+                "Castlevania: Aria of Sorrow",
+            ),
+            (
+                "Ryujinx.exe",
+                "Ryujinx 1.1.0 | The Legend of Zelda: Tears of the Kingdom",
+                "ryujinx",
+                "The Legend of Zelda: Tears of the Kingdom",
+            ),
+            (
+                "Ryujinx.exe",
+                "Metroid Dread | Ryujinx 1.1.0",
+                "ryujinx",
+                "Metroid Dread",
+            ),
+            (
+                "yuzu.exe",
+                "Super Mario Odyssey - yuzu 1734",
+                "yuzu",
+                "Super Mario Odyssey",
+            ),
+            (
+                "yuzu.exe",
+                "yuzu Early Access 4176 | Fire Emblem: Three Houses",
+                "yuzu",
+                "Fire Emblem: Three Houses",
+            ),
+            (
+                "rpcs3.exe",
+                "RPCS3 0.0.30-13400 | Demon's Souls",
+                "rpcs3",
+                "Demon's Souls",
+            ),
+            (
+                "rpcs3.exe",
+                "Metal Gear Solid 4 - RPCS3 0.0.30",
+                "rpcs3",
+                "Metal Gear Solid 4",
+            ),
+            (
+                "shadPS4.exe",
+                "Bloodborne | shadPS4 v0.4.0",
+                "shadps4",
+                "Bloodborne",
+            ),
+            (
+                "shadPS4.exe",
+                "shadPS4 v0.4.0 | Gravity Rush",
+                "shadps4",
+                "Gravity Rush",
+            ),
+            (
+                "xemu.exe",
+                "xemu 0.7.132 | Halo: Combat Evolved",
+                "xemu",
+                "Halo: Combat Evolved",
+            ),
+            (
+                "xenia_canary.exe",
+                "Xenia canary | Blue Dragon",
+                "xenia",
+                "Blue Dragon",
+            ),
+            (
+                "xenia.exe",
+                "Lost Odyssey - Xenia 1.0.0",
+                "xenia",
+                "Lost Odyssey",
+            ),
+            (
+                "citra.exe",
+                "Citra 1694 | Pokemon Ultra Sun",
+                "citra",
+                "Pokemon Ultra Sun",
+            ),
+        ];
+        for (process, title, family, expected) in cases {
+            let game = emulator_game_for(process, title, None)
+                .unwrap_or_else(|| panic!("{process} / {title} must resolve to a game"));
+            assert_eq!(game.emulator, *family, "{process}");
+            assert_eq!(game.name, *expected, "{process} / {title}");
+        }
+        for (process, title) in [
+            ("retroarch.exe", "RetroArch 1.19.0"),
+            ("Ryujinx.exe", "Ryujinx 1.1.0"),
+            ("yuzu.exe", "yuzu Early Access 4176"),
+            ("rpcs3.exe", "RPCS3 0.0.30-13400"),
+            ("shadPS4.exe", "shadPS4 v0.4.0"),
+            ("xemu.exe", "xemu 0.7.132"),
+            ("xenia_canary.exe", "Xenia canary 1.0.0"),
+            ("citra.exe", "Citra 1694"),
+        ] {
+            assert!(
+                emulator_game_for(process, title, None).is_none(),
+                "{process} / {title:?} is an emulator menu, not a game"
+            );
+        }
+    }
+
+    #[test]
+    fn wider_emulators_read_real_command_line_rom_and_title_formats() {
+        let banners: &[(&str, &str, &str, &str)] = &[
+            (
+                "retroarch.exe",
+                "RetroArch 1.19.0",
+                r#""C:\RetroArch\retroarch.exe" -L "C:\RetroArch\cores\snes9x_libretro.dll" "D:\Roms\SNES\Chrono Trigger.sfc""#,
+                "Chrono Trigger",
+            ),
+            (
+                "yuzu.exe",
+                "yuzu 1734",
+                r#""C:\yuzu\yuzu.exe" "D:\Roms\Switch\Metroid Dread.nsp""#,
+                "Metroid Dread",
+            ),
+            (
+                "Ryujinx.exe",
+                "Ryujinx 1.1.0",
+                r#""C:\Ryujinx\Ryujinx.exe" "D:\Roms\Switch\Luigi's Mansion 3.xci""#,
+                "Luigi's Mansion 3",
+            ),
+            (
+                "rpcs3.exe",
+                "RPCS3 0.0.30-13400",
+                r#""C:\RPCS3\rpcs3.exe" "D:\Games\BLUS30443-[Demon's Souls]\PS3_GAME\USRDIR\EBOOT.BIN""#,
+                "Demon's Souls",
+            ),
+            (
+                "shadPS4.exe",
+                "shadPS4 v0.4.0",
+                r#""C:\shadPS4\shadPS4.exe" "D:\Games\CUSA00900\eboot.bin""#,
+                "CUSA00900",
+            ),
+            (
+                "xemu.exe",
+                "xemu 0.7.132",
+                r#""C:\xemu\xemu.exe" "D:\Roms\Xbox\Halo.iso""#,
+                "Halo",
+            ),
+            (
+                "xenia_canary.exe",
+                "Xenia canary 1.0.0",
+                r#""C:\Xenia\xenia_canary.exe" "D:\Games\Blue Dragon\default.xex""#,
+                "Blue Dragon",
+            ),
+        ];
+        for (process, banner, cmdline, expected) in banners {
+            let game = emulator_game_for(process, banner, Some(cmdline))
+                .unwrap_or_else(|| panic!("{process} command line must resolve"));
+            assert_eq!(game.name, *expected, "{process}");
+        }
+    }
+
+    #[test]
     fn emulator_menu_titles_do_not_count_as_a_game() {
         for (process, title) in [
             ("dolphin.exe", "Dolphin"),
@@ -2211,7 +2601,13 @@ mod tests {
         assert_eq!(emulator_family("mGBA.exe"), Some("mgba"));
         assert_eq!(emulator_family("mgba-qt.exe"), Some("mgba"));
         assert_eq!(emulator_family("Cemu.exe"), Some("cemu"));
-        assert_eq!(emulator_family("retroarch.exe"), None);
+        assert_eq!(emulator_family("retroarch.exe"), Some("retroarch"));
+        assert_eq!(emulator_family("Ryujinx.exe"), Some("ryujinx"));
+        assert_eq!(emulator_family("yuzu.exe"), Some("yuzu"));
+        assert_eq!(emulator_family("rpcs3.exe"), Some("rpcs3"));
+        assert_eq!(emulator_family("shadPS4.exe"), Some("shadps4"));
+        assert_eq!(emulator_family("xemu.exe"), Some("xemu"));
+        assert_eq!(emulator_family("xenia_canary.exe"), Some("xenia"));
         assert_eq!(emulator_family("notepad.exe"), None);
     }
 
@@ -2231,6 +2627,7 @@ mod tests {
             pid,
             name: name.into(),
             exe: exe.into(),
+            command_line: String::new(),
             memory: 512 * 1024 * 1024,
             cpu: 10.0,
             start_time: 1,
