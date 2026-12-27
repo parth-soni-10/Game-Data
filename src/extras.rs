@@ -241,6 +241,8 @@ pub struct Extras {
     pub shelves: Vec<Shelf>,
     /// Tier ranking of games.
     pub tiers: TierList,
+    /// Favourite games, kept in the user's chosen order.
+    pub favourites: Vec<String>,
 }
 
 impl Extras {
@@ -324,6 +326,8 @@ impl Extras {
             row.games = clean_games(&row.games, &mut tier_seen);
         }
         self.tiers.unranked = clean_games(&self.tiers.unranked, &mut tier_seen);
+        let mut favourite_seen = std::collections::HashSet::new();
+        self.favourites = clean_games(&self.favourites, &mut favourite_seen);
     }
 
     /// Add or replace one baseline row. A row from the same game, platform and
@@ -487,6 +491,27 @@ impl Extras {
             games: Vec::new(),
         });
         Some(id)
+    }
+
+    pub fn is_favourite(&self, game: &str) -> bool {
+        let key = game_key(game);
+        !key.is_empty() && self.favourites.iter().any(|item| game_key(item) == key)
+    }
+
+    /// Add or remove a favourite. Returns the new favourite state.
+    pub fn set_favourite(&mut self, game: &str, favourite: bool) -> bool {
+        let name = game.trim();
+        let key = game_key(name);
+        if key.is_empty() {
+            return false;
+        }
+        let exists = self.is_favourite(name);
+        if favourite && !exists {
+            self.favourites.push(name.to_string());
+        } else if !favourite && exists {
+            self.favourites.retain(|item| game_key(item) != key);
+        }
+        favourite
     }
 
     #[allow(dead_code)]
@@ -1275,6 +1300,19 @@ mod tests {
         assert_eq!(loaded.tiers, extras.tiers);
         assert!(loaded.tiers.reorder_rows(0, 1));
         assert_eq!(loaded.tiers.rows[0].label, "A");
+    }
+
+    #[test]
+    fn favourites_toggle_and_clean_games_stay_unique() {
+        let mut extras = Extras::default();
+        assert!(!extras.is_favourite("Hades II"));
+        assert!(extras.set_favourite("Hades II", true));
+        assert!(extras.is_favourite(" hades ii "));
+        assert!(extras.set_favourite("Hades II", true));
+        assert_eq!(extras.favourites.len(), 1);
+        assert!(!extras.set_favourite("Hades II", false));
+        assert!(extras.favourites.is_empty());
+        assert!(!extras.set_favourite("   ", true));
     }
 
     #[test]

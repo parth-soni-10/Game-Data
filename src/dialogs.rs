@@ -63,6 +63,7 @@ pub enum Dialog {
     ImportResult(ImportResultDialog),
     Reconcile(ReconcileDialog),
     Software(SoftwareDialog),
+    GameDetails(GameDetailsDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
 }
@@ -137,6 +138,7 @@ impl Dialog {
                 Self::ImportResult(dialog) => dialog.open = false,
                 Self::Reconcile(dialog) => dialog.open = false,
                 Self::Software(dialog) => dialog.open = false,
+                Self::GameDetails(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
             }
@@ -162,6 +164,7 @@ impl Dialog {
             Self::ImportResult(dialog) => dialog.show(ctx),
             Self::Reconcile(dialog) => dialog.show(ctx, shared),
             Self::Software(dialog) => dialog.show(ctx),
+            Self::GameDetails(dialog) => dialog.show(ctx, shared),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
         };
@@ -3713,6 +3716,187 @@ impl SoftwareDialog {
                 }
             });
         });
+        self.open = keep;
+        keep
+    }
+}
+
+pub struct GameDetailsDialog {
+    pub game: crate::scan::ScannedGame,
+    pub details: Option<crate::details::GameDetails>,
+    pub favourite: bool,
+    pub note: String,
+    pub open: bool,
+}
+
+impl GameDetailsDialog {
+    pub fn new(shared: &Arc<Shared>, game: crate::scan::ScannedGame) -> Self {
+        let details = shared.game_details(&game.name);
+        let favourite = shared.extras_snapshot().is_favourite(&game.name);
+        Self {
+            game,
+            details,
+            favourite,
+            note: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let mut keep = self.open;
+        let mut launch = false;
+        let mut refresh = false;
+        let mut toggle_favourite = false;
+        modal("Game details", 580.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "library",
+                "Library",
+                &self.game.name,
+                "Installed game details, launch and favourite. Metadata comes from the existing IGDB/Steam lookup used for posters.",
+                &mut keep,
+            );
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(format!("{} — {}", self.game.store, self.game.source))
+                        .font(FontId::proportional(11.0))
+                        .color(text_color()),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&self.game.install_dir)
+                            .font(mono(8.5))
+                            .color(faint_color()),
+                    )
+                    .truncate(),
+                );
+                if !self.game.exe_path.is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&self.game.exe_path)
+                                .font(mono(8.5))
+                                .color(faint_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+            });
+            ui.add_space(GAP_MD);
+            if let Some(details) = &self.details {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(mono_label(format!("SOURCE: {}", details.source_label().to_uppercase()), 8.0));
+                    if let Some(rating) = details.rating {
+                        ui.label(mono_label(format!("RATING {rating:.1}/100"), 8.0));
+                    }
+                    let release = details.release_label();
+                    if !release.is_empty() {
+                        ui.label(mono_label(format!("RELEASED {release}"), 8.0));
+                    }
+                });
+                if !details.genres.is_empty() {
+                    ui.label(
+                        RichText::new(details.genres.join(" · "))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+                if !details.platforms.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Platforms: {}", details.platforms.join(", ")))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+                ui.add_space(GAP_XS);
+                if details.summary.is_empty() {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} returned no description for this game.",
+                            details.source_label()
+                        ))
+                        .font(FontId::proportional(11.0))
+                        .color(muted_color()),
+                    );
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&details.summary)
+                                .font(FontId::proportional(11.0))
+                                .color(text_color()),
+                        )
+                        .wrap(),
+                    );
+                }
+                ui.label(
+                    RichText::new(format!("Looked up {}", details.fetched_at))
+                        .font(mono(8.0))
+                        .color(faint_color()),
+                );
+            } else {
+                ui.label(
+                    RichText::new("No metadata cached yet. Look up details to fetch real IGDB or Steam store data. Without server keys the lookup returns Steam store art only; no description is invented.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            }
+            if !self.note.is_empty() {
+                ui.add_space(GAP_SM);
+                ui.label(RichText::new(&self.note).font(FontId::proportional(10.5)).color(accent()));
+            }
+            ui.add_space(GAP_MD);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP_SM;
+                if primary_button(ui, "Launch game").clicked() {
+                    launch = true;
+                }
+                if secondary_button(
+                    ui,
+                    if self.favourite { "Remove favourite" } else { "Add favourite" },
+                )
+                .clicked()
+                {
+                    toggle_favourite = true;
+                }
+                if secondary_button(ui, "Look up details").clicked() {
+                    refresh = true;
+                }
+            });
+            ui.add_space(GAP_MD);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if secondary_button(ui, "Close").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if toggle_favourite {
+            self.favourite = !self.favourite;
+            let name = self.game.name.clone();
+            let on = self.favourite;
+            shared.update_extras(|extras| {
+                extras.set_favourite(&name, on);
+            });
+            self.note = if on {
+                "Added to favourites.".into()
+            } else {
+                "Removed from favourites.".into()
+            };
+        }
+        if refresh {
+            match shared.refresh_game_details(&self.game.name) {
+                Ok(details) => {
+                    self.note = format!("Saved real metadata from {}.", details.source_label());
+                    self.details = Some(details);
+                }
+                Err(err) => self.note = err,
+            }
+        }
+        if launch {
+            self.note = match crate::launcher::launch(&self.game) {
+                Ok(message) => message,
+                Err(err) => err,
+            };
+        }
         self.open = keep;
         keep
     }

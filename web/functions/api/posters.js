@@ -222,7 +222,27 @@ export function parseIgdbResults(rows) {
       .slice(0, 4);
     const released = Number(row.first_release_date);
     const year = Number.isFinite(released) && released > 0 ? new Date(released * 1000).getUTCFullYear() : null;
-    out.push({ igdbId, name, year, platforms, posterUrl, artworkUrl });
+    const summary = typeof row.summary === 'string' ? row.summary.trim().slice(0, 2000) : '';
+    const rawRating = Number(row.rating);
+    const rating = Number.isFinite(rawRating) && rawRating >= 0 && rawRating <= 100
+      ? Math.round(rawRating * 10) / 10
+      : null;
+    const genres = (Array.isArray(row.genres) ? row.genres : [])
+      .map((genre) => String((genre && genre.name) || '').trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    out.push({
+      igdbId,
+      name,
+      year,
+      platforms,
+      posterUrl,
+      artworkUrl,
+      summary,
+      rating,
+      genres,
+      firstReleaseDate: Number.isFinite(released) && released > 0 ? Math.round(released) : null,
+    });
   }
   return out;
 }
@@ -233,7 +253,7 @@ export async function searchIgdb(env, rawName, fetchImpl = fetch, nowMs = Date.n
   const token = await getToken(env, fetchImpl, nowMs);
   const body = [
     `search "${query}";`,
-    'fields name,first_release_date,cover.image_id,artworks.image_id,platforms.abbreviation,platforms.name;',
+    'fields name,summary,rating,genres.name,first_release_date,cover.image_id,artworks.image_id,platforms.abbreviation,platforms.name;',
     'limit 8;',
   ].join('\n');
   const res = await fetchImpl(IGDB_GAMES_URL, {
@@ -271,6 +291,10 @@ export function parseSteamResults(items) {
       platforms,
       posterUrl: `${STEAM_CDN}/${steamId}/library_600x900.jpg`,
       artworkUrl: `${STEAM_CDN}/${steamId}/library_hero.jpg`,
+      summary: '',
+      rating: null,
+      genres: [],
+      firstReleaseDate: null,
     });
   }
   return out;
@@ -522,6 +546,7 @@ export async function handlePosterRequest(request, env, fetchImpl = fetch) {
     const payload = {
       query: found.query,
       matchedQuery: found.matchedQuery,
+      provider,
       results: found.results,
       cover: found.cover || null,
     };

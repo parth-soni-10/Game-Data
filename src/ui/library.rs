@@ -123,6 +123,7 @@ pub(super) struct LibraryUiState {
     pub shelf_inputs: BTreeMap<String, String>,
     pub tier_game: String,
     pub tier_target: String,
+    pub launch_pick: String,
 }
 
 pub(super) const LIBRARY_UI_ID: &str = "gamehours-library-ui";
@@ -793,6 +794,8 @@ impl GameHoursApp {
                 ui.add_space(GAP_LG);
                 self.play_order_card(ui);
                 ui.add_space(GAP_LG);
+                self.launcher_card(ui, &mut lib_state, &state.results);
+                ui.add_space(GAP_LG);
                 self.shelves_card(ui, &mut lib_state);
                 ui.add_space(GAP_LG);
                 ui.add_space(suggest_scroll_clearance());
@@ -1116,6 +1119,152 @@ impl GameHoursApp {
         if save {
             if let Err(err) = self.shared.save_play_order(&order) {
                 self.notice = Some(err);
+            }
+        }
+    }
+
+    /// Game launcher, favourites and real metadata lookup. The target is a
+    /// scanned installed game; launching uses its real executable or Steam id.
+    fn launcher_card(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut LibraryUiState,
+        results: &[crate::scan::ScannedGame],
+    ) {
+        let extras = self.shared.extras_snapshot();
+        let key = |game: &crate::scan::ScannedGame| format!("{}\u{1f}{}", game.name, game.exe_path);
+        let selected = results
+            .iter()
+            .find(|game| key(game) == state.launch_pick)
+            .or_else(|| results.first())
+            .cloned();
+        let mut launch_now = false;
+        let mut details_now = false;
+        let mut toggle_favourite = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "library", "Launcher & favourites", Some("Installed games"));
+            ui.add(
+                egui::Label::new(
+                    RichText::new("Launch an installed game from the Library scan, keep favourites, and look up real IGDB or Steam details through the existing poster endpoint. Nothing is launched or fetched until you click.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if results.is_empty() {
+                ui.label(
+                    RichText::new("No installed games are listed yet. Wait for the Library scan or click Rescan.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            } else if let Some(game) = &selected {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    egui::ComboBox::from_id_salt("launcher-game-pick")
+                        .width(240.0)
+                        .selected_text(
+                            RichText::new(format!("{} ({})", game.name, game.store))
+                                .font(FontId::proportional(10.5)),
+                        )
+                        .show_ui(ui, |ui| {
+                            for item in results.iter().take(300) {
+                                let item_key = key(item);
+                                if ui
+                                    .selectable_label(
+                                        state.launch_pick == item_key,
+                                        format!("{} ({})", item.name, item.store),
+                                    )
+                                    .clicked()
+                                {
+                                    state.launch_pick = item_key;
+                                }
+                            }
+                        });
+                });
+                let is_favourite = extras.is_favourite(&game.name);
+                let metadata = self.shared.game_details(&game.name);
+                ui.add_space(GAP_XS);
+                let meta_line = match (&metadata, is_favourite) {
+                    (Some(details), true) => format!(
+                        "Favourite · {} · {}",
+                        details.source_label(),
+                        details.release_label()
+                    ),
+                    (Some(details), false) => format!(
+                        "{} · {}",
+                        details.source_label(),
+                        details.release_label()
+                    ),
+                    (None, true) => "Favourite · metadata not looked up yet".into(),
+                    (None, false) => "Metadata not looked up yet".into(),
+                };
+                ui.label(
+                    RichText::new(format!("{} — {}", game.name, meta_line.trim_end_matches(" · ")))
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+                ui.add_space(GAP_XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_SM;
+                    if primary_button(ui, "Launch").clicked() {
+                        launch_now = true;
+                    }
+                    if secondary_button(ui, "Details & metadata").clicked() {
+                        details_now = true;
+                    }
+                    if secondary_button(
+                        ui,
+                        if is_favourite { "Unfavourite" } else { "Favourite" },
+                    )
+                    .clicked()
+                    {
+                        toggle_favourite = true;
+                    }
+                });
+            }
+            if !extras.favourites.is_empty() {
+                ui.add_space(GAP_SM);
+                ui.label(mono_label(
+                    format!("FAVOURITES · {}", extras.favourites.len()),
+                    8.0,
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP_XS;
+                    for name in &extras.favourites {
+                        ui.label(
+                            RichText::new(name)
+                                .font(FontId::proportional(10.5))
+                                .color(text_color()),
+                        );
+                    }
+                });
+            }
+        });
+        if toggle_favourite {
+            if let Some(game) = &selected {
+                let name = game.name.clone();
+                let next = !extras.is_favourite(&name);
+                self.shared.update_extras(|extras| {
+                    extras.set_favourite(&name, next);
+                });
+            }
+        }
+        if launch_now {
+            if let Some(game) = &selected {
+                self.notice = Some(match crate::launcher::launch(game) {
+                    Ok(message) => message,
+                    Err(err) => err,
+                });
+            }
+        }
+        if details_now {
+            if let Some(game) = &selected {
+                self.dialog = Some(Dialog::GameDetails(crate::dialogs::GameDetailsDialog::new(
+                    &self.shared,
+                    game.clone(),
+                )));
             }
         }
     }

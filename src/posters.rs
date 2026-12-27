@@ -70,6 +70,17 @@ pub struct PosterMatch {
     pub poster_url: String,
     #[serde(rename = "artworkUrl", default)]
     pub artwork_url: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub rating: Option<f64>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(rename = "firstReleaseDate", default)]
+    pub first_release_date: Option<i64>,
+    /// "igdb" or "steam", filled from the endpoint answer.
+    #[serde(default)]
+    pub provider: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -164,11 +175,21 @@ pub fn search(
         .and_then(Value::as_str)
         .unwrap_or(name)
         .to_string();
-    let results = value
+    let provider = value
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let mut results = value
         .get("results")
         .cloned()
         .and_then(|raw| serde_json::from_value::<Vec<PosterMatch>>(raw).ok())
         .unwrap_or_default();
+    for item in &mut results {
+        if item.provider.is_empty() {
+            item.provider = provider.clone();
+        }
+    }
     Ok((query, results))
 }
 
