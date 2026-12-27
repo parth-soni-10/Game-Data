@@ -44,6 +44,7 @@ mod scan;
 mod screenshots;
 mod shared;
 mod shortcut;
+mod shortcuts;
 mod snow;
 mod software;
 mod steam;

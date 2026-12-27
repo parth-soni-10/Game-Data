@@ -824,6 +824,17 @@ impl GameHoursApp {
                     });
                     ui.add_space(GAP_XS);
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        if secondary_button(ui, "Refresh metadata").clicked() {
+                            let names: Vec<String> = visible.iter().map(|game| game.name.clone()).collect();
+                            self.shared.start_metadata_refresh(names);
+                        }
+                        if let Some((done, total, message)) = self.shared.metadata_refresh_status() {
+                            ui.label(mono_label(format!("{done}/{total} · {message}"), 8.0));
+                        }
+                    });
+                    ui.add_space(GAP_XS);
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(GAP_XS, GAP_XS);
                         ui.label(mono_label("FILTERS", 8.0));
                         text_field(ui, "lib-filter-store", &mut lib_state.filter.store, "Store", 90.0, 28.0);

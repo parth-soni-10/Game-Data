@@ -1627,6 +1627,13 @@ impl GameHoursApp {
                 refresh_achievements = true;
             }
             ui.add_space(GAP_XS);
+            if secondary_button(ui, "Import Steam shortcuts").clicked() {
+                self.notice = Some(match self.shared.import_steam_shortcuts() {
+                    Ok((_, message)) => message,
+                    Err(err) => err,
+                });
+            }
+            ui.add_space(GAP_XS);
         });
         if refresh_achievements {
             let games = self.shared.import_cache().games;
