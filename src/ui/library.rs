@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::posters::*;
 use super::sessions::{icon_action, text_action};
+use super::settings::card_heading;
 use super::widgets::*;
 use super::*;
 use crate::ui_theme::danger_icon_button;
@@ -687,6 +688,8 @@ impl GameHoursApp {
                     }
                 });
                 ui.add_space(GAP_LG);
+                self.play_order_card(ui);
+                ui.add_space(GAP_LG);
                 ui.add_space(suggest_scroll_clearance());
             });
         if let Some(sort) = chosen_library_sort {
@@ -788,6 +791,224 @@ impl GameHoursApp {
         }
         if let Some((game, name)) = use_suggestion {
             if let Err(err) = self.shared.rename_library_game(&game, &name) {
+                self.notice = Some(err);
+            }
+        }
+    }
+
+    /// Plan queue and saved play-history order. Rows reorder by dragging the
+    /// handle or with the Up/Down buttons; the order is saved in play_order.json.
+    fn play_order_card(&mut self, ui: &mut Ui) {
+        #[derive(Clone, Copy)]
+        struct PlayOrderDrag {
+            list: u8,
+            from: usize,
+        }
+        fn tiny_button(ui: &mut Ui, label: &str) -> bool {
+            ui.add(
+                egui::Button::new(RichText::new(label).font(mono(8.0)).color(muted_color()))
+                    .frame(false),
+            )
+            .clicked()
+        }
+        fn order_row(
+            ui: &mut Ui,
+            list_id: u8,
+            index: usize,
+            len: usize,
+            name: &str,
+            drag: &mut Option<PlayOrderDrag>,
+            target: &mut Option<(u8, usize, usize)>,
+            removable: bool,
+        ) -> (bool, bool, bool) {
+            let mut up = false;
+            let mut down = false;
+            let mut removed = false;
+            let response = ui.horizontal(|ui| {
+                let handle = ui
+                    .add(
+                        egui::Label::new(RichText::new("⋮⋮").font(mono(9.0)).color(faint_color()))
+                            .sense(Sense::click_and_drag()),
+                    )
+                    .on_hover_text("Drag to reorder");
+                if handle.drag_started() {
+                    *drag = Some(PlayOrderDrag {
+                        list: list_id,
+                        from: index,
+                    });
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(name)
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                    )
+                    .truncate(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if removable && tiny_button(ui, "Remove") {
+                        removed = true;
+                    }
+                    if index + 1 < len && tiny_button(ui, "Down") {
+                        down = true;
+                    }
+                    if index > 0 && tiny_button(ui, "Up") {
+                        up = true;
+                    }
+                });
+            });
+            let rect = response.response.rect;
+            let active = drag
+                .as_ref()
+                .map(|current| current.list == list_id)
+                .unwrap_or(false);
+            if active {
+                if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                    if rect.contains(pointer) {
+                        if let Some(current) = drag.as_ref() {
+                            if current.from != index {
+                                *target = Some((list_id, current.from, index));
+                            }
+                        }
+                        ui.painter()
+                            .rect_filled(rect, RADIUS, with_alpha(accent(), 16));
+                    }
+                }
+            }
+            (up, down, removed)
+        }
+
+        let mut order = self.shared.play_order();
+        let played = crate::playorder::played_games(&self.cache.all);
+        let history = crate::playorder::ordered_history(&order, &played);
+        let drag_id = ui.make_persistent_id("play-order-drag");
+        let mut drag: Option<PlayOrderDrag> = ui.data(|data| data.get_temp(drag_id));
+        let mut target: Option<(u8, usize, usize)> = None;
+        let mut move_plan: Option<(usize, usize)> = None;
+        let mut remove_plan: Option<usize> = None;
+        let mut move_history: Option<(usize, usize)> = None;
+        let mut add_plan = false;
+        let history_snapshot = history.clone();
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "list-view", "Play order", Some("Plan & history"));
+            ui.label(mono_label("PLAN QUEUE", 8.0));
+            if order.plan.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("The plan queue is empty. Add games you plan to play next.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for (index, name) in order.plan.clone().iter().enumerate() {
+                    let (up, down, removed) = order_row(
+                        ui,
+                        0,
+                        index,
+                        order.plan.len(),
+                        name,
+                        &mut drag,
+                        &mut target,
+                        true,
+                    );
+                    if up && index > 0 {
+                        move_plan = Some((index, index - 1));
+                    } else if down && index + 1 < order.plan.len() {
+                        move_plan = Some((index, index + 1));
+                    } else if removed {
+                        remove_plan = Some(index);
+                    }
+                }
+            }
+            ui.add_space(GAP_XS);
+            ui.horizontal_wrapped(|ui| {
+                text_field(
+                    ui,
+                    "plan-add",
+                    &mut self.plan_input,
+                    "Add a game to the plan",
+                    200.0,
+                    32.0,
+                );
+                if secondary_button(ui, "Add to plan").clicked() {
+                    add_plan = true;
+                }
+            });
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("PLAY HISTORY ORDER", 8.0));
+            if history_snapshot.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "No played games yet. Games appear here after their first session.",
+                        )
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            } else {
+                for (index, name) in history_snapshot.iter().enumerate() {
+                    let (up, down, _) = order_row(
+                        ui,
+                        1,
+                        index,
+                        history_snapshot.len(),
+                        name,
+                        &mut drag,
+                        &mut target,
+                        false,
+                    );
+                    if up && index > 0 {
+                        move_history = Some((index, index - 1));
+                    } else if down && index + 1 < history_snapshot.len() {
+                        move_history = Some((index, index + 1));
+                    }
+                }
+            }
+            ui.data_mut(|data| data.insert_temp(drag_id, drag));
+            if let Some((list, from, to)) = target.take() {
+                if list == 0 {
+                    move_plan = Some((from, to));
+                } else {
+                    move_history = Some((from, to));
+                }
+            }
+            if ui.input(|input| input.pointer.any_released()) {
+                ui.data_mut(|data| data.insert_temp(drag_id, Option::<PlayOrderDrag>::None));
+            }
+        });
+        let mut save = false;
+        if let Some((from, to)) = move_plan {
+            save |= crate::playorder::move_item(&mut order.plan, from, to);
+        }
+        if let Some(index) = remove_plan {
+            if index < order.plan.len() {
+                order.plan.remove(index);
+                save = true;
+            }
+        }
+        if add_plan {
+            let name = self.plan_input.clone();
+            if crate::playorder::add_plan_item(&mut order, &name) {
+                self.plan_input.clear();
+                save = true;
+            } else if !name.trim().is_empty() {
+                self.notice = Some(format!("{name} is already in the plan queue."));
+            }
+        }
+        if let Some((from, to)) = move_history {
+            let mut next = history;
+            if crate::playorder::move_item(&mut next, from, to) {
+                order.history = next;
+                save = true;
+            }
+        }
+        if save {
+            if let Err(err) = self.shared.save_play_order(&order) {
                 self.notice = Some(err);
             }
         }

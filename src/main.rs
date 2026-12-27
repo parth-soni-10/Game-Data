@@ -20,6 +20,7 @@ mod lengths;
 mod nongames;
 mod notify;
 mod picker;
+mod playorder;
 mod posters;
 mod procs;
 mod qr;
