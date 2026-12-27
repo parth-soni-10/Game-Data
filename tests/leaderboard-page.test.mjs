@@ -27,6 +27,8 @@ function makeEl(tag = 'div') {
       toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
       contains(name) { return classes.has(name); },
     },
+    focused: false,
+    focus() { this.focused = true; },
     addEventListener(type, fn) { listeners.set(type, fn); },
     setAttribute(name, value) { attrs.set(name, String(value)); },
     getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
@@ -55,7 +57,11 @@ function runPage(fetchImpl, { search = '', key = '', startViewTransition = null 
     'leaderboard-sharing-note', 'leaderboard-sharing-toggle', 'leaderboard-sharing-error',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
-  for (const id of ids) els[id].id = id;
+  let active = null;
+  for (const id of ids) {
+    els[id].id = id;
+    els[id].focus = () => { active = els[id]; };
+  }
   els['leaderboard-search-results'].hidden = true;
   els['leaderboard-profile'].hidden = true;
   els['leaderboard-sharing'].hidden = true;
@@ -89,7 +95,7 @@ function runPage(fetchImpl, { search = '', key = '', startViewTransition = null 
   const settle = async () => {
     for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, storage, meta, root: document.documentElement, settle };
+  return { els, storage, meta, root: document.documentElement, settle, active: () => active };
 }
 
 test('the public page is read only, keyless for visitors and linked from the site', () => {
@@ -226,8 +232,12 @@ test('the search box clears, shows no matches and reports a failed search', asyn
   page.els['leaderboard-search-input'].value = 'zzz';
   await page.els['leaderboard-search'].dispatch('submit', {});
   await page.settle();
-  assert.equal(page.els['leaderboard-search-results'].hidden, true);
-  assert.equal(page.els['leaderboard-search-status'].textContent, 'No public players match that name.');
+  assert.equal(page.els['leaderboard-search-results'].hidden, false, 'the results panel stays in place');
+  assert.equal(page.els['leaderboard-search-results'].children.length, 1);
+  const emptyItem = page.els['leaderboard-search-results'].children[0];
+  assert.equal(emptyItem.getAttribute('role'), 'status');
+  assert.match(emptyItem.textContent, /^No player found for .*zzz.*\.$/);
+  assert.equal(page.els['leaderboard-search-status'].textContent, '');
 
   reply = async () => ({ ok: false, status: 502, json: async () => ({}) });
   page.els['leaderboard-search-input'].value = 'par';
@@ -248,6 +258,58 @@ test('the search box clears, shows no matches and reports a failed search', asyn
   await empty.settle();
   assert.equal(calls, before, 'an empty search sends no request');
   assert.equal(empty.els['leaderboard-search-status'].textContent, '');
+});
+
+test('the no match message names the query, clears on a match and clears when the field is emptied', async () => {
+  const page = runPage(async (url) => {
+    if (String(url).startsWith('/api/leaderboard?q=')) {
+      const query = decodeURIComponent(String(url).split('q=')[1] || '');
+      const matches = query === 'par' ? [{ rank: 1, username: 'Parth_7', seconds: 9000 }] : [];
+      return { ok: true, status: 200, json: async () => ({ ok: true, query, matches }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, games: [], players: [] }) };
+  });
+  await page.settle();
+  const input = page.els['leaderboard-search-input'];
+  const results = page.els['leaderboard-search-results'];
+  const status = page.els['leaderboard-search-status'];
+  input.focus();
+  assert.equal(page.active(), input);
+  const type = async (value) => {
+    input.value = value;
+    input.dispatch('input');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await page.settle();
+  };
+
+  await type('nobody');
+  assert.equal(results.hidden, false, 'the results panel is shown for a no match state');
+  assert.equal(results.children.length, 1);
+  const message = results.children[0];
+  assert.equal(message.tagName, 'LI');
+  assert.equal(message.className, 'leaderboard-search__empty');
+  assert.equal(message.getAttribute('role'), 'status');
+  assert.equal(message.getAttribute('aria-live'), 'polite');
+  assert.equal(message.textContent, 'No player found for \u201cnobody\u201d.');
+  assert.equal(status.textContent, '');
+  assert.equal(page.active(), input, 'the empty state does not move focus off the search input');
+
+  await type('par');
+  assert.equal(results.hidden, false);
+  assert.equal(results.children.length, 1);
+  assert.equal(results.children[0].children[0].className, 'leaderboard-player-row');
+  assert.equal(results.children[0].children[0].children[0].children[1].textContent, 'Parth_7');
+  assert.equal(textOf(results).includes('No player found'), false, 'the no match message is gone');
+  assert.match(status.textContent, /1 player found/);
+  assert.equal(page.active(), input, 'a match does not move focus off the search input');
+
+  input.value = '';
+  input.dispatch('input');
+  await page.settle();
+  assert.equal(results.hidden, true, 'emptying the field hides the results panel');
+  assert.equal(results.children.length, 0);
+  assert.equal(status.textContent, '');
+  assert.equal(page.active(), input, 'clearing does not move focus off the search input');
 });
 
 test('a public profile shows real stats, top games and recent activity, with no HTML injection', async () => {
