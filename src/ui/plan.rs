@@ -589,6 +589,56 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
+                // -------------------------------------------------- unplayed audit
+                card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = GAP_XS;
+                    section_icon(ui, "trash", "Unplayed audit");
+                    ui.add_space(GAP_XS);
+                    let cache = shared.import_cache();
+                    let audit =
+                        crate::unplayed::audit(&cache.games, &sessions, &config.game_prices);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} never-launched game(s); {:.2} sitting in priced games",
+                                audit.games.len(),
+                                audit.money
+                            ))
+                            .font(FontId::proportional(11.0))
+                            .color(text_color()),
+                        )
+                        .wrap(),
+                    );
+                    for row in audit.games.iter().take(6) {
+                        let price = row
+                            .price
+                            .map(|value| format!("{value:.2}"))
+                            .unwrap_or_else(|| "no price".into());
+                        ui.label(
+                            RichText::new(format!("{} - {} (app {})", row.name, price, row.appid))
+                                .font(mono(9.0))
+                                .color(muted_color()),
+                        );
+                    }
+                    if audit.games.len() > 6 {
+                        ui.label(
+                            RichText::new(format!("+ {} more", audit.games.len() - 6))
+                                .font(mono(8.5))
+                                .color(faint_color()),
+                        );
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&audit.note)
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.add_space(GAP_MD);
+
                 // -------------------------------------------------- milestones
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());

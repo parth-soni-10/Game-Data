@@ -55,6 +55,7 @@ mod tray;
 mod ui;
 mod ui_icons;
 mod ui_theme;
+mod unplayed;
 mod updater;
 mod upload;
 mod whats_new;
