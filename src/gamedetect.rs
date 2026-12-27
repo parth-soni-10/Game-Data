@@ -2504,6 +2504,21 @@ mod tests {
     }
 
     #[test]
+    fn opencode_desktop_is_never_tracked() {
+        assert!(is_non_game_name("opencode-desktop.exe"));
+        let games = detected_with_windows(
+            vec![test_process(
+                80,
+                "opencode-desktop.exe",
+                r"C:\Users\Parth\AppData\Local\Programs\@opencode-aidesktop\opencode-desktop.exe",
+                None,
+            )],
+            vec![(80, "OpenCode")],
+        );
+        assert!(games.is_empty(), "OpenCode must not be tracked: {games:?}");
+    }
+
+    #[test]
     fn freebuff_is_never_a_game() {
         assert!(is_non_game_name("freebuff.exe"));
         assert!(is_non_game_name("Freebuff"));
