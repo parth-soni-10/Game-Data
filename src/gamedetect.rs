@@ -235,6 +235,13 @@ struct Recent {
     last_seen: Instant,
 }
 
+/// A recent entry that is a helper or overlay identity must never be handed
+/// to a real game through the splash/process chain.
+fn chain_recent_is_non_game(recent: &Recent) -> bool {
+    let name = recent.game.name.as_str();
+    crate::nongames::reason_for_process(name).is_some() || crate::nongames::is_non_game_title(name)
+}
+
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(not(windows), allow(dead_code))]
 struct WindowInfo {
@@ -525,6 +532,35 @@ impl AutoDetector {
         } else {
             None
         };
+        // A helper or overlay process (an agent cursor overlay, for example)
+        // can carry a 3D engine, a fullscreen window and game-sized memory and
+        // score like a game. With no known game exe, launcher game or emulator
+        // to vouch for it, a helper process name or a helper/overlay window
+        // title is never a game session.
+        if launcher_layer.is_none()
+            && launcher_game.is_none()
+            && exe_game.is_none()
+            && emulator_family(&proc.name).is_none()
+        {
+            let helper = crate::nongames::reason_for_process(&proc.name).or_else(|| {
+                if raw_window_title.trim().is_empty() {
+                    None
+                } else {
+                    crate::nongames::reason_for_process(raw_window_title)
+                }
+            });
+            if let Some(reason) = helper {
+                crate::detlog::record(
+                    &proc.name,
+                    win_title,
+                    &path,
+                    crate::detlog::Action::Ignored,
+                    &format!("helper or overlay process ({reason})"),
+                );
+                crate::nongames::note_skipped(&proc.name, reason);
+                return;
+            }
+        }
         let has_title = window
             .map(|w| {
                 !w.title.trim().is_empty()
@@ -895,9 +931,20 @@ impl AutoDetector {
         // launch chain does not split into a second game/session key.
         let mut chained = false;
         if let Some((chain_key, chain_name)) = self.splash_chain_for(proc, context, &path, now) {
-            key = chain_key;
-            display = chain_name;
-            chained = true;
+            // A known game exe, launcher game or emulated game keeps its own
+            // name and key unless the chain belongs to the same game.
+            let own_name = exe_game
+                .as_deref()
+                .or_else(|| launcher_game.as_ref().map(|game| game.name.as_str()))
+                .or_else(|| emulated.as_ref().map(|game| game.name.as_str()));
+            let keep_own = own_name
+                .map(|own| !own.eq_ignore_ascii_case(&chain_name))
+                .unwrap_or(false);
+            if !keep_own {
+                key = chain_key;
+                display = chain_name;
+                chained = true;
+            }
         }
         let mut reasons = reasons;
         if chained {
@@ -973,7 +1020,9 @@ impl AutoDetector {
             if let Some((key, seen)) = self.recent_pids.get(&pid) {
                 if now.duration_since(*seen) <= Duration::from_secs(chain_window) {
                     if let Some(recent) = self.recent.get(key) {
-                        return Some((key.clone(), recent.game.name.clone()));
+                        if !chain_recent_is_non_game(recent) {
+                            return Some((key.clone(), recent.game.name.clone()));
+                        }
                     }
                 }
             }
@@ -986,6 +1035,9 @@ impl AutoDetector {
                 continue;
             }
             if now.duration_since(recent.last_seen) > Duration::from_secs(chain_window) {
+                continue;
+            }
+            if chain_recent_is_non_game(recent) {
                 continue;
             }
             let Some(root) = install_root(&recent.game.exe_path) else {
@@ -2985,6 +3037,171 @@ mod tests {
             .reasons
             .iter()
             .any(|r| r.contains("splash/process chain")));
+    }
+
+    fn overlay_window() -> WindowInfo {
+        WindowInfo {
+            title: "Cua.AgentCursorOverlay.default".into(),
+            visible: true,
+            foreground: true,
+            fullscreen: true,
+            width: 1920,
+            height: 1080,
+            ..WindowInfo::default()
+        }
+    }
+
+    fn cua_driver(pid: u32, start_time: u64, parent: Option<u32>) -> ProcEntry {
+        let mut proc = test_process(
+            pid,
+            "cua-driver.exe",
+            r"C:\Users\Parth\.config\freebuff-desktop\runtimes\computer-driver\0.76.3\win32-x64\cua-driver.exe",
+            parent,
+        );
+        proc.start_time = start_time;
+        proc
+    }
+
+    fn ets2(pid: u32, start_time: u64, parent: Option<u32>) -> ProcEntry {
+        let mut proc = test_process(
+            pid,
+            "eurotrucks2.exe",
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe",
+            parent,
+        );
+        proc.start_time = start_time;
+        proc
+    }
+
+    #[test]
+    fn helper_overlay_seen_first_then_real_game_counts_only_the_game() {
+        // The real failure: the agent cursor overlay is counted first, then
+        // the game starts as its child and inherits the helper's identity.
+        let mut detector = AutoDetector::new();
+        let helper_snapshot = Snapshot {
+            entries: vec![cua_driver(30, 100, None)],
+            ..Snapshot::default()
+        };
+        let helper_windows: HashMap<u32, WindowInfo> =
+            [(30, overlay_window())].into_iter().collect();
+        let first = detector.games_with_windows(&helper_snapshot, &helper_windows, &[], &[], false);
+        assert!(
+            first.is_empty(),
+            "the overlay helper alone is not a game: {first:?}"
+        );
+
+        let snapshot = Snapshot {
+            entries: vec![cua_driver(30, 100, None), ets2(31, 101, Some(30))],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = [
+            (30, overlay_window()),
+            (31, test_window("Euro Truck Simulator 2")),
+        ]
+        .into_iter()
+        .collect();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert_eq!(games.len(), 1, "only the real game is counted: {games:?}");
+        let game = &games[0];
+        assert_eq!(game.name, "Euro Truck Simulator 2");
+        assert!(game.exe_path.ends_with("eurotrucks2.exe"), "{game:?}");
+        assert_eq!(
+            game.key,
+            format!("auto:{}", short_hash(&norm_path(&game.exe_path))),
+            "the game keeps its own key, not the helper's"
+        );
+        assert!(
+            !game
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("splash/process chain")),
+            "the helper chain is not inherited: {game:?}"
+        );
+        assert!(
+            game.reasons
+                .iter()
+                .any(|reason| reason.contains("known game executable")),
+            "detection reasons stay in the log: {game:?}"
+        );
+    }
+
+    #[test]
+    fn real_game_seen_first_then_helper_overlay_keeps_the_game() {
+        let snapshot = Snapshot {
+            entries: vec![ets2(30, 100, None), cua_driver(31, 101, Some(30))],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = [
+            (30, test_window("Euro Truck Simulator 2")),
+            (31, overlay_window()),
+        ]
+        .into_iter()
+        .collect();
+        let mut detector = AutoDetector::new();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert_eq!(
+            games.len(),
+            1,
+            "the helper child is not a second game: {games:?}"
+        );
+        assert_eq!(games[0].name, "Euro Truck Simulator 2");
+        assert!(games[0].exe_path.ends_with("eurotrucks2.exe"));
+        assert_eq!(
+            games[0].key,
+            format!("auto:{}", short_hash(&norm_path(&games[0].exe_path)))
+        );
+    }
+
+    #[test]
+    fn helper_overlay_alone_is_never_tracked() {
+        let snapshot = Snapshot {
+            entries: vec![cua_driver(30, 100, None)],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = [(30, overlay_window())].into_iter().collect();
+        let mut detector = AutoDetector::new();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert!(
+            games.is_empty(),
+            "a helper overlay with a fullscreen window is not a game: {games:?}"
+        );
+    }
+
+    #[test]
+    fn two_real_games_beside_a_helper_keep_their_own_names_and_keys() {
+        let mut hades = test_process(32, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", None);
+        hades.start_time = 102;
+        let snapshot = Snapshot {
+            entries: vec![cua_driver(30, 100, None), ets2(31, 101, Some(30)), hades],
+            ..Snapshot::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = [
+            (30, overlay_window()),
+            (31, test_window("Euro Truck Simulator 2")),
+            (32, test_window("Hades II")),
+        ]
+        .into_iter()
+        .collect();
+        let mut detector = AutoDetector::new();
+        let games = detector.games_with_windows(&snapshot, &windows, &[], &[], false);
+        assert_eq!(games.len(), 2, "two real games and no helper: {games:?}");
+        let mut names: Vec<&str> = games.iter().map(|game| game.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, vec!["Euro Truck Simulator 2", "Hades II"]);
+        for game in &games {
+            assert_eq!(
+                game.key,
+                format!("auto:{}", short_hash(&norm_path(&game.exe_path))),
+                "{game:?}"
+            );
+            assert!(
+                !game
+                    .reasons
+                    .iter()
+                    .any(|reason| reason.contains("splash/process chain")),
+                "two different games do not chain onto each other: {game:?}"
+            );
+        }
     }
 
     #[test]

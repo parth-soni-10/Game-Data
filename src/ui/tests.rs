@@ -398,28 +398,51 @@ fn suggest_pill_keeps_the_website_size_and_sits_bottom_right() {
 }
 
 #[test]
-fn suggest_pill_clears_the_last_scroll_line_at_640x600() {
-    let window = Vec2::new(640.0, 600.0);
-    let pill = Rect::from_min_size(
-        egui::pos2(
-            window.x - GAP_MD - suggest_pill_size(55.0).x,
-            window.y - GAP_MD - SUGGEST_PILL_H,
-        ),
-        suggest_pill_size(55.0),
-    );
-    let viewport_bottom = window.y - GAP_LG;
-    let overlap = viewport_bottom - pill.top();
-    assert!(overlap > 0.0, "the pill reaches into the scroll viewport");
-    let clearance = suggest_scroll_clearance();
+fn suggest_pill_sits_below_the_main_scroll_viewport_at_every_size() {
+    for (width, height) in [(640.0_f32, 600.0_f32), (1264.0, 761.0), (1904.0, 1041.0)] {
+        let window = Vec2::new(width, height);
+        let pill = Rect::from_min_size(
+            egui::pos2(
+                window.x - GAP_MD - suggest_pill_size(55.0).x,
+                window.y - GAP_MD - SUGGEST_PILL_H,
+            ),
+            suggest_pill_size(55.0),
+        );
+        // Every main page ends its scroll viewport above the reserved band,
+        // so the pill never covers a card at any scroll position.
+        let viewport_bottom = window.y - main_bottom_inset();
+        assert!(
+            viewport_bottom <= pill.top() - GAP_SM + 0.01,
+            "at {width}x{height} the viewport ends at {viewport_bottom} but the pill top is {}",
+            pill.top()
+        );
+        assert!(
+            rect_inside(pill, Rect::from_min_size(egui::pos2(0.0, 0.0), window), 0.5),
+            "the pill stays inside the window at {width}x{height}"
+        );
+    }
+    let screen = Vec2::new(1264.0, 761.0);
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    let mut viewport = Rect::NOTHING;
+    for _ in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            sidebar_panel(ui, |_| {});
+            main_panel(ui, |ui| {
+                viewport = ui.available_rect_before_wrap();
+            });
+        });
+        output.drop_without_applying_deltas();
+    }
+    let pill_top = screen.y - GAP_MD - SUGGEST_PILL_H;
     assert!(
-        clearance >= overlap + GAP_SM,
-        "scroll clearance {clearance} leaves no gap above the pill ({overlap} px overlap)"
-    );
-    let last_line_bottom = viewport_bottom - clearance;
-    assert!(
-        last_line_bottom <= pill.top() - GAP_SM + 0.01,
-        "last line {last_line_bottom} does not clear the pill top {}",
-        pill.top()
+        viewport.bottom() <= pill_top - GAP_SM + 0.5,
+        "main content ends at {} but the pill top is {pill_top}",
+        viewport.bottom()
     );
 }
 
@@ -482,30 +505,91 @@ fn pause_block_has_one_heading_a_chip_and_equal_buttons() {
 #[test]
 fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
     assert_eq!(
-        library_counts_label(2, 2, 12),
-        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 TRACKED TOTAL"
+        library_counts_label(2, 2),
+        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC"
     );
-    assert_eq!(library_nav_count(12), "12 TRACKED");
-    // The sidebar badge must use the same word as the page total so the
-    // Library count can never read as the number of games found on this PC.
-    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
+    assert_eq!(library_nav_count(2), "2 TRACKED");
+    // The sidebar badge carries the same word and number as the Library page
+    // so the badge can never disagree with the page for the same data.
+    assert!(library_counts_label(2, 2).contains(&library_nav_count(2)));
     assert_eq!(
-        library_counts_label(0, 0, 0),
-        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
+        library_counts_label(0, 0),
+        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC"
     );
     let source = include_str!("library.rs");
     assert!(source.contains("library_counts_label("));
+    assert!(source.contains("library_tracked_count("));
     let sidebar = include_str!("../ui.rs");
     assert!(sidebar.contains("library_nav_count("));
-    assert!(sidebar.contains("self.shared.tracked_games().len()"));
-    assert!(source.contains("self.shared.tracked_games().len()"));
+    assert!(sidebar.contains("library_tracked_count("));
+    // Both numbers come from the scan results, not the tracked-apps map.
+    assert!(!sidebar.contains("self.shared.tracked_games().len()"));
+    assert!(!source.contains("self.shared.tracked_games().len()"));
     assert!(source.contains("library_counts_inline("));
+}
+
+#[test]
+fn library_tracked_count_matches_the_page_for_empty_one_several_hidden_or_favourite_only() {
+    fn folder_game(name: &str, dir: &str) -> crate::scan::ScannedGame {
+        crate::scan::ScannedGame {
+            name: name.into(),
+            store: "Folder".into(),
+            source: "Folder",
+            install_dir: dir.into(),
+            exe_path: format!("{dir}\\{name}.exe"),
+            appid: None,
+            kind: crate::scan::ScanKind::Folder,
+            running: false,
+        }
+    }
+    let config = crate::config::Config::default();
+    let manual = std::collections::BTreeMap::new();
+    let detected: Vec<crate::gamedetect::AutoGame> = Vec::new();
+    // Empty library: no scan results, no tracked games.
+    assert_eq!(library_tracked_count(&[], &config, &manual, &detected), 0);
+    assert!(library_visible(&[], &config).is_empty());
+    // One game found and tracked.
+    let one = vec![folder_game("Alpha", r"C:\Games\Alpha")];
+    assert_eq!(library_tracked_count(&one, &config, &manual, &detected), 1);
+    assert_eq!(library_visible(&one, &config).len(), 1);
+    // Several games found and tracked.
+    let several = vec![
+        folder_game("Alpha", r"C:\Games\Alpha"),
+        folder_game("Beta", r"C:\Games\Beta"),
+        folder_game("Gamma", r"C:\Games\Gamma"),
+    ];
+    assert_eq!(
+        library_tracked_count(&several, &config, &manual, &detected),
+        3
+    );
+    // A game switched off in the Library is listed but not tracked.
+    let mut off = config.clone();
+    off.steam_ignored
+        .push(crate::scan::dir_appid(r"C:\Games\Beta"));
+    assert_eq!(library_visible(&several, &off).len(), 3);
+    assert_eq!(library_tracked_count(&several, &off, &manual, &detected), 2);
+    // A library that only holds hidden entries counts as empty on both numbers.
+    let mut hidden = config.clone();
+    hidden.hidden_titles.push("Alpha".into());
+    let hidden_only = vec![folder_game("Alpha", r"C:\Games\Alpha")];
+    assert!(library_visible(&hidden_only, &hidden).is_empty());
+    assert_eq!(
+        library_tracked_count(&hidden_only, &hidden, &manual, &detected),
+        0
+    );
+    // Favourites are saved in extras.json, not in the scan results, so a
+    // library that only holds favourites has no games on the page.
+    let favourites_only: Vec<crate::scan::ScannedGame> = Vec::new();
+    assert_eq!(
+        library_tracked_count(&favourites_only, &config, &manual, &detected),
+        0
+    );
 }
 
 #[test]
 fn library_counts_wrap_instead_of_clipping_on_a_narrow_card() {
     let (counts_width, heading_width) = with_test_ui(|ui| {
-        let counts = library_counts_label(2, 2, 12);
+        let counts = library_counts_label(2, 2);
         let counts_width = ui
             .painter()
             .layout_no_wrap(counts, mono_medium(8.0), muted_color())
@@ -705,8 +789,8 @@ fn sidebar_search_pill_has_even_padding_even_gaps_and_a_roomy_keycap() {
 fn sidebar_search_pill_clears_snow_and_uses_computed_keycap_markup() {
     let source = include_str!("../ui.rs");
     let start = source
-        .find("fn sidebar(&mut self")
-        .expect("sidebar function");
+        .find("fn sidebar_rail(")
+        .expect("sidebar rail function");
     let end = source[start..]
         .find("section(ui, \"Recap\")")
         .map(|offset| start + offset)
@@ -1126,10 +1210,12 @@ fn bottom_status_panel_is_not_drawn() {
         }
         output.drop_without_applying_deltas();
     }
+    // The only gap under the main content is the reserved Suggest pill band.
     let bottom_gap = screen.y - content_bottom;
     assert!(
-        bottom_gap <= GAP_LG + 0.5,
-        "main content stops {bottom_gap} px above the window bottom; a bottom panel is still drawn"
+        (bottom_gap - main_bottom_inset()).abs() <= 0.5,
+        "main content stops {bottom_gap} px above the window bottom, expected only the {} px Suggest band",
+        main_bottom_inset()
     );
     assert!(
         texts.iter().any(|(text, _, _)| text == "CONTENT_MARKER"),
@@ -1378,6 +1464,217 @@ fn library_row_controls_share_height_and_centre_line_at_wide_and_narrow_widths()
             hide.left() >= 0.0 && toggle.right() <= card_width + 0.75,
             "controls leave the row at {card_width}: {all:?}"
         );
+    }
+}
+
+fn count_circles_and_text(shape: &egui::Shape, circles: &mut usize, texts: &mut usize) {
+    match shape {
+        egui::Shape::Circle(_) => *circles += 1,
+        egui::Shape::Text(_) => *texts += 1,
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                count_circles_and_text(shape, circles, texts);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn sidebar_shows_settings_and_the_whole_week_card_at_800_and_900() {
+    let today = local_date(utcnow());
+    let week_buckets: Vec<Bucket> = WEEKDAYS
+        .iter()
+        .enumerate()
+        .map(|(index, label)| Bucket {
+            day: today - chrono::Duration::days(6 - index as i64),
+            label: (*label).to_string(),
+            seconds: match index {
+                1 => 3600,
+                3 => 7200,
+                _ => 0,
+            },
+        })
+        .collect();
+    let version = "2.21.0-build.260";
+    for (width, height) in [(1264.0_f32, 761.0_f32), (1584.0, 861.0)] {
+        let ctx = egui::Context::default();
+        crate::ui_theme::add_fonts(&ctx);
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
+        let screen = Vec2::new(width, height);
+        let sidebar = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(SIDEBAR_W, screen.y));
+        let mut texts = Vec::new();
+        let mut clipped_rects = Vec::new();
+        let mut footer_rect = Rect::NOTHING;
+        for frame in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                sidebar_panel(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let available = ui.available_height();
+                    let footer_h = sidebar_footer_height(ui, version);
+                    let scroll_h = (available - footer_h).max(120.0);
+                    let compact = sidebar_compact(available);
+                    let rail = SidebarRail {
+                        compact,
+                        screen: Screen::Library,
+                        session_count: "29",
+                        library_count: "3",
+                        tracked_apps: "4",
+                        week_sessions: 13,
+                        week_seconds: 3 * 3600 + 35 * 60 + 36,
+                        week_label: "Dec 21 – 27, 2026",
+                        week_buckets: &week_buckets,
+                        goal: None,
+                    };
+                    let mut icon = None;
+                    egui::ScrollArea::vertical()
+                        .id_salt("sidebar-scroll")
+                        .max_height(scroll_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            sidebar_rail(ui, &rail, &mut icon);
+                        });
+                    let mut open_data = false;
+                    let mut toggle_theme = false;
+                    let mut open_web = false;
+                    footer_rect = sidebar_footer(
+                        ui,
+                        true,
+                        false,
+                        version,
+                        &mut open_data,
+                        &mut toggle_theme,
+                        &mut open_web,
+                    );
+                });
+            });
+            if frame == 1 {
+                let mut rects = Vec::new();
+                clipped_rects.clear();
+                texts.clear();
+                for clipped in &output.shapes {
+                    collect_rendered_shapes(
+                        &clipped.shape,
+                        clipped.clip_rect,
+                        &mut rects,
+                        &mut texts,
+                    );
+                    collect_rects_with_clip(&clipped.shape, clipped.clip_rect, &mut clipped_rects);
+                }
+            }
+            output.drop_without_applying_deltas();
+        }
+        let label = |text: &str| {
+            texts
+                .iter()
+                .find(|(shown, _, _)| shown == text)
+                .unwrap_or_else(|| {
+                    panic!("{text:?} is not drawn in the sidebar at {width}x{height}")
+                })
+        };
+        for text in [
+            "Recap",
+            "Library",
+            "Plan",
+            "Settings",
+            "THIS WEEK",
+            "3h 35m 36s",
+            "Dec 21 – 27, 2026",
+        ] {
+            let (_, rect, clip) = label(text);
+            assert!(
+                rect_inside(*rect, sidebar, 0.5),
+                "{text} leaves the sidebar at {width}x{height}: {rect:?}"
+            );
+            assert!(
+                rect_inside(*rect, *clip, 0.5),
+                "{text} is clipped at {width}x{height}: rect {rect:?} clip {clip:?}"
+            );
+            assert!(
+                rect.bottom() <= footer_rect.top() + 0.5,
+                "{text} runs under the footer at {width}x{height}: {rect:?} footer {footer_rect:?}"
+            );
+        }
+        // The This week card frame itself must sit whole above the footer.
+        let card_w = SIDEBAR_W - 32.0;
+        let card = clipped_rects
+            .iter()
+            .find(|(rect, _)| {
+                (rect.width() - card_w).abs() < 2.0 && rect.height() > 70.0 && rect.height() < 220.0
+            })
+            .unwrap_or_else(|| panic!("This week card frame not drawn at {width}x{height}"));
+        assert!(
+            rect_inside(card.0, card.1, 0.5),
+            "This week card is clipped at {width}x{height}: rect {:?} clip {:?}",
+            card.0,
+            card.1
+        );
+        assert!(
+            rect_inside(card.0, sidebar, 0.5) && card.0.bottom() <= footer_rect.top() + 0.5,
+            "This week card leaves the sidebar or runs under the footer at {width}x{height}: {:?} footer {footer_rect:?}",
+            card.0
+        );
+        // The mini bars stay only when the whole card still fits: 900 tall
+        // keeps them, 800 tall drops them instead of clipping the card.
+        let day_letters = texts
+            .iter()
+            .filter(|(shown, rect, _)| {
+                matches!(shown.as_str(), "M" | "T" | "W" | "F" | "S")
+                    && rect.left() < SIDEBAR_W
+                    && rect.top() > card.0.top()
+            })
+            .count();
+        if height > 800.0 {
+            assert!(
+                day_letters >= 4,
+                "the mini bars draw at {width}x{height}, found {day_letters} day letters"
+            );
+        } else {
+            assert_eq!(
+                day_letters, 0,
+                "the mini bars are dropped at {width}x{height} so the card stays whole"
+            );
+        }
+    }
+}
+
+#[test]
+fn library_drag_grip_paints_dots_instead_of_a_missing_glyph() {
+    assert!(
+        !include_str!("library.rs").contains('\u{22ee}'),
+        "Library must not use the vertical ellipsis glyph the bundled fonts lack"
+    );
+    for kind in ["dark", "light"] {
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, kind, false);
+        let screen = Vec2::new(800.0, 600.0);
+        let mut circles = 0;
+        let mut texts = 0;
+        for frame in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::pos2(0.0, 0.0), screen)),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                let handle = drag_grip(ui);
+                assert!(!handle.drag_started());
+            });
+            if frame == 1 {
+                circles = 0;
+                texts = 0;
+                for clipped in &output.shapes {
+                    count_circles_and_text(&clipped.shape, &mut circles, &mut texts);
+                }
+            }
+            output.drop_without_applying_deltas();
+        }
+        assert_eq!(texts, 0, "the drag grip lays out no font glyph ({kind})");
+        assert_eq!(circles, 6, "the drag grip paints six dots ({kind})");
     }
 }
 

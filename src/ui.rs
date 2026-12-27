@@ -279,10 +279,17 @@ fn suggest_pill_offset() -> [f32; 2] {
 
 /// Extra bottom space inside a main scroll area so the last line of text can
 /// scroll above the fixed Suggest pill. The pill sits GAP_MD above the window
-/// bottom and is SUGGEST_PILL_H tall. A main scroll viewport ends GAP_LG above
-/// the window bottom, so keep GAP_SM between the text and the pill.
-fn suggest_scroll_clearance() -> f32 {
-    (SUGGEST_PILL_H + GAP_MD - GAP_LG + GAP_SM).max(0.0)
+/// bottom and is SUGGEST_PILL_H tall, and every main scroll viewport ends
+/// GAP_SM above the pill, so no card passes under it at any scroll position.
+fn main_bottom_inset() -> f32 {
+    GAP_MD + SUGGEST_PILL_H + GAP_SM
+}
+
+/// Under this inner sidebar height the rail uses its compact layout, so the
+/// whole nav (Settings included) and the whole This week card show above the
+/// footer at 1280x800 and 1600x900 windows.
+fn sidebar_compact(available_height: f32) -> bool {
+    available_height < 900.0
 }
 
 fn suggest_toast_offset() -> [f32; 2] {
@@ -427,6 +434,8 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
+    hotkey_pause_input: String,
+    hotkey_screenshot_input: String,
     length_query: String,
     length_note: String,
     plan_input: String,
@@ -464,6 +473,10 @@ impl GameHoursApp {
         let theme_mode = shared.config().theme_mode;
         let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
+        let pause_hotkey =
+            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Pause);
+        let screenshot_hotkey =
+            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Screenshot);
         crate::ui_theme::apply_theme(
             &cc.egui_ctx,
             &theme_mode,
@@ -524,6 +537,8 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
+            hotkey_pause_input: pause_hotkey,
+            hotkey_screenshot_input: screenshot_hotkey,
             length_query: String::new(),
             length_note: String::new(),
             plan_input: String::new(),
@@ -1340,262 +1355,80 @@ impl GameHoursApp {
         ui.set_width(ui.available_width());
         let version = crate::updater::app_version();
         let footer_h = sidebar_footer_height(ui, &version);
-        let scroll_h = (ui.available_height() - footer_h).max(120.0);
-        let mut open_search = false;
-        let mut next_screen = None;
-        let mut open_tracked = false;
-        let mut toggle_theme = false;
-        let mut open_web = false;
+        let available = ui.available_height();
+        let scroll_h = (available - footer_h).max(120.0);
+        let compact = sidebar_compact(available);
+        let goal_minutes = self.shared.config().daily_goal_minutes;
+        let today_seconds = if goal_minutes > 0 {
+            let now = utcnow();
+            let today = local_date(now);
+            let saved = self.shared.today_playtime_seconds(today);
+            let live = self.shared.snapshot().live;
+            let live_today = live
+                .iter()
+                .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
+                .sum::<i64>();
+            saved + live_today
+        } else {
+            0
+        };
+        let session_count = count_label(self.cache.all.len(), "", "").trim().to_string();
+        // Same count as the Library page's TRACKED ON THIS PC label: the
+        // sidebar badge and the page read the scan results with one helper.
+        let library_count = {
+            let config = self.shared.config();
+            let manual = self
+                .shared
+                .games
+                .lock()
+                .map(|games| games.normalized())
+                .unwrap_or_default();
+            let detected = self.shared.snapshot().detected;
+            let results = self.shared.scan_snapshot().results;
+            library::library_nav_count(library::library_tracked_count(
+                &results, &config, &manual, &detected,
+            ))
+        };
+        let tracked_apps = self.shared.tracked_apps().len().to_string();
+        let week_buckets = self.cache.week.buckets.clone();
+        let rail = SidebarRail {
+            compact,
+            screen: self.screen,
+            session_count: &session_count,
+            library_count: &library_count,
+            tracked_apps: &tracked_apps,
+            week_sessions: self.cache.week_sessions,
+            week_seconds: self.cache.week.total_seconds,
+            week_label: &self.cache.week.label,
+            week_buckets: &week_buckets,
+            goal: if goal_minutes > 0 {
+                Some(SidebarGoal {
+                    today_seconds,
+                    goal_minutes,
+                })
+            } else {
+                None
+            },
+        };
+        let mut rail_out = SidebarRailOut::default();
+        let mut app_icon = self.app_icon.take();
         egui::ScrollArea::vertical()
             .id_salt("sidebar-scroll")
             .max_height(scroll_h)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                    let icon = posters::app_icon_texture(ui.ctx(), &mut self.app_icon);
-                    if let Some(texture) = icon {
-                        let painter = ui.painter();
-                        painter.image(
-                            texture.id(),
-                            rect,
-                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    } else {
-                        let painter = ui.painter();
-                        painter.rect_filled(rect, 11.0, accent_fill());
-                        paint_icon(
-                            ui,
-                            Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
-                            "gamepad-01",
-                            on_accent(),
-                        );
-                    }
-                    ui.add_space(GAP_SM);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Game Hours")
-                                .font(display_font(15.0))
-                                .color(text_color()),
-                        );
-                        ui.label(
-                            RichText::new("Play recap")
-                                .font(FontId::proportional(10.0))
-                                .color(muted_color()),
-                        );
-                    });
-                });
-                ui.add_space(GAP_LG);
-
-                let (rect, response) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), CONTROL_H),
-                    Sense::click(),
-                );
-                let keyboard = crate::ui_theme::activated(ui, &response);
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        ui.is_enabled(),
-                        "Search sessions",
-                    )
-                });
-                if ui.is_rect_visible(rect) {
-                    // Keep drifting winter flakes out of the pill, so a flake
-                    // cannot sit on its edge like a status dot.
-                    crate::snow::keep_clear(ui, rect);
-                    let painter = ui.painter();
-                    painter.rect(
-                        rect,
-                        PILL,
-                        panel_soft(),
-                        Stroke::new(1.0_f32, with_alpha(line(), 190)),
-                        StrokeKind::Inside,
-                    );
-                    if response.has_focus() {
-                        painter.rect_stroke(
-                            rect,
-                            PILL,
-                            Stroke::new(1.4_f32, accent()),
-                            StrokeKind::Inside,
-                        );
-                    }
-                    let label = "Search sessions…";
-                    let cap_label = "Ctrl F";
-                    let label_font = FontId::proportional(10.5);
-                    let cap_font = mono(10.0);
-                    let label_w = painter
-                        .layout_no_wrap(label.to_owned(), label_font.clone(), muted_color())
-                        .size()
-                        .x;
-                    let cap_w = painter
-                        .layout_no_wrap(cap_label.to_owned(), cap_font.clone(), faint_color())
-                        .size()
-                        .x;
-                    let layout = sidebar_search_layout(rect, label_w, cap_w);
-                    paint_icon(ui, layout.icon, "search-01", muted_color());
-                    painter.text(
-                        egui::pos2(layout.text_left, rect.center().y),
-                        Align2::LEFT_CENTER,
-                        crate::ui_theme::fit_label(ui, label, &label_font, layout.text_room),
-                        label_font,
-                        muted_color(),
-                    );
-                    let cap = layout.cap;
-                    let shadow = Rect::from_min_max(
-                        egui::pos2(cap.left(), cap.top() + 1.5),
-                        egui::pos2(cap.right(), cap.bottom() + 1.5),
-                    );
-                    painter.rect_filled(shadow, 6.0, with_alpha(line(), 110));
-                    painter.rect(
-                        cap,
-                        6.0,
-                        panel(),
-                        Stroke::new(1.0_f32, with_alpha(line(), 230)),
-                        StrokeKind::Inside,
-                    );
-                    painter.text(
-                        cap.center(),
-                        Align2::CENTER_CENTER,
-                        cap_label,
-                        cap_font,
-                        faint_color(),
-                    );
-                }
-                if response.clicked() || keyboard {
-                    open_search = true;
-                }
-                ui.add_space(GAP_LG);
-
-                section(ui, "Recap");
-                ui.add_space(GAP_XS + 2.0);
-                let session_count = count_label(self.cache.all.len(), "", "").trim().to_string();
-                for (screen, label, icon_name) in RECAP_NAV {
-                    let count = if screen == Screen::Sessions {
-                        Some(session_count.clone())
-                    } else {
-                        None
-                    };
-                    if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
-                        next_screen = Some(screen);
-                    }
-                    ui.add_space(2.0);
-                }
-
-                ui.add_space(GAP_MD);
-                section(ui, "Library");
-                ui.add_space(GAP_XS + 2.0);
-                for (screen, label, icon_name) in LIBRARY_NAV {
-                    let count = if screen == Screen::Library {
-                        Some(library::library_nav_count(
-                            self.shared.tracked_games().len(),
-                        ))
-                    } else {
-                        None
-                    };
-                    if nav_item_count(ui, label, icon_name, self.screen == screen, count) {
-                        next_screen = Some(screen);
-                    }
-                    ui.add_space(2.0);
-                    if screen == Screen::Library {
-                        // Tracked apps opens as a dialog so it works in a
-                        // small window and closes with Escape.
-                        let apps = self.shared.tracked_apps().len().to_string();
-                        if nav_item_count(ui, TRACKED_APPS_LABEL, "list-view", false, Some(apps)) {
-                            open_tracked = true;
-                        }
-                        ui.add_space(2.0);
-                    }
-                }
-
-                ui.add_space(GAP_LG);
-                let goal_minutes = self.shared.config().daily_goal_minutes;
-                let today_seconds = if goal_minutes > 0 {
-                    let now = utcnow();
-                    let today = local_date(now);
-                    let saved = self.shared.today_playtime_seconds(today);
-                    let live = self.shared.snapshot().live;
-                    let live_today = live
-                        .iter()
-                        .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
-                        .sum::<i64>();
-                    saved + live_today
-                } else {
-                    0
-                };
-                Frame::NONE
-                    .fill(panel())
-                    .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(16.0)
-                    .inner_margin(Margin::same(14))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            section_icon(ui, "chart-02", "This week");
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(count_label(
-                                        self.cache.week_sessions,
-                                        "session",
-                                        "sessions",
-                                    ))
-                                    .font(FontId::proportional(10.0))
-                                    .color(muted_color()),
-                                );
-                            });
-                        });
-                        ui.add_space(GAP_SM);
-                        ui.label(
-                            RichText::new(fmt_duration(self.cache.week.total_seconds, true))
-                                .font(display_font(25.0))
-                                .color(text_color()),
-                        );
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(&self.cache.week.label)
-                                .font(FontId::proportional(10.5))
-                                .color(muted_color()),
-                        );
-                        if goal_minutes > 0 {
-                            let (pct, note, met) =
-                                widgets::daily_goal_status(today_seconds, goal_minutes);
-                            ui.add_space(GAP_SM);
-                            ui.horizontal(|ui| {
-                                ui.label(mono_label("DAILY GOAL", 10.0));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(RichText::new(note).font(mono(10.0)).color(if met {
-                                        accent()
-                                    } else {
-                                        muted_color()
-                                    }));
-                                });
-                            });
-                            ui.add_space(4.0);
-                            widgets::goal_progress_bar(ui, pct, met);
-                            ui.add_space(GAP_SM);
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} of {} today",
-                                    fmt_duration(today_seconds.max(0), false),
-                                    fmt_duration(goal_minutes as i64 * 60, false)
-                                ))
-                                .font(FontId::proportional(10.0))
-                                .color(muted_color()),
-                            );
-                        }
-                        ui.add_space(GAP_MD);
-                        mini_bars(ui, &self.cache.week.buckets);
-                    });
+                rail_out = sidebar_rail(ui, &rail, &mut app_icon);
             });
-        if open_search {
+        self.app_icon = app_icon;
+        if rail_out.open_search {
             self.screen = Screen::Sessions;
             self.focus_search = true;
         }
-        if open_tracked {
+        if rail_out.open_tracked {
             self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
         }
-        if let Some(screen) = next_screen {
+        if let Some(screen) = rail_out.next_screen {
             self.screen = screen;
             if screen == Screen::Sessions {
                 self.focus_search = false;
@@ -1608,6 +1441,8 @@ impl GameHoursApp {
         let has_key = self.shared.web_dashboard_url().is_some();
         let has_live = !self.shared.snapshot().live.is_empty();
         let mut open_data = false;
+        let mut toggle_theme = false;
+        let mut open_web = false;
         sidebar_footer(
             ui,
             has_key,
@@ -2551,6 +2386,286 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
     ui.add_space(GAP_MD);
 }
 
+struct SidebarRail<'a> {
+    compact: bool,
+    screen: Screen,
+    session_count: &'a str,
+    library_count: &'a str,
+    tracked_apps: &'a str,
+    week_sessions: usize,
+    week_seconds: i64,
+    week_label: &'a str,
+    week_buckets: &'a [Bucket],
+    goal: Option<SidebarGoal>,
+}
+
+/// Daily goal state for the This week card.
+#[derive(Clone, Copy)]
+struct SidebarGoal {
+    today_seconds: i64,
+    goal_minutes: u64,
+}
+
+/// Actions a click on the sidebar rail can request.
+#[derive(Default)]
+struct SidebarRailOut {
+    open_search: bool,
+    next_screen: Option<Screen>,
+    open_tracked: bool,
+}
+
+/// Draws the scrolling part of the sidebar rail: brand, search pill, nav lists
+/// and the This week card. `compact` tightens the gaps and nav rows so the rail
+/// fits short windows; the mini bars only draw when they fit the card.
+fn sidebar_rail(
+    ui: &mut Ui,
+    rail: &SidebarRail<'_>,
+    app_icon: &mut Option<egui::TextureHandle>,
+) -> SidebarRailOut {
+    let compact = rail.compact;
+    if compact {
+        ui.spacing_mut().item_spacing.y = 2.0;
+    }
+    let mut open_search = false;
+    let mut next_screen = None;
+    let mut open_tracked = false;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+        let icon = posters::app_icon_texture(ui.ctx(), app_icon);
+        if let Some(texture) = icon {
+            let painter = ui.painter();
+            painter.image(
+                texture.id(),
+                rect,
+                Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        } else {
+            let painter = ui.painter();
+            painter.rect_filled(rect, 11.0, accent_fill());
+            paint_icon(
+                ui,
+                Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
+                "gamepad-01",
+                on_accent(),
+            );
+        }
+        ui.add_space(GAP_SM);
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new("Game Hours")
+                    .font(display_font(15.0))
+                    .color(text_color()),
+            );
+            ui.label(
+                RichText::new("Play recap")
+                    .font(FontId::proportional(10.0))
+                    .color(muted_color()),
+            );
+        });
+    });
+    ui.add_space(if compact { GAP_SM } else { GAP_LG });
+
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), CONTROL_H), Sense::click());
+    let keyboard = crate::ui_theme::activated(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Search sessions")
+    });
+    if ui.is_rect_visible(rect) {
+        // Keep drifting winter flakes out of the pill, so a flake
+        // cannot sit on its edge like a status dot.
+        crate::snow::keep_clear(ui, rect);
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            PILL,
+            panel_soft(),
+            Stroke::new(1.0_f32, with_alpha(line(), 190)),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                PILL,
+                Stroke::new(1.4_f32, accent()),
+                StrokeKind::Inside,
+            );
+        }
+        let label = "Search sessions…";
+        let cap_label = "Ctrl F";
+        let label_font = FontId::proportional(10.5);
+        let cap_font = mono(10.0);
+        let label_w = painter
+            .layout_no_wrap(label.to_owned(), label_font.clone(), muted_color())
+            .size()
+            .x;
+        let cap_w = painter
+            .layout_no_wrap(cap_label.to_owned(), cap_font.clone(), faint_color())
+            .size()
+            .x;
+        let layout = sidebar_search_layout(rect, label_w, cap_w);
+        paint_icon(ui, layout.icon, "search-01", muted_color());
+        painter.text(
+            egui::pos2(layout.text_left, rect.center().y),
+            Align2::LEFT_CENTER,
+            crate::ui_theme::fit_label(ui, label, &label_font, layout.text_room),
+            label_font,
+            muted_color(),
+        );
+        let cap = layout.cap;
+        let shadow = Rect::from_min_max(
+            egui::pos2(cap.left(), cap.top() + 1.5),
+            egui::pos2(cap.right(), cap.bottom() + 1.5),
+        );
+        painter.rect_filled(shadow, 6.0, with_alpha(line(), 110));
+        painter.rect(
+            cap,
+            6.0,
+            panel(),
+            Stroke::new(1.0_f32, with_alpha(line(), 230)),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            cap.center(),
+            Align2::CENTER_CENTER,
+            cap_label,
+            cap_font,
+            faint_color(),
+        );
+    }
+    if response.clicked() || keyboard {
+        open_search = true;
+    }
+    ui.add_space(if compact { GAP_SM } else { GAP_LG });
+
+    section(ui, "Recap");
+    ui.add_space(if compact { 2.0 } else { GAP_XS + 2.0 });
+    for (screen, label, icon_name) in RECAP_NAV {
+        let count = if screen == Screen::Sessions {
+            Some(rail.session_count.to_string())
+        } else {
+            None
+        };
+        if nav_item_count(ui, label, icon_name, rail.screen == screen, count, compact) {
+            next_screen = Some(screen);
+        }
+        ui.add_space(if compact { 0.0 } else { 2.0 });
+    }
+
+    ui.add_space(if compact { GAP_XS } else { GAP_MD });
+    section(ui, "Library");
+    ui.add_space(if compact { 2.0 } else { GAP_XS + 2.0 });
+    for (screen, label, icon_name) in LIBRARY_NAV {
+        let count = if screen == Screen::Library {
+            Some(rail.library_count.to_string())
+        } else {
+            None
+        };
+        if nav_item_count(ui, label, icon_name, rail.screen == screen, count, compact) {
+            next_screen = Some(screen);
+        }
+        ui.add_space(if compact { 0.0 } else { 2.0 });
+        if screen == Screen::Library {
+            // Tracked apps opens as a dialog so it works in a
+            // small window and closes with Escape.
+            if nav_item_count(
+                ui,
+                TRACKED_APPS_LABEL,
+                "list-view",
+                false,
+                Some(rail.tracked_apps.to_string()),
+                compact,
+            ) {
+                open_tracked = true;
+            }
+            ui.add_space(if compact { 0.0 } else { 2.0 });
+        }
+    }
+
+    ui.add_space(if compact { GAP_SM } else { GAP_LG });
+    let card_pad = if compact { 10 } else { 14 };
+    Frame::NONE
+        .fill(panel())
+        .stroke(Stroke::new(1.0_f32, line()))
+        .corner_radius(16.0)
+        .inner_margin(Margin::same(card_pad))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                section_icon(ui, "chart-02", "This week");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(count_label(rail.week_sessions, "session", "sessions"))
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                });
+            });
+            ui.add_space(if compact { 4.0 } else { GAP_SM });
+            ui.label(
+                RichText::new(fmt_duration(rail.week_seconds, true))
+                    .font(display_font(25.0))
+                    .color(text_color()),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(rail.week_label)
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            if let Some(goal) = rail.goal {
+                let (pct, note, met) =
+                    widgets::daily_goal_status(goal.today_seconds, goal.goal_minutes);
+                ui.add_space(GAP_SM);
+                ui.horizontal(|ui| {
+                    ui.label(mono_label("DAILY GOAL", 10.0));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(note).font(mono(10.0)).color(if met {
+                            accent()
+                        } else {
+                            muted_color()
+                        }));
+                    });
+                });
+                ui.add_space(4.0);
+                widgets::goal_progress_bar(ui, pct, met);
+                ui.add_space(GAP_SM);
+                ui.label(
+                    RichText::new(format!(
+                        "{} of {} today",
+                        fmt_duration(goal.today_seconds.max(0), false),
+                        fmt_duration(goal.goal_minutes as i64 * 60, false)
+                    ))
+                    .font(FontId::proportional(10.0))
+                    .color(muted_color()),
+                );
+            }
+            // The mini bars are the one optional part of the card: draw them
+            // only when the whole card still fits above the footer.
+            let bars_gap = if compact { GAP_SM } else { GAP_MD };
+            let item_gap = if compact { 2.0 } else { 8.0 };
+            let bars_bottom = ui.cursor().top()
+                + item_gap
+                + bars_gap
+                + widgets::MINI_BARS_H
+                + card_pad as f32
+                + 2.0;
+            if bars_bottom <= ui.clip_rect().bottom() + 0.5 {
+                ui.add_space(bars_gap);
+                mini_bars(ui, rail.week_buckets);
+            }
+        });
+
+    SidebarRailOut {
+        open_search,
+        next_screen,
+        open_tracked,
+    }
+}
+
+/// Draws the left sidebar rail and the hairline between the rail and the
+/// main canvas. There is no bottom panel.
 /// Draws the left sidebar rail and the hairline between the rail and the
 /// main canvas. There is no bottom panel.
 fn sidebar_panel(ui: &mut Ui, sidebar: impl FnOnce(&mut Ui)) {
@@ -2579,11 +2694,12 @@ fn sidebar_panel(ui: &mut Ui, sidebar: impl FnOnce(&mut Ui)) {
 /// bar, with no bottom status strip.
 fn main_panel(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     egui::CentralPanel::default()
-        .frame(
-            Frame::NONE
-                .fill(bg())
-                .inner_margin(Margin::symmetric(PAGE_PAD as i8, GAP_LG as i8)),
-        )
+        .frame(Frame::NONE.fill(bg()).inner_margin(Margin {
+            left: PAGE_PAD as i8,
+            right: PAGE_PAD as i8,
+            top: GAP_LG as i8,
+            bottom: main_bottom_inset() as i8,
+        }))
         .show(ui, |ui| {
             paint_grid(ui);
             // Scroll areas report the clip rect as their width, which drops

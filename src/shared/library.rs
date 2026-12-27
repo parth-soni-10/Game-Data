@@ -23,13 +23,24 @@ impl Shared {
         let shared = self.clone();
         let job: Box<dyn FnOnce() + Send> = Box::new(move || {
             let config = shared.config();
-            let results = crate::scan::scan_system(&config);
+            let mut results = crate::scan::scan_system(&config);
+            // Games with real saved sessions and a real exe are offered in
+            // Found games even when no library folder holds them.
+            crate::scan::add_tracked_session_games(
+                &mut results,
+                &config,
+                &shared.sessions.records(),
+            );
             let by_source = crate::scan::by_source(&results);
             // Every game the scan finds is followed once, unless it is
             // switched off later. That is what "scan the whole PC" means.
+            // A game offered from tracking stays labelled that way until the
+            // user follows it by hand, so it is not added to the folder list.
             let discovered: Vec<String> = results
                 .iter()
-                .filter(|game| game.kind != crate::scan::ScanKind::Running)
+                .filter(|game| {
+                    game.kind != crate::scan::ScanKind::Running && game.source != "From tracking"
+                })
                 .map(|game| game.install_dir.clone())
                 .collect();
             let mut added = 0usize;

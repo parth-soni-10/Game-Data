@@ -199,9 +199,11 @@ pub(super) fn nav_item_count(
     icon_name: &str,
     active: bool,
     count: Option<String>,
+    compact: bool,
 ) -> bool {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click());
+    let height = if compact { 30.0 } else { 36.0 };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let pressed = response.clicked() || crate::ui_theme::activated(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label)
@@ -522,10 +524,12 @@ pub(super) fn mini_bars_summary(buckets: &[Bucket]) -> String {
     }
 }
 
+pub(super) const MINI_BARS_H: f32 = 62.0;
+
 pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
     const LABEL_H: f32 = 14.0;
     const TOP_H: f32 = 12.0;
-    let height = 62.0;
+    let height = MINI_BARS_H;
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let summary = mini_bars_summary(buckets);
@@ -744,8 +748,12 @@ pub(super) fn rhythm_summary(buckets: &[Bucket], busiest: Option<(usize, i64)>) 
     }
 }
 
-pub(super) fn rhythm_chart(ui: &mut Ui, buckets: &[Bucket], busiest: Option<(usize, i64)>) {
-    let height = 232.0;
+pub(super) fn rhythm_chart(
+    ui: &mut Ui,
+    buckets: &[Bucket],
+    busiest: Option<(usize, i64)>,
+    height: f32,
+) {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let summary = rhythm_summary(buckets, busiest);

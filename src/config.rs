@@ -522,6 +522,10 @@ pub struct Config {
     pub note_draft_endpoint: String,
     pub note_draft_model: String,
     pub note_draft_key: String,
+    /// Global shortcuts chosen in Settings, such as "Ctrl+Alt+F9". Empty uses
+    /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
+    pub hotkey_pause: String,
+    pub hotkey_screenshot: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -579,6 +583,8 @@ impl Default for Config {
             note_draft_endpoint: String::new(),
             note_draft_model: String::new(),
             note_draft_key: String::new(),
+            hotkey_pause: String::new(),
+            hotkey_screenshot: String::new(),
             extra: Map::new(),
         }
     }

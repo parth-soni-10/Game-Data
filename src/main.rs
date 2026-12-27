@@ -182,6 +182,9 @@ fn main() {
     shared.check_updates();
     let _ = shared.spawn_update_watcher();
     shared.refresh_leaderboard();
+    // Scan this PC at startup so the sidebar Library count and the Library
+    // page show the same number from the first frame.
+    shared.start_scan();
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
     presence::start(shared.clone());

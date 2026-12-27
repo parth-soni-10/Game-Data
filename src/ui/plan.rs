@@ -500,26 +500,6 @@ impl GameHoursApp {
                 });
                 ui.add_space(GAP_MD);
 
-                // ------------------------------------------------- weekly digest
-                card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = GAP_XS;
-                    section_icon(ui, "calendar-03", "Weekly digest");
-                    ui.add_space(GAP_XS);
-                    let digest = crate::digest::weekly_digest(&sessions, today);
-                    for line in crate::digest::summary_lines(&digest) {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(line)
-                                    .font(FontId::proportional(10.5))
-                                    .color(text_color()),
-                            )
-                            .wrap(),
-                        );
-                    }
-                });
-                ui.add_space(GAP_MD);
-
                 // --------------------------------------------- backlog burn rate
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -864,7 +844,6 @@ impl GameHoursApp {
                     ui.add_space(GAP_SM);
                 });
                 ui.add_space(GAP_XL);
-                ui.add_space(suggest_scroll_clearance());
             });
 
         // ------------------------------------------------------- apply actions

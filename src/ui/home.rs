@@ -28,6 +28,15 @@ fn dense_layout(width: f32, count: usize) -> (usize, f32) {
 
 /// Every KPI strip cell shares one height, whatever its note says.
 pub(super) const STAT_CARD_H: f32 = 104.0;
+/// Shorter KPI cell for short windows, so the first chart is whole above the fold.
+pub(super) const STAT_CARD_COMPACT_H: f32 = 88.0;
+
+/// Under this window content height the Recap page uses its compact spacing,
+/// so the whole Play time rhythm card shows above the fold at 1280x800 and
+/// 1600x900 windows.
+pub(super) fn home_compact(content_height: f32) -> bool {
+    content_height < 900.0
+}
 
 /// Optional per-bucket series under a KPI value. None means the tile has no
 /// time series behind it and stays a plain tile.
@@ -369,32 +378,35 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 let content_w = page_content_width(ui.ctx().content_rect().width());
                 ui.set_width(content_w);
+                let compact = home_compact(ui.ctx().content_rect().height());
+                if compact {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                }
                 self.page_header(
                     ui,
                     "RECAP",
                     "Your recap",
                     "Your play time, wrapped up from real sessions.",
                 );
-                ui.add_space(GAP_LG);
+                ui.add_space(if compact { GAP_SM } else { GAP_LG });
                 self.update_banner(ui);
                 self.weekly_goal_notice();
                 if !self.cache.recap.has_sessions {
-                    self.recap_hero(ui, content_w);
+                    self.recap_hero(ui, content_w, compact);
                     ui.add_space(GAP_LG);
                     self.weekly_goal_card(ui, content_w);
                     self.weekly_digest_card(ui, content_w);
                     self.past_session_card(ui, content_w);
                     self.recap_empty(ui);
-                    ui.add_space(suggest_scroll_clearance());
                     return;
                 }
-                self.recap_top(ui, content_w);
-                ui.add_space(GAP_LG);
+                self.recap_top(ui, content_w, compact);
+                ui.add_space(if compact { GAP_SM } else { GAP_LG });
                 self.weekly_goal_card(ui, content_w);
                 self.weekly_digest_card(ui, content_w);
-                self.recap_stats(ui, content_w);
-                ui.add_space(GAP_LG);
-                self.recap_charts(ui, content_w);
+                self.recap_stats(ui, content_w, compact);
+                ui.add_space(if compact { GAP_SM } else { GAP_LG });
+                self.recap_charts(ui, content_w, compact);
                 ui.add_space(GAP_LG);
                 self.playtime_patterns(ui, content_w);
                 ui.add_space(GAP_LG);
@@ -411,12 +423,11 @@ impl GameHoursApp {
                     .color(faint_color()),
                 );
                 ui.add_space(GAP_XL);
-                ui.add_space(suggest_scroll_clearance());
             });
     }
 
     /// Hero panel on the left, "Period at a glance" card on the right.
-    fn recap_top(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_top(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         if width >= 780.0 {
             let gap = GAP_LG;
             let hero_w = ((width - gap) * 0.585).floor();
@@ -428,7 +439,7 @@ impl GameHoursApp {
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(hero_w);
-                        self.recap_hero(ui, hero_w);
+                        self.recap_hero(ui, hero_w, compact);
                     },
                 );
                 ui.allocate_ui_with_layout(
@@ -436,23 +447,39 @@ impl GameHoursApp {
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(side_w);
-                        self.recap_glance(ui, side_w);
+                        self.recap_glance(ui, side_w, compact);
                     },
                 );
             });
         } else {
-            self.recap_hero(ui, width);
+            self.recap_hero(ui, width, compact);
             ui.add_space(GAP_MD);
-            self.recap_glance(ui, width);
+            self.recap_glance(ui, width, compact);
         }
     }
 
-    fn recap_hero(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_hero(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         let wide = width >= 520.0;
-        let height = if wide { 244.0 } else { 204.0 };
+        let height = if wide {
+            if compact {
+                190.0
+            } else {
+                244.0
+            }
+        } else {
+            204.0
+        };
         let panel_rect = hero_panel(ui, Vec2::new(width, height)).rect;
         let painter = ui.painter_at(panel_rect);
-        let pad = if wide { GAP_XL } else { GAP_LG };
+        let pad = if wide {
+            if compact {
+                GAP_LG
+            } else {
+                GAP_XL
+            }
+        } else {
+            GAP_LG
+        };
         let content_w = (panel_rect.width() - pad * 2.0).max(120.0);
         let games = self.cache.recap.games.clone();
         let total_seconds = self.cache.recap.total_seconds;
@@ -717,7 +744,15 @@ impl GameHoursApp {
             total_bottom = pill_top - 8.0;
         }
 
-        let base_big_size = if wide { 56.0 } else { 42.0 };
+        let base_big_size = if wide {
+            if compact {
+                48.0
+            } else {
+                56.0
+            }
+        } else {
+            42.0
+        };
         let total_text = fmt_duration(total_seconds, true);
         let base_bottom = if wide {
             total_bottom
@@ -763,7 +798,7 @@ impl GameHoursApp {
 
     /// "Period at a glance" card, like the reference payout card: label rows
     /// with right-aligned tabular values and small status dots.
-    fn recap_glance(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_glance(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         let recap = self.cache.recap.clone();
         let period = self.cache.period.clone();
         let rating = recap
@@ -830,10 +865,12 @@ impl GameHoursApp {
                         ],
                         Stroke::new(1.0_f32, with_alpha(line(), 150)),
                     );
-                    ui.add_space(GAP_XS + 2.0);
+                    ui.add_space(if compact { 2.0 } else { GAP_XS + 2.0 });
                 }
-                let (rect, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), if compact { 26.0 } else { 30.0 }),
+                    Sense::hover(),
+                );
                 let painter = ui.painter();
                 paint_icon(
                     ui,
@@ -955,7 +992,7 @@ impl GameHoursApp {
 
     /// KPI strip: one wide card with hairline dividers (reference image 2).
     /// Play time carries a change note and a sparkline, like the web recap.
-    fn recap_stats(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_stats(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         let recap = &self.cache.recap;
         let period = &self.cache.period;
         let (change_note, change_color) = recap_change_note(recap);
@@ -993,7 +1030,12 @@ impl GameHoursApp {
         ];
         let cols = recap_stat_columns(width);
         let rows = stats.len().div_ceil(cols);
-        let strip_h = STAT_CARD_H * rows as f32;
+        let cell_h = if compact {
+            STAT_CARD_COMPACT_H
+        } else {
+            STAT_CARD_H
+        };
+        let strip_h = cell_h * rows as f32;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, strip_h), Sense::hover());
         if !ui.is_rect_visible(rect) {
             return;
@@ -1007,7 +1049,10 @@ impl GameHoursApp {
             StrokeKind::Inside,
         );
         let cell_w = rect.width() / cols as f32;
-        let cell_h = STAT_CARD_H;
+        let label_top = if compact { 20.0 } else { 22.0 };
+        let value_top = if compact { 51.0 } else { 58.0 };
+        let note_bottom = if compact { 16.0 } else { 18.0 };
+        let base_value_size = if compact { 24.0 } else { 28.0 };
         for (index, (icon_name, label, value, note, note_color, spark)) in stats.iter().enumerate()
         {
             let col = index % cols;
@@ -1047,7 +1092,7 @@ impl GameHoursApp {
                 (cell_w - pad * 2.0 - 22.0).max(30.0),
             );
             painter.text(
-                egui::pos2(cell.left() + pad, cell.top() + 22.0),
+                egui::pos2(cell.left() + pad, cell.top() + label_top),
                 Align2::LEFT_CENTER,
                 label_text,
                 label_font,
@@ -1056,13 +1101,12 @@ impl GameHoursApp {
             paint_icon(
                 ui,
                 Rect::from_center_size(
-                    egui::pos2(cell.right() - pad - 7.0, cell.top() + 22.0),
+                    egui::pos2(cell.right() - pad - 7.0, cell.top() + label_top),
                     Vec2::splat(14.0),
                 ),
                 icon_name,
                 faint_color(),
             );
-            let base_value_size = 28.0;
             let value_available = (cell_w - pad * 2.0 - spark_w).max(30.0);
             let measured = painter
                 .layout_no_wrap(value.clone(), display_font(base_value_size), text_color())
@@ -1074,7 +1118,7 @@ impl GameHoursApp {
                 base_value_size
             };
             painter.text(
-                egui::pos2(cell.left() + pad, cell.top() + 58.0),
+                egui::pos2(cell.left() + pad, cell.top() + value_top),
                 Align2::LEFT_CENTER,
                 value,
                 display_font(value_size),
@@ -1089,7 +1133,7 @@ impl GameHoursApp {
                 (cell_w - pad * 2.0 - spark_w - note_gap).max(30.0),
             );
             painter.text(
-                egui::pos2(cell.left() + pad, cell.bottom() - 18.0),
+                egui::pos2(cell.left() + pad, cell.bottom() - note_bottom),
                 Align2::LEFT_CENTER,
                 note_text,
                 note_font,
@@ -1101,8 +1145,14 @@ impl GameHoursApp {
                 if peak > 0 && shown.len() >= 2 {
                     // Soft line sparkline from the real period buckets only.
                     let spark_rect = Rect::from_min_max(
-                        egui::pos2(cell.right() - pad - spark_w, cell.bottom() - 44.0),
-                        egui::pos2(cell.right() - pad, cell.bottom() - 14.0),
+                        egui::pos2(
+                            cell.right() - pad - spark_w,
+                            cell.bottom() - if compact { 40.0 } else { 44.0 },
+                        ),
+                        egui::pos2(
+                            cell.right() - pad,
+                            cell.bottom() - if compact { 10.0 } else { 14.0 },
+                        ),
                     );
                     let count = shown.len();
                     let step = (spark_rect.width() - 4.0) / (count - 1) as f32;
@@ -1138,7 +1188,7 @@ impl GameHoursApp {
     }
 
     /// Rhythm chart card on the left and ranked top games on the right.
-    fn recap_charts(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_charts(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         let side_by_side = width >= 860.0;
         if side_by_side {
             let gap = GAP_LG;
@@ -1151,7 +1201,7 @@ impl GameHoursApp {
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(left_w);
-                        self.recap_bars(ui, left_w);
+                        self.recap_bars(ui, left_w, compact);
                     },
                 );
                 ui.allocate_ui_with_layout(
@@ -1164,13 +1214,13 @@ impl GameHoursApp {
                 );
             });
         } else {
-            self.recap_bars(ui, width);
+            self.recap_bars(ui, width, compact);
             ui.add_space(GAP_LG);
             self.recap_top_games(ui, width);
         }
     }
 
-    fn recap_bars(&mut self, ui: &mut Ui, width: f32) {
+    fn recap_bars(&mut self, ui: &mut Ui, width: f32, compact: bool) {
         let recap = self.cache.recap.clone();
         let buckets = self.cache.period.buckets.clone();
         let busiest = recap.busiest;
@@ -1217,7 +1267,7 @@ impl GameHoursApp {
                 .color(faint_color()),
             );
             ui.add_space(GAP_SM);
-            rhythm_chart(ui, &buckets, busiest);
+            rhythm_chart(ui, &buckets, busiest, if compact { 170.0 } else { 232.0 });
         });
     }
 

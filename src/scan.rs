@@ -1572,6 +1572,97 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     found
 }
 
+/// Offer games the app has real saved sessions for but the scan did not find.
+///
+/// A copied game outside a Steam library, the folder list and the disk scan
+/// depth is still listed in Found games when the tracker saved real sessions
+/// for it and its exe is still on disk. The entry is labelled "From tracking"
+/// so it never reads as a scan hit. It is never added twice, never invented
+/// without a real exe and a real session, and hidden, private, ignored and
+/// removed games stay out as they do everywhere else.
+pub fn add_tracked_session_games(
+    found: &mut Vec<ScannedGame>,
+    config: &Config,
+    sessions: &[crate::store::Session],
+) {
+    let mut exes: HashSet<String> = found
+        .iter()
+        .map(|game| game.exe_path.to_lowercase())
+        .filter(|exe| !exe.is_empty())
+        .collect();
+    let mut names: HashSet<String> = found
+        .iter()
+        .map(|game| crate::nongames::norm(&game.name))
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut dirs: Vec<String> = found
+        .iter()
+        .map(|game| normalize_dir(&game.install_dir))
+        .filter(|dir| !dir.is_empty())
+        .collect();
+    for session in sessions {
+        if session.deleted {
+            continue;
+        }
+        let name = session.game.trim();
+        let exe = crate::shared::session_exe_path(session);
+        let exe = exe.trim();
+        if name.is_empty() || exe.is_empty() || crate::nongames::is_non_game_title(name) {
+            continue;
+        }
+        if config.is_hidden_title(name) || config.is_game_private(name) {
+            continue;
+        }
+        let install = crate::shared::session_install_dir(session);
+        if config.is_app_ignored(name, exe, &install) || config.is_app_removed(name, exe, &install)
+        {
+            continue;
+        }
+        // Only a real exe on disk counts: a session left from a deleted copy
+        // must not put a phantom row in Found games.
+        let exe_path = Path::new(exe);
+        if !exe_path.is_file() {
+            continue;
+        }
+        let exe_key = exe.to_lowercase();
+        let name_key = crate::nongames::norm(name);
+        if exes.contains(&exe_key) || names.contains(&name_key) {
+            continue;
+        }
+        let install = if install.trim().is_empty() {
+            exe_path
+                .parent()
+                .map(|parent| parent.to_string_lossy().to_string())
+                .unwrap_or_default()
+        } else {
+            install
+        };
+        let dir = normalize_dir(&install);
+        if !dir.is_empty()
+            && dirs
+                .iter()
+                .any(|kept| dir == *kept || dir.starts_with(&child_prefix(kept)))
+        {
+            continue;
+        }
+        exes.insert(exe_key);
+        names.insert(name_key);
+        if !dir.is_empty() {
+            dirs.push(dir);
+        }
+        found.push(ScannedGame {
+            name: name.to_string(),
+            store: "Tracked".into(),
+            source: "From tracking",
+            install_dir: display_path(Path::new(&install)),
+            exe_path: display_path(exe_path),
+            appid: None,
+            kind: ScanKind::Folder,
+            running: false,
+        });
+    }
+}
+
 /// Counts per source, for the Library status line and `--probe`.
 pub fn by_source(games: &[ScannedGame]) -> Vec<(String, usize)> {
     let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
@@ -1600,6 +1691,126 @@ mod tests {
             kind,
             running: false,
         }
+    }
+
+    fn tracked_session(
+        exe: Option<&Path>,
+        dir: Option<&Path>,
+        game: &str,
+    ) -> crate::store::Session {
+        let mut session = crate::store::Session {
+            id: format!("s-{}", uuid::Uuid::new_v4().simple()),
+            game: game.into(),
+            duration: 2700,
+            ..Default::default()
+        };
+        if let Some(exe) = exe {
+            session
+                .extra
+                .insert("exePath".into(), serde_json::json!(exe.to_string_lossy()));
+        }
+        if let Some(dir) = dir {
+            session.extra.insert(
+                "installDir".into(),
+                serde_json::json!(dir.to_string_lossy()),
+            );
+        }
+        session
+    }
+
+    #[test]
+    fn a_tracked_game_with_sessions_and_a_real_exe_appears_once_from_tracking() {
+        let root = std::env::temp_dir().join(format!("gh-scan-tracked-{}", uuid::Uuid::new_v4()));
+        let exe_dir = root
+            .join("Euro.Truck.Simulator.2.v1.62.4.2-P2P")
+            .join("bin")
+            .join("win_x64");
+        std::fs::create_dir_all(&exe_dir).expect("temp exe dir");
+        let exe = exe_dir.join("eurotrucks2.exe");
+        std::fs::write(&exe, b"stub").expect("temp exe");
+        let sessions = vec![
+            tracked_session(Some(&exe), Some(&exe_dir), "Euro Truck Simulator 2"),
+            tracked_session(Some(&exe), Some(&exe_dir), "Euro Truck Simulator 2"),
+            tracked_session(Some(&exe), Some(&exe_dir), "Euro Truck Simulator 2"),
+        ];
+        let config = Config::default();
+        // Three real sessions for one exe outside every library give one row.
+        let mut found = Vec::new();
+        add_tracked_session_games(&mut found, &config, &sessions);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Euro Truck Simulator 2");
+        assert_eq!(found[0].source, "From tracking");
+        assert_eq!(found[0].store, "Tracked");
+        assert_eq!(found[0].kind, ScanKind::Folder);
+        assert!(found[0]
+            .exe_path
+            .to_lowercase()
+            .ends_with("eurotrucks2.exe"));
+        // A game the scan already found is not listed a second time.
+        let mut scanned = vec![ScannedGame {
+            name: "Euro Truck Simulator 2".into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: exe_dir.to_string_lossy().to_string(),
+            exe_path: exe.to_string_lossy().to_string(),
+            appid: Some("227300".into()),
+            kind: ScanKind::Steam,
+            running: false,
+        }];
+        add_tracked_session_games(&mut scanned, &config, &sessions);
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[0].source, "Steam");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_game_without_an_exe_or_sessions_is_never_offered_from_tracking() {
+        let root = std::env::temp_dir().join(format!("gh-scan-noexe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let config = Config::default();
+        // No sessions at all: nothing appears.
+        let mut found = Vec::new();
+        add_tracked_session_games(&mut found, &config, &[]);
+        assert!(found.is_empty());
+        // A session with no exe path is not offered.
+        let no_exe = vec![tracked_session(None, Some(&root), "Elden Ring")];
+        add_tracked_session_games(&mut found, &config, &no_exe);
+        assert!(found.is_empty());
+        // A session whose exe no longer exists on disk is not offered.
+        let gone = root.join("gone").join("eurotrucks2.exe");
+        let gone_session = vec![tracked_session(
+            Some(&gone),
+            Some(&root),
+            "Euro Truck Simulator 2",
+        )];
+        add_tracked_session_games(&mut found, &config, &gone_session);
+        assert!(found.is_empty());
+        // Deleted sessions and hidden or private games stay out.
+        let exe_dir = root.join("bin").join("win_x64");
+        std::fs::create_dir_all(&exe_dir).expect("temp exe dir");
+        let exe = exe_dir.join("eurotrucks2.exe");
+        std::fs::write(&exe, b"stub").expect("temp exe");
+        let mut deleted = tracked_session(Some(&exe), Some(&exe_dir), "Euro Truck Simulator 2");
+        deleted.deleted = true;
+        add_tracked_session_games(&mut found, &config, &[deleted]);
+        assert!(found.is_empty());
+        let live = vec![tracked_session(
+            Some(&exe),
+            Some(&exe_dir),
+            "Euro Truck Simulator 2",
+        )];
+        let mut hidden = config.clone();
+        hidden.hidden_titles.push("Euro Truck Simulator 2".into());
+        add_tracked_session_games(&mut found, &hidden, &live);
+        assert!(found.is_empty());
+        let mut private = config.clone();
+        private.private_games.push("Euro Truck Simulator 2".into());
+        add_tracked_session_games(&mut found, &private, &live);
+        assert!(found.is_empty());
+        // And with default rules the same real session gives exactly one row.
+        add_tracked_session_games(&mut found, &config, &live);
+        assert_eq!(found.len(), 1);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

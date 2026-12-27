@@ -455,7 +455,6 @@ impl GameHoursApp {
                     });
                 }
                 ui.add_space(GAP_XL);
-                ui.add_space(suggest_scroll_clearance());
             });
     }
 
@@ -960,6 +959,46 @@ impl GameHoursApp {
         });
     }
 
+    /// One Settings row to rebind a global shortcut: type the keys, such as
+    /// `Ctrl+Alt+F9`, and press Save keys. A refused combination leaves the old
+    /// keys in place and shows a short plain message in the notice card.
+    fn hotkey_rebind_row(&mut self, ui: &mut Ui, slot: crate::hotkey::Slot) {
+        let config = self.shared.config();
+        let (id, label, hint) = match slot {
+            crate::hotkey::Slot::Pause => (
+                "hotkey-pause-keys",
+                "Pause keys",
+                crate::hotkey::HOTKEY_LABEL,
+            ),
+            crate::hotkey::Slot::Screenshot => (
+                "hotkey-screenshot-keys",
+                "Screenshot keys",
+                crate::hotkey::SCREENSHOT_HOTKEY_LABEL,
+            ),
+        };
+        let input = match slot {
+            crate::hotkey::Slot::Pause => &mut self.hotkey_pause_input,
+            crate::hotkey::Slot::Screenshot => &mut self.hotkey_screenshot_input,
+        };
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(label)
+                    .font(FontId::proportional(10.5))
+                    .color(muted_color()),
+            );
+            text_field(ui, id, input, hint, 120.0, 28.0);
+            if secondary_button(ui, "Save keys").clicked() {
+                match crate::hotkey::change(&self.shared, slot, input) {
+                    Ok(key) => *input = key.label(),
+                    Err(message) => {
+                        *input = crate::hotkey::shortcut_label(&config, slot);
+                        self.notice = Some(message);
+                    }
+                }
+            }
+        });
+    }
+
     /// What counts as playing time. A short pair card next to the scan card.
     fn tracking_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let config = self.shared.config();
@@ -975,10 +1014,13 @@ impl GameHoursApp {
         } else {
             "Stop counting after a while without keyboard or mouse input.".into()
         };
+        let pause_keys = crate::hotkey::shortcut_label(&config, crate::hotkey::Slot::Pause);
+        let screenshot_keys =
+            crate::hotkey::shortcut_label(&config, crate::hotkey::Slot::Screenshot);
         let shot_note = if crate::hotkey::supported() {
             format!(
                 "Off by default. Press {} while a tracked game window has focus to save a screenshot on this PC only. Screenshots are never uploaded.",
-                crate::hotkey::SCREENSHOT_HOTKEY_LABEL
+                screenshot_keys
             )
         } else {
             "Off by default. Screenshot capture is not available on this system yet. Screenshots are local only and never uploaded.".to_string()
@@ -1015,12 +1057,24 @@ impl GameHoursApp {
             &section,
             &[
                 "Global shortcut to pause or resume",
+                pause_keys.as_str(),
                 crate::hotkey::HOTKEY_LABEL,
+                "Pause keys",
+                "Save keys",
                 "works while Game Hours runs in the tray. Off by default.",
                 "Global shortcut is not available on this system yet. Pause from the tray or the Track screen.",
             ],
         );
-        let show_screenshots = search.row(&section, &["Screenshot capture", shot_note.as_str()]);
+        let show_screenshots = search.row(
+            &section,
+            &[
+                "Screenshot capture",
+                shot_note.as_str(),
+                screenshot_keys.as_str(),
+                "Screenshot keys",
+                "Save keys",
+            ],
+        );
         if !(show_focus || show_idle || show_pause || show_break || show_global || show_screenshots)
         {
             return;
@@ -1138,7 +1192,7 @@ impl GameHoursApp {
                         "Global shortcut to pause or resume",
                         &format!(
                             "{} works while Game Hours runs in the tray. Off by default.",
-                            crate::hotkey::active_pause_hotkey(&config).label
+                            pause_keys
                         ),
                         &mut shortcut,
                     ) {
@@ -1146,31 +1200,8 @@ impl GameHoursApp {
                             config.set_enabled(Setting::GlobalShortcut, shortcut)
                         });
                     }
-                    let mut key_choice = crate::hotkey::active_pause_hotkey(&config).label;
-                    egui::ComboBox::from_id_salt("global-pause-hotkey")
-                        .selected_text(format!("Pause hotkey: {key_choice}"))
-                        .show_ui(ui, |ui| {
-                            for preset in crate::hotkey::PAUSE_HOTKEY_PRESETS {
-                                if ui
-                                    .selectable_value(&mut key_choice, preset.to_string(), preset)
-                                    .clicked()
-                                    && config.pause_hotkey != preset
-                                {
-                                    let chosen = preset.to_string();
-                                    self.shared.update_config(|config| {
-                                        config.pause_hotkey = chosen.clone()
-                                    });
-                                    self.notice = Some(format!(
-                                        "Pause hotkey set to {preset}. Restart Game Hours to register it."
-                                    ));
-                                }
-                            }
-                        });
-                    ui.label(
-                        RichText::new("Choose the global pause/resume key. Changes take effect after restart.")
-                            .font(FontId::proportional(10.0))
-                            .color(muted_color()),
-                    );
+                    ui.add_space(GAP_XS);
+                    self.hotkey_rebind_row(ui, crate::hotkey::Slot::Pause);
                 } else {
                     ui.label(
                         RichText::new(
@@ -1188,6 +1219,9 @@ impl GameHoursApp {
                     self.shared.update_config(|config| {
                         config.set_enabled(Setting::ScreenshotCapture, screenshots)
                     });
+                }
+                if crate::hotkey::supported() {
+                    self.hotkey_rebind_row(ui, crate::hotkey::Slot::Screenshot);
                 }
             }
         });
