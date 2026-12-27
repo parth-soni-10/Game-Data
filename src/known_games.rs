@@ -18,6 +18,8 @@ struct RawGame {
     name: String,
     #[serde(default)]
     aliases: Vec<String>,
+    #[serde(default)]
+    executables: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -34,10 +36,18 @@ struct Candidate {
     tokens: Vec<String>,
 }
 
+#[derive(Clone, Debug)]
+struct ExecutableCandidate {
+    /// Normalised relative executable path from the Discord list.
+    suffix: String,
+    name: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct KnownGames {
     count: usize,
     by_first_word: HashMap<String, Vec<Candidate>>,
+    by_executable_name: HashMap<String, Vec<ExecutableCandidate>>,
 }
 
 impl KnownGames {
@@ -48,16 +58,17 @@ impl KnownGames {
     fn from_json(text: &str) -> Result<Self, String> {
         let raw: RawDatabase = serde_json::from_str(text).map_err(|err| err.to_string())?;
         let mut by_first_word: HashMap<String, Vec<Candidate>> = HashMap::new();
+        let mut by_executable_name: HashMap<String, Vec<ExecutableCandidate>> = HashMap::new();
         for game in raw.games {
-            let name = game.name.trim();
+            let name = game.name.trim().to_string();
             if name.is_empty() {
                 continue;
             }
             let mut titles = Vec::with_capacity(1 + game.aliases.len());
-            titles.push(name.to_string());
+            titles.push(name.clone());
             titles.extend(
                 game.aliases
-                    .into_iter()
+                    .iter()
                     .map(|alias| alias.trim().to_string())
                     .filter(|alias| !alias.is_empty()),
             );
@@ -74,8 +85,30 @@ impl KnownGames {
                     continue;
                 }
                 slot.push(Candidate {
-                    name: name.to_string(),
+                    name: name.clone(),
                     tokens,
+                });
+            }
+            for executable in &game.executables {
+                let Some(suffix) = normalize_executable(executable) else {
+                    continue;
+                };
+                if is_generic_executable(&suffix) {
+                    continue;
+                }
+                let Some(base) = suffix.rsplit('\\').next() else {
+                    continue;
+                };
+                let slot = by_executable_name.entry(base.to_string()).or_default();
+                if slot
+                    .iter()
+                    .any(|candidate| candidate.suffix == suffix && candidate.name == name)
+                {
+                    continue;
+                }
+                slot.push(ExecutableCandidate {
+                    suffix,
+                    name: name.clone(),
                 });
             }
         }
@@ -86,6 +119,7 @@ impl KnownGames {
                 raw.count
             },
             by_first_word,
+            by_executable_name,
         })
     }
 
@@ -126,6 +160,140 @@ impl KnownGames {
         }
         best.map(|candidate| candidate.name.as_str())
     }
+
+    /// The canonical list name when a running executable path ends with a
+    /// whole executable path from the Discord list. Matching is case-insensitive,
+    /// slash-normalised and requires a path-separator boundary, so a similar
+    /// file or folder name cannot match. When one executable belongs to several
+    /// list games, the window title chooses the right one; with no clear title
+    /// the executable match is left unused.
+    pub fn match_executable(&self, executable_path: &str, window_title: &str) -> Option<&str> {
+        let normalized = normalize_process_path(executable_path)?;
+        let base = normalized.rsplit('\\').next()?;
+        let candidates = self.by_executable_name.get(base)?;
+        let mut names: Vec<&str> = Vec::new();
+        for candidate in candidates {
+            if path_has_suffix(&normalized, &candidate.suffix)
+                && !names.contains(&candidate.name.as_str())
+            {
+                names.push(candidate.name.as_str());
+            }
+        }
+        match names.as_slice() {
+            [only] => Some(*only),
+            [] => None,
+            _ => {
+                let title = self.match_title(window_title)?;
+                names.into_iter().find(|name| *name == title)
+            }
+        }
+    }
+}
+
+fn normalize_process_path(path: &str) -> Option<String> {
+    let normalized = path.trim().replace('/', "\\").to_lowercase();
+    let normalized = normalized.trim_end_matches('\\');
+    if normalized.is_empty() {
+        return None;
+    }
+    Some(normalized.to_string())
+}
+
+fn normalize_executable(entry: &str) -> Option<String> {
+    let trimmed = entry.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return None;
+    }
+    let normalized = trimmed
+        .replace('/', "\\")
+        .trim_start_matches(".\\")
+        .trim_matches('\\')
+        .to_lowercase();
+    if normalized.is_empty()
+        || normalized
+            .split('\\')
+            .any(|part| part.is_empty() || part == "..")
+    {
+        return None;
+    }
+    let base = normalized.rsplit('\\').next()?;
+    if !(base.ends_with(".exe") || base.ends_with(".bin")) {
+        return None;
+    }
+    Some(normalized)
+}
+
+/// Launchers, installers, updaters, crash reporters and anti-cheat helpers are
+/// listed beside some games in the Discord data. They are not the game itself.
+fn is_generic_executable(normalized: &str) -> bool {
+    let base = normalized.rsplit('\\').next().unwrap_or(normalized);
+    let stem = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".bin"))
+        .unwrap_or(base);
+    if stem.is_empty() {
+        return true;
+    }
+    const GENERIC: &[&str] = &[
+        "launcher",
+        "setup",
+        "update",
+        "updater",
+        "installer",
+        "uninstaller",
+        "uninstall",
+        "helper",
+        "server",
+        "autorun",
+        "game",
+        "start",
+        "play",
+        "crashhandler",
+        "crashreporter",
+        "crashsender",
+    ];
+    if GENERIC.contains(&stem) {
+        return true;
+    }
+    const FRAGMENTS: &[&str] = &[
+        "launcher",
+        "updater",
+        "update",
+        "installer",
+        "uninstaller",
+        "uninstall",
+        "setup",
+        "helper",
+        "crashhandler",
+        "crashreporter",
+        "crashsender",
+        "webhelper",
+        "easyanticheat",
+        "battleye",
+        "anticheat",
+        "eac_eos",
+        "bootstrapper",
+        "installermessage",
+        "gameservicelauncer",
+        "gameserver",
+        "servermanager",
+    ];
+    FRAGMENTS.iter().any(|fragment| stem.contains(fragment))
+        || stem.ends_with("eac")
+        || stem
+            .split(['_', '-', ' ', '.'])
+            .any(|word| word == "server")
+}
+
+fn path_has_suffix(path: &str, suffix: &str) -> bool {
+    path == suffix
+        || path
+            .strip_suffix(suffix)
+            .is_some_and(|prefix| prefix.ends_with('\\'))
 }
 
 fn word_tokens(text: &str) -> Vec<String> {
@@ -150,6 +318,11 @@ pub fn database() -> &'static KnownGames {
 /// Canonical list name when a window title contains a whole known game name.
 pub fn canonical_for_title(title: &str) -> Option<&'static str> {
     database().match_title(title)
+}
+
+/// Canonical list name when a process path ends with a Discord executable path.
+pub fn canonical_for_executable(executable_path: &str, window_title: &str) -> Option<&'static str> {
+    database().match_executable(executable_path, window_title)
 }
 
 #[cfg(test)]
@@ -204,5 +377,92 @@ mod tests {
         let empty = KnownGames::empty();
         assert!(empty.is_empty());
         assert_eq!(empty.match_title("Euro Truck Simulator 2"), None);
+    }
+
+    #[test]
+    fn shipped_executables_match_real_paths_without_partial_names() {
+        let database = database();
+        assert_eq!(
+            database.match_executable(r"D:\Tools\n++\n++.exe", ""),
+            Some("N++")
+        );
+        assert_eq!(
+            database.match_executable("C:/Games/N++/N++.EXE", ""),
+            Some("N++")
+        );
+        assert_eq!(
+            database.match_executable(r"D:\Games\N++\n++.exe", "N++"),
+            Some("N++")
+        );
+        assert_eq!(
+            database.match_executable(r"D:\Games\NotN++\n++.exe", ""),
+            None
+        );
+        assert_eq!(
+            database.match_executable(r"D:\Games\N++\n++helper.exe", ""),
+            None
+        );
+        assert_eq!(
+            database.match_executable(r"D:\Games\N++\n++.exe.bak", ""),
+            None
+        );
+        assert_eq!(
+            database.match_executable(r"D:\Games\N++ (1)\n++.exe", ""),
+            None
+        );
+        assert_eq!(database.match_executable(r"D:\Games\n++.exe", ""), None);
+    }
+
+    #[test]
+    fn shipped_launchers_and_helpers_are_not_matched_as_games() {
+        let database = database();
+        for path in [
+            r"D:\Games\The Elder Scrolls Online\bethesda.net_launcher.exe",
+            r"D:\Games\Earth 2150\setup.exe",
+            r"D:\Games\Paladins\paladinseac.exe",
+            r"D:\Games\Spellcraft\unitycrashhandler64.exe",
+            r"D:\Games\PUBG Lite\launcher_updater.exe",
+            r"D:\Games\DayZ\dayzuninstaller.exe",
+        ] {
+            assert_eq!(database.match_executable(path, ""), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn ambiguous_executables_need_a_matching_window_title() {
+        let database = database();
+        let path = r"C:\Program Files\Project64\Project64.exe";
+        assert_eq!(database.match_executable(path, ""), None);
+        assert_eq!(database.match_executable(path, "Not a game"), None);
+        assert_eq!(
+            database.match_executable(path, "Project64 3.0"),
+            Some("Project64")
+        );
+    }
+
+    #[test]
+    fn executable_matching_uses_a_whole_suffix_and_skips_invalid_entries() {
+        let database = KnownGames::from_json(
+            r#"{"games":[{"name":"Fixture Game","executables":["fixture/fixture.exe",">bad.exe","../escape.exe","other/helper.exe"]}]}"#,
+        )
+        .expect("fixture database");
+        assert_eq!(
+            database.match_executable(r"C:\Games\fixture\fixture.exe", ""),
+            Some("Fixture Game")
+        );
+        assert_eq!(
+            database.match_executable(r"C:\Games\notfixture\fixture.exe", ""),
+            None
+        );
+        assert_eq!(
+            database.match_executable(r"C:\Games\fixture\fixture.exe.bak", ""),
+            None
+        );
+        assert_eq!(database.match_executable(r"C:\Games\bad.exe", ""), None);
+        assert_eq!(database.match_executable(r"C:\Games\escape.exe", ""), None);
+        assert_eq!(
+            database.match_executable(r"C:\Games\other\helper.exe", ""),
+            None
+        );
     }
 }

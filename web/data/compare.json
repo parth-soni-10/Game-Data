@@ -1,0 +1,628 @@
+{
+  "schema": 1,
+  "checked": "2026-12-27",
+  "checkedAt": "2026-12-27T01:37:56.262Z",
+  "lastAttempt": "2026-12-27",
+  "failures": [
+    {
+      "id": "exophase",
+      "name": "Exophase",
+      "date": "2026-12-27",
+      "reason": "HTTP 403 from https://www.exophase.com/",
+      "url": "https://www.exophase.com/",
+      "checked": "2026-12-27"
+    }
+  ],
+  "baseline": {
+    "name": "Game Hours",
+    "version": "v2.19.0",
+    "versionDate": null,
+    "versionDateKind": null,
+    "versionSource": "https://github.com/parth-soni-10/Game-Data/releases/latest",
+    "versionSourceLabel": "Latest release",
+    "versionNote": "",
+    "checked": "2026-12-27",
+    "platforms": "Windows app; web dashboard in a browser",
+    "price": "Free, MIT license",
+    "tracking": "Automatic: checks running processes every 1 s, plus manual sessions on Track",
+    "achievements": "Not listed (session ratings, finished marks and milestones only)",
+    "mobile": "No native app (browser dashboard works on a phone)",
+    "lengths": "Manual expected length; finish date from your 28-day pace",
+    "launcher": "Library scan; no game launcher",
+    "wins": [],
+    "sources": [
+      {
+        "label": "About Game Hours",
+        "url": "/about"
+      },
+      {
+        "label": "Source on GitHub",
+        "url": "https://github.com/parth-soni-10/Game-Data"
+      }
+    ]
+  },
+  "rivals": [
+    {
+      "id": "playnite",
+      "name": "Playnite",
+      "version": "10.68",
+      "versionDate": "2026-12-24",
+      "versionDateKind": "release",
+      "versionSource": "https://github.com/JosefNemec/Playnite/releases/tag/10.68",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Windows",
+      "price": "Free, MIT license",
+      "tracking": "Automatic playtime counter for games in its library (including emulated games)",
+      "achievements": "Not listed",
+      "mobile": "No",
+      "lengths": "Not listed",
+      "launcher": "Yes: imports store libraries including uninstalled games, emulators, themes and plugins",
+      "wins": [
+        {
+          "text": "Full library manager: imports store libraries including uninstalled games, with emulators, themes, plugins, a controller fullscreen mode and IGDB metadata.",
+          "sources": [
+            {
+              "label": "playnite.link",
+              "url": "https://playnite.link/"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "playnite.link",
+          "url": "https://playnite.link/"
+        }
+      ],
+      "check": {
+        "type": "github-release",
+        "url": "https://api.github.com/repos/JosefNemec/Playnite/releases/latest"
+      }
+    },
+    {
+      "id": "playcounter",
+      "name": "PlayCounter",
+      "version": "v1.10.0",
+      "versionDate": "2026-12-26",
+      "versionDateKind": "release",
+      "versionSource": "https://github.com/zntr1/PlayCounter/releases/tag/v1.10.0",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Windows",
+      "price": "Free, no account needed",
+      "tracking": "Automatic tracking; imports Steam, Xbox, Epic, GOG and PlayStation libraries",
+      "achievements": "Yes: Steam, Xbox, Epic Games, GOG and PlayStation",
+      "mobile": "No (iPhone app coming soon)",
+      "lengths": "Typical finish time added with one click",
+      "launcher": "Library and history; not a game launcher",
+      "wins": [
+        {
+          "text": "Achievement list from Steam, Xbox, Epic Games, GOG and PlayStation.",
+          "sources": [
+            {
+              "label": "playcounter.app",
+              "url": "https://www.playcounter.app/"
+            }
+          ]
+        },
+        {
+          "text": "24 emulators, tier lists with share links and annotated HDR screenshots.",
+          "sources": [
+            {
+              "label": "playcounter.app",
+              "url": "https://www.playcounter.app/"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "playcounter.app",
+          "url": "https://www.playcounter.app/"
+        }
+      ],
+      "check": {
+        "type": "github-release",
+        "url": "https://api.github.com/repos/zntr1/PlayCounter/releases/latest"
+      }
+    },
+    {
+      "id": "vaultime",
+      "name": "Vaultime",
+      "version": "v0.9.1",
+      "versionDate": "2026-12-17",
+      "versionDateKind": "release",
+      "versionSource": "https://github.com/vaultime/vaultime/releases/tag/v0.9.1",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Windows, macOS, Linux, Android",
+      "price": "Free, open source, no account needed",
+      "tracking": "Automatic; keeps active and idle time apart, with a journal for each session",
+      "achievements": "Not listed",
+      "mobile": "Yes: Android",
+      "lengths": "Not listed",
+      "launcher": "Library across launchers; not a game launcher",
+      "wins": [
+        {
+          "text": "Android app, with active and idle time kept apart.",
+          "sources": [
+            {
+              "label": "vaultime.com",
+              "url": "https://vaultime.com/"
+            }
+          ]
+        },
+        {
+          "text": "Encrypted device pairing and sync, and a hash-linked log.",
+          "sources": [
+            {
+              "label": "vaultime.com",
+              "url": "https://vaultime.com/"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "vaultime.com",
+          "url": "https://vaultime.com/"
+        },
+        {
+          "label": "Changelog",
+          "url": "https://vaultime.com/changelog.html"
+        }
+      ],
+      "check": {
+        "type": "github-release",
+        "url": "https://api.github.com/repos/vaultime/vaultime/releases/latest"
+      }
+    },
+    {
+      "id": "moth",
+      "name": "Moth",
+      "version": "v0.1.6",
+      "versionDate": "2026-12-23",
+      "versionDateKind": "release",
+      "versionSource": "https://github.com/GetMoth/Moth/releases/tag/v0.1.6",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Windows, Linux, Steam Deck, Android",
+      "price": "Free beta, no account; paid themes later only change the look",
+      "tracking": "Automatic on Windows, Linux, Steam Deck and Android",
+      "achievements": "Not listed",
+      "mobile": "Yes: Android",
+      "lengths": "Yes: HowLongToBeat lengths and finish dates",
+      "launcher": "Yes: starts games from its library and keeps a backlog",
+      "wins": [
+        {
+          "text": "HowLongToBeat lengths, finish dates and backlog planning.",
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
+        },
+        {
+          "text": "Starts games from its library, shows wishlist deals, and syncs devices encrypted.",
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
+        },
+        {
+          "text": "Android app for play time on a phone.",
+          "sources": [
+            {
+              "label": "getmoth.app",
+              "url": "https://getmoth.app/"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "getmoth.app",
+          "url": "https://getmoth.app/"
+        }
+      ],
+      "check": {
+        "type": "github-release",
+        "url": "https://api.github.com/repos/GetMoth/Moth/releases/latest"
+      }
+    },
+    {
+      "id": "kibby",
+      "name": "Kibby",
+      "version": null,
+      "versionDate": "2026-11-11",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&hl=en-US",
+      "versionNote": "Store page does not show a version",
+      "checked": "2026-12-27",
+      "platforms": "Windows (Microsoft Store)",
+      "price": "Free",
+      "tracking": "Automatic while a tracked game is the active window; finds Steam games; add any .exe",
+      "achievements": "Not listed",
+      "mobile": "No",
+      "lengths": "Not listed",
+      "launcher": "No: tracks chosen games only",
+      "wins": [
+        {
+          "text": "Per-day play limits with reminders, extra-time reasons, session correction and backups.",
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&hl=en-US"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "ms-store",
+        "url": "https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&hl=en-US",
+        "versionFromNotes": false
+      }
+    },
+    {
+      "id": "altair-play",
+      "name": "Altair Play",
+      "version": "2.1.0",
+      "versionDate": "2026-09-22",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.microsoft.com/detail/9mt507znx11q?gl=US&hl=en-US",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Windows (Microsoft Store)",
+      "price": "Free",
+      "tracking": "Automatic: 10,000+ games, Epic, GOG Galaxy and Steam detection",
+      "achievements": "Not listed",
+      "mobile": "No",
+      "lengths": "Not listed",
+      "launcher": "Yes: one launcher, collections and IGDB metadata",
+      "wins": [
+        {
+          "text": "Game launcher with collections and IGDB metadata; GOG Galaxy auto-detection.",
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9mt507znx11q?gl=US&hl=en-US"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "ms-store",
+        "url": "https://apps.microsoft.com/detail/9mt507znx11q?gl=US&hl=en-US",
+        "versionFromNotes": true
+      }
+    },
+    {
+      "id": "game-library",
+      "name": "Game Library",
+      "version": null,
+      "versionDate": "2026-11-26",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&hl=en-US",
+      "versionNote": "Store page does not show a version",
+      "checked": "2026-12-27",
+      "platforms": "Windows (Microsoft Store)",
+      "price": "Free listing; Pro is a paid monthly or lifetime upgrade (price not checked)",
+      "tracking": "Automatic playtime tracking for games installed across launchers",
+      "achievements": "Not listed",
+      "mobile": "No",
+      "lengths": "Not listed",
+      "launcher": "Yes: one-click launch, favorites, collections and per-game launch settings",
+      "wins": [
+        {
+          "text": "One-click game launcher with favorites, collections and per-game launch settings; the listing is free with an optional Pro tier.",
+          "sources": [
+            {
+              "label": "Microsoft Store",
+              "url": "https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&hl=en-US"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "ms-store",
+        "url": "https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&hl=en-US",
+        "versionFromNotes": false
+      }
+    },
+    {
+      "id": "pyroblast",
+      "name": "Pyroblast",
+      "version": "1.3.32",
+      "versionDate": "2026-12-24",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.apple.com/us/app/pyroblast/id6806563447",
+      "versionNote": "iOS version from the App Store; site changelog latest 25–26 Dec 2026",
+      "checked": "2026-12-27",
+      "platforms": "Web, iOS, Android, Windows",
+      "price": "Free to start (paid price not checked)",
+      "tracking": "Connect Steam, PlayStation, Xbox or Epic; automatic sessions; Windows app records exact start and end",
+      "achievements": "Yes: achievements and trophies, with leaderboards",
+      "mobile": "Yes: iOS and Android",
+      "lengths": "Not listed",
+      "launcher": "Library and wishlist; not a game launcher",
+      "wins": [
+        {
+          "text": "Steam, PlayStation, Xbox and Epic account sync, with Windows, iOS and Android apps.",
+          "sources": [
+            {
+              "label": "pyroblast.com",
+              "url": "https://pyroblast.com/"
+            }
+          ]
+        },
+        {
+          "text": "Achievements and trophies, leaderboards, feed, wishlist and price drops.",
+          "sources": [
+            {
+              "label": "pyroblast.com",
+              "url": "https://pyroblast.com/"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "pyroblast.com",
+          "url": "https://pyroblast.com/"
+        },
+        {
+          "label": "Changelog",
+          "url": "https://pyroblast.com/changelog"
+        }
+      ],
+      "check": {
+        "type": "apple-lookup",
+        "url": "https://itunes.apple.com/lookup?id=6806563447&country=us",
+        "trackId": 6806563447
+      }
+    },
+    {
+      "id": "gametrack",
+      "name": "GameTrack",
+      "version": "7.0.3",
+      "versionDate": "2026-11-18",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.apple.com/us/app/gametrack/id1136800740",
+      "versionNote": "App Store 7.0.3; site release notes latest 7.0.2 (4 Nov 2026)",
+      "checked": "2026-12-27",
+      "platforms": "iPhone, iPad, Mac, Apple Watch, Vision Pro, Android",
+      "price": "Free; GameTrack+ $29.99/year",
+      "tracking": "Linked accounts log sessions; diary; session timer; Apple Watch",
+      "achievements": "Yes: trophies and achievements from linked platforms",
+      "mobile": "Yes: iPhone, iPad, Apple Watch, Vision Pro and Android",
+      "lengths": "Yes: Time to Beat estimates and progress",
+      "launcher": "Library and backlog manager; not a game launcher",
+      "wins": [
+        {
+          "text": "Imports from PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements.",
+          "sources": [
+            {
+              "label": "Pricing",
+              "url": "https://gametrack.app/pricing"
+            }
+          ]
+        },
+        {
+          "text": "Trophies and achievements, Time to Beat, deals and price alerts, and group challenges.",
+          "sources": [
+            {
+              "label": "Release notes",
+              "url": "https://gametrack.app/change-log"
+            }
+          ]
+        },
+        {
+          "text": "iPhone, iPad, Mac, Apple Watch and Vision Pro apps, plus Android.",
+          "sources": [
+            {
+              "label": "Pricing",
+              "url": "https://gametrack.app/pricing"
+            },
+            {
+              "label": "Release notes",
+              "url": "https://gametrack.app/change-log"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "label": "Pricing",
+          "url": "https://gametrack.app/pricing"
+        },
+        {
+          "label": "Release notes",
+          "url": "https://gametrack.app/change-log"
+        }
+      ],
+      "check": {
+        "type": "apple-lookup",
+        "url": "https://itunes.apple.com/lookup?id=1136800740&country=us",
+        "trackId": 1136800740
+      }
+    },
+    {
+      "id": "gamelog",
+      "name": "Gamelog",
+      "version": "2.1.2",
+      "versionDate": "2026-12-13",
+      "versionDateKind": "updated",
+      "versionSource": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "Android",
+      "price": "Free; optional Gamelog Pro subscription (price not checked); no display ads",
+      "tracking": "Linked PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements libraries; timer or manual log",
+      "achievements": "Yes: trophies and achievements where the platform shares them",
+      "mobile": "Yes: Android",
+      "lengths": "Not listed",
+      "launcher": "Library, backlog and wishlist; not a game launcher",
+      "wins": [
+        {
+          "text": "Android app with linked PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements libraries.",
+          "sources": [
+            {
+              "label": "Google Play",
+              "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US"
+            }
+          ]
+        },
+        {
+          "text": "Trophies and achievements where the platform shares them, plus diary, reviews, lists and Shelf Scan.",
+          "sources": [
+            {
+              "label": "Google Play",
+              "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "google-play",
+        "url": "https://play.google.com/store/apps/details?id=gg.mybacklog.app&hl=en_US&gl=US"
+      }
+    },
+    {
+      "id": "gameshard",
+      "name": "GameShard",
+      "version": "1.7",
+      "versionDate": "2026-12-06",
+      "versionDateKind": "updated",
+      "versionSource": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157",
+      "versionNote": "",
+      "checked": "2026-12-27",
+      "platforms": "iPhone, iPad",
+      "price": "Free; optional Premium subscription (price not checked)",
+      "tracking": "Timer and manual sessions; Steam playtime syncs automatically",
+      "achievements": "App achievements only (streaks, finished games, cleared backlog); no platform trophies listed",
+      "mobile": "Yes: iPhone and iPad",
+      "lengths": "Yes: game lengths, HowLongToBeat import and backlog forecast",
+      "launcher": "Library and backlog; not a game launcher",
+      "wins": [
+        {
+          "text": "iPhone and iPad app with HowLongToBeat import, game lengths and a backlog forecast.",
+          "sources": [
+            {
+              "label": "App Store",
+              "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157"
+            }
+          ]
+        },
+        {
+          "text": "Steam playtime sync, timer and manual logging, with no account needed.",
+          "sources": [
+            {
+              "label": "App Store",
+              "url": "https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "apple-lookup",
+        "url": "https://itunes.apple.com/lookup?id=6759448157&country=us",
+        "trackId": 6759448157
+      }
+    },
+    {
+      "id": "exophase",
+      "name": "Exophase",
+      "version": null,
+      "versionDate": null,
+      "versionDateKind": null,
+      "versionSource": "https://www.exophase.com/",
+      "versionNote": "Web app; no product version shown",
+      "checked": "2026-12-27",
+      "platforms": "Web",
+      "price": "Not stated on homepage (not checked)",
+      "tracking": "Linked platform accounts; achievements and activity; no local process tracking",
+      "achievements": "Yes: achievements and trophies across 11 platforms",
+      "mobile": "Not listed",
+      "lengths": "Not listed",
+      "launcher": "No",
+      "wins": [
+        {
+          "text": "Achievements and trophies across PSN, Xbox, Steam, EA, Blizzard, GOG, Uplay, Google Play, Epic Games, Nintendo and Apple Game Center.",
+          "sources": [
+            {
+              "label": "exophase.com",
+              "url": "https://www.exophase.com/"
+            }
+          ]
+        },
+        {
+          "text": "Leaderboards.",
+          "sources": [
+            {
+              "label": "exophase.com",
+              "url": "https://www.exophase.com/"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "page",
+        "url": "https://www.exophase.com/",
+        "expect": "Supported platforms include"
+      }
+    },
+    {
+      "id": "timeplayed",
+      "name": "timeplayed.me",
+      "version": null,
+      "versionDate": null,
+      "versionDateKind": null,
+      "versionSource": "https://timeplayed.me/",
+      "versionNote": "Web app; no product version shown",
+      "checked": "2026-12-27",
+      "platforms": "Web",
+      "price": "Not stated on homepage (not checked)",
+      "tracking": "Discord activity sharing for PC and some consoles; manual tracking; API",
+      "achievements": "Not listed",
+      "mobile": "No native app listed",
+      "lengths": "Not listed",
+      "launcher": "No",
+      "wins": [
+        {
+          "text": "Automatic PC and some console tracking through Discord.",
+          "sources": [
+            {
+              "label": "timeplayed.me",
+              "url": "https://timeplayed.me/"
+            }
+          ]
+        },
+        {
+          "text": "Manual tracking, public profiles and an API.",
+          "sources": [
+            {
+              "label": "timeplayed.me",
+              "url": "https://timeplayed.me/"
+            }
+          ]
+        }
+      ],
+      "sources": [],
+      "check": {
+        "type": "page",
+        "url": "https://timeplayed.me/",
+        "expect": "Timeplayed.me - Playtime Tracker"
+      }
+    }
+  ]
+}

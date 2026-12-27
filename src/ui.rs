@@ -27,19 +27,22 @@ use crate::timeutil::{local_date, local_naive, parse_iso, utcnow};
 use crate::tray::TrayState;
 use crate::ui_icons::paint_icon;
 use crate::ui_theme::{
-    accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, faint_color,
-    hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium, mono_semibold, muted,
-    muted_color, on_accent, panel, panel_soft, pill_button_width, primary_button,
-    primary_icon_button, quiet_button, quiet_icon_button, rail_fill, search_field,
-    secondary_button, secondary_icon_button, section, section_icon, soft_frame, status_chip,
-    store_chip, switch, text_color, text_field, tight_card_frame, truncate, with_alpha, CONTROL_H,
-    GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS, PILL, RADIUS,
+    accent, accent_fill, activated, badge, bg, blend, card_frame, display_font, equal_icon_buttons,
+    faint_color, hero_panel, hover_bg, line, live_dot, mono, mono_label, mono_medium,
+    mono_semibold, muted, muted_color, on_accent, panel, panel_soft, pill_button_width,
+    primary_button, primary_icon_button, quiet_button, quiet_button_sized, quiet_icon_button,
+    rail_fill, search_field, secondary_button, secondary_icon_button, section, section_icon,
+    soft_frame, status_chip, store_chip, switch, switch_sized, text_color, text_field,
+    tight_card_frame, truncate, with_alpha, CONTROL_H, GAP_LG, GAP_MD, GAP_SM, GAP_XL, GAP_XS,
+    PILL, RADIUS, SWITCH_W,
 };
 
 mod home;
 mod leaderboard;
 mod library;
+mod plan;
 mod posters;
+mod screenshots;
 mod sessions;
 mod settings;
 #[cfg(test)]
@@ -68,6 +71,128 @@ pub(super) fn escape_clears_search(dialog_open: bool, search: &str) -> bool {
 pub(super) const KEY_NOTICE_HELP: &str =
     "Type this key on gamehours.pages.dev to see your hours on your phone. Keep it safe. You can copy it again in Settings → Web sign-in.";
 
+const TRACKING_PILL_H: f32 = 30.0;
+const TRACKING_PILL_RADIUS: f32 = TRACKING_PILL_H * 0.5;
+const TRACKING_PILL_PAD_X: f32 = 12.0;
+const TRACKING_PILL_DOT: f32 = 14.0;
+const TRACKING_PILL_GAP: f32 = 8.0;
+
+/// Tinted surface and accent border for the tracking-now badge. The fill sits
+/// between the page and the panel, so the pill reads as one object in both
+/// themes.
+fn tracking_pill_colors_for(light: bool, palette: crate::ui_theme::Palette) -> (Color32, Color32) {
+    let fill = blend(
+        palette.panel,
+        palette.accent,
+        if light { 0.14 } else { 0.18 },
+    );
+    let border = with_alpha(palette.accent, if light { 140 } else { 120 });
+    (fill, border)
+}
+
+fn tracking_pill_colors() -> (Color32, Color32) {
+    tracking_pill_colors_for(crate::ui_theme::is_light(), crate::ui_theme::colors())
+}
+
+/// Darker indigo on light and lighter amber on dark keeps the 10 px label
+/// above AA contrast on the tinted pill.
+fn tracking_pill_label_color_for(light: bool, palette: crate::ui_theme::Palette) -> Color32 {
+    blend(
+        palette.accent,
+        palette.text,
+        if light { 0.35 } else { 0.20 },
+    )
+}
+
+fn tracking_pill_label_color() -> Color32 {
+    tracking_pill_label_color_for(crate::ui_theme::is_light(), crate::ui_theme::colors())
+}
+
+/// Split the tracking line before its trailing " · time today" suffix, so a
+/// long game name truncates while today's total stays readable.
+fn split_tracking_line(line: &str) -> (&str, &str) {
+    match line.rsplit_once(" · ") {
+        Some((head, _)) => (head, &line[head.len()..]),
+        None => (line, ""),
+    }
+}
+
+fn tracking_text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font.clone(), text_color())
+        .size()
+        .x
+}
+
+/// One pill badge in the page header with the live dot, the tracking label and
+/// the game line. The game name shortens with an ellipsis when space is tight;
+/// the pill never grows past the page width.
+fn tracking_now_pill(ui: &mut Ui, line: &str) -> egui::Response {
+    let label = "TRACKING NOW";
+    let label_font = mono_semibold(10.0);
+    let body_font = mono(10.0);
+    let max_width = ui.available_width().max(0.0);
+    let label_w = tracking_text_width(ui, label, &label_font);
+    let (head, suffix) = split_tracking_line(line);
+    let suffix_w = tracking_text_width(ui, suffix, &body_font);
+    let base = TRACKING_PILL_PAD_X * 2.0
+        + TRACKING_PILL_DOT
+        + TRACKING_PILL_GAP
+        + label_w
+        + TRACKING_PILL_GAP;
+    let natural = base + tracking_text_width(ui, head, &body_font) + suffix_w;
+    let width = natural.min(max_width);
+    let head_max = (width - base - suffix_w).max(0.0);
+    let head_shown = if head_max >= 4.0 {
+        fit_text(ui, head, &body_font, head_max)
+    } else {
+        String::new()
+    };
+    let body = format!("{head_shown}{suffix}");
+    let actual = (base + tracking_text_width(ui, &head_shown, &body_font) + suffix_w).min(width);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(actual, TRACKING_PILL_H), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), line));
+    if ui.is_rect_visible(rect) {
+        let (fill, border) = tracking_pill_colors();
+        let painter = ui.painter_at(rect);
+        painter.rect(
+            rect,
+            TRACKING_PILL_RADIUS,
+            fill,
+            Stroke::new(1.0_f32, border),
+            StrokeKind::Inside,
+        );
+        let center_y = rect.center().y;
+        let dot = egui::pos2(
+            rect.left() + TRACKING_PILL_PAD_X + TRACKING_PILL_DOT * 0.5,
+            center_y,
+        );
+        painter.circle_filled(dot, 6.0, with_alpha(accent(), 48));
+        painter.circle_filled(dot, 3.4, accent());
+        let label_x = rect.left() + TRACKING_PILL_PAD_X + TRACKING_PILL_DOT + TRACKING_PILL_GAP;
+        painter.text(
+            egui::pos2(label_x, center_y),
+            Align2::LEFT_CENTER,
+            label,
+            label_font,
+            tracking_pill_label_color(),
+        );
+        let body_x = label_x + label_w + TRACKING_PILL_GAP;
+        painter.text(
+            egui::pos2(body_x, center_y),
+            Align2::LEFT_CENTER,
+            body,
+            body_font,
+            text_color(),
+        );
+    }
+    response
+}
+
 /// Copies the key and returns the error text when the clipboard fails.
 pub(super) fn copy_key_with(
     key: &str,
@@ -95,6 +220,16 @@ pub(crate) fn storage_status_label(status: &str) -> String {
     }
 }
 
+/// Tray storage label that respects local-only mode: when it is on, the app
+/// has no dashboard upload, so the tray must not claim one.
+pub(crate) fn storage_status_label_with(status: &str, local_only: bool) -> String {
+    if local_only {
+        "LOCAL ONLY".into()
+    } else {
+        storage_status_label(status)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Home,
@@ -102,6 +237,7 @@ enum Screen {
     Track,
     Sessions,
     Library,
+    Plan,
     Settings,
 }
 
@@ -113,8 +249,9 @@ const RECAP_NAV: [(Screen, &str, &str); 4] = [
     (Screen::Sessions, "Sessions", "list-view"),
 ];
 
-const LIBRARY_NAV: [(Screen, &str, &str); 2] = [
+const LIBRARY_NAV: [(Screen, &str, &str); 3] = [
     (Screen::Library, "Library", "library"),
+    (Screen::Plan, "Plan", "checkmark-badge-01"),
     (Screen::Settings, "Settings", "settings-02"),
 ];
 
@@ -149,6 +286,66 @@ fn suggest_scroll_clearance() -> f32 {
 
 fn suggest_toast_offset() -> [f32; 2] {
     [-GAP_MD, -(GAP_MD + SUGGEST_PILL_H + GAP_SM)]
+}
+
+/// Sidebar search pill geometry. The icon, label and keycap sit in one centered
+/// row with equal side padding and equal gaps. A narrow pill shortens the label
+/// before the keycap loses its padding.
+const SIDEBAR_SEARCH_ICON: f32 = 15.0;
+const SIDEBAR_SEARCH_GAP: f32 = 8.0;
+const SIDEBAR_SEARCH_PAD_MIN: f32 = 12.0;
+const SIDEBAR_SEARCH_CAP_H: f32 = 20.0;
+const SIDEBAR_SEARCH_CAP_PAD_X: f32 = 7.0;
+const SIDEBAR_SEARCH_CAP_MIN_W: f32 = 36.0;
+
+#[derive(Clone, Copy, Debug)]
+struct SidebarSearchLayout {
+    icon: Rect,
+    text_left: f32,
+    text_room: f32,
+    cap: Rect,
+}
+
+fn sidebar_search_cap_width(cap_text_width: f32) -> f32 {
+    (cap_text_width + SIDEBAR_SEARCH_CAP_PAD_X * 2.0).max(SIDEBAR_SEARCH_CAP_MIN_W)
+}
+
+fn sidebar_search_layout(rect: Rect, text_width: f32, cap_text_width: f32) -> SidebarSearchLayout {
+    let cap_w = sidebar_search_cap_width(cap_text_width);
+    let content = SIDEBAR_SEARCH_ICON + SIDEBAR_SEARCH_GAP * 2.0 + text_width + cap_w;
+    let (pad, gap, text_room) = if content + SIDEBAR_SEARCH_PAD_MIN * 2.0 <= rect.width() {
+        (
+            (rect.width() - content) / 2.0,
+            SIDEBAR_SEARCH_GAP,
+            text_width,
+        )
+    } else {
+        let free =
+            (rect.width() - SIDEBAR_SEARCH_PAD_MIN * 2.0 - SIDEBAR_SEARCH_ICON - cap_w).max(0.0);
+        let min_gap = GAP_XS.min(free / 2.0);
+        let gap = ((free - text_width) / 2.0).clamp(min_gap, SIDEBAR_SEARCH_GAP);
+        (SIDEBAR_SEARCH_PAD_MIN, gap, (free - gap * 2.0).max(0.0))
+    };
+    let icon = Rect::from_center_size(
+        egui::pos2(
+            rect.left() + pad + SIDEBAR_SEARCH_ICON / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(SIDEBAR_SEARCH_ICON),
+    );
+    let cap = Rect::from_min_size(
+        egui::pos2(
+            rect.right() - pad - cap_w,
+            rect.center().y - SIDEBAR_SEARCH_CAP_H / 2.0,
+        ),
+        Vec2::new(cap_w, SIDEBAR_SEARCH_CAP_H),
+    );
+    SidebarSearchLayout {
+        icon,
+        text_left: icon.right() + gap,
+        text_room,
+        cap,
+    }
 }
 
 enum UndoKind {
@@ -209,8 +406,10 @@ pub struct GameHoursApp {
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
+    snow: crate::snow::Snow,
     screen: Screen,
     search: String,
+    settings_search: String,
     scan_search: String,
     scan_started: bool,
     focus_search: bool,
@@ -263,9 +462,14 @@ impl GameHoursApp {
         start_minimized: bool,
     ) -> Self {
         let theme_mode = shared.config().theme_mode;
+        let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
         let cached_steam = shared.import_cache().steam_account;
-        crate::ui_theme::apply_theme(&cc.egui_ctx, &theme_mode);
+        crate::ui_theme::apply_theme(
+            &cc.egui_ctx,
+            &theme_mode,
+            crate::ui_theme::winter_now(winter_theme),
+        );
         crate::ui_theme::set_graph_color_hex(&shared.config().graph_color);
         let tray_missing = tray.is_none();
         #[cfg(debug_assertions)]
@@ -301,8 +505,10 @@ impl GameHoursApp {
             key_hidden: true,
             first_frame: false,
             theme_mode,
+            snow: crate::snow::Snow::default(),
             screen: initial_screen,
             search: String::new(),
+            settings_search: String::new(),
             scan_search: String::new(),
             scan_started: false,
             focus_search: false,
@@ -793,6 +999,7 @@ impl GameHoursApp {
                 Screen::Track => self.track(ui),
                 Screen::Sessions => self.sessions(ui),
                 Screen::Library => self.library(ui),
+                Screen::Plan => self.plan(ui),
                 Screen::Settings => self.settings(ui),
             }
         });
@@ -1102,21 +1309,6 @@ impl GameHoursApp {
                             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
-                        // The website logo has a second hand that ticks once a
-                        // second; draw the same hand over the app icon.
-                        let now = chrono::Local::now();
-                        let angle =
-                            std::f32::consts::TAU * now.timestamp().rem_euclid(60) as f32 / 60.0;
-                        let center = rect.center();
-                        let tip =
-                            center + Vec2::new(angle.sin(), -angle.cos()) * (rect.width() * 0.27);
-                        painter.line_segment(
-                            [center, tip],
-                            Stroke::new(1.6, Color32::from_rgb(200, 240, 75)),
-                        );
-                        let wait = 1000 - now.timestamp_subsec_millis();
-                        ui.ctx()
-                            .request_repaint_after(Duration::from_millis(u64::from(wait)));
                     } else {
                         let painter = ui.painter();
                         painter.rect_filled(rect, 11.0, accent_fill());
@@ -1156,6 +1348,9 @@ impl GameHoursApp {
                     )
                 });
                 if ui.is_rect_visible(rect) {
+                    // Keep drifting winter flakes out of the pill, so a flake
+                    // cannot sit on its edge like a status dot.
+                    crate::snow::keep_clear(ui, rect);
                     let painter = ui.painter();
                     painter.rect(
                         rect,
@@ -1172,32 +1367,45 @@ impl GameHoursApp {
                             StrokeKind::Inside,
                         );
                     }
-                    paint_icon(
-                        ui,
-                        Rect::from_center_size(
-                            egui::pos2(rect.left() + 21.0, rect.center().y),
-                            Vec2::splat(15.0),
-                        ),
-                        "search-01",
-                        muted_color(),
-                    );
+                    let label = "Search sessions…";
+                    let cap_label = "Ctrl F";
+                    let label_font = FontId::proportional(10.5);
+                    let cap_font = mono(10.0);
+                    let label_w = painter
+                        .layout_no_wrap(label.to_owned(), label_font.clone(), muted_color())
+                        .size()
+                        .x;
+                    let cap_w = painter
+                        .layout_no_wrap(cap_label.to_owned(), cap_font.clone(), faint_color())
+                        .size()
+                        .x;
+                    let layout = sidebar_search_layout(rect, label_w, cap_w);
+                    paint_icon(ui, layout.icon, "search-01", muted_color());
                     painter.text(
-                        egui::pos2(rect.left() + 35.0, rect.center().y),
+                        egui::pos2(layout.text_left, rect.center().y),
                         Align2::LEFT_CENTER,
-                        "Search sessions…",
-                        FontId::proportional(10.5),
+                        crate::ui_theme::fit_label(ui, label, &label_font, layout.text_room),
+                        label_font,
                         muted_color(),
                     );
-                    let cap = Rect::from_min_size(
-                        egui::pos2(rect.right() - 10.0 - 38.0, rect.center().y - 9.0),
-                        Vec2::new(38.0, 18.0),
+                    let cap = layout.cap;
+                    let shadow = Rect::from_min_max(
+                        egui::pos2(cap.left(), cap.top() + 1.5),
+                        egui::pos2(cap.right(), cap.bottom() + 1.5),
                     );
-                    painter.rect_filled(cap, 6.0, panel());
+                    painter.rect_filled(shadow, 6.0, with_alpha(line(), 110));
+                    painter.rect(
+                        cap,
+                        6.0,
+                        panel(),
+                        Stroke::new(1.0_f32, with_alpha(line(), 230)),
+                        StrokeKind::Inside,
+                    );
                     painter.text(
                         cap.center(),
                         Align2::CENTER_CENTER,
-                        "Ctrl F",
-                        mono(10.0),
+                        cap_label,
+                        cap_font,
                         faint_color(),
                     );
                 }
@@ -1226,7 +1434,9 @@ impl GameHoursApp {
                 ui.add_space(GAP_XS + 2.0);
                 for (screen, label, icon_name) in LIBRARY_NAV {
                     let count = if screen == Screen::Library {
-                        Some(self.shared.tracked_games().len().to_string())
+                        Some(library::library_nav_count(
+                            self.shared.tracked_games().len(),
+                        ))
                     } else {
                         None
                     };
@@ -1387,7 +1597,7 @@ impl GameHoursApp {
             let stacked = match self.screen {
                 Screen::Home => home_header_stacked(width),
                 Screen::Track => width < 560.0,
-                Screen::Sessions | Screen::Library => width < 900.0,
+                Screen::Sessions | Screen::Library | Screen::Plan => width < 900.0,
                 Screen::Settings | Screen::Leaderboard => width < 360.0,
             };
             if stacked {
@@ -1436,15 +1646,7 @@ impl GameHoursApp {
             }
             if let Some(line) = self.tracking_now_line() {
                 ui.add_space(GAP_SM);
-                ui.horizontal(|ui| {
-                    live_dot(ui, true);
-                    ui.label(mono_label("TRACKING NOW", 10.0));
-                    ui.add_space(GAP_XS);
-                    ui.add(
-                        egui::Label::new(RichText::new(line).font(mono(10.0)).color(muted_color()))
-                            .truncate(),
-                    );
-                });
+                tracking_now_pill(ui, &line);
             }
         });
     }
@@ -1540,6 +1742,9 @@ impl GameHoursApp {
                 if secondary_icon_button(ui, "refresh-01", "Refresh").clicked() {
                     self.shared.refresh_leaderboard();
                 }
+            }
+            Screen::Plan => {
+                badge(ui, "Local data");
             }
             Screen::Settings => {
                 badge(ui, "Local data");
@@ -1976,10 +2181,12 @@ impl eframe::App for GameHoursApp {
         }
         let app_config = self.shared.config();
         let theme_mode = app_config.theme_mode;
+        let winter = crate::ui_theme::winter_now(app_config.winter_theme);
         if theme_mode != self.theme_mode
             || crate::ui_theme::resolve_light(&theme_mode) != crate::ui_theme::is_light()
+            || winter != crate::ui_theme::is_winter()
         {
-            crate::ui_theme::apply_theme(ctx, &theme_mode);
+            crate::ui_theme::apply_theme(ctx, &theme_mode, winter);
             self.theme_mode = theme_mode;
         }
         crate::ui_theme::set_graph_color_hex(&app_config.graph_color);
@@ -2121,6 +2328,7 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();
         // A closed unknown app asks whether detection was right. The question
         // stays in memory until it can open in our own window after play, so

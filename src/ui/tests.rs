@@ -10,6 +10,7 @@ use super::copy_key_with;
 use super::*;
 use crate::aggregate::{period_bounds, Bucket, PeriodKind};
 use crate::timeutil::{format_iso, local_midnight};
+use crate::ui_theme::equal_button_width;
 
 #[test]
 fn tray_open_commands_maximize_even_when_the_saved_window_is_normal() {
@@ -224,7 +225,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
     assert_eq!(RECAP_NAV[0].0, Screen::Home);
     assert_eq!(RECAP_NAV[1].0, Screen::Leaderboard);
     let library_labels: Vec<&str> = LIBRARY_NAV.iter().map(|(_, label, _)| *label).collect();
-    assert_eq!(library_labels, ["Library", "Settings"]);
+    assert_eq!(library_labels, ["Library", "Plan", "Settings"]);
     let mut screens: Vec<Screen> = RECAP_NAV
         .iter()
         .chain(LIBRARY_NAV.iter())
@@ -232,7 +233,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
         .collect();
     screens.sort_by_key(|screen| *screen as u8);
     screens.dedup();
-    assert_eq!(screens.len(), 6, "every sidebar page is listed once");
+    assert_eq!(screens.len(), 7, "every sidebar page is listed once");
     assert_eq!(super::TRACKED_APPS_LABEL, "Tracked apps");
 }
 
@@ -247,6 +248,139 @@ fn leaderboard_lists_fit_side_by_side_at_1280_and_stack_at_640() {
     assert!(
         narrow < LEADERBOARD_COLUMNS_MIN,
         "640 window stacks the leaderboard lists"
+    );
+}
+
+fn pill_luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let c = value as f32 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+fn pill_contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (pill_luminance(a), pill_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+#[test]
+fn tracking_now_pill_fits_the_page_and_keeps_today_time_at_every_width() {
+    assert_eq!(TRACKING_PILL_RADIUS * 2.0, TRACKING_PILL_H);
+    let normal = "Counter-Strike 2 6m · 6m today";
+    let long = "The Legend of Heroes: Trails in the Sky the 3rd 12h 34m · 14h 20m today";
+    assert_eq!(
+        split_tracking_line(normal),
+        ("Counter-Strike 2 6m", " · 6m today")
+    );
+    assert_eq!(
+        split_tracking_line("Tracking paused"),
+        ("Tracking paused", "")
+    );
+    for (mode, light) in [("light", true), ("dark", false)] {
+        let palette = crate::ui_theme::palette_for(light, false);
+        let (fill, border) = tracking_pill_colors_for(light, palette);
+        assert_ne!(fill, palette.bg, "{mode}: pill fill blends into the page");
+        assert_ne!(border, fill, "{mode}: pill border is invisible");
+        assert!(
+            pill_contrast(tracking_pill_label_color_for(light, palette), fill) >= 4.5,
+            "{mode}: tracking label has weak contrast on the pill"
+        );
+        assert!(
+            pill_contrast(palette.text, fill) >= 4.5,
+            "{mode}: game line has weak contrast on the pill"
+        );
+    }
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    for window in [320.0_f32, 390.0, 768.0, 1280.0] {
+        let content = page_content_width(window);
+        let (texts, rects) = render_shapes(&ctx, content, |ui| {
+            let _ = tracking_now_pill(ui, normal);
+        });
+        let pill = rects
+            .iter()
+            .copied()
+            .find(|rect| (rect.height() - TRACKING_PILL_H).abs() <= 0.75)
+            .expect("tracking pill background was not painted");
+        assert!(
+            pill.left() >= -0.5 && pill.right() <= content + 0.5,
+            "{window}: pill {pill:?} leaves the page width {content}"
+        );
+        assert!(
+            pill.width() > TRACKING_PILL_H * 2.0,
+            "{window}: pill {pill:?} has no room for round ends"
+        );
+        let label = texts
+            .iter()
+            .find(|(text, _, _)| text == "TRACKING NOW")
+            .expect("tracking label missing");
+        let body = texts
+            .iter()
+            .find(|(text, _, _)| text == normal)
+            .expect("full tracking line missing when it fits");
+        for (text, rect, clip) in [label, body] {
+            assert!(
+                rect_inside(*rect, pill, 0.75),
+                "{window}: {text:?} sits outside the pill {pill:?} at {rect:?}"
+            );
+            assert!(
+                rect_inside(*rect, *clip, 0.75),
+                "{window}: {text:?} is clipped at {rect:?} / {clip:?}"
+            );
+        }
+
+        let (long_texts, long_rects) = render_shapes(&ctx, content, |ui| {
+            let _ = tracking_now_pill(ui, long);
+        });
+        let long_pill = long_rects
+            .iter()
+            .copied()
+            .find(|rect| (rect.height() - TRACKING_PILL_H).abs() <= 0.75)
+            .expect("long tracking pill background was not painted");
+        assert!(
+            long_pill.left() >= -0.5 && long_pill.right() <= content + 0.5,
+            "{window}: long pill {long_pill:?} leaves the page width {content}"
+        );
+        let long_body = long_texts
+            .iter()
+            .find(|(text, _, _)| text.contains("today"))
+            .expect("today total missing from long tracking line");
+        assert!(
+            long_body.0.ends_with(" · 14h 20m today"),
+            "{window}: today total was truncated: {:?}",
+            long_body.0
+        );
+        if content < 900.0 {
+            assert!(
+                long_body.0.contains('…'),
+                "{window}: long game name did not shorten: {:?}",
+                long_body.0
+            );
+        }
+        assert!(
+            rect_inside(long_body.1, long_pill, 0.75),
+            "{window}: long body {:?} leaves pill {long_pill:?}",
+            long_body.1
+        );
+        assert!(
+            rect_inside(long_body.1, long_body.2, 0.75),
+            "{window}: long body {:?} is clipped by {:?}",
+            long_body.1,
+            long_body.2
+        );
+    }
+
+    let (texts, _) = render_shapes(&ctx, page_content_width(320.0), |ui| {
+        let _ = tracking_now_pill(ui, "Tracking paused");
+    });
+    assert!(
+        texts.iter().any(|(text, _, _)| text == "Tracking paused"),
+        "paused tracking text must stay whole"
     );
 }
 
@@ -297,15 +431,118 @@ fn suggest_dialog_starts_neither_sent_nor_closed() {
 }
 
 #[test]
-fn settings_columns_fit_the_page_at_1280() {
-    let page = page_content_width(1280.0);
-    assert!(page >= 720.0, "1280 window uses the two-column layout");
+fn settings_cards_use_one_full_width_column_at_every_size() {
+    for window in [640.0, 1024.0, 1280.0, 1920.0] {
+        let page = page_content_width(window);
+        assert!(page >= 240.0, "window {window} leaves room for a card");
+        assert_eq!(settings_card_width(page), page);
+    }
+    let source = include_str!("settings.rs");
     assert!(
-        page_content_width(640.0) < 720.0,
-        "640 window stacks to one column"
+        !source.contains("horizontal_top"),
+        "Settings must not split into two columns"
     );
-    let column = settings_column_width(page);
-    assert!(column * 2.0 + GAP_LG <= page + 0.5);
+}
+
+#[test]
+fn pause_block_has_one_heading_a_chip_and_equal_buttons() {
+    assert_eq!(pause_state_label(false), "Not paused");
+    assert_eq!(pause_state_label(true), "Paused");
+    let width_640 = page_content_width(640.0) - 32.0;
+    let each = equal_button_width(width_640, 2);
+    assert_eq!(each, equal_button_width(width_640, 2));
+    assert!(
+        each * 2.0 + GAP_SM <= width_640 + 0.5,
+        "two buttons fit at 640x600"
+    );
+    let source = include_str!("settings.rs");
+    assert!(!source.contains("Pause tracking ·"));
+    assert!(source.contains("\"Pause tracking\""));
+    assert!(source.contains("keep_clear"));
+    assert!(source.contains("equal_icon_buttons"));
+    let widths = [
+        ("pause", "Pause for 1 hour"),
+        ("pause", "Until I turn it on"),
+    ];
+    let each = equal_button_width(width_640, widths.len());
+    for (icon, text) in widths {
+        for kind in ["light", "dark"] {
+            let needed = with_test_ui(|ui| {
+                crate::ui_theme::apply_theme(ui.ctx(), kind, false);
+                pill_button_width(ui, Some(icon), text)
+            });
+            assert!(
+                needed <= each + 0.5,
+                "{text:?} needs {needed}px but its equal share is {each}px"
+            );
+        }
+    }
+}
+
+#[test]
+fn library_counts_name_their_scope_and_agree_with_the_sidebar() {
+    assert_eq!(
+        library_counts_label(2, 2, 12),
+        "2 FOUND ON THIS PC · 2 TRACKED ON THIS PC · 12 TRACKED TOTAL"
+    );
+    assert_eq!(library_nav_count(12), "12 TRACKED");
+    // The sidebar badge must use the same word as the page total so the
+    // Library count can never read as the number of games found on this PC.
+    assert!(library_counts_label(2, 2, 12).contains(&library_nav_count(12)));
+    assert_eq!(
+        library_counts_label(0, 0, 0),
+        "0 FOUND ON THIS PC · 0 TRACKED ON THIS PC · 0 TRACKED TOTAL"
+    );
+    let source = include_str!("library.rs");
+    assert!(source.contains("library_counts_label("));
+    let sidebar = include_str!("../ui.rs");
+    assert!(sidebar.contains("library_nav_count("));
+    assert!(sidebar.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("self.shared.tracked_games().len()"));
+    assert!(source.contains("library_counts_inline("));
+}
+
+#[test]
+fn library_counts_wrap_instead_of_clipping_on_a_narrow_card() {
+    let (counts_width, heading_width) = with_test_ui(|ui| {
+        let counts = library_counts_label(2, 2, 12);
+        let counts_width = ui
+            .painter()
+            .layout_no_wrap(counts, mono_medium(8.0), muted_color())
+            .size()
+            .x;
+        let heading_width = 15.0
+            + 6.0
+            + ui.painter()
+                .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                .size()
+                .x;
+        (counts_width, heading_width)
+    });
+    let narrow = page_content_width(640.0) - 32.0;
+    assert!(
+        !library_counts_inline(narrow, counts_width, heading_width),
+        "the full counts line must stack at the 640px window"
+    );
+    let wide = page_content_width(900.0) - 32.0;
+    assert!(
+        library_counts_inline(wide, counts_width, heading_width),
+        "the counts line can stay inline at 900px"
+    );
+}
+
+#[test]
+fn privacy_card_lines_cover_storage_uploads_delete_and_the_website_link() {
+    assert_eq!(PRIVACY_URL, "https://gamehours.pages.dev/privacy");
+    let all = PRIVACY_LINES.join(" ");
+    assert!(all.contains("stay on this PC"));
+    assert!(all.contains("public leaderboard"));
+    assert!(all.contains("update check"));
+    assert!(all.contains("Delete"));
+    assert!(all.contains("privacy page"));
+    assert!(all.contains("Local-only mode"));
+    let source = include_str!("settings.rs");
+    assert!(source.contains("open::that(PRIVACY_URL)"));
 }
 
 #[test]
@@ -396,7 +633,7 @@ fn placeholder_initials_are_one_or_two_letters() {
 
 fn with_test_ui<R>(f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let ctx = egui::Context::default();
-    crate::ui_theme::apply_theme(&ctx, "dark");
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(
             egui::pos2(0.0, 0.0),
@@ -411,6 +648,93 @@ fn with_test_ui<R>(f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     });
     output.drop_without_applying_deltas();
     out.expect("ui ran")
+}
+
+#[test]
+fn sidebar_search_pill_has_even_padding_even_gaps_and_a_roomy_keycap() {
+    let text_w = 92.0_f32;
+    let cap_text_w = 31.0_f32;
+    for width in [208.0_f32, 180.0, 140.0, 100.0] {
+        let rect = Rect::from_min_size(egui::pos2(20.0, 40.0), Vec2::new(width, CONTROL_H));
+        let layout = sidebar_search_layout(rect, text_w, cap_text_w);
+        let left_pad = layout.icon.left() - rect.left();
+        let right_pad = rect.right() - layout.cap.right();
+        assert!(
+            (left_pad - right_pad).abs() < 0.01,
+            "width {width}: left pad {left_pad}, right pad {right_pad}"
+        );
+        assert!(left_pad >= SIDEBAR_SEARCH_PAD_MIN - 0.01);
+        assert!((layout.icon.width() - SIDEBAR_SEARCH_ICON).abs() < 0.01);
+        assert!((layout.icon.center().y - rect.center().y).abs() < 0.01);
+        assert!((layout.cap.center().y - rect.center().y).abs() < 0.01);
+        assert!((layout.cap.height() - SIDEBAR_SEARCH_CAP_H).abs() < 0.01);
+        let expected_cap_w = sidebar_search_cap_width(cap_text_w);
+        assert!((layout.cap.width() - expected_cap_w).abs() < 0.01);
+        assert!(
+            layout.cap.width() >= cap_text_w + SIDEBAR_SEARCH_CAP_PAD_X * 2.0 - 0.01,
+            "width {width}: keycap leaves no side padding for its text"
+        );
+        let icon_gap = layout.text_left - layout.icon.right();
+        let text_end = layout.text_left + layout.text_room;
+        let cap_gap = layout.cap.left() - text_end;
+        assert!(
+            (icon_gap - cap_gap).abs() <= 0.01,
+            "width {width}: icon gap {icon_gap}, keycap gap {cap_gap}"
+        );
+        assert!(
+            layout.text_room > 0.0,
+            "width {width}: label loses all room"
+        );
+        assert!(layout.icon.left() >= rect.left() - 0.01);
+        assert!(layout.text_left >= layout.icon.right() - 0.01);
+        assert!(text_end <= layout.cap.left() + 0.01);
+        assert!(layout.cap.right() <= rect.right() + 0.01);
+    }
+
+    let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(208.0, CONTROL_H));
+    let layout = sidebar_search_layout(rect, text_w, cap_text_w);
+    assert!(
+        (layout.text_room - text_w).abs() < 0.01,
+        "the full label fits"
+    );
+    assert!(layout.text_left - layout.icon.right() <= SIDEBAR_SEARCH_GAP + 0.01);
+    assert!(layout.cap.left() - (layout.text_left + layout.text_room) <= SIDEBAR_SEARCH_GAP + 0.01);
+}
+
+#[test]
+fn sidebar_search_pill_clears_snow_and_uses_computed_keycap_markup() {
+    let source = include_str!("../ui.rs");
+    let start = source
+        .find("fn sidebar(&mut self")
+        .expect("sidebar function");
+    let end = source[start..]
+        .find("section(ui, \"Recap\")")
+        .map(|offset| start + offset)
+        .expect("sidebar search block");
+    let block = &source[start..end];
+    assert!(block.contains("crate::snow::keep_clear(ui, rect)"));
+    assert!(block.contains("sidebar_search_layout(rect"));
+    assert!(block.contains("crate::ui_theme::fit_label(ui, label"));
+    assert!(block.contains("\"Ctrl F\""));
+    assert!(block.contains("let cap = layout.cap;"));
+    assert!(block.contains("Stroke::new(1.0_f32, with_alpha(line(), 230))"));
+    assert!(block.contains("panel()"));
+    assert!(block.contains("panel_soft()"));
+    assert!(block.contains("muted_color()"));
+    assert!(block.contains("faint_color()"));
+    assert!(block.contains("line()"));
+    assert!(
+        !block.contains("Vec2::new(38.0, 18.0)"),
+        "old tight keycap must be gone"
+    );
+    assert!(
+        !block.contains("rect.right() - 10.0"),
+        "old right cramped pad must be gone"
+    );
+    assert!(
+        !block.contains("circle_filled"),
+        "the pill itself must not draw a dot"
+    );
 }
 
 #[test]
@@ -666,13 +990,18 @@ fn session_rows_and_actions_name_the_game_and_date_for_screen_readers() {
 fn storage_label_reports_local_and_dashboard_when_optional_sync_is_off() {
     assert_eq!(storage_status_label("Local only"), "LOCAL + DASHBOARD");
     assert_eq!(storage_status_label("Synced 17:30"), "SYNC SYNCED 17:30");
+    assert_eq!(storage_status_label_with("Local only", true), "LOCAL ONLY");
+    assert_eq!(
+        storage_status_label_with("Synced 17:30", false),
+        "SYNC SYNCED 17:30"
+    );
 }
 
 #[test]
 fn sidebar_footer_fits_at_640x600() {
     for (version, expect_stacked) in [("2.12.0-build.192", true), ("2.12.0", false)] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         let screen = Vec2::new(640.0, 600.0);
         let mut texts = Vec::new();
         let mut footer_rect = Rect::NOTHING;
@@ -773,7 +1102,7 @@ fn sidebar_footer_fits_at_640x600() {
 #[test]
 fn bottom_status_panel_is_not_drawn() {
     let ctx = egui::Context::default();
-    crate::ui_theme::apply_theme(&ctx, "dark");
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
     let screen = Vec2::new(900.0, 600.0);
     let mut content_bottom = 0.0;
     let mut texts = Vec::new();
@@ -939,6 +1268,119 @@ fn library_narrow_actions_fit_the_card_at_640() {
     );
 }
 
+#[test]
+fn library_row_controls_share_height_and_centre_line_at_wide_and_narrow_widths() {
+    let game = crate::scan::ScannedGame {
+        name: "Hades II".into(),
+        store: "Steam".into(),
+        source: "Steam",
+        install_dir: r"C:\Games\Hades II".into(),
+        exe_path: r"C:\Games\Hades II\hades2.exe".into(),
+        appid: None,
+        kind: crate::scan::ScanKind::Steam,
+        running: false,
+    };
+    let entry = LibraryEntry {
+        game: &game,
+        suggestion: None,
+    };
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    for (card_width, wide) in [(900.0_f32, true), (520.0_f32, false)] {
+        let (texts, rects) = render_shapes(&ctx, card_width, |ui| {
+            let mut tracked = true;
+            let _ = library_row(
+                ui,
+                &entry,
+                false,
+                &mut tracked,
+                None,
+                None,
+                LibraryRowOptions::default(),
+            );
+        });
+        let mut controls: Vec<Rect> = Vec::new();
+        for rect in rects {
+            if (rect.height() - ACTION_H).abs() <= 0.75 && rect.width() >= 24.0 {
+                let duplicate = controls.iter().any(|seen: &Rect| {
+                    (seen.min.x - rect.min.x).abs() <= 0.5
+                        && (seen.min.y - rect.min.y).abs() <= 0.5
+                        && (seen.width() - rect.width()).abs() <= 0.5
+                        && (seen.height() - rect.height()).abs() <= 0.5
+                });
+                if !duplicate {
+                    controls.push(rect);
+                }
+            }
+        }
+        let find_labeled = |label: &str| -> Rect {
+            let label_rect = texts
+                .iter()
+                .find(|(text, _, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} label missing at {card_width}"))
+                .1;
+            controls
+                .iter()
+                .copied()
+                .find(|rect| rect_inside(label_rect, *rect, 0.75))
+                .unwrap_or_else(|| {
+                    panic!("{label} has no {ACTION_H}px control at {card_width}: {controls:?}")
+                })
+        };
+        let hide = find_labeled("Hide");
+        let not_a_game = find_labeled("THIS IS NOT A GAME");
+        let delete = find_labeled("DELETE FROM LIBRARY");
+        let labeled = [hide, not_a_game, delete];
+        let mut unlabeled: Vec<Rect> = controls
+            .iter()
+            .copied()
+            .filter(|rect| {
+                !labeled.iter().any(|known| {
+                    (known.min.x - rect.min.x).abs() <= 0.5
+                        && (known.min.y - rect.min.y).abs() <= 0.5
+                        && (known.width() - rect.width()).abs() <= 0.5
+                })
+            })
+            .collect();
+        unlabeled.sort_by(|a, b| a.center().x.total_cmp(&b.center().x));
+        assert_eq!(
+            unlabeled.len(),
+            2,
+            "expected pencil and switch at {card_width}: {unlabeled:?}"
+        );
+        let pencil = unlabeled[0];
+        let toggle = unlabeled[1];
+        let all = [hide, pencil, not_a_game, delete, toggle];
+        for (index, rect) in all.iter().enumerate() {
+            assert!(
+                (rect.height() - ACTION_H).abs() <= 0.75,
+                "control {index} height {} differs from {ACTION_H} at {card_width}",
+                rect.height()
+            );
+            assert!(
+                (rect.center().y - all[0].center().y).abs() <= 0.75,
+                "control {index} centre {} differs from {} at {card_width}",
+                rect.center().y,
+                all[0].center().y
+            );
+        }
+        let expected_center = if wide {
+            LIB_ROW_H * 0.5
+        } else {
+            LIB_ROW_H + (LIB_ROW_EXTRA_H - ACTION_H) * 0.5 + ACTION_H * 0.5
+        };
+        assert!(
+            (all[0].center().y - expected_center).abs() <= 0.75,
+            "controls at {card_width} are centred at {}, expected {expected_center}",
+            all[0].center().y
+        );
+        assert!(
+            hide.left() >= 0.0 && toggle.right() <= card_width + 0.75,
+            "controls leave the row at {card_width}: {all:?}"
+        );
+    }
+}
+
 fn collect_rendered_shapes(
     shape: &egui::Shape,
     clip: Rect,
@@ -1035,7 +1477,7 @@ fn compact_row_store_badge_is_not_clipped_by_its_container() {
     let mut covers = CoverCache::default();
     for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         ctx.set_pixels_per_point(ppp);
         let screen = Vec2::new(card_width.max(800.0), 400.0);
         let mut badges = Vec::new();
@@ -1123,7 +1565,7 @@ fn rendered_sessions_header_and_rows_never_overlap_pills_at_any_width() {
 
     for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
         let ctx = egui::Context::default();
-        crate::ui_theme::apply_theme(&ctx, "dark");
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
         ctx.set_pixels_per_point(ppp);
         let root = std::path::Path::new(".");
         let mut covers = CoverCache::default();

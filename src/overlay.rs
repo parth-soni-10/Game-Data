@@ -86,6 +86,9 @@ mod tests {
         let live = vec![LiveSession {
             game: "Hades II".into(),
             start: format_iso(start),
+            session_id: String::new(),
+            exe: String::new(),
+            exe_path: String::new(),
         }];
         let (heading, detail, running) = overlay_view(&live, 3600, now);
         assert_eq!(heading, "Hades II");
@@ -101,15 +104,24 @@ mod tests {
         let a = vec![LiveSession {
             game: "Game A".into(),
             start: format_iso(now - chrono::Duration::minutes(10)),
+            session_id: String::new(),
+            exe: String::new(),
+            exe_path: String::new(),
         }];
         let both = vec![
             LiveSession {
                 game: "Game A".into(),
                 start: format_iso(now - chrono::Duration::minutes(10)),
+                session_id: String::new(),
+                exe: String::new(),
+                exe_path: String::new(),
             },
             LiveSession {
                 game: "Game B".into(),
                 start: format_iso(now - chrono::Duration::minutes(5)),
+                session_id: String::new(),
+                exe: String::new(),
+                exe_path: String::new(),
             },
         ];
         let (heading, detail, _) = overlay_view(&both, 0, now);

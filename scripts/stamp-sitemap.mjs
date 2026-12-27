@@ -23,6 +23,8 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/contact', file: 'web/contact.html' },
   { loc: 'https://gamehours.pages.dev/privacy', file: 'web/privacy.html' },
   { loc: 'https://gamehours.pages.dev/leaderboard', file: 'web/leaderboard.html' },
+  { loc: 'https://gamehours.pages.dev/changelog', file: 'web/changelog.html' },
+  { loc: 'https://gamehours.pages.dev/compare', file: 'web/compare.html' },
 ];
 
 export function sitemapDates(xml) {

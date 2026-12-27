@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -65,6 +66,9 @@ jobs:
 
       - name: Check (portable targets)
         run: cargo check --all-targets --locked
+
+      - name: Tests (portable targets)
+        run: cargo test --locked
 
   web:
     runs-on: ubuntu-latest

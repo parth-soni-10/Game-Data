@@ -34,6 +34,24 @@ impl GameHoursApp {
                 );
                 ui.add_space(GAP_LG);
                 self.update_banner(ui);
+                if self.shared.config().local_only {
+                    card_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = GAP_XS;
+                        section_icon(ui, "chart-02", "Leaderboard off");
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(
+                                    "The leaderboard is off in local-only mode. Turn off local-only mode in Settings to load it.",
+                                )
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                            )
+                            .wrap(),
+                        );
+                    });
+                    return;
+                }
                 self.leaderboard_profile_card(ui);
                 ui.add_space(GAP_LG);
                 let games = board.as_ref().map(|data| data.games.as_slice());
@@ -704,6 +722,46 @@ pub(super) fn heatmap_cells(
     cells
 }
 
+/// Short play time for a heatmap tooltip: `1h 38m`, `45m`, `<1m`, `0m`.
+pub(super) fn heat_duration(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds == 0 {
+        return "0m".into();
+    }
+    if seconds < 60 {
+        return "<1m".into();
+    }
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    if hours > 0 {
+        if minutes > 0 {
+            format!("{hours}h {minutes}m")
+        } else {
+            format!("{hours}h")
+        }
+    } else {
+        format!("{minutes}m")
+    }
+}
+
+/// Tooltip for one heatmap cell: `Wed 24 Dec · 1h 38m` on a played day and a
+/// plain `3 Dec · 0m` on an empty day.
+pub(super) fn heatmap_tooltip(date: chrono::NaiveDate, seconds: i64) -> String {
+    use chrono::Datelike;
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let day = date.day();
+    let month = MONTHS[(date.month0() as usize).min(11)];
+    if seconds <= 0 {
+        format!("{day} {month} · 0m")
+    } else {
+        let weekday = WEEKDAYS[(date.weekday().num_days_from_monday() as usize).min(6)];
+        format!("{weekday} {day} {month} · {}", heat_duration(seconds))
+    }
+}
+
 fn short_date(value: &str) -> String {
     let text = value.trim();
     let date = text.get(..10).unwrap_or(text);
@@ -738,6 +796,19 @@ fn heatmap_grid(ui: &mut Ui, cells: &[HeatCell]) {
     if !ui.is_rect_visible(rect) {
         return;
     }
+    // One cell under the pointer shows its real date and play time.
+    let hovered = response.hover_pos().and_then(|pos| {
+        if pos.x < rect.left() + label_w || pos.y < rect.top() {
+            return None;
+        }
+        let col = ((pos.x - rect.left() - label_w) / (cell + gap)).floor() as isize;
+        let row = ((pos.y - rect.top()) / (cell + gap)).floor() as isize;
+        if col < 0 || row < 0 || col >= cols as isize || row >= rows as isize {
+            return None;
+        }
+        let index = col as usize * rows + row as usize;
+        cells.get(index)
+    });
     let painter = ui.painter();
     for (row, name) in [(0usize, "Mon"), (2, "Wed"), (4, "Fri"), (6, "Sun")] {
         painter.text(
@@ -767,6 +838,9 @@ fn heatmap_grid(ui: &mut Ui, cells: &[HeatCell]) {
         };
         let cell_rect = Rect::from_min_size(egui::pos2(x, y), Vec2::splat(cell));
         painter.rect_filled(cell_rect, 2.0, color);
+    }
+    if let Some(entry) = hovered {
+        let _ = response.on_hover_text(heatmap_tooltip(entry.date, entry.seconds));
     }
 }
 
@@ -826,6 +900,19 @@ mod leaderboard_tests {
             .find(|c| c.date == chrono::NaiveDate::from_ymd_opt(2026, 12, 20).expect("sun"))
             .expect("day");
         assert_eq!(sunday.level, 1);
+    }
+
+    #[test]
+    fn heatmap_tooltips_show_real_date_and_play_time() {
+        let wed = chrono::NaiveDate::from_ymd_opt(2025, 12, 24).expect("date");
+        assert_eq!(heatmap_tooltip(wed, 5880), "Wed 24 Dec · 1h 38m");
+        let empty = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).expect("date");
+        assert_eq!(heatmap_tooltip(empty, 0), "3 Dec · 0m");
+        assert_eq!(heatmap_tooltip(empty, -5), "3 Dec · 0m");
+        assert_eq!(heat_duration(3600), "1h");
+        assert_eq!(heat_duration(2700), "45m");
+        assert_eq!(heat_duration(59), "<1m");
+        assert_eq!(heat_duration(0), "0m");
     }
 
     #[test]

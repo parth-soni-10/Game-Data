@@ -3,7 +3,9 @@
 // players by name. /leaderboard?player=<name> shows that player's public
 // profile, or a short privacy notice when the profile is private. All names
 // are set with textContent, never as HTML. The theme toggle works like the
-// dashboard one.
+// dashboard one. A signed-in player can also turn leaderboard sharing on or
+// off from the banner at the top of the page, using the same account key and
+// endpoint as the dashboard.
 
 (() => {
   'use strict';
@@ -33,7 +35,14 @@
     gamesStatus: document.getElementById('leaderboard-games-status'),
     playersEmpty: document.getElementById('leaderboard-users-empty'),
     range: document.getElementById('leaderboard-range'),
+    gamesNote: document.getElementById('leaderboard-games-note'),
+    usersNote: document.getElementById('leaderboard-users-note'),
     foot: document.getElementById('leaderboard-foot'),
+    sharing: document.getElementById('leaderboard-sharing'),
+    sharingTitle: document.getElementById('leaderboard-sharing-title'),
+    sharingNote: document.getElementById('leaderboard-sharing-note'),
+    sharingToggle: document.getElementById('leaderboard-sharing-toggle'),
+    sharingError: document.getElementById('leaderboard-sharing-error'),
     themeToggle: document.getElementById('theme-toggle'),
     searchForm: document.getElementById('leaderboard-search'),
     searchInput: document.getElementById('leaderboard-search-input'),
@@ -44,15 +53,33 @@
     profileBody: document.getElementById('leaderboard-profile-body'),
     profileClose: document.getElementById('leaderboard-profile-close'),
     profileBackdrop: document.getElementById('leaderboard-profile-backdrop'),
+    game: document.getElementById('leaderboard-game'),
+    gameName: document.getElementById('leaderboard-game-name'),
+    gameBody: document.getElementById('leaderboard-game-body'),
+    gameNote: document.getElementById('leaderboard-game-note'),
+    gameClose: document.getElementById('leaderboard-game-close'),
+    gameBackdrop: document.getElementById('leaderboard-game-backdrop'),
     ranges: [...document.querySelectorAll('[data-range]')],
     rangesGroup: typeof document.querySelector === 'function' ? document.querySelector('.leaderboard-ranges') : null,
   };
+  const RANGE_COPY = {
+    week: { label: 'This week', games: 'Most played this week.', players: 'Most play time this week.' },
+    month: { label: 'This month', games: 'Most played this month.', players: 'Most play time this month.' },
+    all: { label: 'All time', games: 'Most played, all time.', players: 'Most play time, all time.' },
+  };
   let range = 'all';
+  let sharingOptIn = null;
+  let sharingBusy = false;
+  let sharingSeq = 0;
+  let loadFailed = false;
+  let loadSeq = 0;
+  let profileSeq = 0;
   let profileTrigger = null;
+  let gameSeq = 0;
+  let gameTrigger = null;
   const GAMES_PAGE_SIZE = 10;
   let gamesData = [];
   let gamesPage = 1;
-  let heatmapTipCleanup = null;
 
   // ---------- theme ----------
 
@@ -110,21 +137,198 @@
 
   applyTheme(resolvedTheme());
 
-  if (els.themeToggle) {
-    els.themeToggle.addEventListener('click', () => {
-      const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+  // Theme changes wipe out from the toggle as a circle where View Transitions
+  // are supported. Other browsers switch at once, and reduced motion never wipes.
+  let themeSwitchInFlight = false;
+  function switchTheme(event) {
+    if (themeSwitchInFlight) return;
+    const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+    const commit = () => {
       try {
         localStorage.setItem(THEME_KEY, next);
       } catch (_) {
         // Private mode: the switch still applies for this visit.
       }
       applyTheme(next);
-    });
+    };
+    if (typeof document.startViewTransition !== 'function' || reduceMotion.matches || !themeRoot || !themeRoot.style) {
+      commit();
+      return;
+    }
+    let x = (Number(window.innerWidth) || 0) / 2;
+    let y = (Number(window.innerHeight) || 0) / 2;
+    const rect = els.themeToggle && typeof els.themeToggle.getBoundingClientRect === 'function'
+      ? els.themeToggle.getBoundingClientRect()
+      : null;
+    if (event && typeof event.clientX === 'number' && (event.clientX || event.clientY)) {
+      x = event.clientX;
+      y = event.clientY;
+    } else if (rect) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    const width = Number(window.innerWidth) || 0;
+    const height = Number(window.innerHeight) || 0;
+    const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+    themeRoot.style.setProperty('--theme-x', `${x}px`);
+    themeRoot.style.setProperty('--theme-y', `${y}px`);
+    themeRoot.style.setProperty('--theme-r', `${radius}px`);
+    themeSwitchInFlight = true;
+    if (themeRoot.classList) themeRoot.classList.add('theme-wipe', 'theme-switching');
+    const finish = () => {
+      themeSwitchInFlight = false;
+      if (themeRoot.classList) themeRoot.classList.remove('theme-wipe', 'theme-switching');
+    };
+    let transition;
+    try {
+      transition = document.startViewTransition(commit);
+    } catch (_) {
+      commit();
+      finish();
+      return;
+    }
+    if (transition && transition.finished && typeof transition.finished.then === 'function') {
+      transition.finished.then(finish, finish);
+    } else {
+      setTimeout(finish, 320);
+    }
+  }
+
+  if (els.themeToggle) {
+    els.themeToggle.addEventListener('click', switchTheme);
   }
   if (darkQuery && typeof darkQuery.addEventListener === 'function') {
     darkQuery.addEventListener('change', () => {
       if (!storedTheme()) applyTheme(resolvedTheme());
     });
+  }
+
+  // ---------- sharing banner ----------
+
+  const SHARING_KEY = 'gamehours.key';
+
+  function storedKey() {
+    try {
+      return localStorage.getItem(SHARING_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function setSharingError(message) {
+    if (!els.sharingError) return;
+    els.sharingError.textContent = message || '';
+    els.sharingError.hidden = !message;
+  }
+
+  function renderSharing() {
+    if (!els.sharing) return;
+    if (sharingOptIn === null) {
+      els.sharing.hidden = true;
+      setSharingError('');
+      return;
+    }
+    const on = sharingOptIn === true;
+    els.sharing.hidden = false;
+    if (els.sharing.dataset) els.sharing.dataset.state = on ? 'on' : 'off';
+    else els.sharing.setAttribute('data-state', on ? 'on' : 'off');
+    if (els.sharingTitle) els.sharingTitle.textContent = on ? 'Your sharing is on' : 'Your sharing is off';
+    if (els.sharingNote) {
+      els.sharingNote.textContent = on
+        ? 'You are on the leaderboard.'
+        : 'Your profile is not on the leaderboard. Turn sharing on to show your name and play time.';
+    }
+    if (els.sharingToggle) {
+      els.sharingToggle.textContent = on ? 'Turn sharing off' : 'Turn sharing on';
+      els.sharingToggle.className = on ? 'recap-button' : 'recap-button recap-button--primary';
+      els.sharingToggle.disabled = sharingBusy;
+      els.sharingToggle.setAttribute('aria-busy', sharingBusy ? 'true' : 'false');
+    }
+  }
+
+  async function loadSharing() {
+    const key = storedKey();
+    if (!key) {
+      sharingOptIn = null;
+      renderSharing();
+      return;
+    }
+    const seq = (sharingSeq += 1);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ key, action: 'get' }),
+      });
+      if (seq !== sharingSeq) return;
+      if (!res.ok) {
+        sharingOptIn = null;
+        renderSharing();
+        return;
+      }
+      const data = await res.json();
+      if (seq !== sharingSeq) return;
+      const account = data && data.account;
+      if (!account || typeof account.leaderboardOptIn !== 'boolean') {
+        sharingOptIn = null;
+        renderSharing();
+        return;
+      }
+      sharingOptIn = account.leaderboardOptIn === true;
+      renderSharing();
+    } catch (_) {
+      if (seq !== sharingSeq) return;
+      sharingOptIn = null;
+      renderSharing();
+    }
+  }
+
+  async function toggleSharing() {
+    if (sharingBusy || sharingOptIn === null) return;
+    const key = storedKey();
+    if (!key) {
+      sharingOptIn = null;
+      renderSharing();
+      return;
+    }
+    const previous = sharingOptIn;
+    const wanted = !previous;
+    sharingBusy = true;
+    setSharingError('');
+    renderSharing();
+    try {
+      const res = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ key, action: 'leaderboard', leaderboardOptIn: wanted }),
+      });
+      let body = {};
+      try {
+        body = await res.json();
+      } catch (_) {
+        body = {};
+      }
+      if (!res.ok || !body || !body.account || body.account.leaderboardOptIn !== wanted) {
+        sharingOptIn = previous;
+        if (res.status === 401) {
+          setSharingError('Your sign-in has expired. Sign in again to change leaderboard sharing.');
+        } else if (res.status === 429) {
+          setSharingError('Too many requests. Try again in a moment.');
+        } else {
+          setSharingError('Could not update leaderboard sharing. Try again.');
+        }
+        return;
+      }
+      sharingOptIn = body.account.leaderboardOptIn === true;
+      setSharingError('');
+      load();
+    } catch (_) {
+      sharingOptIn = previous;
+      setSharingError('Could not reach Game Hours. Check your connection and try again.');
+    } finally {
+      sharingBusy = false;
+      renderSharing();
+    }
   }
 
   // ---------- rendering ----------
@@ -171,17 +375,48 @@
     }
   }
 
-  function formatDay(value) {
-    const ms = Date.parse(`${value}T00:00:00Z`);
-    if (!Number.isFinite(ms)) return String(value || '');
-    try {
-      return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(ms));
-    } catch (_) {
-      return String(value || '');
-    }
+  const HEAT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const HEAT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // Short play time for a heatmap day: `1h 38m`, `45m`, `<1m`, `0m`.
+  function heatDuration(seconds) {
+    const total = clampSeconds(seconds);
+    if (total === 0) return '0m';
+    if (total < 60) return '<1m';
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return `${m}m`;
   }
 
-  function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null } = {}) {
+  // Tooltip text for one day: `Wed 24 Dec · 1h 38m`, and a plain
+  // `3 Dec · 0m` on an empty day.
+  function heatDayLabel(value, seconds) {
+    const raw = String(value || '');
+    const ms = Date.parse(`${raw}T00:00:00Z`);
+    const total = clampSeconds(seconds);
+    if (!Number.isFinite(ms)) return total > 0 ? `· ${heatDuration(total)}` : '· 0m';
+    const date = new Date(ms);
+    const day = date.getUTCDate();
+    const month = HEAT_MONTHS[date.getUTCMonth()];
+    if (total <= 0) return `${day} ${month} · 0m`;
+    return `${HEAT_DAYS[date.getUTCDay()]} ${day} ${month} · ${heatDuration(total)}`;
+  }
+
+  function playerRow(name) {
+    const row = document.createElement('a');
+    row.className = 'leaderboard-player-row';
+    row.setAttribute('href', playerHref(name));
+    row.addEventListener('click', (event) => {
+      if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+      if (event && event.button !== undefined && event.button !== 0) return;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      openProfile(name, row);
+    });
+    return row;
+  }
+
+  function renderList(listEl, rows, nameKey, { offset = 0, top: topSeconds = null, onSelect = null } = {}) {
     if (!listEl) return 0;
     listEl.textContent = '';
     const entries = Array.isArray(rows) ? rows : [];
@@ -195,22 +430,7 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
-      const nameEl = nameKey === 'username'
-        ? document.createElement('a')
-        : span('ranked__name', name);
-      if (nameKey === 'username') {
-        nameEl.className = 'ranked__name leaderboard-player-link';
-        nameEl.textContent = name;
-        nameEl.setAttribute('href', playerHref(name));
-        nameEl.addEventListener('click', (event) => {
-          if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
-          if (event && event.button !== undefined && event.button !== 0) return;
-          if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          openProfile(name, nameEl);
-        });
-      } else {
-        nameEl.title = name;
-      }
+      const nameEl = span('ranked__name', name);
       const rank = Number(row.rank) || offset + index + 1;
       line.append(
         span('leaderboard-rank', String(rank)),
@@ -222,8 +442,37 @@
       const width = top > 0 ? Math.max(4, Math.min(100, (seconds / top) * 100)) : 0;
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
-      li.append(line, track);
-      li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
+      const selectable = nameKey === 'name' && typeof onSelect === 'function';
+      if (nameKey === 'username') {
+        const row = playerRow(name);
+        row.append(line, track);
+        li.append(row);
+      } else if (selectable) {
+        li.classList.add('leaderboard-game-row');
+        const button = document.createElement('button');
+        button.setAttribute('type', 'button');
+        button.className = 'leaderboard-game-button';
+        button.append(line, track);
+        button.addEventListener('click', () => onSelect(name, button));
+        button.addEventListener('keydown', (event) => {
+          const key = event && event.key;
+          if (key !== 'Enter' && key !== ' ') return;
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          onSelect(name, button);
+        });
+        li.append(button);
+      } else {
+        li.append(line, track);
+      }
+      const label = `${rank}. ${name}: ${formatFull(seconds)}`;
+      li.setAttribute('data-tooltip', label);
+      if (selectable) {
+        const button = li.children[0];
+        button.setAttribute('aria-label', `${label}. Open game leaderboard`);
+      } else {
+        li.setAttribute('aria-label', label);
+      }
+      if (li.style && typeof li.style.setProperty === 'function') li.style.setProperty('--i', String(rendered));
       listEl.appendChild(li);
       rendered += 1;
     });
@@ -235,27 +484,28 @@
   function profileRow(row) {
     const li = document.createElement('li');
     li.className = 'ranked__item leaderboard-item';
+    li.setAttribute('data-tooltip', `${row.name}: ${formatFull(row.seconds)}`);
     const line = div('ranked__row');
     const url = typeof row.storeUrl === 'string' && /^https:\/\/[^\s]+$/i.test(row.storeUrl.trim())
       ? row.storeUrl.trim()
       : '';
-    let nameEl;
-    if (url) {
-      nameEl = document.createElement('a');
-      nameEl.className = 'ranked__name leaderboard-player-link';
-      nameEl.textContent = row.name;
-      nameEl.setAttribute('href', url);
-      nameEl.setAttribute('target', '_blank');
-      nameEl.setAttribute('rel', 'noopener noreferrer');
-      nameEl.setAttribute('aria-label', `Open ${row.name} store page in a new tab`);
-    } else {
-      nameEl = span('ranked__name', row.name);
-    }
+    const nameEl = span('ranked__name', row.name);
     line.append(
       nameEl,
       span('ranked__value', formatFull(row.seconds)),
     );
-    li.append(line);
+    if (url) {
+      const link = document.createElement('a');
+      link.className = 'leaderboard-player-row';
+      link.setAttribute('href', url);
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+      link.setAttribute('aria-label', `Open ${row.name} store page in a new tab`);
+      link.append(line);
+      li.append(link);
+    } else {
+      li.append(line);
+    }
     return li;
   }
 
@@ -284,10 +534,7 @@
   }
 
   function renderHeatmap(profile) {
-    if (heatmapTipCleanup) {
-      heatmapTipCleanup();
-      heatmapTipCleanup = null;
-    }
+    if (window.GHTooltip && typeof window.GHTooltip.hide === 'function') window.GHTooltip.hide();
     const cells = heatmapCells(profile);
     const played = cells.filter((cell) => cell.seconds > 0).length;
     const section = div('leaderboard-profile__section');
@@ -298,62 +545,13 @@
     grid.setAttribute('role', 'group');
     grid.setAttribute(
       'aria-label',
-      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days.`,
+      `Play-day heatmap for the last 26 weeks: ${played} ${played === 1 ? 'day' : 'days'} with play time. Use arrow keys to move between days, or tap a day for its play time.`,
     );
-    const tip = div('leaderboard-heatmap__tip');
-    tip.id = 'leaderboard-heatmap-tip';
-    tip.setAttribute('role', 'tooltip');
-    tip.hidden = true;
-
-    let tipCell = null;
-    function hideTip(cell) {
-      if (!tip || tip.hidden) return;
-      if (cell && tipCell && tipCell !== cell) return;
-      if (tipCell && typeof tipCell.removeAttribute === 'function') {
-        tipCell.removeAttribute('aria-describedby');
-      }
-      tip.hidden = true;
-      tipCell = null;
-    }
-    function showTip(cell, text) {
-      if (!tip) return;
-      if (tipCell && tipCell !== cell && typeof tipCell.removeAttribute === 'function') {
-        tipCell.removeAttribute('aria-describedby');
-      }
-      tipCell = cell;
-      tip.textContent = text;
-      tip.hidden = false;
-      if (cell && typeof cell.setAttribute === 'function') cell.setAttribute('aria-describedby', tip.id);
-      if (cell && typeof cell.getBoundingClientRect === 'function' && tip.style) {
-        const rect = cell.getBoundingClientRect();
-        const width = typeof tip.offsetWidth === 'number' ? tip.offsetWidth : 0;
-        const height = typeof tip.offsetHeight === 'number' ? tip.offsetHeight : 0;
-        const viewport = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
-        let left = rect.left + rect.width / 2 - width / 2;
-        if (viewport > 0) left = Math.max(8, Math.min(left, viewport - width - 8));
-        let top = rect.top - height - 8;
-        if (top < 8) top = rect.bottom + 8;
-        tip.style.left = `${Math.round(left)}px`;
-        tip.style.top = `${Math.round(top)}px`;
-      }
-    }
     function focusCell(targetIndex) {
       const next = grid.children[targetIndex];
       if (!next) return;
       for (const child of grid.children) child.setAttribute('tabindex', child === next ? '0' : '-1');
       if (typeof next.focus === 'function') next.focus();
-    }
-    const onDocumentKey = (event) => {
-      if (event && event.key === 'Escape' && tip && !tip.hidden) {
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        hideTip();
-      }
-    };
-    if (typeof document.addEventListener === 'function') {
-      document.addEventListener('keydown', onDocumentKey);
-      heatmapTipCleanup = () => {
-        if (typeof document.removeEventListener === 'function') document.removeEventListener('keydown', onDocumentKey);
-      };
     }
 
     let focusIndex = cells.length - 1;
@@ -362,30 +560,16 @@
     });
     for (let index = 0; index < cells.length; index += 1) {
       const cell = cells[index];
-      const day = formatDay(cell.date);
-      const text = cell.seconds > 0 ? `${day}: ${formatFull(cell.seconds)}` : `${day}: no play time`;
+      const text = heatDayLabel(cell.date, cell.seconds);
       const node = document.createElement('button');
       node.type = 'button';
       node.className = `leaderboard-heatmap__cell is-level-${cell.level}`;
       if (cell.seconds > 0) node.classList.add('is-played');
       node.setAttribute('tabindex', index === focusIndex ? '0' : '-1');
       node.setAttribute('aria-label', text);
-      node.addEventListener('focus', () => showTip(node, text));
-      node.addEventListener('blur', () => hideTip(node));
-      node.addEventListener('mouseenter', () => showTip(node, text));
-      node.addEventListener('mouseleave', () => {
-        if (document.activeElement !== node) hideTip(node);
-      });
+      node.setAttribute('data-tooltip', text);
       node.addEventListener('keydown', (event) => {
         const key = event && event.key;
-        if (key === 'Escape') {
-          if (tip && !tip.hidden) {
-            if (typeof event.preventDefault === 'function') event.preventDefault();
-            if (typeof event.stopPropagation === 'function') event.stopPropagation();
-            hideTip(node);
-          }
-          return;
-        }
         let target = -1;
         if (key === 'ArrowRight') target = index + 7;
         else if (key === 'ArrowLeft') target = index - 7;
@@ -399,20 +583,34 @@
       });
       grid.appendChild(node);
     }
-    wrap.append(grid, tip);
+    wrap.append(grid);
     section.append(title, wrap);
     return section;
   }
 
+  // Keep the page behind the profile dialog out of reach, so a second
+  // dialog (the suggestion box) can never open on top of it.
+  function setProfileBackgroundInert(inert) {
+    if (!els.profile || typeof document.querySelectorAll !== 'function') return;
+    const nodes = [...document.querySelectorAll('body > header, body > footer, #gh-suggest')];
+    if (els.profile.parentElement) {
+      for (const node of els.profile.parentElement.children || []) {
+        if (node !== els.profile) nodes.push(node);
+      }
+    }
+    for (const node of nodes) {
+      if (node && node !== els.profile) node.inert = inert;
+    }
+  }
+
   function closeProfile(restore = true) {
     if (!els.profile || els.profile.hidden) return;
-    if (heatmapTipCleanup) {
-      heatmapTipCleanup();
-      heatmapTipCleanup = null;
-    }
+    profileSeq += 1;
+    if (window.GHTooltip && typeof window.GHTooltip.hide === 'function') window.GHTooltip.hide();
     els.profile.hidden = true;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) els.profileBody.textContent = '';
+    setProfileBackgroundInert(false);
     const target = profileTrigger;
     profileTrigger = null;
     if (restore && target && target.isConnected !== false && typeof target.focus === 'function') target.focus();
@@ -502,15 +700,19 @@
   async function loadProfile(rawName) {
     const name = String(rawName || '').trim();
     if (!name || !els.profile) return;
+    const seq = (profileSeq += 1);
     els.profile.hidden = false;
     if (els.profileName) els.profileName.textContent = '';
     if (els.profileBody) {
       els.profileBody.textContent = '';
       const loading = document.createElement('p');
-      loading.className = 'leaderboard-status';
-      loading.textContent = 'Loading the profile…';
+      loading.className = 'leaderboard-status leaderboard-status--loading';
+      const spinner = span('loading-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.append(spinner, 'Loading the profile…');
       els.profileBody.appendChild(loading);
     }
+    setProfileBackgroundInert(true);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
@@ -519,9 +721,13 @@
         headers: { accept: 'application/json' },
         signal: controller.signal,
       });
+      if (seq !== profileSeq) return;
       if (!res.ok) throw new Error('status');
-      renderProfile(await res.json());
+      const data = await res.json();
+      if (seq !== profileSeq) return;
+      renderProfile(data);
     } catch (_) {
+      if (seq !== profileSeq) return;
       if (els.profileBody) {
         els.profileBody.textContent = '';
         const failed = document.createElement('p');
@@ -531,8 +737,10 @@
       }
     } finally {
       clearTimeout(timer);
-      if (els.profileClose && typeof els.profileClose.focus === 'function') els.profileClose.focus();
-      else if (els.profile && typeof els.profile.focus === 'function') els.profile.focus();
+      if (seq === profileSeq && els.profile && !els.profile.hidden) {
+        if (els.profileClose && typeof els.profileClose.focus === 'function') els.profileClose.focus();
+        else if (typeof els.profile.focus === 'function') els.profile.focus();
+      }
     }
   }
 
@@ -547,6 +755,149 @@
       if (event.key === 'Escape') {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         closeProfile(true);
+      }
+    });
+  }
+
+  // ---------- game board ----------
+
+  function setGameBackgroundInert(inert) {
+    if (!els.game || typeof document.querySelectorAll !== 'function') return;
+    const nodes = [...document.querySelectorAll('body > header, body > footer, #gh-suggest')];
+    if (els.game.parentElement) {
+      for (const node of els.game.parentElement.children || []) {
+        if (node !== els.game) nodes.push(node);
+      }
+    }
+    for (const node of nodes) {
+      if (node && node !== els.game) node.inert = inert;
+    }
+  }
+
+  function closeGame(restore = true) {
+    if (!els.game || els.game.hidden) return;
+    gameSeq += 1;
+    els.game.hidden = true;
+    if (els.gameName) els.gameName.textContent = '';
+    if (els.gameBody) els.gameBody.textContent = '';
+    setGameBackgroundInert(false);
+    const target = gameTrigger;
+    gameTrigger = null;
+    if (restore && target && target.isConnected !== false && typeof target.focus === 'function') target.focus();
+  }
+
+  function openGameBoard(name, trigger) {
+    const gameName = String(name || '').trim();
+    if (!gameName || !els.game) return;
+    if (els.profile && !els.profile.hidden) closeProfile(false);
+    gameTrigger = trigger || null;
+    loadGameBoard(gameName);
+  }
+
+  function renderGameBoard(data, fallbackName) {
+    if (!els.game) return;
+    els.game.hidden = false;
+    const players = Array.isArray(data && data.players) ? data.players : [];
+    const title = String((data && data.game) || fallbackName || '').trim();
+    if (els.gameName) els.gameName.textContent = title;
+    if (!els.gameBody) return;
+    els.gameBody.textContent = '';
+    if (players.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'leaderboard-game__state';
+      empty.textContent = 'No opted-in players have tracked hours on this game yet.';
+      els.gameBody.appendChild(empty);
+      return;
+    }
+    const list = document.createElement('ol');
+    list.className = 'ranked leaderboard-game__list';
+    players.forEach((row, index) => {
+      const name = String(row && row.username || '').trim();
+      const seconds = clampSeconds(row && row.seconds);
+      if (!name || seconds <= 0) return;
+      const rank = Math.max(1, Math.trunc(Number(row && row.rank)) || index + 1);
+      const li = document.createElement('li');
+      li.className = 'ranked__item leaderboard-item';
+      const line = div('ranked__row');
+      line.append(
+        span('leaderboard-rank', String(rank)),
+        span('ranked__name', name),
+        span('ranked__value', formatFull(seconds)),
+      );
+      li.append(line);
+      li.setAttribute('data-tooltip', `${rank}. ${name}: ${formatFull(seconds)}`);
+      li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
+      list.appendChild(li);
+    });
+    if (list.children.length > 0) {
+      els.gameBody.appendChild(list);
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'leaderboard-game__state';
+      empty.textContent = 'No opted-in players have tracked hours on this game yet.';
+      els.gameBody.appendChild(empty);
+    }
+  }
+
+  async function loadGameBoard(rawName) {
+    const name = String(rawName || '').trim();
+    if (!name || !els.game) return;
+    const seq = (gameSeq += 1);
+    els.game.hidden = false;
+    if (els.gameName) els.gameName.textContent = name;
+    if (els.gameBody) {
+      els.gameBody.textContent = '';
+      const loading = document.createElement('p');
+      loading.className = 'leaderboard-status leaderboard-status--loading';
+      const spinner = span('loading-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.append(spinner, 'Loading the game leaderboard…');
+      els.gameBody.appendChild(loading);
+    }
+    setGameBackgroundInert(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`/api/game?name=${encodeURIComponent(name)}`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (seq !== gameSeq) return;
+      if (!res.ok) throw new Error('status');
+      const data = await res.json();
+      if (seq !== gameSeq) return;
+      if (!data || data.ok !== true) throw new Error('shape');
+      renderGameBoard(data, name);
+    } catch (_) {
+      if (seq !== gameSeq) return;
+      if (els.gameBody) {
+        els.gameBody.textContent = '';
+        const failed = document.createElement('p');
+        failed.className = 'leaderboard-game__state';
+        failed.textContent = 'Could not load this game leaderboard right now. Try again soon.';
+        els.gameBody.appendChild(failed);
+      }
+    } finally {
+      clearTimeout(timer);
+      if (seq === gameSeq && els.game && !els.game.hidden) {
+        if (els.gameClose && typeof els.gameClose.focus === 'function') els.gameClose.focus();
+        else if (typeof els.game.focus === 'function') els.game.focus();
+      }
+    }
+  }
+
+  if (els.gameClose) {
+    els.gameClose.addEventListener('click', () => closeGame(true));
+  }
+  if (els.gameBackdrop) {
+    els.gameBackdrop.addEventListener('click', () => closeGame(true));
+  }
+  if (els.game) {
+    els.game.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closeGame(true);
       }
     });
   }
@@ -583,22 +934,15 @@
       const li = document.createElement('li');
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
-      const link = document.createElement('a');
-      link.className = 'ranked__name leaderboard-player-link';
-      link.textContent = name;
-      link.setAttribute('href', playerHref(name));
-      link.addEventListener('click', (event) => {
-        if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
-        if (event && event.button !== undefined && event.button !== 0) return;
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        openProfile(name, link);
-      });
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
-        link,
+        span('ranked__name', name),
         span('ranked__value', formatFull(row.seconds)),
       );
-      li.append(line);
+      const player = playerRow(name);
+      player.append(line);
+      li.append(player);
+      li.setAttribute('data-tooltip', `${Number(row.rank) || index + 1}. ${name}: ${formatFull(row.seconds)}`);
       els.searchResults.appendChild(li);
     });
   }
@@ -727,18 +1071,29 @@
     gamesPage = Math.min(Math.max(1, gamesPage), totalPages);
     const offset = (gamesPage - 1) * GAMES_PAGE_SIZE;
     const top = total > 0 ? clampSeconds(entries[0].seconds) : 0;
-    renderList(els.games, entries.slice(offset, offset + GAMES_PAGE_SIZE), 'name', { offset, top });
+    renderList(els.games, entries.slice(offset, offset + GAMES_PAGE_SIZE), 'name', {
+      offset,
+      top,
+      onSelect: openGameBoard,
+    });
     renderPager(total, gamesPage, totalPages);
     return total;
+  }
+
+  function setRangeCopy(next, labelOverride) {
+    const copy = RANGE_COPY[next] || RANGE_COPY.all;
+    if (els.range) {
+      els.range.textContent = `${labelOverride || copy.label} play time across Game Hours players. Only players who turned it on appear here.`;
+    }
+    if (els.gamesNote) els.gamesNote.textContent = copy.games;
+    if (els.usersNote) els.usersNote.textContent = copy.players;
   }
 
   function render(data) {
     const games = Array.isArray(data && data.games) ? data.games : [];
     const players = Array.isArray(data && data.players) ? data.players : [];
-    if (els.range) {
-      const label = String((data && data.rangeLabel) || 'All time');
-      els.range.textContent = `${label} play time across Game Hours players. Only players who turned it on appear here.`;
-    }
+    const nextRange = data && Object.prototype.hasOwnProperty.call(RANGE_COPY, data.range) ? data.range : range;
+    setRangeCopy(nextRange, String((data && data.rangeLabel) || '').trim());
     gamesData = games;
     gamesPage = 1;
     const gameCount = renderGames();
@@ -756,6 +1111,7 @@
   }
 
   function showError() {
+    loadFailed = true;
     if (els.content) els.content.hidden = true;
     if (els.foot) els.foot.hidden = false;
     if (els.status) {
@@ -765,6 +1121,8 @@
   }
 
   async function load() {
+    const seq = (loadSeq += 1);
+    loadFailed = false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
@@ -779,13 +1137,16 @@
           headers: { accept: 'application/json' },
           signal: controller.signal,
         });
+      if (seq !== loadSeq) return;
       if (!res.ok) {
         showError();
         return;
       }
       const data = await res.json();
+      if (seq !== loadSeq) return;
       render(data);
     } catch (_) {
+      if (seq !== loadSeq) return;
       showError();
     } finally {
       clearTimeout(timer);
@@ -806,10 +1167,12 @@
   }
 
   function selectRange(next) {
-    if (!['week', 'month', 'all'].includes(next) || next === range) return;
+    if (!Object.prototype.hasOwnProperty.call(RANGE_COPY, next)) return;
+    if (next === range && !loadFailed) return;
     range = next;
     gamesPage = 1;
     setRangeButtons(range);
+    setRangeCopy(range);
     load();
   }
 
@@ -872,7 +1235,11 @@
     });
   }
 
+  if (els.sharingToggle) {
+    els.sharingToggle.addEventListener('click', toggleSharing);
+  }
   load();
+  loadSharing();
   const initial = initialPlayer();
   if (initial) openProfile(initial, null);
 })();

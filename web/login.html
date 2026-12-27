@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in to your Game Hours dashboard with your key</title>
-  <meta name="description" content="Sign in to the Game Hours web dashboard with your private key to see this week’s play time, top games, daily bars and session history.">
+  <meta name="description" content="Sign in to the Game Hours web dashboard with your key to see weekly, monthly and yearly play time, daily bars, top games and a poster wall.">
   <meta name="robots" content="noindex, follow">
   <link rel="canonical" href="https://gamehours.pages.dev/login">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Sign in to your Game Hours dashboard with your key">
-  <meta property="og:description" content="Sign in to the Game Hours web dashboard with your private key to see this week’s play time, top games, daily bars and session history.">
+  <meta property="og:description" content="Sign in to the Game Hours web dashboard with your key to see weekly, monthly and yearly play time, daily bars, top games and a poster wall.">
   <meta property="og:url" content="https://gamehours.pages.dev/login">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Sign in to your Game Hours dashboard with your key">
-  <meta name="twitter:description" content="Sign in to the Game Hours web dashboard with your private key to see this week’s play time, top games, daily bars and session history.">
+  <meta name="twitter:description" content="Sign in to the Game Hours web dashboard with your key to see weekly, monthly and yearly play time, daily bars, top games and a poster wall.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="Game Hours social card: Download for Windows beside a phone showing the Game Hours dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -32,9 +32,12 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
   <script src="/js/login.js" defer></script>
+  <script src="/js/footer-pixels.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -42,17 +45,15 @@
   <header class="site-header">
     <div class="wrap site-header__row">
       <a class="brand" href="/">
-        <svg class="brand__mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
-          <circle class="m-disc" cx="32" cy="32" r="30"/>
-          <circle class="m-ring" cx="32" cy="32" r="22"/>
-          <path class="m-hand" d="M32 32V19M32 32h11"/>
-          <g class="brand__second"><path class="m-second" d="M32 32V11"/></g>
-        </svg>
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
         <span>Game Hours</span>
       </a>
       <nav class="nav" aria-label="Main">
         <a href="/">Home</a>
         <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login" aria-current="page">Sign in</a>
       </nav>
     </div>
   </header>
@@ -60,12 +61,9 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="auth" data-reveal>
       <div class="auth__intro">
-        <span class="auth__badge" aria-hidden="true">
-          <svg class="auth__badge-icon" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#key"></use></svg>
-        </span>
-        <h1>Sign in to Game Hours.</h1>
+        <h1 data-i18n="login.title">Sign in to Game Hours.</h1>
         <p>Use the key for your dashboard. Your key is saved in this browser and removed when you sign out. This site uses it to load your dashboard.</p>
-        <p>The Game Hours Windows app shows this key on first run. To see it again, open Settings → Web sign-in in the app and use Copy key. You can also reset the key there; after a reset, the old key stops working and you must sign in again.</p>
+        <p>The Game Hours Windows app shows this key on first run. To see it again, open Settings → Web sign-in in the app and use Copy key or Show QR. You can also reset the key there; after a reset, the old key stops working and you must sign in again on every browser and phone that used it.</p>
         <p class="auth__hint"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download the app</a></p>
       </div>
 
@@ -81,19 +79,20 @@
           <svg class="btn__icon btn__icon--static" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><use href="/assets/icons/phosphor.svg#sign-in"></use></svg>
           <span class="btn__text">Sign in</span>
         </button>
-        <p class="auth__hint">The dashboard shows your hours. You can mark an app as not a game or delete it from your library. <a href="/privacy">How your data is handled</a></p>
+        <p class="auth__hint"><a href="/privacy">How your data is handled</a></p>
       </form>
     </div>
   </main>
 
-  <footer class="site-footer site-footer--slim">
+  <footer class="site-footer site-footer--slim site-footer--pixels">
     <div class="wrap site-footer__row">
       <p class="site-footer__brand">Game Hours</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/about">About</a>
-
+        <a href="/compare">Compare</a>
         <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
         <a href="/privacy">Privacy</a>
@@ -101,55 +100,8 @@
       </nav>
       <p class="site-footer__note">Made by Parth and Aaradhya</p>
     </div>
-    <div class="wrap site-footer__badges">
-      <p class="site-footer__badges-label" id="footer-featured-label">Featured on</p>
-      <ul class="site-footer__badges-list" aria-labelledby="footer-featured-label">
-        <li>
-          <a class="site-footer__badge" href="https://auraplusplus.com/projects/game-hours" target="_blank" rel="noopener" title="View this project on Aura++">
-            <picture>
-              <source srcset="https://auraplusplus.com/images/badges/featured-on-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://auraplusplus.com/images/badges/featured-on-light.svg" alt="Featured on Aura++" width="150" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://foundrlist.com/product/gamehours?utm_source=badge&amp;utm_medium=embed" target="_blank" rel="noopener">
-            <img src="https://foundrlist.com/api/badge/gamehours" alt="Featured on FoundrList" width="150" height="48" loading="lazy" decoding="async">
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://startupfa.me/s/game-hours?utm_source=gamehours.pages.dev" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://startupfa.me/badge?t=classic&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://startupfa.me/badge?t=classic&amp;theme=default" alt="Game Hours - Featured on Startup Fame" width="171" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://fazier.com" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" width="103" height="44" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://launchigniter.com/product/game-hours?ref=badge-game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://launchigniter.com/api/badge/game-hours?theme=dark" media="(prefers-color-scheme: dark)">
-              <img src="https://launchigniter.com/api/badge/game-hours?theme=light" alt="Featured on LaunchIgniter" width="212" height="55" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-        <li>
-          <a class="site-footer__badge" href="https://turbo0.com/item/game-hours" target="_blank" rel="noopener">
-            <picture>
-              <source srcset="https://img.turbo0.com/badge-listed-dark.svg" media="(prefers-color-scheme: dark)">
-              <img src="https://img.turbo0.com/badge-listed-light.svg" alt="Listed on Turbo0" width="172" height="54" loading="lazy" decoding="async">
-            </picture>
-          </a>
-        </li>
-      </ul>
+    <div class="wrap site-footer__strip">
+      <canvas class="site-footer__pixels" data-footer-pixels width="480" height="120" role="img" aria-label="Slow flowing pixel-art gradient in lime, peach, olive and cream.">Slow flowing pixel-art gradient in lime, peach, olive and cream.</canvas>
     </div>
   </footer>
 </body>

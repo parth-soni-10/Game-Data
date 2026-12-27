@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::posters::*;
-use super::sessions::{icon_action, text_action};
+use super::sessions::{action_width, icon_action, text_action, ACTION_H};
 use super::settings::card_heading;
 use super::widgets::*;
 use super::*;
 use crate::ui_theme::danger_icon_button;
 
 pub(super) const LIB_ROW_H: f32 = 64.0;
+pub(super) const LIB_ROW_EXTRA_H: f32 = 34.0;
 const LIB_ACTION_W: f32 = 380.0;
 const LIB_POSTER_W: f32 = 32.0;
 const LIB_POSTER_H: f32 = 48.0;
@@ -181,10 +182,14 @@ pub(super) struct LibraryEntry<'a> {
 }
 
 /// Bulk-mode view options for one Library row.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct LibraryRowOptions {
     pub bulk: bool,
     pub selected: bool,
+    /// Imported past hours for this game, shown apart from tracked time.
+    pub imported_seconds: i64,
+    /// Platform tags recorded for this game.
+    pub platforms: Vec<String>,
 }
 
 pub(super) fn library_row(
@@ -196,11 +201,20 @@ pub(super) fn library_row(
     icon: Option<&egui::TextureHandle>,
     opts: LibraryRowOptions,
 ) -> LibraryAction {
-    let LibraryRowOptions { bulk, selected } = opts;
+    let LibraryRowOptions {
+        bulk,
+        selected,
+        imported_seconds,
+        platforms,
+    } = opts;
     let game = entry.game;
     let mut action = LibraryAction::None;
     let wide = ui.available_width() >= 840.0;
-    let row_h = if wide { LIB_ROW_H } else { LIB_ROW_H + 34.0 };
+    let row_h = if wide {
+        LIB_ROW_H
+    } else {
+        LIB_ROW_H + LIB_ROW_EXTRA_H
+    };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
     if selected {
         ui.painter()
@@ -271,6 +285,21 @@ pub(super) fn library_row(
     } else {
         format!("{} · {}", game.source, game.install_dir)
     };
+    let mut extra_note = String::new();
+    if imported_seconds > 0 {
+        extra_note.push_str(&format!(
+            " · {} imported",
+            crate::format::fmt_duration(imported_seconds, false)
+        ));
+    }
+    if !platforms.is_empty() {
+        extra_note.push_str(&format!(" · {}", platforms.join(", ")));
+    }
+    let note = if extra_note.is_empty() {
+        note
+    } else {
+        format!("{note}{extra_note}")
+    };
     let note_font = mono(10.0);
     let note_right = if wide {
         metrics.badge.right() + GAP_SM
@@ -332,38 +361,59 @@ pub(super) fn library_row(
             faint_color(),
         );
     }
-    let mut switch_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(metrics.switch)
-            .layout(Layout::right_to_left(Align::Center)),
-    );
-    if switch(&mut switch_ui, &format!("Track {}", game.name), tracked).changed() {
-        action = LibraryAction::Toggle(*tracked);
-    }
     // One "This is not a game" button and a Delete from library action on
     // every app row. On a narrow window they sit on their own line.
     let actions_rect = if wide {
         Rect::from_min_size(
             egui::pos2(
                 rect.right() - 56.0 - GAP_MD - LIB_ACTION_W,
-                rect.top() + 20.0,
+                rect.top() + (LIB_ROW_H - ACTION_H) * 0.5,
             ),
-            Vec2::new(LIB_ACTION_W, 24.0),
+            Vec2::new(LIB_ACTION_W, ACTION_H),
         )
     } else {
         // Both labels use the full row width at 640, so the pair never runs
-        // past the left edge of the card.
+        // past the left edge of the card. The action line is centred in the
+        // extra strip under the game details.
         Rect::from_min_size(
-            egui::pos2(rect.left(), rect.top() + LIB_ROW_H),
-            Vec2::new(rect.width().max(120.0), 28.0),
+            egui::pos2(
+                rect.left(),
+                rect.top() + LIB_ROW_H + (LIB_ROW_EXTRA_H - ACTION_H) * 0.5,
+            ),
+            Vec2::new(rect.width().max(120.0), ACTION_H),
         )
     };
+    // On a narrow row, keep the switch on the action line when all five
+    // controls fit there so they share one height and one centre line. Very
+    // narrow cards keep the switch in its own top-right cell.
+    let all_action_w = pill_button_width(ui, None, "Hide")
+        + ACTION_H
+        + action_width(ui, "THIS IS NOT A GAME")
+        + action_width(ui, "DELETE FROM LIBRARY")
+        + SWITCH_W
+        + GAP_SM * 4.0;
+    let switch_in_actions = !wide && all_action_w <= actions_rect.width();
+    let track_label = format!("Track {}", game.name);
+    if !switch_in_actions {
+        let mut switch_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(metrics.switch)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        if switch_sized(&mut switch_ui, &track_label, tracked, ACTION_H).changed() {
+            action = LibraryAction::Toggle(*tracked);
+        }
+    }
     let mut actions_ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(actions_rect)
             .layout(Layout::right_to_left(Align::Center)),
     );
     actions_ui.spacing_mut().item_spacing.x = GAP_SM;
+    if switch_in_actions && switch_sized(&mut actions_ui, &track_label, tracked, ACTION_H).changed()
+    {
+        action = LibraryAction::Toggle(*tracked);
+    }
     if text_action(
         &mut actions_ui,
         "trash",
@@ -390,7 +440,7 @@ pub(super) fn library_row(
     ) {
         action = LibraryAction::Rename;
     }
-    if quiet_button(&mut actions_ui, "Hide").clicked() {
+    if quiet_button_sized(&mut actions_ui, "Hide", ACTION_H).clicked() {
         action = LibraryAction::Hide;
     }
     ui.painter().line_segment(
@@ -401,6 +451,37 @@ pub(super) fn library_row(
         Stroke::new(1.0_f32, with_alpha(line(), 110)),
     );
     action
+}
+
+/// Count labels for the Library page and sidebar. `found` and `tracked_here`
+/// count games the scan found on this PC; `in_library` is the whole tracked
+/// library (games.json), so the two numbers never read as the same thing.
+pub(super) fn library_counts_label(
+    found_on_pc: usize,
+    tracked_on_pc: usize,
+    in_library: usize,
+) -> String {
+    format!(
+        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} TRACKED TOTAL"
+    )
+}
+
+/// Sidebar badge for the whole tracked library, named so it cannot be read as
+/// the number of games found on this PC. The word TRACKED matches the page's
+/// `TRACKED TOTAL` count.
+pub(super) fn library_nav_count(in_library: usize) -> String {
+    format!("{in_library} TRACKED")
+}
+
+/// True when the Library card header has room for the heading and the full
+/// counts line on one row. Narrow windows stack the line under the heading so
+/// no count is clipped.
+pub(super) fn library_counts_inline(
+    card_width: f32,
+    counts_width: f32,
+    heading_width: f32,
+) -> bool {
+    counts_width + heading_width + GAP_SM <= card_width
 }
 
 impl GameHoursApp {
@@ -494,24 +575,39 @@ impl GameHoursApp {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        section_icon(ui, "library", "Found games");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let scan_failed = state.status.starts_with("Scan failed");
-                            ui.label(mono_label(
-                                if state.scanning || scan_failed {
-                                    state.status.clone()
-                                } else {
-                                    format!(
-                                        "{} FOUND · {} TRACKED",
-                                        visible.len(),
-                                        tracked_count
-                                    )
-                                },
-                                8.0,
-                            ));
+                    let scan_failed = state.status.starts_with("Scan failed");
+                    let counts = if state.scanning || scan_failed {
+                        state.status.clone()
+                    } else {
+                        library_counts_label(
+                            visible.len(),
+                            tracked_count,
+                            self.shared.tracked_games().len(),
+                        )
+                    };
+                    let counts_width = ui
+                        .painter()
+                        .layout_no_wrap(counts.clone(), mono_medium(8.0), muted_color())
+                        .size()
+                        .x;
+                    let heading_width = 15.0
+                        + 6.0
+                        + ui.painter()
+                            .layout_no_wrap("FOUND GAMES".into(), mono_medium(10.0), muted_color())
+                            .size()
+                            .x;
+                    if library_counts_inline(ui.available_width(), counts_width, heading_width) {
+                        ui.horizontal(|ui| {
+                            section_icon(ui, "library", "Found games");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(mono_label(counts, 8.0));
+                            });
                         });
-                    });
+                    } else {
+                        section_icon(ui, "library", "Found games");
+                        ui.add_space(GAP_XS);
+                        ui.add(egui::Label::new(mono_label(counts, 8.0)).wrap());
+                    }
                     ui.add_space(GAP_SM);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP_SM;
@@ -640,6 +736,7 @@ impl GameHoursApp {
                             });
                         });
                     } else {
+                        let extras = self.shared.extras_snapshot();
                         for scan_game in filtered {
                             let mut tracked =
                                 crate::scan::is_tracked(scan_game, &config, &manual, &detected);
@@ -663,6 +760,8 @@ impl GameHoursApp {
                                 LibraryRowOptions {
                                     bulk: lib_state.bulk,
                                     selected,
+                                    imported_seconds: extras.baseline_seconds(&scan_game.name),
+                                    platforms: extras.platforms_for(&scan_game.name),
                                 },
                             ) {
                                 LibraryAction::Toggle(on) => {

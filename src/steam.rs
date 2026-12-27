@@ -57,6 +57,20 @@ impl SteamGame {
     }
 }
 
+/// Linux Steam roots, including Steam Deck native, Flatpak and Snap installs.
+/// Kept as a pure helper so the list is tested on every platform.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_steam_roots(home: &Path) -> Vec<PathBuf> {
+    vec![
+        home.join(".steam/steam"),
+        home.join(".local/share/Steam"),
+        home.join(".steam/root"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.steam/steam"),
+        home.join("snap/steam/common/.local/share/Steam"),
+    ]
+}
+
 pub fn steam_root() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -105,29 +119,35 @@ pub fn steam_root() -> Option<PathBuf> {
             .unwrap_or_default(),
     ];
     #[cfg(target_os = "linux")]
-    let guesses: Vec<String> = std::env::var_os("HOME")
-        .map(|home| {
+    let guesses: Vec<String> = {
+        let mut paths = Vec::new();
+        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
+            paths.push(PathBuf::from(custom));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
             let home = PathBuf::from(home);
-            [
-                home.join(".steam/steam"),
-                home.join(".local/share/Steam"),
-                home.join(".steam/root"),
-            ]
+            paths.extend(linux_steam_roots(&home));
+        }
+        paths
             .iter()
             .map(|path| path.display().to_string())
             .collect()
-        })
-        .unwrap_or_default();
+    };
     #[cfg(target_os = "macos")]
-    let guesses: Vec<String> = std::env::var_os("HOME")
-        .map(|home| {
+    let guesses: Vec<String> = {
+        let mut paths = Vec::new();
+        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
+            paths.push(PathBuf::from(custom));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
             let home = PathBuf::from(home);
-            vec![home
-                .join("Library/Application Support/Steam")
-                .display()
-                .to_string()]
-        })
-        .unwrap_or_default();
+            paths.push(home.join("Library/Application Support/Steam"));
+        }
+        paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    };
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let guesses: [&str; 0] = [];
     for guess in guesses {
@@ -230,33 +250,35 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     };
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
+        let name_lower = entry.file_name().to_string_lossy().to_lowercase();
+        // Shared libraries can carry the executable bit on Linux/macOS. They
+        // are runtime files, not the game launcher.
+        if name_lower.ends_with(".so") || name_lower.contains(".so.") {
+            continue;
+        }
         let is_exe = {
             #[cfg(windows)]
             {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .ends_with(".exe")
+                name_lower.ends_with(".exe")
             }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 entry
-                    .metadata()
-                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .file_type()
+                    .map(|kind| kind.is_file())
                     .unwrap_or(false)
+                    && entry
+                        .metadata()
+                        .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                        .unwrap_or(false)
             }
             #[cfg(not(any(windows, unix)))]
             {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .ends_with(".exe")
+                name_lower.ends_with(".exe")
             }
         };
-        if is_exe && entry.file_type().map(|kind| kind.is_file()).unwrap_or(true) {
+        if is_exe {
             return true;
         }
         if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
@@ -448,6 +470,23 @@ mod tests {
         assert_eq!(games[0].name, "Fixture Quest");
         assert_eq!(games[0].appid, "900001");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn linux_steam_roots_cover_deck_flatpak_and_native() {
+        let home = Path::new("/home/deck");
+        let roots = linux_steam_roots(home);
+        for expected in [
+            home.join(".steam/steam"),
+            home.join(".local/share/Steam"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+            home.join("snap/steam/common/.local/share/Steam"),
+        ] {
+            assert!(
+                roots.contains(&expected),
+                "missing {expected:?} in {roots:?}"
+            );
+        }
     }
 
     #[test]

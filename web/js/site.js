@@ -111,18 +111,24 @@
   }
 
   const releaseInfo = document.getElementById('release-info');
-  const releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  let releaseDateFormat = null;
+  // The deploy bakes a real release line into the HTML. It stays in place when
+  // /api/release fails, so the line never reads "unavailable".
+  const bakedRelease = releaseInfo ? releaseInfo.textContent.trim() : '';
   const releaseUnavailable = 'Version: unavailable · Release date: unavailable · Signature: not stated';
 
   function formatReleaseDate(value) {
     if (!value) return null;
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return null;
+    if (!releaseDateFormat) {
+      releaseDateFormat = new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    }
     return releaseDateFormat.format(date);
   }
 
@@ -132,28 +138,72 @@
   }
 
   function releaseText(data) {
-    if (!data || typeof data !== 'object') return releaseUnavailable;
+    if (!data || typeof data !== 'object') return null;
     const tag = typeof data.tag_name === 'string' && data.tag_name.trim() ? data.tag_name.trim() : null;
     const date = formatReleaseDate(data.published_at);
-    const version = tag ? `Version: ${tag}` : 'Version: unavailable';
-    const released = date ? `Release date: ${date}` : 'Release date: unavailable';
-    return `${version} · ${released} · Signature: ${releaseSignature(data.body)}`;
+    if (!tag || !date) return null;
+    return `Version: ${tag} · Release date: ${date} · Signature: ${releaseSignature(data.body)}`;
   }
+
+  // Keep each release item with its trailing dot in one unbreakable span, so a
+  // narrow screen never leaves a dot alone or splits a label from its value.
+  function renderRelease(text) {
+    if (!releaseInfo) return;
+    const value = String(text || '').trim();
+    if (!value) return;
+    const parts = value.split(/\s+·\s+/).filter(Boolean);
+    const canBuild = parts.length > 1
+      && typeof document.createElement === 'function'
+      && typeof document.createTextNode === 'function'
+      && typeof releaseInfo.append === 'function';
+    if (!canBuild) {
+      releaseInfo.textContent = value;
+      return;
+    }
+    const nodes = [];
+    parts.forEach((part, index) => {
+      const item = document.createElement('span');
+      item.className = 'hero__release-item';
+      item.textContent = part;
+      if (index < parts.length - 1) {
+        const separator = document.createElement('span');
+        separator.className = 'hero__release-sep';
+        separator.setAttribute('aria-hidden', 'true');
+        separator.textContent = ' ·';
+        item.appendChild(separator);
+      }
+      nodes.push(item);
+      if (index < parts.length - 1) nodes.push(document.createTextNode(' '));
+    });
+    releaseInfo.textContent = '';
+    releaseInfo.append(...nodes);
+  }
+
+  // The deploy usually bakes the three item spans already; avoid replacing
+  // that markup on load. Plain fallback text and test mocks still get built.
+  const bakedItems = releaseInfo && releaseInfo.children
+    ? [...releaseInfo.children]
+    : [];
+  const hasBakedItems = bakedItems.length === 3
+    && bakedItems.every((child) => String(child.className || '').includes('hero__release-item'));
+  if (!hasBakedItems) renderRelease(bakedRelease);
 
   async function loadRelease() {
     if (!releaseInfo) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch('https://api.github.com/repos/parth-soni-10/Game-Data/releases/latest', {
+      const res = await fetch('/api/release', {
         method: 'GET',
-        headers: { accept: 'application/vnd.github+json' },
+        headers: { accept: 'application/json' },
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
-      releaseInfo.textContent = releaseText(await res.json());
+      const text = releaseText(await res.json());
+      if (text) renderRelease(text);
+      else if (!bakedRelease) renderRelease(releaseUnavailable);
     } catch {
-      releaseInfo.textContent = releaseUnavailable;
+      if (!bakedRelease) renderRelease(releaseUnavailable);
     } finally {
       clearTimeout(timer);
     }
@@ -164,16 +214,21 @@
   const counter = document.getElementById('download-count');
   if (!button || !counter) return;
 
-  const numberFormat = new Intl.NumberFormat();
+  let numberFormat = null;
   let known = null;
   let tickFrame = 0;
 
   function counterText(value) {
+    if (!numberFormat) numberFormat = new Intl.NumberFormat();
     return `Downloads: ${numberFormat.format(value)}`;
   }
 
   function paint(value) {
-    counter.textContent = counterText(value);
+    const text = counterText(value);
+    // Count-up frames often repeat the same rounded total. Skip the DOM write
+    // and the layout it would dirty when the text has not changed.
+    if (counter.textContent === text) return;
+    counter.textContent = text;
   }
 
   // Count from the last shown value to the new one. The first value counts up
@@ -246,6 +301,14 @@
       return;
     }
     downloadBusy = true;
+    // Confirm the tap on the button itself with a short pulse.
+    if (button.classList) {
+      button.classList.remove('is-pulsing');
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => button.classList.remove('is-pulsing'), 280);
+      }
+      button.classList.add('is-pulsing');
+    }
     // The native download link starts now. Count the click in the background.
     refresh('POST', 4000, true).finally(() => { downloadBusy = false; });
   });

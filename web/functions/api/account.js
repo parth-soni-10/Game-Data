@@ -343,6 +343,19 @@ async function deleteAccountData(env, profile) {
   } catch (_) {
     // Older databases may not have the ignored_apps table.
   }
+  // Friends, requests and live presence belong to the account data too. Keep
+  // these best-effort so a database without friends.sql still deletes the
+  // play data as before.
+  try {
+    await deleteRows(env, `presence?profile_id=eq.${pid}`);
+  } catch (_) {
+    // Older databases may not have the presence table.
+  }
+  try {
+    await deleteRows(env, `friendships?or=(requester_id.eq.${pid},addressee_id.eq.${pid})`);
+  } catch (_) {
+    // Older databases may not have the friendships table.
+  }
   const patch = { username: null, username_locked_until: null, leaderboard_opt_in: false };
   const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${encodeURIComponent(String(profile.key_hash))}`, {
     method: 'PATCH',
@@ -392,6 +405,14 @@ async function saveOptIn(env, profile, value) {
     if (Array.isArray(parsed)) rows = parsed;
   } catch (_) {
     // A no-content reply is fine; use the requested value below.
+  }
+  // Turning the public profile off also ends live presence at once.
+  if (value === false) {
+    try {
+      await rest(env, `presence?profile_id=eq.${pid}`, { method: 'DELETE' });
+    } catch (_) {
+      // Older databases may not have the presence table.
+    }
   }
   const saved = rows[0] || null;
   const account = accountFromProfile({

@@ -55,6 +55,7 @@ import { gameStoreUrl } from './store-links.js';
     view: document.getElementById('recap-view'),
     controls: document.getElementById('recap-controls'),
     tabs: [...document.querySelectorAll('[data-period]')],
+    tabsGroup: typeof document.querySelector === 'function' ? document.querySelector('.recap-tabs') : null,
     prev: document.getElementById('period-prev'),
     next: document.getElementById('period-next'),
     hero: document.getElementById('recap-hero'),
@@ -83,10 +84,10 @@ import { gameStoreUrl } from './store-links.js';
     busiest: document.getElementById('busiest-label'),
     gameCount: document.getElementById('game-count'),
     gameCountWord: document.getElementById('game-count-word'),
-    gamesChip: document.getElementById('games-chip'),
-    manageChip: document.getElementById('manage-chip'),
     posterGrid: document.getElementById('recap-games'),
     gameList: document.getElementById('games'),
+    gameEmpty: document.getElementById('games-empty'),
+    hideZeroGames: document.getElementById('hide-zero-games'),
     gamesTitle: document.getElementById('games-title'),
     truncatedNote: document.getElementById('truncated-note'),
     signOut: document.getElementById('sign-out'),
@@ -105,11 +106,9 @@ import { gameStoreUrl } from './store-links.js';
     confirmClose: document.getElementById('confirm-close'),
     confirmBackdrop: document.getElementById('confirm-backdrop'),
     themeToggle: document.getElementById('theme-toggle'),
-    heroKindChip: document.getElementById('hero-kind-chip'),
     shareBar: document.getElementById('share-bar'),
     shareLegend: document.getElementById('share-legend'),
     glancePeriod: document.getElementById('glance-period'),
-    glanceChip: document.getElementById('glance-chip'),
     statBusiest: document.getElementById('stat-busiest'),
     statTopGame: document.getElementById('stat-top-game'),
     statTopGameTime: document.getElementById('stat-top-game-time'),
@@ -161,6 +160,7 @@ import { gameStoreUrl } from './store-links.js';
     leaderboardGamesEmpty: document.getElementById('leaderboard-games-empty'),
     leaderboardUsersEmpty: document.getElementById('leaderboard-users-empty'),
     leaderboardStatus: document.getElementById('leaderboard-status'),
+    friends: document.getElementById('friends'),
     exportAccount: document.getElementById('export-account'),
     deleteAccount: document.getElementById('delete-account'),
     cancelDeleteAccount: document.getElementById('cancel-delete-account'),
@@ -174,6 +174,7 @@ import { gameStoreUrl } from './store-links.js';
   let data = null;
   let busy = false;
   let requestId = 0;
+  let hideZeroPlaytime = false;
 
   function focusEl(el) {
     if (el && typeof el.focus === 'function') el.focus();
@@ -342,16 +343,65 @@ import { gameStoreUrl } from './store-links.js';
 
   applyTheme(resolvedTheme());
 
-  if (els.themeToggle) {
-    els.themeToggle.addEventListener('click', () => {
-      const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+  // Theme changes wipe out from the toggle as a circle where View Transitions
+  // are supported. Other browsers switch at once, and reduced motion never wipes.
+  let themeSwitchInFlight = false;
+  function switchTheme(event) {
+    if (themeSwitchInFlight) return;
+    const next = resolvedTheme() === 'dark' ? 'light' : 'dark';
+    const commit = () => {
       try {
         localStorage.setItem(THEME_KEY, next);
       } catch (_) {
         // Private mode: the switch still applies for this visit.
       }
       applyTheme(next);
-    });
+    };
+    if (typeof document.startViewTransition !== 'function' || reduceMotion.matches || !themeRoot || !themeRoot.style) {
+      commit();
+      return;
+    }
+    let x = (Number(window.innerWidth) || 0) / 2;
+    let y = (Number(window.innerHeight) || 0) / 2;
+    const rect = els.themeToggle && typeof els.themeToggle.getBoundingClientRect === 'function'
+      ? els.themeToggle.getBoundingClientRect()
+      : null;
+    if (event && typeof event.clientX === 'number' && (event.clientX || event.clientY)) {
+      x = event.clientX;
+      y = event.clientY;
+    } else if (rect) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    const width = Number(window.innerWidth) || 0;
+    const height = Number(window.innerHeight) || 0;
+    const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+    themeRoot.style.setProperty('--theme-x', `${x}px`);
+    themeRoot.style.setProperty('--theme-y', `${y}px`);
+    themeRoot.style.setProperty('--theme-r', `${radius}px`);
+    themeSwitchInFlight = true;
+    if (themeRoot.classList) themeRoot.classList.add('theme-wipe', 'theme-switching');
+    const finish = () => {
+      themeSwitchInFlight = false;
+      if (themeRoot.classList) themeRoot.classList.remove('theme-wipe', 'theme-switching');
+    };
+    let transition;
+    try {
+      transition = document.startViewTransition(commit);
+    } catch (_) {
+      commit();
+      finish();
+      return;
+    }
+    if (transition && transition.finished && typeof transition.finished.then === 'function') {
+      transition.finished.then(finish, finish);
+    } else {
+      setTimeout(finish, 320);
+    }
+  }
+
+  if (els.themeToggle) {
+    els.themeToggle.addEventListener('click', switchTheme);
   }
   if (darkQuery && typeof darkQuery.addEventListener === 'function') {
     darkQuery.addEventListener('change', () => {
@@ -361,7 +411,7 @@ import { gameStoreUrl } from './store-links.js';
 
   // ---------- pages and sidebar nav ----------
 
-  const PAGES = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'manage'];
+  const PAGES = ['recap', 'overview', 'rhythm', 'games', 'insights', 'leaderboard', 'friends', 'manage'];
   const PAGE_TITLES = {
     recap: 'Your recap',
     overview: 'Overview',
@@ -369,6 +419,7 @@ import { gameStoreUrl } from './store-links.js';
     games: 'Games',
     insights: 'Insights',
     leaderboard: 'Leaderboard',
+    friends: 'Friends',
     manage: 'Manage games',
   };
   // Old sidebar links used hash fragments. Map each one to its own page URL.
@@ -380,6 +431,7 @@ import { gameStoreUrl } from './store-links.js';
     '#games': 'games',
     '#insights': 'insights',
     '#leaderboard': 'leaderboard',
+    '#friends': 'friends',
     '#manage': 'manage',
   };
   const navLinks = typeof document.querySelectorAll === 'function'
@@ -420,6 +472,10 @@ import { gameStoreUrl } from './store-links.js';
     return page === 'insights' || page === 'leaderboard';
   }
 
+  function pageNeedsFriends(page) {
+    return page === 'friends';
+  }
+
   function readyForLeaderboard() {
     return Boolean((els.view && !els.view.hidden) || (els.empty && !els.empty.hidden));
   }
@@ -453,6 +509,14 @@ import { gameStoreUrl } from './store-links.js';
     if (els.leaderboard) {
       if (!pageNeedsLeaderboard(next)) els.leaderboard.hidden = true;
       else if (readyForLeaderboard()) showLeaderboard();
+    }
+    if (els.friends) {
+      if (!pageNeedsFriends(next)) {
+        els.friends.hidden = true;
+        if (window.GHFriends && typeof window.GHFriends.hide === 'function') window.GHFriends.hide();
+      } else if (readyForLeaderboard()) {
+        showFriends();
+      }
     }
   }
 
@@ -1342,11 +1406,6 @@ import { gameStoreUrl } from './store-links.js';
   function renderGlance(period) {
     setText(els.glancePeriod, period.label || '');
     const gamesPlayed = Number(period.gamesPlayed) || 0;
-    setText(els.glanceChip, `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'}`);
-    if (els.glanceChip) {
-      els.glanceChip.classList.toggle('recap-chip--good', gamesPlayed > 0);
-      els.glanceChip.classList.toggle('recap-chip--muted', gamesPlayed === 0);
-    }
     if (els.statBusiest) {
       els.statBusiest.textContent = period.busiest
         ? `${period.busiest.label} · ${formatDuration(period.busiest.seconds)}`
@@ -1359,9 +1418,6 @@ import { gameStoreUrl } from './store-links.js';
       els.statTopGameTime.textContent = top && total > 0
         ? `${formatDuration(top.seconds)} · ${Math.round((Number(top.seconds) / total) * 100)}%`
         : '';
-    }
-    if (els.heroKindChip) {
-      els.heroKindChip.textContent = period.kind === 'week' ? 'Weekly' : period.kind === 'year' ? 'Yearly' : 'Monthly';
     }
     if (els.subtitle) {
       els.subtitle.textContent = `${gamesPlayed} ${gamesPlayed === 1 ? 'game' : 'games'} · ${formatFull(period.totalSeconds)} played`;
@@ -1425,7 +1481,6 @@ import { gameStoreUrl } from './store-links.js';
       const row = div('ranked__row');
       const nameText = String(game.name || 'Unnamed game');
       const nameEl = span('ranked__name', nameText);
-      nameEl.title = nameText;
       row.append(
         nameEl,
         span('ranked__value', formatDuration(game.seconds)),
@@ -1437,7 +1492,9 @@ import { gameStoreUrl } from './store-links.js';
       track.appendChild(fill);
       li.append(row, track);
       const share = total > 0 ? Math.round(((Number(game.seconds) || 0) / total) * 100) : 0;
-      li.setAttribute('aria-label', `${index + 1}. ${game.name}: ${formatDuration(game.seconds)}, ${share}% of play time`);
+      const label = `${index + 1}. ${game.name}: ${formatDuration(game.seconds)}, ${share}% of play time`;
+      li.setAttribute('aria-label', label);
+      li.setAttribute('data-tooltip', label);
       els.topGames.appendChild(li);
     });
     if (!games.length) {
@@ -1471,7 +1528,6 @@ import { gameStoreUrl } from './store-links.js';
     const games = Array.isArray(period.games) ? period.games : [];
     setText(els.gameCount, String(games.length));
     setText(els.gameCountWord, games.length === 1 ? 'game' : 'games');
-    setText(els.gamesChip, `${games.length} ${games.length === 1 ? 'title' : 'titles'}`);
     setText(els.navGamesCount, String(games.length));
     setNavCount('games', games.length);
     if (els.posterGrid) {
@@ -1482,6 +1538,7 @@ import { gameStoreUrl } from './store-links.js';
         li.className = 'poster-tile';
         li.style.setProperty('--i', String(index));
         li.setAttribute('aria-label', `${name}: ${formatDuration(game.seconds)}`);
+        li.setAttribute('data-tooltip', name);
         const storedPoster = safeImage(game.posterUrl);
         let cachedPoster = null;
         if (storedPoster) {
@@ -1499,7 +1556,6 @@ import { gameStoreUrl } from './store-links.js';
         const caption = document.createElement('p');
         caption.className = 'poster-tile__name';
         caption.textContent = name;
-        caption.title = name;
         li.appendChild(caption);
         if (game.source) {
           const source = document.createElement('p');
@@ -1514,12 +1570,46 @@ import { gameStoreUrl } from './store-links.js';
     }
   }
 
+  function applyHideZeroFilter() {
+    if (!els.gameList) return;
+    let visible = 0;
+    for (const row of Array.from(els.gameList.children)) {
+      const seconds = Number(row.dataset && row.dataset.seconds) || 0;
+      row.hidden = hideZeroPlaytime && !(seconds > 0);
+      if (!row.hidden) visible += 1;
+    }
+    if (els.gameEmpty) els.gameEmpty.hidden = !(hideZeroPlaytime && visible === 0);
+    if (els.hideZeroGames) {
+      els.hideZeroGames.setAttribute('aria-pressed', hideZeroPlaytime ? 'true' : 'false');
+      els.hideZeroGames.textContent = hideZeroPlaytime
+        ? 'Show all games'
+        : 'Hide games with 0 play time';
+    }
+  }
+
+  let manageSignature = null;
+
   function renderManageGames(games) {
     if (!els.gameList) return;
-    els.gameList.textContent = '';
     setText(els.navManageCount, String(games.length));
     setNavCount('manage', games.length);
-    setText(els.manageChip, `${games.length} ${games.length === 1 ? 'game' : 'games'}`);
+    // Period switches return the same library. Reuse the existing rows and
+    // their listeners instead of rebuilding the full manage list each time.
+    let signature = '';
+    try {
+      signature = JSON.stringify(games.map((game) => [
+        game && game.name, game && game.source, game && game.seconds, game && game.days,
+        game && game.posterUrl, game && game.iconUrl, game && game.exe, game && game.pathPattern,
+      ]));
+    } catch (_) {
+      signature = null;
+    }
+    if (signature && signature === manageSignature) {
+      applyHideZeroFilter();
+      return;
+    }
+    manageSignature = signature;
+    els.gameList.textContent = '';
     games.forEach((game, index) => {
       const name = String(game.name || 'Unnamed game');
       const source = String(game.source || '');
@@ -1531,6 +1621,7 @@ import { gameStoreUrl } from './store-links.js';
       const li = document.createElement('li');
       li.className = 'game';
       li.style.setProperty('--i', String(index));
+      li.dataset.seconds = String(seconds);
 
       const main = document.createElement('div');
       main.className = 'game__main';
@@ -1590,10 +1681,25 @@ import { gameStoreUrl } from './store-links.js';
       li.appendChild(actions);
       els.gameList.appendChild(li);
     });
+    applyHideZeroFilter();
   }
+
+  let weekSideSignature = null;
 
   function renderWeekSide(summaryData) {
     const allDays = Array.isArray(summaryData.days) ? summaryData.days : [];
+    let signature = null;
+    try {
+      signature = JSON.stringify([
+        summaryData.weekStart, summaryData.today, summaryData.weekSeconds,
+        allDays.map((day) => [day && day.date, day && day.seconds]),
+        summaryData.profile && summaryData.profile.name,
+      ]);
+    } catch (_) {
+      signature = null;
+    }
+    if (signature && signature === weekSideSignature) return;
+    weekSideSignature = signature;
     const weekStart = String(summaryData.weekStart || '');
     const today = String(summaryData.today || '');
     let days = allDays.filter((day) => {
@@ -1657,8 +1763,13 @@ import { gameStoreUrl } from './store-links.js';
       );
     }
     if (els.sideWeekCard) els.sideWeekCard.hidden = false;
-    if (els.mobileWeek) els.mobileWeek.hidden = false;
+    if (els.mobileWeek) {
+      els.mobileWeek.hidden = false;
+      if (typeof els.mobileWeek.setAttribute === 'function') els.mobileWeek.setAttribute('aria-busy', 'false');
+    }
   }
+
+  let freshnessSignature = null;
 
   function renderFreshness(summaryData) {
     const raw = summaryData && summaryData.lastUpdated;
@@ -1668,6 +1779,8 @@ import { gameStoreUrl } from './store-links.js';
       [els.emptyFreshness, els.emptyLastUpdated, els.emptyStaleNote],
     ];
     if (!Number.isFinite(ms)) {
+      if (freshnessSignature === 'none') return;
+      freshnessSignature = 'none';
       for (const [group, label, stale] of groups) {
         if (group) group.hidden = true;
         if (stale) stale.hidden = true;
@@ -1681,12 +1794,17 @@ import { gameStoreUrl } from './store-links.js';
       label = new Date(ms).toISOString();
     }
     const stale = Date.now() - ms > STALE_AFTER_MS;
+    const signature = JSON.stringify([ms, label, stale]);
+    if (signature === freshnessSignature) return;
+    freshnessSignature = signature;
     for (const [group, text, note] of groups) {
       setText(text, `Last updated ${label}`);
       if (note) note.hidden = !stale;
       if (group) group.hidden = false;
     }
   }
+
+  let goalSignature = null;
 
   function renderGoal(summaryData) {
     const rawGoal = summaryData && summaryData.dailyGoalMinutes !== undefined
@@ -1695,6 +1813,8 @@ import { gameStoreUrl } from './store-links.js';
     const goalNumber = Number(rawGoal);
     const goal = Number.isFinite(goalNumber) ? Math.max(0, Math.min(1440, Math.round(goalNumber))) : 0;
     if (goal <= 0) {
+      if (goalSignature === 'none') return;
+      goalSignature = 'none';
       if (els.sideGoal) els.sideGoal.hidden = true;
       if (els.mobileGoal) els.mobileGoal.hidden = true;
       if (els.goalCard) els.goalCard.hidden = true;
@@ -1714,6 +1834,9 @@ import { gameStoreUrl } from './store-links.js';
       ? `${played} of ${target} — goal met`
       : `${played} of ${target} · ${formatDuration(leftMinutes * 60)} left`;
     const status = met ? 'Goal met' : 'In progress';
+    const signature = JSON.stringify([goal, seconds, met, pct, note, status]);
+    if (signature === goalSignature) return;
+    goalSignature = signature;
     for (const el of [els.sideGoalStatus, els.goalStatus, els.mobileGoalStatus]) setText(el, status);
     for (const el of [els.sideGoalNote, els.goalNote, els.mobileGoalNote]) setText(el, note);
     for (const el of [els.goalStatus]) {
@@ -1831,6 +1954,8 @@ import { gameStoreUrl } from './store-links.js';
       tab.classList.toggle('is-active', selected);
       tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
+    const group = els.tabsGroup || (els.tabs[0] && els.tabs[0].parentElement);
+    if (group && group.dataset) group.dataset.active = kind;
   }
 
   function render() {
@@ -2029,7 +2154,6 @@ import { gameStoreUrl } from './store-links.js';
       li.className = 'ranked__item leaderboard-item';
       const line = div('ranked__row');
       const nameEl = span('ranked__name', name);
-      nameEl.title = name;
       line.append(
         span('leaderboard-rank', String(Number(row.rank) || index + 1)),
         nameEl,
@@ -2041,7 +2165,9 @@ import { gameStoreUrl } from './store-links.js';
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
       li.append(line, track);
-      li.setAttribute('aria-label', `${index + 1}. ${name}: ${formatFull(seconds)}`);
+      const label = `${index + 1}. ${name}: ${formatFull(seconds)}`;
+      li.setAttribute('aria-label', label);
+      li.setAttribute('data-tooltip', label);
       listEl.appendChild(li);
       rendered += 1;
     });
@@ -2109,6 +2235,12 @@ import { gameStoreUrl } from './store-links.js';
     if (!els.leaderboard || !pageNeedsLeaderboard(currentPage)) return;
     els.leaderboard.hidden = false;
     loadLeaderboard();
+  }
+
+  function showFriends() {
+    if (!els.friends || !pageNeedsFriends(currentPage)) return;
+    els.friends.hidden = false;
+    if (window.GHFriends && typeof window.GHFriends.show === 'function') window.GHFriends.show();
   }
 
   function setAccountBusy(busy) {
@@ -2237,6 +2369,7 @@ import { gameStoreUrl } from './store-links.js';
           : 'You are off the public leaderboard. Your name and stats are hidden.',
         true,
       );
+      if (window.GHFriends && typeof window.GHFriends.reset === 'function') window.GHFriends.reset();
       loadLeaderboard();
     } catch (_) {
       if (els.optIn) els.optIn.checked = !wanted;
@@ -2305,6 +2438,7 @@ import { gameStoreUrl } from './store-links.js';
       }
       armDeleteAccount(false);
       if (result.body.account) applyAccount(result.body.account);
+      if (window.GHFriends && typeof window.GHFriends.reset === 'function') window.GHFriends.reset();
       if (els.accountDataNote) els.accountDataNote.textContent = 'Your play data was deleted from the web account.';
       load({ force: true });
     } catch (_) {
@@ -2334,6 +2468,12 @@ import { gameStoreUrl } from './store-links.js';
   // ---------- states and loading ----------
 
   function showState(state) {
+    // While loading, the footer and Suggest pill stay in the layout but stay
+    // invisible, so they cannot shift out of the viewport when data arrives.
+    if (document.body && document.body.classList) {
+      if (state === 'loading') document.body.classList.add('recap-loading');
+      else document.body.classList.remove('recap-loading');
+    }
     els.loading.hidden = state !== 'loading';
     els.error.hidden = state !== 'error';
     els.empty.hidden = state !== 'empty';
@@ -2341,9 +2481,17 @@ import { gameStoreUrl } from './store-links.js';
     els.controls.hidden = state !== 'data';
     if (state === 'loading' || state === 'error') {
       if (els.sideWeekCard) els.sideWeekCard.hidden = true;
-      if (els.mobileWeek) els.mobileWeek.hidden = true;
+    }
+    // The mobile "This week" card stays in the layout while loading and on
+    // errors, so its reserved space does not move the page when data arrives.
+    if (els.mobileWeek) {
+      els.mobileWeek.hidden = false;
+      if (typeof els.mobileWeek.setAttribute === 'function') {
+        els.mobileWeek.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
+      }
     }
     if (els.leaderboard && state !== 'data' && state !== 'empty') els.leaderboard.hidden = true;
+    if (els.friends && state === 'error') els.friends.hidden = true;
   }
 
   function showError(title, text, mode) {
@@ -2405,6 +2553,7 @@ import { gameStoreUrl } from './store-links.js';
         renderFreshness(next || {});
         showState('empty');
         showLeaderboard();
+        if (currentPage === 'friends') showFriends();
         focusEl(els.emptyTitle);
         return true;
       }
@@ -2416,6 +2565,7 @@ import { gameStoreUrl } from './store-links.js';
       render();
       showState('data');
       showLeaderboard();
+      if (currentPage === 'friends') showFriends();
       return true;
     } catch (_) {
       if (request !== requestId) return false;
@@ -2552,6 +2702,41 @@ import { gameStoreUrl } from './store-links.js';
   if (els.optIn) {
     els.optIn.addEventListener('change', toggleLeaderboardOptIn);
   }
+  if (els.hideZeroGames) {
+    els.hideZeroGames.addEventListener('click', () => {
+      hideZeroPlaytime = !hideZeroPlaytime;
+      applyHideZeroFilter();
+    });
+  }
 
   load({ showLoading: true });
 })();
+
+// gh-extras-loader: insights, social panels and TV mode are loaded after the
+// critical dashboard render so the recap keeps its initial JS+CSS budget.
+if (typeof document !== 'undefined') {
+  const loadExtras = () => import('./insights.js').catch(() => null);
+  const boot = () => {
+    if (typeof setTimeout === 'function') setTimeout(loadExtras, 300);
+    else loadExtras();
+  };
+  if (document.readyState === 'complete') boot();
+  else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('load', boot, { once: true });
+  }
+  const tv = document.getElementById('tv-toggle');
+  if (tv && typeof tv.addEventListener === 'function') {
+    tv.addEventListener('click', () => {
+      if (typeof window !== 'undefined' && window.__ghExtrasReady) return;
+      loadExtras().then((mod) => { if (mod && typeof mod.openTvMode === 'function') mod.openTvMode(); });
+    }, true);
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (event) => {
+      if (!event || (event.key !== 't' && event.key !== 'T')) return;
+      if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName || '')) return;
+      if (typeof window !== 'undefined' && window.__ghExtrasReady) return;
+      loadExtras().then((mod) => { if (mod && typeof mod.openTvMode === 'function') mod.openTvMode(); });
+    }, true);
+  }
+}

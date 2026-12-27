@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.17.0
+## 2.20.0
 
 - **Store-account imports (read-only).** Settings → Store imports reads owned games and recorded play time from a public Steam profile into `imports.json`, with no sign-in, no password and no store writes. Epic and GOG are listed as blocked because they have no public read-only library API. Live verification with Parth's account is blocked until he supplies it.
 - **Console sync status.** Xbox, PlayStation and Nintendo Switch are listed honestly as having no public read-only play-time API; no fake sync path was added. Account- or device-dependent parts stay blocked.
@@ -23,9 +23,32 @@
 - **Active and idle split.** The tracker records active input time next to recorded time (input within the last minute); the Sessions table shows both numbers and the web Insights page shows active vs recorded from `session_active`. Older sessions show recorded time alone.
 - **Save backups.** Daily automatic backups in `backups/` (30 kept) and one-click restore with a safety copy already existed; backup rotation now has an explicit unit test.
 
+## 2.19.0
+
+- **Copied sessions no longer land on a new account.** When a reinstall or a new key uploads old local sessions, the server now drops a new session when the same game, start time, end time and length already exist under another profile. Old play time no longer appears on the new account. Sessions already owned by the account are kept as they are.
+- **Leaderboard sharing banner.** The public leaderboard page now shows signed-in players a banner that says whether leaderboard sharing is off or on, with one button to turn it on or off. The change saves through the existing account endpoint and refreshes the public lists in place. A failed request shows a real error and keeps the previous state. Signed-out visitors see no banner, and only opted-in players appear on the leaderboard.
+
+## 2.18.0
+
+- **UI details pass.** The account menu opens from the click point, the theme toggle wipes the theme change out as a circle where View Transitions exist, and theme and film icons blur-swap. Dashboard period tabs slide, download clicks pulse, leaderboard rows stagger in, the Suggest toast draws a checkmark, and the sign-in and Suggest fields shake on error. Every motion is short and turns off with reduced motion.
+- **Friends and live presence.** The web dashboard Friends page adds friends by public username, accepts or removes requests, and shows accepted friends who are playing now and their current game, with live refresh. Only public profiles take part; private profiles hide the list and live status. The desktop app sends a heartbeat with the tracked game name only while local-only mode is off.
+- **Local game screenshots.** Screenshot capture is off by default. When on, Ctrl+Alt+S captures only the focused window of the tracked game and saves it under `screenshots/<game>/` on this PC. The Sessions game summary shows a per-game gallery and a Delete action. Screenshots are never uploaded.
+- **Local-only mode.** A new switch in Settings keeps everything on this PC. New installs start with it off. When it is on, the app sends nothing to the Game Hours server: no key hash, device, game names, sessions, ratings, rules, goals or deletes, and there is no queue retry. Poster search, the leaderboard and web sign-in are off and say why. Tracking, library, stats, charts, reviews, goals, export and Plan keep working on local data. Turning local-only mode off lets the app sync to the web dashboard again. Existing profiles keep their current sync behaviour after the update, so nothing stops or is lost; turn local-only mode on in Settings to stop uploads. The website privacy page now matches this.
+
+## 2.17.0
+
+- **Plan screen: past hours, backlog, goals and milestones.** A new Plan item in the sidebar keeps imported past hours in `extras.json`, apart from tracked sessions. Add, edit or remove hours per game and platform, import Steam local play time with one click (re-import replaces the same rows, never doubles), and see tracked, imported and total time per game. Epic and GOG local files carry no play time, so they are not read. Backlog games have a status (backlog, playing, finished, dropped), an expected length and a finish date from your real 28-day pace, or a plain note when there is not enough recent play. Set a yearly goal for finished games. Milestones (first session, 1h, 10h and 100h per game, 7-day streak, finished games, completed year) come only from real data. Game notes and platform tags live in the same place, and platform tags and imported hours show in the Library rows. Per-game deaths and bosses totals show in Plan.
+- **Session counters in the review dialog.** Rate a session, mark it finished, and use minus and plus to count deaths and bosses. Counters are saved with the session and sync with it.
+- **Emulator detection.** Dolphin, PCSX2, PPSSPP, DuckStation, mGBA and Cemu sessions are named after the game in the window title or ROM path, not the emulator. The session is the game.
+- **macOS and Linux builds.** The portable jobs now build and test on macOS and Linux, including Steam Deck paths and Flatpak, Snap and `STEAM_ROOT` Steam libraries. Unix path handling, foreground window and idle detection use `xdotool`/`xprop` on Linux and `System Events` on macOS; tray, autostart and second-instance reveal have Unix paths. The Windows global shortcut is hidden on systems where it is not available, and the app says so in Settings. Wayland focus and idle detection are not available yet.
+- **Per-game leaderboards on the website.** Top games on the leaderboard open a board for that game with the same opt-in, visibility and delete rules. The API reads only opted-in profiles and positive sessions.
+- **Pause when idle** stays next to manual pause in Settings → Tracking, and now works on Linux too through real idle-time parsing.
+- **Icons and website basics.** English web strings now come from one shared catalogue, so more languages can be added without touching page scripts. Only English is checked and shipped so far.
+
 ## 2.16.0
 
 - **Graph colour setting.** Settings → Appearance has a colour wheel and a hex colour field that stay in sync. Pick any colour and every graph in the app uses it: the recap rhythm chart, top games and yearly bars, daily bars, weekday and hour charts, the leaderboard heatmap, goal bars, the sidebar week chart and the small KPI sparklines.
+- **Winter theme.** December wears an icy palette: cool night blues on the dark theme, snow whites with a frost-blue accent on the light theme. Every screen uses it, including charts and dialogs, and small snowflakes drift down the window. Snow also settles on the top edge of some cards, in random sizes, with icy drips that hang below. Settings → Appearance has a **Winter theme** switch, on by default. It leaves by itself on New Year's Day.
 
 ## 2.15.0
 

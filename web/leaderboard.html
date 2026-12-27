@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Game Hours leaderboard: most played games and top players</title>
-  <meta name="description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta name="description" content="The Game Hours public leaderboard: most played games and top players by tracked play time for the week, month or all time. Only opt-in players appear.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://gamehours.pages.dev/leaderboard">
   <meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Game Hours leaderboard: most played games and top players">
-  <meta property="og:description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta property="og:description" content="The Game Hours public leaderboard: most played games and top players by tracked play time for the week, month or all time. Only opt-in players appear.">
   <meta property="og:url" content="https://gamehours.pages.dev/leaderboard">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/leaderboard-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="Game Hours leaderboard social card: most played games, opt-in only, beside a phone showing the Game Hours dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Game Hours leaderboard: most played games and top players">
-  <meta name="twitter:description" content="The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.">
+  <meta name="twitter:description" content="The Game Hours public leaderboard: most played games and top players by tracked play time for the week, month or all time. Only opt-in players appear.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/leaderboard-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="Game Hours leaderboard social card: most played games, opt-in only, beside a phone showing the Game Hours dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -32,10 +32,11 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/site.css">
-  <link rel="stylesheet" href="/css/recap.css">
+  <link rel="stylesheet" href="/css/leaderboard.css">
+  <script src="/js/i18n.js" defer></script>
   <script src="/js/pwa.js" defer></script>
   <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
   <script src="/js/stats.js" defer></script>
   <script type="module" src="/js/leaderboard.js"></script>
   <script type="application/ld+json">
@@ -47,7 +48,7 @@
         "@id": "https://gamehours.pages.dev/leaderboard#webpage",
         "url": "https://gamehours.pages.dev/leaderboard",
         "name": "Game Hours leaderboard: most played games and top players",
-        "description": "The Game Hours global leaderboard: the most played games and top players by total play time, all time. Only players who turned it on appear here.",
+        "description": "The Game Hours public leaderboard: most played games and top players by tracked play time for the week, month or all time. Only opt-in players appear.",
         "inLanguage": "en",
         "isPartOf": {
           "@type": "WebSite",
@@ -84,15 +85,15 @@
 
   <header class="leaderboard-public__wrap leaderboard-public__top">
     <a class="leaderboard-public__brand" href="/">
-      <span class="recap-brand__mark" aria-hidden="true">
-        <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#gamepad-01"></use></svg>
-      </span>
+      <img class="recap-brand__mark" src="/assets/icon.svg" width="36" height="36" alt="" decoding="async">
       <span class="recap-brand__name">Game Hours</span>
     </a>
     <nav class="leaderboard-public__nav" aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/about">About</a>
-      <a href="/login">Sign in</a>
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/about" data-i18n="nav.about">About</a>
+      <a href="/compare">Compare</a>
+      <a href="/changelog">Changelog</a>
+      <a href="/login" data-i18n="nav.signin">Sign in</a>
       <button class="recap-icon-button recap-theme" type="button" id="theme-toggle" aria-label="Switch to dark theme">
         <svg class="icon icon-sun" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="4"></circle>
@@ -108,28 +109,45 @@
   <main id="main" class="leaderboard-public__wrap leaderboard-public__main" tabindex="-1">
     <nav class="crumbs" aria-label="Breadcrumb">
       <ol>
-        <li><a href="/">Home</a></li>
-        <li aria-current="page">Leaderboard</li>
+        <li><a href="/" data-i18n="nav.home">Home</a></li>
+        <li aria-current="page" data-i18n="leaderboard.crumb">Leaderboard</li>
       </ol>
     </nav>
-    <p class="recap-eyebrow">Global leaderboard</p>
     <h1 class="leaderboard-public__title">Most played</h1>
-    <p class="recap-note" id="leaderboard-range">All time play time across Game Hours players. Only players who turned it on appear here.</p>
+    <section class="leaderboard-sharing" id="leaderboard-sharing" aria-labelledby="leaderboard-sharing-title" hidden>
+      <div class="leaderboard-sharing__text">
+        <h2 class="leaderboard-sharing__title" id="leaderboard-sharing-title">Your sharing is off</h2>
+        <p class="leaderboard-sharing__note" id="leaderboard-sharing-note">Your profile is not on the leaderboard. Turn sharing on to show your name and play time.</p>
+      </div>
+      <button class="recap-button recap-button--primary" type="button" id="leaderboard-sharing-toggle">Turn sharing on</button>
+      <p class="leaderboard-sharing__error" id="leaderboard-sharing-error" role="alert" hidden></p>
+    </section>
+    <p class="recap-note" id="leaderboard-range" data-i18n="leaderboard.note">All time play time across Game Hours players. Only players who turned it on appear here.</p>
     <div class="leaderboard-ranges" role="group" aria-label="Leaderboard period" data-active="all">
       <span class="leaderboard-ranges__pill" aria-hidden="true"></span>
-      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false" tabindex="-1">Week</button>
-      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false" tabindex="-1">Month</button>
-      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true" tabindex="0">All time</button>
+      <button class="leaderboard-range" type="button" data-range="week" aria-pressed="false" tabindex="-1" data-i18n="leaderboard.week">Week</button>
+      <button class="leaderboard-range" type="button" data-range="month" aria-pressed="false" tabindex="-1" data-i18n="leaderboard.month">Month</button>
+      <button class="leaderboard-range is-active" type="button" data-range="all" aria-pressed="true" tabindex="0" data-i18n="leaderboard.all">All time</button>
     </div>
 
     <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
       <div class="site-stats__item">
-        <dt>Players active this week</dt>
-        <dd><strong id="stat-active"></strong> <span class="site-stats__period">last 7 days</span></dd>
+        <dt>
+          <span class="site-stats__head">
+            <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span>Players active</span>
+          </span>
+        </dt>
+        <dd><strong id="stat-active"></strong><span class="site-stats__period">last 7 days</span></dd>
       </div>
       <div class="site-stats__item">
-        <dt>Total accounts</dt>
-        <dd><strong id="stat-total"></strong></dd>
+        <dt>
+          <span class="site-stats__head">
+            <span class="site-stats__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg></span>
+            <span>Total accounts</span>
+          </span>
+        </dt>
+        <dd><strong id="stat-total"></strong><span class="site-stats__period">all time</span></dd>
       </div>
     </dl>
 
@@ -146,7 +164,6 @@
       <div class="recap-dialog__panel leaderboard-profile__panel" role="dialog" aria-modal="true" aria-labelledby="leaderboard-profile-title" aria-describedby="leaderboard-profile-name">
         <div class="recap-dialog__head">
           <div class="recap-dialog__heading">
-            <p class="recap-eyebrow">Player</p>
             <h2 id="leaderboard-profile-title">Player profile</h2>
             <p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"></p>
           </div>
@@ -158,19 +175,36 @@
       </div>
     </div>
 
-    <p class="leaderboard-status" id="leaderboard-status" role="status" aria-live="polite">Loading the leaderboard…</p>
+    <div class="recap-dialog leaderboard-game-dialog" id="leaderboard-game" hidden>
+      <div class="recap-dialog__backdrop" id="leaderboard-game-backdrop"></div>
+      <div class="recap-dialog__panel leaderboard-game__panel" role="dialog" aria-modal="true" aria-labelledby="leaderboard-game-title" aria-describedby="leaderboard-game-note">
+        <div class="recap-dialog__head">
+          <div class="recap-dialog__heading">
+            <h2 id="leaderboard-game-title">Game leaderboard</h2>
+            <p class="recap-note leaderboard-game__name" id="leaderboard-game-name"></p>
+          </div>
+          <button class="recap-icon-button" type="button" id="leaderboard-game-close" aria-label="Close game leaderboard">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#cancel-01"></use></svg>
+          </button>
+        </div>
+        <p class="recap-note leaderboard-game__note" id="leaderboard-game-note">Top players by tracked play time on this game, all time. Only players who turned it on appear here.</p>
+        <div class="leaderboard-game__body" id="leaderboard-game-body"></div>
+      </div>
+    </div>
+
+    <p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status" role="status" aria-live="polite"><span class="loading-spinner" aria-hidden="true"></span>Loading the leaderboard…</p>
 
     <div class="leaderboard-public__grid" id="leaderboard-content" hidden>
       <section class="recap-panel" aria-labelledby="public-games-title" data-reveal>
         <div class="recap-panel__head">
           <div>
             <h2 id="public-games-title">Top games</h2>
-            <p class="recap-note">Most played, all time.</p>
+            <p class="recap-note" id="leaderboard-games-note">Most played, all time.</p>
           </div>
         </div>
         <ol class="ranked leaderboard-list" id="leaderboard-games"></ol>
         <nav class="leaderboard-pager" id="leaderboard-games-pager" aria-label="Top games pages" hidden>
-          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-prev" aria-label="Previous page of top games">Prev</button>
+          <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-prev" aria-label="Previous page of top games">Previous</button>
           <ul class="leaderboard-pager__pages" id="leaderboard-games-pages"></ul>
           <button class="leaderboard-pager__btn" type="button" id="leaderboard-games-next" aria-label="Next page of top games">Next</button>
           <p class="leaderboard-pager__status" id="leaderboard-games-status" role="status" aria-live="polite"></p>
@@ -182,7 +216,7 @@
         <div class="recap-panel__head">
           <div>
             <h2 id="public-users-title">Top players</h2>
-            <p class="recap-note">Most play time, all time.</p>
+            <p class="recap-note" id="leaderboard-users-note">Most play time, all time.</p>
           </div>
         </div>
         <ol class="ranked leaderboard-list" id="leaderboard-users"></ol>
@@ -194,12 +228,13 @@
   </main>
 
   <footer class="leaderboard-public__wrap leaderboard-public__footbar">
-    <p><strong>Game Hours</strong> · Your play time, counted for you.</p>
+    <p><strong>Game Hours</strong></p>
     <nav aria-label="Footer">
       <a href="/">Home</a>
       <a href="/about">About</a>
-
+      <a href="/compare">Compare</a>
       <a href="/contact">Contact</a>
+      <a href="/changelog">Changelog</a>
       <a href="/privacy">Privacy</a>
       <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
     </nav>

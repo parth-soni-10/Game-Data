@@ -44,20 +44,25 @@ function makeEl(tag = 'div') {
   return el;
 }
 
-function runPage(fetchImpl, { search = '' } = {}) {
+function runPage(fetchImpl, { search = '', key = '', startViewTransition = null } = {}) {
   const ids = [
     'leaderboard-status', 'leaderboard-content', 'leaderboard-games',
     'leaderboard-users', 'leaderboard-games-empty', 'leaderboard-users-empty',
     'leaderboard-range', 'leaderboard-foot', 'theme-toggle',
     'leaderboard-search', 'leaderboard-search-input', 'leaderboard-search-status',
     'leaderboard-search-results', 'leaderboard-profile', 'leaderboard-profile-name',
-    'leaderboard-profile-body',
+    'leaderboard-profile-body', 'leaderboard-sharing', 'leaderboard-sharing-title',
+    'leaderboard-sharing-note', 'leaderboard-sharing-toggle', 'leaderboard-sharing-error',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
   els['leaderboard-search-results'].hidden = true;
   els['leaderboard-profile'].hidden = true;
+  els['leaderboard-sharing'].hidden = true;
+  els['leaderboard-sharing-error'].hidden = true;
+  els['leaderboard-sharing-toggle'].tagName = 'BUTTON';
   const storage = new Map();
+  if (key) storage.set('gamehours.key', key);
   const meta = makeEl('meta');
   const document = {
     documentElement: makeEl('html'),
@@ -65,6 +70,7 @@ function runPage(fetchImpl, { search = '' } = {}) {
     createElement(tag) { return makeEl(tag); },
     querySelectorAll(selector) { return selector === 'meta[name="theme-color"]' ? [meta] : []; },
   };
+  if (startViewTransition) document.startViewTransition = startViewTransition;
   const window = { matchMedia: () => ({ matches: false, addEventListener() {} }), location: { search } };
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
@@ -81,13 +87,12 @@ function runPage(fetchImpl, { search = '' } = {}) {
     console,
   }, { filename: 'leaderboard.js' });
   const settle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { els, storage, meta, settle };
+  return { els, storage, meta, root: document.documentElement, settle };
 }
 
-test('the public page is read only, keyless and linked from the site', () => {
+test('the public page is read only, keyless for visitors and linked from the site', () => {
   assert.match(html, /<script type="module" src="\/js\/leaderboard\.js"><\/script>/);
   assert.match(html, /id="leaderboard-games"/);
   assert.match(html, /id="leaderboard-users"/);
@@ -105,9 +110,10 @@ test('the public page is read only, keyless and linked from the site', () => {
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   assert.match(privacy, /turn it on in the Leaderboard page of the app/);
   assert.doesNotMatch(privacy, /turn it on in the app Settings/);
-  assert.doesNotMatch(source, /localStorage\.setItem\([^)]*key|api\/account|keyHash/);
+  assert.doesNotMatch(source, /keyHash|innerHTML|document\.cookie/);
+  assert.doesNotMatch(source, /localStorage\.setItem\([^)]*SHARING_KEY/);
   assert.match(source, /fetch\('\/api\/leaderboard'/);
-  assert.doesNotMatch(source, /innerHTML/);
+  assert.match(source, /fetch\('\/api\/account'/);
   for (const page of ['index.html', 'login.html', 'dashboard.html', 'privacy.html']) {
     const other = readFileSync(new URL(`../web/${page}`, import.meta.url), 'utf8');
     assert.match(other, /href="\/leaderboard"/, `${page} links the leaderboard`);
@@ -139,6 +145,7 @@ test('the public page draws both lists for anonymous visitors and shows the all 
   await page.settle();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, '/api/leaderboard');
+  assert.equal(page.els['leaderboard-sharing'].hidden, true, 'no banner for signed-out visitors');
   assert.equal(page.els['leaderboard-content'].hidden, false);
   assert.equal(page.els['leaderboard-status'].hidden, true);
   assert.equal(page.els['leaderboard-games'].children.length, 2);
@@ -147,11 +154,16 @@ test('the public page draws both lists for anonymous visitors and shows the all 
   assert.equal(page.els['leaderboard-users-empty'].hidden, true);
   assert.match(page.els['leaderboard-range'].textContent, /^All time play time across Game Hours players/);
   const second = page.els['leaderboard-games'].children[1];
-  assert.equal(second.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
-  assert.equal(second.children[0].children[1].children.length, 0, 'the name is text, not HTML');
+  assert.equal(second.getAttribute('role'), null, 'the game row is a list item, not a button');
+  const secondButton = second.children[0];
+  assert.equal(secondButton.tagName, 'BUTTON');
+  assert.equal(secondButton.children[0].children[1].textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(secondButton.children[0].children[1].children.length, 0, 'the name is text, not HTML');
   const firstPlayer = page.els['leaderboard-users'].children[0];
-  assert.equal(firstPlayer.children[0].children[1].textContent, 'Parth_7');
-  assert.equal(firstPlayer.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
+  const playerRow = firstPlayer.children[0];
+  assert.equal(playerRow.className, 'leaderboard-player-row');
+  assert.equal(playerRow.getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(playerRow.children[0].children[1].textContent, 'Parth_7');
 });
 
 function textOf(node) {
@@ -191,10 +203,12 @@ test('the search box finds public players and shows name, rank and hours with a 
   assert.equal(page.els['leaderboard-search-results'].hidden, false);
   assert.equal(page.els['leaderboard-search-results'].children.length, 2);
   const first = page.els['leaderboard-search-results'].children[0];
-  assert.equal(first.children[0].children[0].textContent, '1');
-  assert.equal(first.children[0].children[1].textContent, 'Parth_7');
-  assert.equal(first.children[0].children[1].getAttribute('href'), '/leaderboard?player=Parth_7');
-  assert.equal(first.children[0].children[2].textContent, '2h 30m 00s');
+  const row = first.children[0];
+  assert.equal(row.className, 'leaderboard-player-row');
+  assert.equal(row.getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(row.children[0].children[0].textContent, '1');
+  assert.equal(row.children[0].children[1].textContent, 'Parth_7');
+  assert.equal(row.children[0].children[2].textContent, '2h 30m 00s');
   assert.match(page.els['leaderboard-search-status'].textContent, /2 players found/);
 });
 
@@ -360,4 +374,195 @@ test('the theme button switches the public page and remembers the choice', async
   assert.equal(page.storage.get('gamehours.theme'), 'dark');
   assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
   assert.equal(page.meta.getAttribute('content'), '#0d1117');
+});
+
+test('the theme wipe turns off transitions until the view transition finishes and ignores extra clicks', async () => {
+  let release;
+  const finished = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, games: [], players: [] }),
+  }), {
+    startViewTransition(commit) {
+      calls += 1;
+      commit();
+      return { finished };
+    },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click', { clientX: 20, clientY: 20 });
+  assert.equal(calls, 1);
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  assert.equal(page.root.classList.contains('theme-wipe'), true);
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(calls, 1, 'a second click during the wipe is ignored');
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  release();
+  await page.settle();
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+test('a thrown view transition still switches theme and clears the switching class', async () => {
+  const page = runPage(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, games: [], players: [] }),
+  }), {
+    startViewTransition() { throw new Error('view transition failed'); },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(page.storage.get('gamehours.theme'), 'dark');
+  assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+function boardReply() {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, range: 'all', rangeLabel: 'All time', games: [], players: [] }),
+  };
+}
+
+function accountReply(optIn, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => (status === 200
+      ? { ok: true, account: { username: 'Parth_7', displayName: 'Parth_7', leaderboardOptIn: optIn } }
+      : { error: 'unavailable' }),
+  };
+}
+
+test('signed-out visitors see no sharing banner and only the public leaderboard request', async () => {
+  const calls = [];
+  const page = runPage(async (url, init = {}) => {
+    calls.push({ url, method: init.method || 'GET' });
+    return boardReply();
+  });
+  await page.settle();
+  assert.equal(page.els['leaderboard-sharing'].hidden, true);
+  assert.equal(calls.some((call) => call.url === '/api/account'), false);
+});
+
+test('a signed-in player with sharing off sees the banner and can turn sharing on and off without a reload', async () => {
+  let optIn = false;
+  const calls = [];
+  const page = runPage(async (url, init = {}) => {
+    const call = { url, method: init.method || 'GET' };
+    if (init.body) call.body = JSON.parse(init.body);
+    calls.push(call);
+    if (url === '/api/account') {
+      if (call.body.action === 'leaderboard') optIn = call.body.leaderboardOptIn === true;
+      return accountReply(optIn);
+    }
+    return boardReply();
+  }, { key: 'secret-key' });
+  await page.settle();
+
+  const getCall = calls.find((call) => call.url === '/api/account');
+  assert.deepEqual(getCall.body, { key: 'secret-key', action: 'get' });
+  const banner = page.els['leaderboard-sharing'];
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.dataset.state, 'off');
+  assert.equal(page.els['leaderboard-sharing-title'].textContent, 'Your sharing is off');
+  assert.equal(
+    page.els['leaderboard-sharing-note'].textContent,
+    'Your profile is not on the leaderboard. Turn sharing on to show your name and play time.',
+  );
+  const toggle = page.els['leaderboard-sharing-toggle'];
+  assert.equal(toggle.tagName, 'BUTTON');
+  assert.equal(toggle.textContent, 'Turn sharing on');
+  assert.equal(toggle.disabled, false);
+
+  const boardCalls = () => calls.filter((call) => call.url === '/api/leaderboard').length;
+  assert.equal(boardCalls(), 1);
+  await toggle.dispatch('click');
+  await page.settle();
+  const onCall = calls.filter((call) => call.body && call.body.action === 'leaderboard').at(-1);
+  assert.deepEqual(onCall.body, { key: 'secret-key', action: 'leaderboard', leaderboardOptIn: true });
+  assert.equal(banner.dataset.state, 'on');
+  assert.equal(page.els['leaderboard-sharing-title'].textContent, 'Your sharing is on');
+  assert.equal(page.els['leaderboard-sharing-note'].textContent, 'You are on the leaderboard.');
+  assert.equal(toggle.textContent, 'Turn sharing off');
+  assert.equal(toggle.disabled, false);
+  assert.equal(boardCalls(), 2, 'the public list reloads in place after the change');
+  assert.equal(page.els['leaderboard-sharing-error'].hidden, true);
+
+  await toggle.dispatch('click');
+  await page.settle();
+  const offCall = calls.filter((call) => call.body && call.body.action === 'leaderboard').at(-1);
+  assert.equal(offCall.body.leaderboardOptIn, false);
+  assert.equal(banner.dataset.state, 'off');
+  assert.equal(page.els['leaderboard-sharing-title'].textContent, 'Your sharing is off');
+  assert.equal(toggle.textContent, 'Turn sharing on');
+  assert.equal(boardCalls(), 3);
+});
+
+test('a signed-in player whose sharing is already on sees the on state and can turn it off', async () => {
+  let optIn = true;
+  const page = runPage(async (url, init = {}) => {
+    if (url === '/api/account') {
+      const body = JSON.parse(init.body);
+      if (body.action === 'leaderboard') optIn = body.leaderboardOptIn === true;
+      return accountReply(optIn);
+    }
+    return boardReply();
+  }, { key: 'secret-key' });
+  await page.settle();
+  assert.equal(page.els['leaderboard-sharing'].hidden, false);
+  assert.equal(page.els['leaderboard-sharing'].dataset.state, 'on');
+  assert.equal(page.els['leaderboard-sharing-title'].textContent, 'Your sharing is on');
+  assert.equal(page.els['leaderboard-sharing-note'].textContent, 'You are on the leaderboard.');
+  assert.equal(page.els['leaderboard-sharing-toggle'].textContent, 'Turn sharing off');
+  await page.els['leaderboard-sharing-toggle'].dispatch('click');
+  await page.settle();
+  assert.equal(optIn, false);
+  assert.equal(page.els['leaderboard-sharing'].dataset.state, 'off');
+  assert.equal(page.els['leaderboard-sharing-title'].textContent, 'Your sharing is off');
+  assert.equal(page.els['leaderboard-sharing-toggle'].textContent, 'Turn sharing on');
+});
+
+test('a failed sharing change shows a real error and keeps the previous state', async () => {
+  for (const initial of [false, true]) {
+    const page = runPage(async (url, init = {}) => {
+      if (url === '/api/account') {
+        const body = JSON.parse(init.body);
+        if (body.action === 'leaderboard') return accountReply(initial, 502);
+        return accountReply(initial);
+      }
+      return boardReply();
+    }, { key: 'secret-key' });
+    await page.settle();
+    const beforeTitle = page.els['leaderboard-sharing-title'].textContent;
+    const beforeNote = page.els['leaderboard-sharing-note'].textContent;
+    const beforeButton = page.els['leaderboard-sharing-toggle'].textContent;
+    const beforeState = page.els['leaderboard-sharing'].dataset.state;
+    await page.els['leaderboard-sharing-toggle'].dispatch('click');
+    await page.settle();
+    assert.equal(page.els['leaderboard-sharing-title'].textContent, beforeTitle);
+    assert.equal(page.els['leaderboard-sharing-note'].textContent, beforeNote);
+    assert.equal(page.els['leaderboard-sharing-toggle'].textContent, beforeButton);
+    assert.equal(page.els['leaderboard-sharing'].dataset.state, beforeState);
+    assert.equal(page.els['leaderboard-sharing-toggle'].disabled, false);
+    assert.equal(page.els['leaderboard-sharing-error'].hidden, false);
+    assert.match(page.els['leaderboard-sharing-error'].textContent, /Could not update leaderboard sharing/);
+  }
+});
+
+test('the sharing banner uses a native site button and has a phone layout', () => {
+  const css = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
+  assert.match(html, /<section class="leaderboard-sharing" id="leaderboard-sharing"[^>]*hidden>/);
+  assert.match(html, /<button class="recap-button recap-button--primary" type="button" id="leaderboard-sharing-toggle">Turn sharing on<\/button>/);
+  assert.match(html, /id="leaderboard-sharing-error" role="alert" hidden/);
+  assert.match(css, /\.leaderboard-sharing\s*\{[^}]*var\(--recap-/s);
+  assert.match(css, /\.leaderboard-sharing\[data-state='on'\]/);
+  assert.match(css, /@media \(max-width: 40rem\) \{\s*\.leaderboard-sharing \.recap-button/s);
 });

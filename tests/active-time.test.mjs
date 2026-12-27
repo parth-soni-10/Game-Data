@@ -91,6 +91,5 @@ test('the dashboard shows active time next to recorded time in Insights', () => 
   const js = readWeb('/js/insights.js');
   assert.match(js, /renderActive\(/);
   assert.match(js, /Active input time vs recorded time/);
-  const model = readWeb('/js/insights-model.js');
-  assert.match(model, /export function activeSplit/);
+  assert.match(js, /export function activeSplit/);
 });

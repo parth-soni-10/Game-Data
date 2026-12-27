@@ -5,10 +5,9 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.17.0-f584d183bb61';
+const VERSION = '2.20.0-e7bfaef2aefe';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
-  '/',
   '/index.html',
   '/login.html',
   '/dashboard.html',
@@ -16,23 +15,30 @@ const SHELL = [
   '/privacy.html',
   '/about.html',
   '/contact.html',
+  '/changelog.html',
+  '/compare.html',
   '/css/site.css',
   '/css/recap.css',
+  '/css/extras.css',
+  '/css/leaderboard.css',
   '/js/site.js',
+  '/js/footer-pixels.js',
   '/js/suggest.js',
+  '/js/tooltip.js',
   '/js/login.js',
   '/js/dashboard.js',
-  '/js/insights-model.js',
   '/js/insights.js',
-  '/js/social.js',
-  '/js/tv-mode.js',
+  '/js/friends.js',
   '/js/recap-image.js',
   '/js/store-links.js',
   '/js/duration.js',
   '/js/stats.js',
+  '/js/i18n.js',
   '/js/leaderboard.js',
   '/js/pwa.js',
+  '/js/changelog.js',
   '/js/week-export.js',
+  '/i18n/en.json',
   '/manifest.webmanifest',
   '/assets/icon-192.png',
   '/assets/icon-512.png',
@@ -40,17 +46,12 @@ const SHELL = [
   '/favicon.ico',
   '/apple-touch-icon.png',
   '/assets/icon-256.png',
-  '/assets/img/shots/dashboard-desktop-light-2026-12-20.webp',
-  '/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp',
   '/assets/video/gamehours-film-poster-720.webp',
   '/assets/video/gamehours-film-poster.webp',
   '/assets/fonts/space-grotesk.woff2',
   '/assets/fonts/plex-mono-400.woff2',
   '/assets/fonts/plex-mono-500.woff2',
   '/assets/icons/hugeicons.svg',
-  '/assets/icons/lucide.svg',
-  '/assets/icons/phosphor.svg',
-  '/assets/icons/tabler.svg',
   '/assets/icons/solar.svg',
 ];
 
@@ -64,12 +65,15 @@ const NAV_ALIASES = {
   '/dashboard/games': '/dashboard.html',
   '/dashboard/insights': '/dashboard.html',
   '/dashboard/leaderboard': '/dashboard.html',
+  '/dashboard/friends': '/dashboard.html',
   '/dashboard/manage': '/dashboard.html',
   '/login': '/login.html',
   '/leaderboard': '/leaderboard.html',
   '/privacy': '/privacy.html',
   '/about': '/about.html',
   '/contact': '/contact.html',
+  '/changelog': '/changelog.html',
+  '/compare': '/compare.html',
 };
 
 self.addEventListener('install', (event) => {
@@ -133,5 +137,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
+  // Cache static files fetched after the worker takes control (responsive
+  // images, fonts, later-page styles), so a second visit works offline too.
+  // Video stays out of the cache: it streams with range requests and is large.
+  const cacheable = !url.pathname.startsWith('/assets/video/');
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        if (cacheable && response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      });
+    }),
+  );
 });

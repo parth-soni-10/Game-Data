@@ -29,3 +29,6 @@ jobs:
 
       - name: Check (portable targets)
         run: cargo check --all-targets --locked
+
+      - name: Tests (portable targets)
+        run: cargo test --locked

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Game Hours compares with play time trackers</title>
+  <meta name="description" content="A side-by-side table of Game Hours and 13 play time trackers, with real features, honest gaps and a source link for every rival claim.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/compare">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="How Game Hours compares with play time trackers">
+  <meta property="og:description" content="A side-by-side table of Game Hours and 13 play time trackers, with real features, honest gaps and a source link for every rival claim.">
+  <meta property="og:url" content="https://gamehours.pages.dev/compare">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How Game Hours compares with play time trackers">
+  <meta name="twitter:description" content="A side-by-side table of Game Hours and 13 play time trackers, with real features, honest gaps and a source link for every rival claim.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <style>
+    /* Compare page. Tokens come from site.css; both themes use the same rules. */
+    .compare { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
+    .compare__head { max-width: 52rem; }
+    .compare h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
+    .compare__lead { max-width: 50rem; margin-bottom: 0; font-size: var(--text-body); }
+    .compare__checked { margin: 1.5rem 0 0; font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--muted); }
+    .compare__checked time { color: var(--ink); }
+    .compare h2 { margin: 2.25rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .compare__notice { margin: 1.25rem 0 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-left: 4px solid var(--error); border-radius: var(--radius); background: var(--panel); }
+    .compare__notice h2 { margin: 0 0 0.35rem; font-size: 1.125rem; letter-spacing: -0.01em; }
+    .compare__notice p, .compare__notice li { font-size: 0.9375rem; overflow-wrap: anywhere; }
+    .compare__notice ul { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+    .compare__notice li + li { margin-top: 0.35rem; }
+    .compare__hint { max-width: 48rem; margin: 0 0 1rem; color: var(--muted); font-size: 0.875rem; }
+    .compare__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.45; }
+    .compare__table th, .compare__table td { text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    .compare__name { display: block; font-weight: 600; font-size: 1rem; line-height: 1.25; }
+    .compare__version, .compare__note, .compare__sources { display: block; margin-top: 0.2rem; font-size: 0.75rem; line-height: 1.4; color: var(--muted); }
+    .compare__table a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    @media (hover: hover) {
+      .compare__table a:hover { text-decoration-color: var(--ink); }
+    }
+    .compare__wins { margin: 0; padding-left: 1rem; }
+    .compare__wins li + li { margin-top: 0.3rem; }
+    .compare__none { color: var(--muted); }
+    .compare__gaps { margin-top: 2.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
+    .compare__gaps h2 { margin-top: 1.5rem; }
+    .compare__gaps p, .compare__gaps li { max-width: 52rem; overflow-wrap: anywhere; }
+    .compare__gaps ul { margin: 0.75rem 0 0; padding-left: 1.2rem; }
+    .compare__gaps li + li { margin-top: 0.65rem; }
+    .compare__gaps a, .compare__footnote a { text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    .compare__footnote { max-width: 52rem; margin: 1.5rem 0 0; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+    /* Below 75rem the table stacks into one card per tool, so nothing scrolls sideways. */
+    @media (max-width: 74.999rem) {
+      .compare__table, .compare__table tbody, .compare__table tr, .compare__table th, .compare__table td { display: block; width: 100%; }
+      .compare__table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+      .compare__table tr { margin-bottom: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); overflow: hidden; }
+      .compare__table tr.compare__row--home { border-color: var(--line-strong); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+      .compare__table th[scope="row"] { padding: 0.75rem 0.9rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+      .compare__table td { padding: 0.5rem 0.9rem; border-top: 1px solid var(--line); }
+      .compare__table td::before { content: attr(data-label); display: block; margin-bottom: 0.15rem; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+      .compare__table td:first-of-type { border-top: 0; }
+      .compare__wins { padding-left: 1.1rem; }
+    }
+    @media (min-width: 75rem) {
+      .compare__table { table-layout: fixed; }
+      .compare__table thead th { padding: 0.5rem; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); font-family: var(--mono); font-size: 0.6875rem; font-weight: 500; letter-spacing: 0.03em; color: var(--muted); text-transform: uppercase; }
+      .compare__table tbody th, .compare__table tbody td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); }
+      .compare__table tbody tr:last-child th, .compare__table tbody tr:last-child td { border-bottom: 1px solid var(--line-strong); }
+      .compare__table tbody th { font-weight: 500; }
+      .compare__name { font-size: 0.9375rem; }
+      .compare__table tr.compare__row--home { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+      .compare__row--home th, .compare__row--home td { border-bottom-color: var(--line-strong); }
+      .compare__table th:nth-child(1), .compare__table td:nth-child(1) { width: 14%; }
+      .compare__table th:nth-child(2), .compare__table td:nth-child(2) { width: 9%; }
+      .compare__table th:nth-child(3), .compare__table td:nth-child(3) { width: 10%; }
+      .compare__table th:nth-child(4), .compare__table td:nth-child(4) { width: 14%; }
+      .compare__table th:nth-child(5), .compare__table td:nth-child(5) { width: 11%; }
+      .compare__table th:nth-child(6), .compare__table td:nth-child(6) { width: 8%; }
+      .compare__table th:nth-child(7), .compare__table td:nth-child(7) { width: 10%; }
+      .compare__table th:nth-child(8), .compare__table td:nth-child(8) { width: 9%; }
+      .compare__table th:nth-child(9), .compare__table td:nth-child(9) { width: 15%; }
+    }
+  </style>
+  <script src="/js/pwa.js" defer></script>
+  <script src="/js/suggest.js" defer></script>
+  <script src="/js/tooltip.js" defer></script>
+  <script src="/js/footer-pixels.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/compare#webpage",
+        "url": "https://gamehours.pages.dev/compare",
+        "name": "How Game Hours compares with play time trackers",
+        "description": "A side-by-side table of Game Hours and 13 play time trackers, with real features, honest gaps and a source link for every rival claim.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-27",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/compare#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/compare#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Compare",
+            "item": "https://gamehours.pages.dev/compare"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare" aria-current="page">Compare</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">Compare</li>
+      </ol>
+    </nav>
+
+    <article class="compare">
+      <header class="compare__head">
+        <h1>How Game Hours compares</h1>
+        <p class="compare__lead">Game Hours is compared here with 13 other game time trackers. Every rival fact comes from that rival’s own release, store, App Store, Google Play or website page. The last table column says where a rival does more. Source links sit in every row and beside the claims. If a source cannot be fetched, the page says so and keeps the older checked data.</p>
+      </header>
+
+      <!-- compare:start -->
+<p class="compare__checked" id="compare-checked">Facts checked <time datetime="2026-12-27T01:37:56.262Z">27 December 2026 at 01:37 UTC</time>.</p>
+<section class="compare__notice" role="status" aria-labelledby="compare-notice-title">
+  <h2 id="compare-notice-title">Some sources could not be checked</h2>
+  <p>The last refresh ran on 27 December 2026. These rows keep the data from their last successful check. Every other row was checked on that date.</p>
+  <ul><li><strong>Exophase</strong>: HTTP 403 from https://www.exophase.com/. Last successful check: 27 December 2026.</li></ul>
+</section>
+<h2 id="compare-table-title">Feature table</h2>
+<p class="compare__hint">Each row lists the official sources for that rival. The last column gives the claims with a source link beside them.</p>
+<table class="compare__table" aria-labelledby="compare-table-title">
+<caption class="sr-only">Feature comparison of Game Hours and 13 other play time trackers</caption>
+<thead><tr><th scope="col">Tool</th><th scope="col">Platforms</th><th scope="col">Price</th><th scope="col">Tracking</th><th scope="col">Achievements</th><th scope="col">Mobile app</th><th scope="col">Game lengths</th><th scope="col">Launcher / library</th><th scope="col">Where the rival wins</th></tr></thead>
+<tbody>
+<tr class="compare__row compare__row--home">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Game Hours</span>
+    <span class="compare__version"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest">v2.19.0</a></span>
+    <span class="compare__sources">Sources: <a href="/about">About Game Hours</a> · <a href="https://github.com/parth-soni-10/Game-Data">Source on GitHub</a> · <a href="https://github.com/parth-soni-10/Game-Data/releases/latest">Latest release</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows app; web dashboard in a browser</span></td><td data-label="Price"><span>Free, MIT license</span></td><td data-label="Tracking"><span>Automatic: checks running processes every 1 s, plus manual sessions on Track</span></td><td data-label="Achievements"><span>Not listed (session ratings, finished marks and milestones only)</span></td><td data-label="Mobile app"><span>No native app (browser dashboard works on a phone)</span></td><td data-label="Game lengths"><span>Manual expected length; finish date from your 28-day pace</span></td><td data-label="Launcher / library"><span>Library scan; no game launcher</span></td>
+  <td data-label="Where the rival wins"><span><span class="compare__none">Game Hours is the baseline</span></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Playnite</span>
+    <span class="compare__version"><a href="https://github.com/JosefNemec/Playnite/releases/tag/10.68">10.68</a> · Released 24 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://playnite.link/">playnite.link</a> · <a href="https://github.com/JosefNemec/Playnite/releases/tag/10.68">Release page</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows</span></td><td data-label="Price"><span>Free, MIT license</span></td><td data-label="Tracking"><span>Automatic playtime counter for games in its library (including emulated games)</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>No</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Yes: imports store libraries including uninstalled games, emulators, themes and plugins</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Full library manager: imports store libraries including uninstalled games, with emulators, themes, plugins, a controller fullscreen mode and IGDB metadata. <a href="https://playnite.link/">playnite.link</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">PlayCounter</span>
+    <span class="compare__version"><a href="https://github.com/zntr1/PlayCounter/releases/tag/v1.10.0">v1.10.0</a> · Released 26 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://www.playcounter.app/">playcounter.app</a> · <a href="https://github.com/zntr1/PlayCounter/releases/tag/v1.10.0">Release page</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows</span></td><td data-label="Price"><span>Free, no account needed</span></td><td data-label="Tracking"><span>Automatic tracking; imports Steam, Xbox, Epic, GOG and PlayStation libraries</span></td><td data-label="Achievements"><span>Yes: Steam, Xbox, Epic Games, GOG and PlayStation</span></td><td data-label="Mobile app"><span>No (iPhone app coming soon)</span></td><td data-label="Game lengths"><span>Typical finish time added with one click</span></td><td data-label="Launcher / library"><span>Library and history; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Achievement list from Steam, Xbox, Epic Games, GOG and PlayStation. <a href="https://www.playcounter.app/">playcounter.app</a></li><li>24 emulators, tier lists with share links and annotated HDR screenshots. <a href="https://www.playcounter.app/">playcounter.app</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Vaultime</span>
+    <span class="compare__version"><a href="https://github.com/vaultime/vaultime/releases/tag/v0.9.1">v0.9.1</a> · Released 17 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://vaultime.com/">vaultime.com</a> · <a href="https://vaultime.com/changelog.html">Changelog</a> · <a href="https://github.com/vaultime/vaultime/releases/tag/v0.9.1">Release page</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows, macOS, Linux, Android</span></td><td data-label="Price"><span>Free, open source, no account needed</span></td><td data-label="Tracking"><span>Automatic; keeps active and idle time apart, with a journal for each session</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>Yes: Android</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Library across launchers; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Android app, with active and idle time kept apart. <a href="https://vaultime.com/">vaultime.com</a></li><li>Encrypted device pairing and sync, and a hash-linked log. <a href="https://vaultime.com/">vaultime.com</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Moth</span>
+    <span class="compare__version"><a href="https://github.com/GetMoth/Moth/releases/tag/v0.1.6">v0.1.6</a> · Released 23 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://getmoth.app/">getmoth.app</a> · <a href="https://github.com/GetMoth/Moth/releases/tag/v0.1.6">Release page</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows, Linux, Steam Deck, Android</span></td><td data-label="Price"><span>Free beta, no account; paid themes later only change the look</span></td><td data-label="Tracking"><span>Automatic on Windows, Linux, Steam Deck and Android</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>Yes: Android</span></td><td data-label="Game lengths"><span>Yes: HowLongToBeat lengths and finish dates</span></td><td data-label="Launcher / library"><span>Yes: starts games from its library and keeps a backlog</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>HowLongToBeat lengths, finish dates and backlog planning. <a href="https://getmoth.app/">getmoth.app</a></li><li>Starts games from its library, shows wishlist deals, and syncs devices encrypted. <a href="https://getmoth.app/">getmoth.app</a></li><li>Android app for play time on a phone. <a href="https://getmoth.app/">getmoth.app</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Kibby</span>
+    <span class="compare__version">Version not shown · Updated 11 Nov 2026</span><span class="compare__note">Store page does not show a version</span>
+    <span class="compare__sources">Sources: <a href="https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&amp;hl=en-US">Microsoft Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows (Microsoft Store)</span></td><td data-label="Price"><span>Free</span></td><td data-label="Tracking"><span>Automatic while a tracked game is the active window; finds Steam games; add any .exe</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>No</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>No: tracks chosen games only</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Per-day play limits with reminders, extra-time reasons, session correction and backups. <a href="https://apps.microsoft.com/detail/9mx6hhxn9nn7?gl=US&amp;hl=en-US">Microsoft Store</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Altair Play</span>
+    <span class="compare__version"><a href="https://apps.microsoft.com/detail/9mt507znx11q?gl=US&amp;hl=en-US">2.1.0</a> · Updated 22 Sept 2026</span>
+    <span class="compare__sources">Sources: <a href="https://apps.microsoft.com/detail/9mt507znx11q?gl=US&amp;hl=en-US">Microsoft Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows (Microsoft Store)</span></td><td data-label="Price"><span>Free</span></td><td data-label="Tracking"><span>Automatic: 10,000+ games, Epic, GOG Galaxy and Steam detection</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>No</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Yes: one launcher, collections and IGDB metadata</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Game launcher with collections and IGDB metadata; GOG Galaxy auto-detection. <a href="https://apps.microsoft.com/detail/9mt507znx11q?gl=US&amp;hl=en-US">Microsoft Store</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Game Library</span>
+    <span class="compare__version">Version not shown · Updated 26 Nov 2026</span><span class="compare__note">Store page does not show a version</span>
+    <span class="compare__sources">Sources: <a href="https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&amp;hl=en-US">Microsoft Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>Windows (Microsoft Store)</span></td><td data-label="Price"><span>Free listing; Pro is a paid monthly or lifetime upgrade (price not checked)</span></td><td data-label="Tracking"><span>Automatic playtime tracking for games installed across launchers</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>No</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Yes: one-click launch, favorites, collections and per-game launch settings</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>One-click game launcher with favorites, collections and per-game launch settings; the listing is free with an optional Pro tier. <a href="https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&amp;hl=en-US">Microsoft Store</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Pyroblast</span>
+    <span class="compare__version"><a href="https://apps.apple.com/us/app/pyroblast/id6806563447">1.3.32</a> · Updated 24 Dec 2026</span><span class="compare__note">iOS version from the App Store; site changelog latest 25–26 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://pyroblast.com/">pyroblast.com</a> · <a href="https://pyroblast.com/changelog">Changelog</a> · <a href="https://apps.apple.com/us/app/pyroblast/id6806563447">App Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>Web, iOS, Android, Windows</span></td><td data-label="Price"><span>Free to start (paid price not checked)</span></td><td data-label="Tracking"><span>Connect Steam, PlayStation, Xbox or Epic; automatic sessions; Windows app records exact start and end</span></td><td data-label="Achievements"><span>Yes: achievements and trophies, with leaderboards</span></td><td data-label="Mobile app"><span>Yes: iOS and Android</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Library and wishlist; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Steam, PlayStation, Xbox and Epic account sync, with Windows, iOS and Android apps. <a href="https://pyroblast.com/">pyroblast.com</a></li><li>Achievements and trophies, leaderboards, feed, wishlist and price drops. <a href="https://pyroblast.com/">pyroblast.com</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">GameTrack</span>
+    <span class="compare__version"><a href="https://apps.apple.com/us/app/gametrack/id1136800740">7.0.3</a> · Updated 18 Nov 2026</span><span class="compare__note">App Store 7.0.3; site release notes latest 7.0.2 (4 Nov 2026)</span>
+    <span class="compare__sources">Sources: <a href="https://gametrack.app/pricing">Pricing</a> · <a href="https://gametrack.app/change-log">Release notes</a> · <a href="https://apps.apple.com/us/app/gametrack/id1136800740">App Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>iPhone, iPad, Mac, Apple Watch, Vision Pro, Android</span></td><td data-label="Price"><span>Free; GameTrack+ $29.99/year</span></td><td data-label="Tracking"><span>Linked accounts log sessions; diary; session timer; Apple Watch</span></td><td data-label="Achievements"><span>Yes: trophies and achievements from linked platforms</span></td><td data-label="Mobile app"><span>Yes: iPhone, iPad, Apple Watch, Vision Pro and Android</span></td><td data-label="Game lengths"><span>Yes: Time to Beat estimates and progress</span></td><td data-label="Launcher / library"><span>Library and backlog manager; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Imports from PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements. <a href="https://gametrack.app/pricing">Pricing</a></li><li>Trophies and achievements, Time to Beat, deals and price alerts, and group challenges. <a href="https://gametrack.app/change-log">Release notes</a></li><li>iPhone, iPad, Mac, Apple Watch and Vision Pro apps, plus Android. <a href="https://gametrack.app/pricing">Pricing</a> <a href="https://gametrack.app/change-log">Release notes</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Gamelog</span>
+    <span class="compare__version"><a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">2.1.2</a> · Updated 13 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">Google Play listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>Android</span></td><td data-label="Price"><span>Free; optional Gamelog Pro subscription (price not checked); no display ads</span></td><td data-label="Tracking"><span>Linked PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements libraries; timer or manual log</span></td><td data-label="Achievements"><span>Yes: trophies and achievements where the platform shares them</span></td><td data-label="Mobile app"><span>Yes: Android</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>Library, backlog and wishlist; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Android app with linked PlayStation, Xbox, Steam, Nintendo, Epic, GOG and RetroAchievements libraries. <a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">Google Play</a></li><li>Trophies and achievements where the platform shares them, plus diary, reviews, lists and Shelf Scan. <a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">Google Play</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">GameShard</span>
+    <span class="compare__version"><a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">1.7</a> · Updated 6 Dec 2026</span>
+    <span class="compare__sources">Sources: <a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">App Store listing</a></span>
+  </th>
+  <td data-label="Platforms"><span>iPhone, iPad</span></td><td data-label="Price"><span>Free; optional Premium subscription (price not checked)</span></td><td data-label="Tracking"><span>Timer and manual sessions; Steam playtime syncs automatically</span></td><td data-label="Achievements"><span>App achievements only (streaks, finished games, cleared backlog); no platform trophies listed</span></td><td data-label="Mobile app"><span>Yes: iPhone and iPad</span></td><td data-label="Game lengths"><span>Yes: game lengths, HowLongToBeat import and backlog forecast</span></td><td data-label="Launcher / library"><span>Library and backlog; not a game launcher</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>iPhone and iPad app with HowLongToBeat import, game lengths and a backlog forecast. <a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">App Store</a></li><li>Steam playtime sync, timer and manual logging, with no account needed. <a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">App Store</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">Exophase</span>
+    <span class="compare__version">Version not shown</span><span class="compare__note">Web app; no product version shown</span>
+    <span class="compare__sources">Sources: <a href="https://www.exophase.com/">Homepage</a></span>
+  </th>
+  <td data-label="Platforms"><span>Web</span></td><td data-label="Price"><span>Not stated on homepage (not checked)</span></td><td data-label="Tracking"><span>Linked platform accounts; achievements and activity; no local process tracking</span></td><td data-label="Achievements"><span>Yes: achievements and trophies across 11 platforms</span></td><td data-label="Mobile app"><span>Not listed</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>No</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Achievements and trophies across PSN, Xbox, Steam, EA, Blizzard, GOG, Uplay, Google Play, Epic Games, Nintendo and Apple Game Center. <a href="https://www.exophase.com/">exophase.com</a></li><li>Leaderboards. <a href="https://www.exophase.com/">exophase.com</a></li></ul></span></td>
+</tr>
+<tr class="compare__row">
+  <th scope="row" data-label="Tool">
+    <span class="compare__name">timeplayed.me</span>
+    <span class="compare__version">Version not shown</span><span class="compare__note">Web app; no product version shown</span>
+    <span class="compare__sources">Sources: <a href="https://timeplayed.me/">Homepage</a></span>
+  </th>
+  <td data-label="Platforms"><span>Web</span></td><td data-label="Price"><span>Not stated on homepage (not checked)</span></td><td data-label="Tracking"><span>Discord activity sharing for PC and some consoles; manual tracking; API</span></td><td data-label="Achievements"><span>Not listed</span></td><td data-label="Mobile app"><span>No native app listed</span></td><td data-label="Game lengths"><span>Not listed</span></td><td data-label="Launcher / library"><span>No</span></td>
+  <td data-label="Where the rival wins"><span><ul class="compare__wins"><li>Automatic PC and some console tracking through Discord. <a href="https://timeplayed.me/">timeplayed.me</a></li><li>Manual tracking, public profiles and an API. <a href="https://timeplayed.me/">timeplayed.me</a></li></ul></span></td>
+</tr>
+</tbody>
+</table>
+      <!-- compare:end -->
+
+      <section class="compare__gaps" aria-labelledby="compare-gaps-title">
+        <h2 id="compare-gaps-title">Where rivals do more</h2>
+        <p>Game Hours does not do everything. These are the real gaps, shown in the last table column:</p>
+        <ul>
+          <li><strong>Achievements and trophies.</strong> <a href="https://www.playcounter.app/">PlayCounter</a>, <a href="https://pyroblast.com/">Pyroblast</a>, <a href="https://gametrack.app/pricing">GameTrack</a>, <a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">Gamelog</a> and <a href="https://www.exophase.com/">Exophase</a> show platform achievements or trophies. Game Hours has session ratings, finished marks and milestones, but no achievement or trophy import.</li>
+          <li><strong>Native mobile apps.</strong> <a href="https://vaultime.com/">Vaultime</a>, <a href="https://getmoth.app/">Moth</a>, <a href="https://pyroblast.com/">Pyroblast</a>, <a href="https://gametrack.app/pricing">GameTrack</a>, <a href="https://play.google.com/store/apps/details?id=gg.mybacklog.app&amp;hl=en_US&amp;gl=US">Gamelog</a> and <a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">GameShard</a> ship native mobile apps. Game Hours has a web dashboard that works in a phone browser, but no iOS or Android app.</li>
+          <li><strong>Game-length lookups.</strong> <a href="https://getmoth.app/">Moth</a> uses HowLongToBeat lengths, <a href="https://gametrack.app/change-log">GameTrack</a> tracks Time to Beat estimates and <a href="https://apps.apple.com/us/app/gameshard-game-tracker-log/id6759448157">GameShard</a> shows how long games take to beat. Game Hours Plan takes an expected length you enter and estimates a finish date from your 28-day pace.</li>
+          <li><strong>Game launchers and library managers.</strong> <a href="https://playnite.link/">Playnite</a>, <a href="https://apps.microsoft.com/detail/9mt507znx11q?gl=US&amp;hl=en-US">Altair Play</a>, <a href="https://apps.microsoft.com/detail/9p3394dz8jf4?gl=US&amp;hl=en-US">Game Library</a> and <a href="https://getmoth.app/">Moth</a> can launch games or manage collections. Game Hours scans installed games and opens Steam store pages, but does not launch games.</li>
+        </ul>
+      </section>
+
+      <p class="compare__footnote">“Not listed” means the official pages linked in that row do not state the feature. “Not checked” means it was not verified. Prices and versions can change after the checked date. Every rival claim links to its source in the same row or beside the claim.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim site-footer--pixels">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+    <div class="wrap site-footer__strip">
+      <canvas class="site-footer__pixels" data-footer-pixels width="480" height="120" role="img" aria-label="Slow flowing pixel-art gradient in lime, peach, olive and cream.">Slow flowing pixel-art gradient in lime, peach, olive and cream.</canvas>
+    </div>
+  </footer>
+</body>
+</html>

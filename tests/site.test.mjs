@@ -46,6 +46,29 @@ function element(extra = {}) {
   };
 }
 
+function richElement(extra = {}) {
+  const attrs = new Map();
+  const el = {
+    className: '',
+    hidden: false,
+    children: [],
+    _text: '',
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.children.push(node); return node; },
+    ...extra,
+  };
+  Object.defineProperty(el, 'textContent', {
+    get() { return el._text + el.children.map((child) => child.textContent).join(''); },
+    set(value) {
+      el._text = String(value);
+      if (value === '') el.children = [];
+    },
+  });
+  return el;
+}
+
 function deferred() {
   let resolve;
   const promise = new Promise((done) => {
@@ -54,14 +77,18 @@ function deferred() {
   return { promise, resolve };
 }
 
-function runSite({ getFails = false, releaseFails = false, release = null } = {}) {
+const BAKED_RELEASE = 'Version: v2.18.0-build.230 · Release date: 25 Dec 2026 · Signature: unsigned';
+
+function runSite({ getFails = false, releaseFails = false, release = null, baked = BAKED_RELEASE, releaseDom = false } = {}) {
   const label = element({ textContent: 'Download for Windows' });
   const button = element({
     href: 'https://example.test/gamehours.exe',
     querySelector: () => label,
   });
   const counter = element({ hidden: false });
-  const releaseInfo = element({ hidden: false });
+  const releaseInfo = releaseDom
+    ? richElement({ hidden: false, textContent: baked })
+    : element({ hidden: false, textContent: baked });
   const releaseData = release || {
     tag_name: 'v2.7.0-build.155',
     published_at: '2026-12-19T23:17:13Z',
@@ -82,6 +109,10 @@ function runSite({ getFails = false, releaseFails = false, release = null } = {}
       return [];
     },
   };
+  if (releaseDom) {
+    document.createElement = (tag) => richElement({ tagName: String(tag).toUpperCase() });
+    document.createTextNode = (text) => ({ nodeType: 3, textContent: String(text) });
+  }
   const window = {
     matchMedia: () => ({ matches: true }),
   };
@@ -90,8 +121,8 @@ function runSite({ getFails = false, releaseFails = false, release = null } = {}
     document,
     fetch: async (url, init) => {
       fetches.push({ url, method: init.method, keepalive: init.keepalive, headers: init.headers });
-      if (String(url).startsWith('https://api.github.com/')) {
-        if (releaseFails) return { ok: false, status: 500, json: async () => ({}) };
+      if (url === '/api/release') {
+        if (releaseFails) return { ok: false, status: 502, json: async () => ({ error: 'unavailable' }) };
         return { ok: true, status: 200, json: async () => releaseData };
       }
       if (init.method === 'POST') {
@@ -164,6 +195,39 @@ test('the content security policy allows IGDB and Steam poster images', () => {
   assert.match(privacy, /Poster search[^<]*Steam[^<]*store search[^<]*IGDB/);
 });
 
+test('the content security policy allows the Cloudflare Web Analytics beacon without loosening other rules', () => {
+  const headers = readFileSync(new URL('../web/_headers', import.meta.url), 'utf8');
+  const csp = headers.split('\n').find((line) => line.includes('Content-Security-Policy'));
+  assert.ok(csp, 'CSP header missing');
+  const scriptSrc = csp.match(/script-src([^;]+)/);
+  assert.ok(scriptSrc, 'script-src missing');
+  assert.match(scriptSrc[1], /https:\/\/static\.cloudflareinsights\.com/);
+  assert.doesNotMatch(scriptSrc[1], /unsafe-inline|unsafe-eval|\*/);
+  const connectSrc = csp.match(/connect-src([^;]+)/);
+  assert.ok(connectSrc, 'connect-src missing');
+  assert.match(connectSrc[1], /https:\/\/api\.github\.com/);
+  assert.match(connectSrc[1], /https:\/\/cloudflareinsights\.com/);
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /worker-src 'self'/);
+  assert.match(csp, /base-uri 'none'/);
+  assert.match(csp, /form-action 'self' https:\/\/github\.com/);
+  assert.match(csp, /frame-ancestors 'none'/);
+});
+
+test('privacy and about disclose Cloudflare Web Analytics and do not claim the site has no analytics', () => {
+  for (const file of ['../web/privacy.html', '../web/about.html']) {
+    const html = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(html, /Cloudflare Web Analytics/);
+    assert.match(html, /static\.cloudflareinsights\.com/);
+    assert.match(html, /without cookies/);
+    assert.doesNotMatch(html, /no analytics/i);
+    assert.doesNotMatch(html, /no third-party scripts/i);
+  }
+  const llms = readFileSync(new URL('../web/llms.txt', import.meta.url), 'utf8');
+  assert.match(llms, /Cloudflare Web Analytics/);
+  assert.doesNotMatch(llms, /no analytics/i);
+});
+
 test('privacy lists all local data files and login explains how to find or reset the key', () => {
   const privacy = readFileSync(new URL('../web/privacy.html', import.meta.url), 'utf8');
   for (const file of [
@@ -185,6 +249,8 @@ test('privacy lists all local data files and login explains how to find or reset
     assert.ok(privacy.includes(`<code>${file}</code>`), `privacy page must list ${file}`);
   }
   assert.match(privacy, /Settings → Web sign-in/);
+  assert.match(privacy, /Local-only mode is off by default for new installs/);
+  assert.doesNotMatch(privacy, /Local-only mode is on by default/);
 
   const login = readFileSync(new URL('../web/login.html', import.meta.url), 'utf8');
   assert.match(login, /Settings → Web sign-in/);
@@ -198,9 +264,31 @@ test('the hero shows a labelled download count and the latest release line', asy
   await page.settle();
   assert.equal(page.counter.textContent, 'Downloads: 42');
   assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: 19 Dec 2026 · Signature: unsigned');
-  const releaseCall = page.fetches.find((call) => String(call.url).startsWith('https://api.github.com/'));
+  const releaseCall = page.fetches.find((call) => call.url === '/api/release');
+  assert.ok(releaseCall, 'the release line reads the site endpoint');
   assert.equal(releaseCall.method, 'GET');
-  assert.equal(releaseCall.headers.accept, 'application/vnd.github+json');
+  assert.equal(releaseCall.headers.accept, 'application/json');
+  assert.equal(page.fetches.some((call) => String(call.url).includes('api.github.com')), false, 'the browser never calls GitHub directly');
+});
+
+test('the release line keeps each item and its dot in one unbreakable span', async () => {
+  const page = runSite({ releaseDom: true });
+  await page.settle();
+  const el = page.releaseInfo;
+  assert.equal(el.textContent, 'Version: v2.7.0-build.155 · Release date: 19 Dec 2026 · Signature: unsigned');
+  const items = el.children.filter((child) => child.className === 'hero__release-item');
+  assert.equal(items.length, 3, 'version, release date and signature are separate items');
+  assert.equal(items[0].textContent, 'Version: v2.7.0-build.155 ·');
+  assert.equal(items[1].textContent, 'Release date: 19 Dec 2026 ·');
+  assert.equal(items[2].textContent, 'Signature: unsigned');
+  for (const item of items.slice(0, 2)) {
+    const dot = item.children.find((child) => child.className === 'hero__release-sep');
+    assert.ok(dot, 'the separator dot lives inside the item before it');
+    assert.equal(dot.textContent, ' ·');
+    assert.equal(dot.getAttribute('aria-hidden'), 'true');
+  }
+  assert.equal(items[2].children.length, 0, 'the last item has no trailing dot');
+  assert.equal(el.children.filter((child) => child.nodeType === 3 && child.textContent === ' ').length, 2, 'spaces between items are the only break points');
 });
 
 test('the release line reports a signed build when the release notes say signed', async () => {
@@ -217,10 +305,18 @@ test('the release line reports a signed build when the release notes say signed'
 
 test('a release without a signature statement does not invent one', async () => {
   const page = runSite({
+    release: { tag_name: 'v2.7.0-build.155', published_at: '2026-12-20T01:05:00Z', body: 'Automated Windows build.' },
+  });
+  await page.settle();
+  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: 20 Dec 2026 · Signature: not stated');
+});
+
+test('a release answer with a bad date keeps the baked deploy-time fallback', async () => {
+  const page = runSite({
     release: { tag_name: 'v2.7.0-build.155', published_at: 'not a date', body: 'Automated Windows build.' },
   });
   await page.settle();
-  assert.equal(page.releaseInfo.textContent, 'Version: v2.7.0-build.155 · Release date: unavailable · Signature: not stated');
+  assert.equal(page.releaseInfo.textContent, BAKED_RELEASE);
 });
 
 test('a click starts the native download at once and counts it in the background', async () => {
@@ -252,12 +348,13 @@ test('a click starts the native download at once and counts it in the background
   assert.equal(page.fetches.filter((call) => call.method === 'POST').length, 2);
 });
 
-test('failed counter and release requests say unavailable instead of showing fake values', async () => {
+test('a failed release request keeps the baked fallback while a failed count says unavailable', async () => {
   const page = runSite({ getFails: true, releaseFails: true });
   await page.settle();
   assert.equal(page.counter.textContent, 'Downloads: unavailable');
   assert.equal(page.counter.hidden, false);
-  assert.equal(page.releaseInfo.textContent, 'Version: unavailable · Release date: unavailable · Signature: not stated');
+  assert.equal(page.releaseInfo.textContent, BAKED_RELEASE);
+  assert.doesNotMatch(page.releaseInfo.textContent, /unavailable/i);
 });
 
 test('a count of one keeps the same labelled format', async () => {

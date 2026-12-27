@@ -48,6 +48,7 @@ pub const KNOWN: &[&str] = &[
     // Music and video players, including VLC
     "vlc",
     "spotify",
+    "spotifast",
     "mpv",
     "potplayermini64",
     "potplayermini",
@@ -183,6 +184,8 @@ pub const KNOWN: &[&str] = &[
     "rivatuner",
     "msiafterburner",
     "msi afterburner",
+    "mspcmanager",
+    "vodka",
     "driverbooster",
     "driverboosterupdate",
     "dbupdate",
@@ -324,9 +327,12 @@ pub const KNOWN: &[&str] = &[
     "fdm",
     "nordvpn",
     "nordvpn-service",
+    "windscribe",
     "expressvpn",
     "surfshark",
     "protonvpn",
+    "parsec",
+    "parsecd",
     "openvpn",
     "wireguard",
     "tailscale",
@@ -735,6 +741,12 @@ pub const TITLES: &[&str] = &[
     "whatsapp",
     "signal",
     "spotify",
+    "spotifast",
+    "vodka",
+    "parsec",
+    "windscribe",
+    "mspcmanager",
+    "microsoft pc manager",
     "obs studio",
     "obs",
     "streamlabs desktop",
@@ -2206,6 +2218,40 @@ mod tests {
         // Near matches are reported, never removed.
         assert!(!is_non_game_title("Steamworld Dig"));
         assert!(looks_like_non_game("Steamworld Dig"));
+    }
+
+    #[test]
+    fn known_non_game_apps_are_removed_and_unusual_games_stay() {
+        for title in [
+            "VODKA",
+            "Spotifast",
+            "Parsec",
+            "Windscribe",
+            "MSPCManager",
+            "Microsoft PC Manager",
+        ] {
+            assert!(is_non_game_title(title), "{title} should be a non-game");
+            let process = title.to_lowercase();
+            if process != "microsoft pc manager" {
+                assert!(
+                    reason_for_process(&process).is_some(),
+                    "{process} should also be a known non-game process"
+                );
+            }
+        }
+        for title in [
+            "Euro Truck Simulator 2 Latest",
+            "F1® 25",
+            "Modern-warfare 4",
+            "Batman: Arkham Asylum GOTY Edition",
+            "Discordia",
+            "Parsecs",
+        ] {
+            assert!(
+                !is_non_game_title(title),
+                "{title} is a real game or a near match and must stay"
+            );
+        }
     }
 
     #[test]

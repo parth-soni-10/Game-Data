@@ -1,0 +1,160 @@
+name: Compare refresh
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Backup monthly run: 06:00 UTC on the 1st. The cron-job.org job is set up
+    # separately; this schedule is the fallback if that job does not run.
+    - cron: '0 6 1 * *'
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: compare-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Test the refresh logic
+        run: node --test tests/compare-refresh.test.mjs
+
+      - name: Fetch rival sources and update the page data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/compare-refresh.mjs
+
+      - name: Stamp the service worker for the changed page
+        run: node scripts/stamp-sw.mjs
+
+      - name: Commit changed page files on a refresh branch and open a pull request
+        id: propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(web/data/compare.json web/compare.html web/sitemap.xml web/sw.js)
+          if git diff --quiet -- "${files[@]}"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The fetched facts match the stored page data. No pull request made."
+            exit 0
+          fi
+          today="$(date -u +%F)"
+          branch="compare-refresh/$(date -u +%Y%m%d-%H%M%S)"
+          git config user.name "Parth Soni"
+          git config user.email "soni.soni.parth@gmail.com"
+          git switch -c "$branch"
+          git add "${files[@]}"
+          git commit -m "Refresh comparison page facts for $today"
+          git push -u origin "$branch"
+          pr_url=$(gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$branch" \
+            --title "Refresh comparison page facts for $today" \
+            --body "Automated compare refresh. Facts come only from real fetched sources. A failed fetch keeps the stored facts and shows a notice on /compare. The refresh commit is authored as Parth Soni.")
+          pr_number="${pr_url##*/}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Pull request: $pr_url"
+
+      - name: Approve CI for the refresh pull request and wait for the required checks
+        if: steps.propose.outputs.changed == 'true'
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.propose.outputs.branch }}
+        run: |
+          set -euo pipefail
+          # A pull request opened with GITHUB_TOKEN gets its pull_request CI run
+          # held in action_required. Approve that run so the required checks count
+          # on the pull request; workflow_dispatch checks do not count there.
+          run_id=""
+          approved=""
+          for _ in $(seq 1 24); do
+            runs=$(gh run list --workflow ci.yml --branch "$BRANCH" --event pull_request --limit 5 --repo "$GITHUB_REPOSITORY" --json databaseId,status,conclusion)
+            pending=""
+            for id in $(printf '%s' "$runs" | jq -r '.[] | select(.conclusion == "action_required") | .databaseId'); do
+              case " $approved " in
+                *" $id "*) ;;
+                *) pending="$id"; break ;;
+              esac
+            done
+            if [ -n "$pending" ]; then
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$pending/approve" >/dev/null
+              approved="$approved $pending"
+              echo "Approved CI run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$pending"
+              sleep 3
+              continue
+            fi
+            run_id=$(printf '%s' "$runs" | jq -r '.[0].databaseId // empty')
+            if [ -n "$run_id" ]; then
+              status=$(printf '%s' "$runs" | jq -r '.[0].status')
+              conclusion=$(printf '%s' "$runs" | jq -r '.[0].conclusion // empty')
+              if { [ "$status" != "action_required" ] && [ "$status" != "completed" ]; } || { [ "$status" = "completed" ] && [ "$conclusion" != "action_required" ]; }; then
+                break
+              fi
+            fi
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "No pull_request CI run found for $BRANCH"
+            exit 1
+          fi
+          echo "CI run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          echo "ci_run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Required checks passed on $BRANCH."
+
+      - name: Merge the green refresh pull request
+        if: steps.propose.outputs.changed == 'true'
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.propose.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          merged=false
+          for _ in $(seq 1 12); do
+            if gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge; then
+              merged=true
+              break
+            fi
+            sleep 10
+          done
+          if [ "$merged" != "true" ]; then
+            echo "Could not merge PR #$PR_NUMBER after the required checks passed."
+            exit 1
+          fi
+          merge_sha=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeCommit --jq '.mergeCommit.oid')
+          if [ -z "$merge_sha" ]; then
+            echo "No merge commit found for PR #$PR_NUMBER"
+            exit 1
+          fi
+          echo "merge_sha=$merge_sha" >> "$GITHUB_OUTPUT"
+          echo "Merged PR #$PR_NUMBER as $merge_sha"
+
+      - name: Deploy the refreshed page
+        if: steps.propose.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web-deploy.yml --ref main --repo "$GITHUB_REPOSITORY"

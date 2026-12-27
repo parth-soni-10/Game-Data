@@ -94,7 +94,7 @@ function cleanDays(value) {
   return out;
 }
 
-function cleanProfile(row) {
+function cleanProfile(row, playDays) {
   if (!row || typeof row !== 'object') return null;
   const displayName = String(row.display_name || '').trim().slice(0, NAME_MAX);
   if (!displayName) return null;
@@ -104,7 +104,7 @@ function cleanProfile(row) {
     sessionCount: count(row.session_count),
     topGames: cleanGames(row.top_games),
     recentActivity: cleanRecent(row.recent_activity),
-    playDays: cleanDays(row.play_days),
+    playDays: cleanDays(playDays),
   };
 }
 
@@ -118,6 +118,67 @@ async function profileFor(env, name) {
   const rows = await res.json();
   if (!Array.isArray(rows)) throw new Error('supabase shape');
   return rows;
+}
+
+// Older live databases still have the first public_player_profile function,
+// which has no play_days column. Find that public profile's id by the same
+// display name the function matched, so its sessions can be grouped below.
+async function profileIdFor(env, displayName) {
+  const lower = String(displayName || '').trim().toLowerCase();
+  if (!lower) return '';
+  const neutral = /^player-([0-9a-f]{6})$/.exec(lower);
+  if (!neutral) {
+    const res = await rest(
+      env,
+      `profiles?select=id&leaderboard_opt_in=eq.true&username_key=eq.${encodeURIComponent(lower)}&limit=1`,
+    );
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('supabase shape');
+    return rows.length > 0 && rows[0] && typeof rows[0].id === 'string' ? rows[0].id : '';
+  }
+  for (let offset = 0; offset < 10000; offset += 1000) {
+    const res = await rest(
+      env,
+      `profiles?select=id&leaderboard_opt_in=eq.true&username=is.null&limit=1000&offset=${offset}`,
+    );
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('supabase shape');
+    for (const row of rows) {
+      const id = String((row && row.id) || '');
+      if (`player-${id.replace(/-/g, '').slice(0, 6).toLowerCase()}` === lower) return id;
+    }
+    if (rows.length < 1000) break;
+  }
+  return '';
+}
+
+// Group the same real sessions that totalSeconds and sessionCount come from
+// by UTC day, using the same 371-day window as public_player_profile.
+async function daysFromSessions(env, displayName) {
+  const id = await profileIdFor(env, displayName);
+  if (!id) return [];
+  const cutoff = new Date(Date.now() - 371 * 86400000).toISOString();
+  const base = `sessions?select=id,started_at,seconds&profile_id=eq.${encodeURIComponent(id)}&seconds=gt.0&started_at=gte.${encodeURIComponent(cutoff)}&order=started_at.asc,id.asc&limit=1000`;
+  const totals = new Map();
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const res = await rest(env, `${base}&offset=${offset}`);
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+    const page = await res.json();
+    if (!Array.isArray(page)) throw new Error('supabase shape');
+    for (const row of page) {
+      const started = Date.parse(row && row.started_at);
+      const secs = seconds(row && row.seconds);
+      if (!Number.isFinite(started) || secs <= 0) continue;
+      const date = new Date(started).toISOString().slice(0, 10);
+      totals.set(date, (totals.get(date) || 0) + secs);
+    }
+    if (page.length < 1000) break;
+  }
+  return [...totals.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, secs]) => ({ date, seconds: secs }));
 }
 
 export async function onRequest(context) {
@@ -137,7 +198,14 @@ export async function onRequest(context) {
   if (!name || name.length > NAME_MAX) return json({ error: 'bad_request' }, 400);
   try {
     const rows = await profileFor(env, name);
-    const profile = rows.length > 0 ? cleanProfile(rows[0]) : null;
+    const row = rows.length > 0 ? rows[0] : null;
+    if (!row || typeof row !== 'object' || !String(row.display_name || '').trim()) {
+      return json({ ok: true, public: false });
+    }
+    const playDays = Array.isArray(row.play_days)
+      ? row.play_days
+      : await daysFromSessions(env, row.display_name);
+    const profile = cleanProfile(row, playDays);
     if (!profile) return json({ ok: true, public: false });
     return json({ ok: true, public: true, profile });
   } catch {

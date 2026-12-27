@@ -9,6 +9,7 @@ mod confirm;
 mod covers;
 mod detector;
 mod dialogs;
+mod extras;
 mod format;
 mod gamedetect;
 mod hotkey;
@@ -23,6 +24,7 @@ mod overlay;
 mod picker;
 mod playorder;
 mod posters;
+mod presence;
 mod procs;
 mod qr;
 mod recap;
@@ -31,6 +33,7 @@ mod scan;
 mod screenshots;
 mod shared;
 mod shortcut;
+mod snow;
 mod software;
 mod steam;
 mod store;
@@ -142,8 +145,14 @@ fn main() {
     let saved_window = crate::window_state::load(&paths.window_file());
     let shared = shared::Shared::new(paths, config, games, sessions);
     // On the first run the window opens so the new key is seen once, even
-    // when the app normally starts in the tray.
-    let show_key = shared.upload.has_new_key();
+    // when the app normally starts in the tray. Local-only mode has no web
+    // sign-in, so it does not show a key.
+    let show_key = if shared.config().local_only {
+        let _ = shared.upload.take_new_key();
+        false
+    } else {
+        shared.upload.has_new_key()
+    };
     // One-time cleanup of utilities that older versions recorded as games.
     if let Some(report) = shared.run_non_game_purge() {
         if report.removed > 0 && shared.config().enabled(Setting::Notifications) {
@@ -163,6 +172,7 @@ fn main() {
     shared.refresh_leaderboard();
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
+    presence::start(shared.clone());
     let app_shared = shared.clone();
     // Only the autostart entry passes --minimized. A manual launch, a shortcut
     // or an update restart opens the dashboard window.

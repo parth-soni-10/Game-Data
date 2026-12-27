@@ -187,6 +187,60 @@ test('the light-theme good chip text passes WCAG AA on its tinted background', (
   assert.ok(contrast(good, chipBg) >= 4.5, `good ${good} on ${chipBg}: ${contrast(good, chipBg).toFixed(2)}`);
 });
 
+function ruleBlock(selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, `rule exists: ${selector}`);
+  const end = css.indexOf('\n}', start);
+  return css.slice(start, end);
+}
+
+test('the light-theme bad change pill and danger button text pass WCAG AA', () => {
+  const tokens = lightTokens();
+  const bad = tokens['recap-bad'];
+  assert.match(bad, /^#[0-9a-fA-F]{6}$/, '--recap-bad is a hex colour');
+  const pill = ruleBlock('.recap-change[data-tone="bad"]');
+  assert.match(
+    pill,
+    /background:\s*color-mix\(in srgb, var\(--recap-bad\) 10%, var\(--recap-panel\)\)/,
+    'the change pill mixes 10% bad into the panel colour',
+  );
+  assert.match(pill, /color:\s*var\(--recap-bad\)/, 'the change pill text uses the bad colour');
+  const pillBg = mix(bad, tokens['recap-panel'], 0.10);
+  assert.ok(contrast(bad, pillBg) >= 4.5, `bad pill ${bad} on ${pillBg}: ${contrast(bad, pillBg).toFixed(2)}`);
+  assert.ok(
+    contrast(bad, tokens['recap-panel']) >= 4.5,
+    `bad text on panel ${bad} on ${tokens['recap-panel']}: ${contrast(bad, tokens['recap-panel']).toFixed(2)}`,
+  );
+  assert.ok(
+    contrast(tokens['recap-on-bad'], bad) >= 4.5,
+    `on-bad on bad ${tokens['recap-on-bad']} on ${bad}: ${contrast(tokens['recap-on-bad'], bad).toFixed(2)}`,
+  );
+});
+
+test('the active sidebar and phone nav count pills pass WCAG AA in light and dark', () => {
+  const light = lightTokens();
+  const dark = darkTokens();
+  const selectors = [
+    '.recap-nav__row.is-active .recap-nav__count',
+    '.recap-mobilenav__row.is-active .recap-nav__count',
+  ];
+  for (const selector of selectors) {
+    const rule = ruleBlock(selector);
+    const mixRule = /color-mix\(in srgb, var\(--recap-ink\) (\d+)%, transparent\)/.exec(rule);
+    assert.ok(mixRule, `${selector} mixes the ink token into the count background`);
+    assert.match(rule, /color:\s*var\(--recap-on-accent\)/, `${selector} text uses the on-accent colour`);
+    const part = Number(mixRule[1]) / 100;
+    for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
+      const bg = mix(tokens['recap-ink'], tokens['recap-accent'], part);
+      const ratio = contrast(tokens['recap-on-accent'], bg);
+      assert.ok(
+        ratio >= 4.5,
+        `${theme} active count ${tokens['recap-on-accent']} on ${bg}: ${ratio.toFixed(2)}`,
+      );
+    }
+  }
+});
+
 test('the export button accessible name includes its visible label', () => {
   const match = /<button\b[^>]*\bid="export-week"[^>]*>([\s\S]*?)<\/button>/.exec(html);
   assert.ok(match, 'export button exists');
@@ -197,6 +251,57 @@ test('the export button accessible name includes its visible label', () => {
   assert.equal(visible, 'Export');
   assert.ok(label[1].includes(visible), `accessible name "${label[1]}" includes visible label "${visible}"`);
   assert.equal(label[1], 'Export this week');
+});
+
+test('the hide zero play time button uses dashboard button markup and pressed theme styles', () => {
+  const manageHead = html.slice(
+    html.indexOf('<section class="recap-section recap-manage"'),
+    html.indexOf('id="action-note"'),
+  );
+  assert.match(
+    manageHead,
+    /<div class="recap-section__head">[\s\S]*<div class="recap-manage__actions">\s*<button class="recap-button" type="button" id="hide-zero-games" aria-pressed="false" aria-controls="games">Hide games with 0 play time<\/button>/,
+    'the toggle sits in the Manage games header with the shared button style and default off state',
+  );
+  assert.match(
+    html,
+    /<p class="games__empty" id="games-empty" role="status" hidden>No games with play time yet\.<\/p>/,
+    'the empty note is present and hidden by default',
+  );
+  assert.match(js, /let hideZeroPlaytime = false;/);
+  assert.match(js, /setAttribute\('aria-pressed', hideZeroPlaytime \? 'true' : 'false'\)/);
+  const actions = ruleBlock('.recap-manage__actions');
+  assert.match(actions, /display:\s*flex/);
+  assert.match(actions, /flex-wrap:\s*wrap/);
+  const pressed = ruleBlock('.recap-manage__actions .recap-button[aria-pressed="true"]');
+  assert.match(pressed, /border-color:\s*var\(--recap-accent\)/);
+  assert.match(pressed, /background:\s*var\(--recap-accent-soft\)/);
+  assert.match(pressed, /color:\s*var\(--recap-accent\)/);
+  const hover = ruleBlock('.recap-manage__actions .recap-button[aria-pressed="true"]:hover');
+  assert.match(hover, /background:\s*color-mix\(in srgb, var\(--recap-accent\) 8%, var\(--recap-panel\)\)/);
+  const light = lightTokens();
+  const dark = darkTokens();
+  assert.ok(
+    contrast(light['recap-accent'], light['recap-accent-soft']) >= 4.5,
+    'light pressed toggle text passes WCAG AA on its soft accent background',
+  );
+  const lightHover = mix(light['recap-accent'], light['recap-panel'], 0.08);
+  assert.ok(
+    contrast(light['recap-accent'], lightHover) >= 4.5,
+    `light pressed toggle hover text on ${lightHover}`,
+  );
+  const darkSoft = mix(dark['recap-accent'], dark['recap-panel'], 0.13);
+  assert.ok(
+    contrast(dark['recap-accent'], darkSoft) >= 4.5,
+    'dark pressed toggle text passes WCAG AA on its soft accent background',
+  );
+  const darkHover = mix(dark['recap-accent'], dark['recap-panel'], 0.08);
+  assert.ok(
+    contrast(dark['recap-accent'], darkHover) >= 4.5,
+    `dark pressed toggle hover text on ${darkHover}`,
+  );
+  assert.match(ruleBlock('.recap-page .game[hidden]'), /display:\s*none/);
+  assert.match(ruleBlock('.games__empty[hidden]'), /display:\s*none/);
 });
 
 test('the rhythm chart keeps its controls out of an interactive wrapper', () => {

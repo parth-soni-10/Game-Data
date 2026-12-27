@@ -1,8 +1,7 @@
 // Pure tests for the play-style archetype, challenges and TV slides.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { playStyleArchetype, buildChallenges, tvSlides, fmtHours, activeSplit } from '../web/js/insights-model.js';
-import { nextSlide, gamepadAction } from '../web/js/tv-mode.js';
+import { playStyleArchetype, buildChallenges, tvSlides, fmtHours, activeSplit, nextSlide, gamepadAction } from '../web/js/insights.js';
 
 function summary(extra = {}) {
   return {

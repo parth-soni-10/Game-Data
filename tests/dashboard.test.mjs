@@ -92,6 +92,8 @@ function runDashboard({
   initialStorage = null,
   pathname = '/dashboard',
   hash = '',
+  reduceMotion = true,
+  startViewTransition = null,
 } = {}) {
   const ids = [
     'main', 'recap-page-title', 'state-loading', 'loading-title', 'state-error', 'error-title', 'error-text', 'retry',
@@ -107,14 +109,14 @@ function runDashboard({
     'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
     'recap-content', 'period-empty',
     'again-period', 'recap-bars', 'busiest-label', 'game-count', 'game-count-word', 'recap-games',
-    'games', 'games-title', 'truncated-note', 'sign-out', 'export-week', 'action-note',
+    'games', 'games-title', 'games-empty', 'hide-zero-games', 'nav-manage-count', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
     'confirm-backdrop',
     'leaderboard', 'username-form', 'leaderboard-username', 'save-username',
     'leaderboard-account-note', 'leaderboard-lock-note', 'leaderboard-opt-in', 'leaderboard-current',
     'leaderboard-games', 'leaderboard-games-empty', 'leaderboard-users',
-    'leaderboard-users-empty', 'leaderboard-status',
+    'leaderboard-users-empty', 'leaderboard-status', 'theme-toggle',
   ];
   const els = Object.fromEntries(ids.map((id) => [id, makeEl()]));
   for (const id of ids) els[id].id = id;
@@ -127,6 +129,7 @@ function runDashboard({
   els['recap-view'].hidden = true;
   els['recap-controls'].hidden = true;
   els['truncated-note'].hidden = true;
+  els['games-empty'].hidden = true;
   els['action-note'].hidden = true;
   els['account-menu'].hidden = true;
   els['confirm-dialog'].hidden = true;
@@ -209,6 +212,7 @@ function runDashboard({
       navLinks.push(link);
     }
   }
+  const bodyClasses = new Set();
   const localStorage = {
     getItem(name) { return storage.has(name) ? storage.get(name) : null; },
     setItem(name, value) { storage.set(name, String(value)); },
@@ -218,7 +222,14 @@ function runDashboard({
     title: 'Your recap: Game Hours',
     activeElement: null,
     documentElement: makeEl('html'),
-    body: { appendChild() {}, classList: { add() {}, remove() {} } },
+    body: {
+      appendChild() {},
+      classList: {
+        add(...names) { for (const name of names) bodyClasses.add(name); },
+        remove(...names) { for (const name of names) bodyClasses.delete(name); },
+        contains(name) { return bodyClasses.has(name); },
+      },
+    },
     addEventListener() {},
     getElementById(id) { return els[id] || null; },
     querySelectorAll(selector) {
@@ -229,10 +240,16 @@ function runDashboard({
     createElement(tag) { return makeEl(tag); },
     createElementNS(_ns, tag) { return makeEl(tag); },
   };
+  if (startViewTransition) document.startViewTransition = startViewTransition;
   const winListeners = new Map();
   const window = {
     history,
-    matchMedia: () => ({ matches: true }),
+    matchMedia(query) {
+      const q = String(query || '');
+      if (q.includes('prefers-reduced-motion')) return { matches: reduceMotion, addEventListener() {} };
+      if (q.includes('prefers-color-scheme: dark')) return { matches: true, addEventListener() {} };
+      return { matches: true, addEventListener() {} };
+    },
     confirm(message) {
       calls.confirm.push(message);
       return confirmResult;
@@ -369,7 +386,9 @@ function runDashboard({
     tabs,
     calls,
     storage,
+    bodyClasses,
     menuItems,
+    root: document.documentElement,
     settle,
     document,
     accountState,
@@ -569,6 +588,82 @@ test('game rows describe the game, confirm both actions and announce success', a
   await page.settle();
   const deleteCall = page.calls.fetch.filter((call) => call.url === '/api/app-rule').at(-1);
   assert.equal(deleteCall.body.action, 'delete');
+});
+
+test('the hide zero play time button starts off and keeps every manage row visible', async () => {
+  const games = [
+    { name: 'Hades II', source: 'Steam', seconds: 3600, days: [0, 600, 0, 0, 900, 300, 600], exe: 'hades2.exe', pathPattern: '*\\hades2.exe' },
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0, 0, 0, 0, 0, 0, 0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Zero Play App', source: '', seconds: 0, days: [], exe: 'zeroapp.exe', pathPattern: '*\\zeroapp.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'Hide games with 0 play time');
+  const rows = page.els.games.children;
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.hidden), [false, false, false], 'all rows are visible by default');
+  assert.equal(page.els['games-empty'].hidden, true);
+  assert.equal(page.els['nav-manage-count'].textContent, '3', 'the manage count includes every game');
+});
+
+test('the hide zero play time button hides zero rows, keeps actions and turns back off', async () => {
+  const games = [
+    { name: 'Hades II', source: 'Steam', seconds: 3600, days: [600], exe: 'hades2.exe', pathPattern: '*\\hades2.exe' },
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Second Played Game', source: 'Steam', seconds: 120, days: [60], exe: 'second.exe', pathPattern: '*\\second.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'Show all games');
+  const rows = page.els.games.children;
+  assert.deepEqual(rows.map((row) => row.hidden), [false, true, false], 'only the zero-play-time row is hidden');
+  assert.equal(page.els['games-empty'].hidden, true, 'there are still played games to show');
+  assert.equal(page.els['nav-manage-count'].textContent, '3', 'the game count still counts all games');
+  const names = rows.map((row) => {
+    const main = row.children.find((child) => child.className === 'game__main');
+    const text = main.children.find((child) => child.className === 'game__text');
+    return text.children[0].textContent;
+  });
+  assert.deepEqual(names, ['Hades II', 'Zero Play Game', 'Second Played Game'], 'row order is unchanged');
+
+  const actions = rows[0].children.find((child) => child.className === 'game__actions');
+  actions.children[0].click();
+  assert.equal(page.els['confirm-dialog'].hidden, false, 'visible row actions still work while filtering');
+  assert.equal(page.els['confirm-title'].textContent, 'Hide Hades II?');
+  page.els['confirm-cancel'].click();
+  assert.equal(page.els['confirm-dialog'].hidden, true);
+
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'Hide games with 0 play time');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [false, false, false], 'turning it off restores every row');
+  assert.equal(page.els['games-empty'].hidden, true);
+  assert.equal(page.els['nav-manage-count'].textContent, '3');
+});
+
+test('the hide zero play time button shows an empty note when every game has no play time', async () => {
+  const games = [
+    { name: 'Zero Play Game', source: 'Other', seconds: 0, days: [0], exe: 'zero.exe', pathPattern: '*\\zero.exe' },
+    { name: 'Another Zero Game', source: '', seconds: 0, days: [], exe: 'another.exe', pathPattern: '*\\another.exe' },
+  ];
+  const page = runDashboard({ summary: { ...SUMMARY, games }, pathname: '/dashboard/manage' });
+  await page.settle();
+  const button = page.els['hide-zero-games'];
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'Show all games');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [true, true], 'every zero-play-time row is hidden');
+  assert.equal(page.els['games-empty'].hidden, false, 'the empty note is shown when no played games remain');
+  assert.equal(page.els['nav-manage-count'].textContent, '2', 'the count still includes hidden games');
+  button.click();
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(page.els.games.children.map((row) => row.hidden), [false, false]);
+  assert.equal(page.els['games-empty'].hidden, true);
 });
 
 test('a rule action keeps the period the visitor is looking at', async () => {
@@ -984,14 +1079,34 @@ test('the empty dashboard still shows when the desktop last uploaded', async () 
   assert.equal(page.els['empty-stale-note'].hidden, true);
 });
 
-test('the week card is hidden while loading or after a failed summary request', async () => {
+test('the mobile week card keeps its space while loading and after a failed summary request', async () => {
   const page = runDashboard({ summary: SUMMARY, status: 500 });
   assert.equal(page.els['side-week-card'].hidden, true);
-  assert.equal(page.els['mobile-week'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, false, 'mobile week card stays in the layout while loading');
+  assert.equal(page.els['mobile-week'].getAttribute('aria-busy'), 'true');
+  assert.equal(page.bodyClasses.has('recap-loading'), true, 'loading hides the footer without removing its layout space');
   await page.settle();
   assert.equal(page.els['state-error'].hidden, false);
   assert.equal(page.els['side-week-card'].hidden, true);
-  assert.equal(page.els['mobile-week'].hidden, true);
+  assert.equal(page.els['mobile-week'].hidden, false);
+  assert.equal(page.els['mobile-week'].getAttribute('aria-busy'), 'false');
+  assert.equal(page.bodyClasses.has('recap-loading'), false);
+});
+
+test('the dashboard reserves the loading, header and mobile week space to avoid layout shift', () => {
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
+  assert.match(html, /<body class="recap-page recap-loading">/);
+  const week = html.match(/<aside class="recap-mobile-week"[^>]*>/)?.[0] || '';
+  assert.ok(week.includes('id="mobile-week"'), 'mobile week card exists');
+  assert.doesNotMatch(week, /\shidden(?:\s|>|=)/, 'mobile week card is in the layout from first paint');
+  assert.match(css, /\.recap-controls\[hidden\]\s*\{[^}]*display:\s*flex\s*!important/);
+  assert.match(css, /\.recap-controls\[hidden\]\s*\{[^}]*min-width:\s*30\.25rem/);
+  assert.match(css, /\.recap-body\s*\{[^}]*scrollbar-gutter:\s*stable/);
+  assert.match(css, /#recap-subtitle:empty::before\s*\{[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.recap-page\.recap-loading\s+\.recap-footer,\s*\n\.recap-page\.recap-loading\s+#gh-suggest\s*\{[^}]*visibility:\s*hidden/);
+  assert.match(css, /\.recap-mobile-week\s+\.recap-side__bars\s*\{[^}]*min-height:\s*3\.3rem/);
+  assert.match(css, /\.recap-top__sub\s*\{[^}]*flex-basis:\s*100%/);
 });
 
 test('leaderboard rows with blank names show the empty note', async () => {
@@ -1030,6 +1145,9 @@ test('the game heading uses plural for several games and keeps the period order'
     tile.children.find((child) => child.className === 'poster-tile__name').textContent
   ));
   assert.deepEqual(names, ['Counter-Strike 2', 'Euro Truck Simulator 2 Latest', 'Steam Deck Check']);
+  assert.equal(page.els['recap-games'].children[0].getAttribute('data-tooltip'), 'Counter-Strike 2', 'poster tiles use the shared tooltip');
+  const topRow = page.els['top-games'] && page.els['top-games'].children[0];
+  if (topRow) assert.match(topRow.getAttribute('data-tooltip') || '', /Counter-Strike 2/, 'ranked rows use the shared tooltip');
 });
 
 test('a cover from the summary shows with alt text and no extra poster lookup', async () => {
@@ -1494,4 +1612,79 @@ test('an old Steam row gets a capsule icon and an unsafe icon value is ignored',
   assert.equal(placeholderIcon(unsafeTile), undefined, 'unsafe icon URL must not make an image');
   const unsafePlaceholder = art(unsafeTile).children.find((child) => child.className === 'poster-placeholder');
   assert.equal(unsafePlaceholder.textContent, 'UG');
+});
+
+test('the dashboard theme wipe disables transitions until the view transition finishes and ignores extra clicks', async () => {
+  let release;
+  const finished = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  const page = runDashboard({
+    summary: SUMMARY,
+    reduceMotion: false,
+    initialStorage: { 'gamehours.theme': 'dark' },
+    startViewTransition(commit) {
+      calls += 1;
+      commit();
+      return { finished };
+    },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click', { clientX: 20, clientY: 20 });
+  assert.equal(calls, 1);
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  assert.equal(page.root.classList.contains('theme-wipe'), true);
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to dark theme');
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(calls, 1, 'a second click during the wipe is ignored');
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.root.classList.contains('theme-switching'), true);
+  release();
+  await page.settle();
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+test('a thrown dashboard view transition still switches theme and clears the switching class', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    reduceMotion: false,
+    initialStorage: { 'gamehours.theme': 'dark' },
+    startViewTransition() { throw new Error('view transition failed'); },
+  });
+  await page.settle();
+  page.els['theme-toggle'].dispatch('click');
+  assert.equal(page.storage.get('gamehours.theme'), 'light');
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.root.classList.contains('theme-switching'), false);
+  assert.equal(page.root.classList.contains('theme-wipe'), false);
+});
+
+test('switching the period reuses the manage games rows instead of rebuilding them', async () => {
+  const page = runDashboard({ summary: SUMMARY });
+  await page.settle();
+  const rows = page.els.games.children;
+  assert.ok(rows.length > 0, 'the manage list has rows');
+  const firstRow = rows[0];
+  const before = rows.length;
+  page.els['period-prev'].click();
+  await page.settle();
+  const summaryCalls = page.calls.fetch.filter((call) => call.url === '/api/summary').length;
+  assert.ok(summaryCalls >= 2, 'the period switch loaded fresh summary data');
+  assert.equal(page.els.games.children.length, before);
+  assert.equal(page.els.games.children[0], firstRow, 'the existing row element is reused');
+});
+
+test('switching the period keeps week bars, freshness and goal nodes when the summary is unchanged', async () => {
+  const page = runDashboard({ summary: { ...SUMMARY, dailyGoalMinutes: 30 } });
+  await page.settle();
+  const weekBars = page.els['side-week-bars'].children[0];
+  const mobileBars = page.els['mobile-week-bars'].children[0];
+  assert.ok(weekBars && mobileBars, 'week bars rendered');
+  page.els['period-prev'].click();
+  await page.settle();
+  assert.equal(page.els['side-week-bars'].children[0], weekBars, 'desktop week bars are reused');
+  assert.equal(page.els['mobile-week-bars'].children[0], mobileBars, 'mobile week bars are reused');
+  assert.equal(page.els['side-goal'].hidden, false);
+  assert.equal(page.els['mobile-goal'].hidden, false);
 });

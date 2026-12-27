@@ -246,7 +246,8 @@ mod tests {
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);
         assert!(releases.len() > 10, "{} releases", releases.len());
-        assert_eq!(releases[0].version, "2.17.0");
+        assert_eq!(releases[0].version, "2.20.0");
+        assert_eq!(releases[1].version, "2.19.0");
     }
 
     #[test]

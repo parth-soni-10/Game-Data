@@ -41,6 +41,13 @@ test('a private profile returns zero rows and a public profile returns only real
   assert.match(profileFn, /as play_days/);
 });
 
+test('the profile function is dropped before create so a changed return column applies on a rerun', () => {
+  const drop = lower.indexOf('drop function if exists gamehours.public_player_profile(text);');
+  const create = lower.indexOf('create or replace function gamehours.public_player_profile');
+  assert.notEqual(drop, -1, 'missing drop function for return type changes');
+  assert.ok(drop < create, 'drop must come before create');
+});
+
 test('player search ranks public players and matches names as text, not wildcards', () => {
   assert.match(searchFn, /where p\.leaderboard_opt_in = true/);
   assert.match(searchFn, /row_number\(\) over \(order by seconds desc, name asc, id asc\)/);

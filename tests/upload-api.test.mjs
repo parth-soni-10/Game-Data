@@ -34,6 +34,8 @@ function columnFilter(params) {
     if (['select', 'limit', 'order', 'on_conflict', 'offset'].includes(key)) continue;
     if (value.startsWith('eq.')) {
       filters.push((row) => String(row[key] ?? '') === value.slice(3));
+    } else if (value.startsWith('neq.')) {
+      filters.push((row) => String(row[key] ?? '') !== value.slice(4));
     } else if (value.startsWith('in.(') && value.endsWith(')')) {
       const list = value.slice(4, -1).split(',');
       filters.push((row) => list.includes(String(row[key] ?? '')));
@@ -197,6 +199,18 @@ function upload(body) {
 
 const DEVICE_A = '11111111-1111-4111-8111-111111111111';
 const DEVICE_B = '22222222-2222-4222-8222-222222222222';
+
+// A session that belongs to another account, with its own time and game.
+function otherOwnSession() {
+  return {
+    id: 'other-local-session',
+    game: 'Celeste',
+    source: 'Steam',
+    startedAt: '2026-12-20T09:00:00Z',
+    endedAt: '2026-12-20T10:00:00Z',
+    seconds: 3600,
+  };
+}
 
 function payloadFor(key, overrides = {}) {
   return {
@@ -367,7 +381,11 @@ test('a local id that is not a UUID still maps to a stable UUID', async () => {
 
 test('another key gets its own profile and every row carries that profile id', async () => {
   await upload(payloadFor('lime-otter-42'));
-  const other = payloadFor('other-key-9', { device: { id: DEVICE_B, name: 'Laptop Two' } });
+  const other = payloadFor('other-key-9', {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    games: [{ name: 'Celeste', source: 'Steam' }],
+    sessions: [otherOwnSession()],
+  });
   const res = await upload(other);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).deviceId, DEVICE_B);
@@ -392,7 +410,10 @@ test('another key gets its own profile and every row carries that profile id', a
 test('a device id owned by another profile is not taken over', async () => {
   await upload(payloadFor('lime-otter-42'));
   const owner = db.devices[0].profile_id;
-  const other = payloadFor('other-key-9', { device: { id: DEVICE_A, name: 'Laptop Two' } });
+  const other = payloadFor('other-key-9', {
+    device: { id: DEVICE_A, name: 'Laptop Two' },
+    sessions: [otherOwnSession()],
+  });
   const res = await upload(other);
   assert.equal(res.status, 200);
   const body = await res.json();
@@ -411,7 +432,10 @@ test('a device id owned by another profile is not taken over', async () => {
 test('deleted sessions are removed only from their own profile', async () => {
   const mine = payloadFor('lime-otter-42');
   await upload(mine);
-  const theirs = payloadFor('other-key-9', { device: { id: DEVICE_B, name: 'Laptop Two' } });
+  const theirs = payloadFor('other-key-9', {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: [otherOwnSession()],
+  });
   await upload(theirs);
   assert.equal(db.sessions.length, 2);
 
@@ -905,4 +929,155 @@ test('upload replies give the neutral fallback name and off-by-default flag when
   assert.equal(data.account.username, '');
   assert.match(data.account.displayName, /^Player-[0-9a-f]{6}$/);
   assert.equal(data.account.leaderboardOptIn, false);
+});
+
+test('a reinstall with a new key does not copy old local sessions into the new profile', async () => {
+  const oldKey = 'lime-otter-42';
+  const newKey = 'fresh-reinstall-7';
+  const oldSessions = [
+    {
+      id: '3f0c8a5e9b2d4c7fa1e6d5c4b3a29180',
+      game: 'Hollow Knight',
+      source: 'Steam',
+      startedAt: '2026-11-05T21:44:00Z',
+      endedAt: '2026-11-05T22:38:00Z',
+      seconds: 3240,
+      rating: 4,
+      finished: true,
+    },
+    {
+      id: '9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f',
+      game: 'Elden Ring',
+      source: 'Steam',
+      startedAt: '2026-11-07T17:28:00Z',
+      endedAt: '2026-11-07T18:40:00Z',
+      seconds: 4320,
+    },
+  ];
+  const first = await upload(payloadFor(oldKey, { sessions: oldSessions }));
+  assert.equal(first.status, 200);
+  const original = db.profiles.find((p) => p.key_hash === keyHash(oldKey));
+  assert.equal(db.sessions.length, 2);
+
+  // The same laptop after a reinstall: same local ids and history, new key
+  // and device. The new profile is made so the key can sign in, but the old
+  // history stays with the original profile only.
+  const reinstall = payloadFor(newKey, {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: oldSessions,
+  });
+  const second = await upload(reinstall);
+  assert.equal(second.status, 200);
+  const reply = await second.json();
+  assert.equal(reply.ok, true);
+  assert.equal(reply.sessions, 0);
+  assert.equal(reply.duplicateSessionsSkipped, 2);
+  assert.equal(db.profiles.length, 2);
+  const freshProfile = db.profiles.find((p) => p.key_hash === keyHash(newKey));
+  assert.ok(freshProfile.id !== original.id);
+  assert.equal(db.sessions.filter((row) => row.profile_id === original.id).length, 2);
+  assert.equal(db.sessions.filter((row) => row.profile_id === freshProfile.id).length, 0);
+
+  // Retrying the same upload after a lost reply still succeeds and adds no copy.
+  const retry = await upload(reinstall);
+  assert.equal(retry.status, 200);
+  const retryReply = await retry.json();
+  assert.equal(retryReply.duplicateSessionsSkipped, 2);
+  assert.equal(db.sessions.length, 2);
+
+  // New play after the reinstall saves under the new profile normally.
+  const withNew = payloadFor(newKey, {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: [
+      ...oldSessions,
+      {
+        id: 'aa11bb22cc33dd44ee55ff6677889900',
+        game: 'Hades II',
+        source: 'Steam',
+        startedAt: '2026-12-26T10:00:00Z',
+        endedAt: '2026-12-26T11:00:00Z',
+        seconds: 3600,
+        rating: 5,
+      },
+    ],
+  });
+  const third = await upload(withNew);
+  assert.equal(third.status, 200);
+  const thirdReply = await third.json();
+  assert.equal(thirdReply.sessions, 1);
+  assert.equal(thirdReply.duplicateSessionsSkipped, 2);
+  const own = db.sessions.filter((row) => row.profile_id === freshProfile.id);
+  assert.equal(own.length, 1);
+  assert.equal(own[0].seconds, 3600);
+  assert.equal(own[0].rating, 5);
+  assert.equal(db.sessions.length, 3);
+
+  // Edits and deletes under the original profile still work on its own row.
+  const edit = payloadFor(oldKey, {
+    sessions: [{ ...oldSessions[0], seconds: 3700, rating: 2 }],
+  });
+  const edited = await upload(edit);
+  assert.equal(edited.status, 200);
+  const editedReply = await edited.json();
+  assert.equal(editedReply.sessions, 1);
+  assert.equal(editedReply.duplicateSessionsSkipped, 0);
+  const originalOwn = db.sessions.filter((row) => row.profile_id === original.id);
+  assert.equal(originalOwn.length, 2);
+  assert.equal(originalOwn.find((row) => row.seconds === 3700).rating, 2);
+
+  const remove = payloadFor(newKey, {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: [],
+    deletedSessions: [withNew.sessions[2].id],
+  });
+  const removed = await upload(remove);
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).deleted, 1);
+  assert.equal(db.sessions.filter((row) => row.profile_id === freshProfile.id).length, 0);
+  assert.equal(db.sessions.filter((row) => row.profile_id === original.id).length, 2);
+});
+
+test('a same-account new key keeps the profile and updates its history', async () => {
+  const oldKey = 'lime-otter-42';
+  const newKey = 'rotated-key-88';
+  assert.equal((await upload(payloadFor(oldKey))).status, 200);
+  const profile = db.profiles[0];
+  const sessionId = db.sessions[0].id;
+
+  // What /api/account rotate does: the same profile row gets the new key hash.
+  profile.key_hash = keyHash(newKey);
+  const edited = payloadFor(newKey);
+  edited.sessions[0].seconds = 3700;
+  edited.sessions[0].rating = 4;
+  const res = await upload(edited);
+  assert.equal(res.status, 200);
+  const reply = await res.json();
+  assert.equal(reply.sessions, 1);
+  assert.equal(reply.duplicateSessionsSkipped, 0);
+  assert.equal(db.profiles.length, 1);
+  assert.equal(db.sessions.length, 1);
+  assert.equal(db.sessions[0].id, sessionId);
+  assert.equal(db.sessions[0].seconds, 3700);
+  assert.equal(db.sessions[0].rating, 4);
+});
+
+test('sessions that only look alike but differ in time, length or game still save', async () => {
+  const base = payloadFor('lime-otter-42');
+  assert.equal((await upload(base)).status, 200);
+  const other = payloadFor('other-key-9', {
+    device: { id: DEVICE_B, name: 'Laptop Two' },
+    sessions: [
+      { ...base.sessions[0], seconds: 3601 },
+      { ...base.sessions[0], id: 'other-local-2', startedAt: '2026-12-15T10:00:01Z', endedAt: '2026-12-15T11:00:01Z' },
+      { ...base.sessions[0], id: 'other-local-3', game: 'Celeste' },
+    ],
+  });
+  const res = await upload(other);
+  assert.equal(res.status, 200);
+  const reply = await res.json();
+  assert.equal(reply.sessions, 3);
+  assert.equal(reply.duplicateSessionsSkipped, 0);
+  assert.equal(db.sessions.length, 4);
+  const otherProfile = db.profiles.find((p) => p.key_hash === keyHash('other-key-9'));
+  assert.equal(db.sessions.filter((row) => row.profile_id === otherProfile.id).length, 3);
 });

@@ -167,7 +167,7 @@ test('manifest lists real screenshots and shortcuts for the dashboard', () => {
 });
 
 test('all web pages link the manifest and the service worker script', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/404.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     const html = readWeb(page);
     assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/, page);
     assert.match(html, /<script src="\/js\/pwa\.js" defer><\/script>/, page);
@@ -323,6 +323,37 @@ test('static shell files come from cache and pages fall back to cache when offli
 
   const cacheName = [...worker.cacheStore.keys()][0];
   assert.ok(!worker.cacheStore.get(cacheName).has('/api/downloads'));
+});
+
+test('static files fetched under the worker are cached for the next offline visit', async () => {
+  const worker = runWorker();
+  await worker.dispatchEvent('install').waited;
+  const image = `${ORIGIN}/assets/img/shots/dynamic-720w.webp`;
+  worker.sandbox.fetch = async () => new Response('image bytes', { status: 200 });
+
+  const first = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: image, mode: 'no-cors' },
+  });
+  assert.equal(await (await first.responded).text(), 'image bytes');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const cacheName = [...worker.cacheStore.keys()][0];
+  assert.ok(worker.cacheStore.get(cacheName).has(new URL(image).pathname), 'the fetched image is cached');
+
+  worker.sandbox.fetch = async () => {
+    throw new Error('offline');
+  };
+  const offline = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: image, mode: 'no-cors' },
+  });
+  assert.equal(await (await offline.responded).text(), 'image bytes', 'the cached image loads offline');
+
+  worker.sandbox.fetch = async () => new Response('video bytes', { status: 200 });
+  const video = worker.dispatchEvent('fetch', {
+    request: { method: 'GET', url: `${ORIGIN}/assets/video/gamehours-film.mp4`, mode: 'no-cors' },
+  });
+  assert.equal(await (await video.responded).text(), 'video bytes');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(!worker.cacheStore.get(cacheName).has('/assets/video/gamehours-film.mp4'), 'video is not cached');
 });
 
 function runPwa({ controller, input, formStore, install = false, installStore = new Map(), standalone = false }) {
@@ -554,7 +585,7 @@ function walk(dir, base = dir, out = []) {
 test('every required local script, stylesheet, font and icon is in the service worker shell', () => {
   const shell = new Set(shellPaths());
   const required = new Set();
-  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/404.html'];
+  const pages = ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'];
   for (const page of pages) {
     const html = readWeb(page);
     for (const match of html.matchAll(/<script[^>]+src="(\/[^"#?]+)"/g)) required.add(match[1]);
@@ -582,7 +613,7 @@ test('every image under web/assets/img is referenced by a page, stylesheet, scri
   const files = walk(imgDir);
   assert.ok(files.length > 0, 'no images found');
   const sources = [
-    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/404.html'].map(readWeb),
+    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'].map(readWeb),
     readWeb('/css/site.css'),
     readWeb('/manifest.webmanifest'),
     readWeb('/sw.js'),
@@ -759,7 +790,7 @@ test('the film section keeps the open-file link and shows no music credit', () =
 });
 
 test('every page shows the footer credit', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/404.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
   }
 });

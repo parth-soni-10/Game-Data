@@ -91,10 +91,31 @@ fn autostart_content(exe: &std::path::Path) -> String {
 }
 
 #[cfg(target_os = "linux")]
+fn desktop_exec_quote(exe: &std::path::Path) -> String {
+    // Desktop Entry spec: inside double quotes only `"`, `` ` ``, `$` and `\`
+    // need a backslash. Percent signs are doubled because `%` starts a field.
+    let raw = exe.to_string_lossy();
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '"' | '`' | '$' | '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '%' => out.push_str("%%"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(target_os = "linux")]
 fn autostart_content(exe: &std::path::Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Game Hours\nExec=\"{}\" {MINIMIZED_FLAG}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n",
-        exe.display()
+        "[Desktop Entry]\nType=Application\nName=Game Hours\nExec={} {MINIMIZED_FLAG}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n",
+        desktop_exec_quote(exe)
     )
 }
 
@@ -312,6 +333,14 @@ mod launch_tests {
     fn linux_autostart_command_requests_a_minimized_start() {
         let content = autostart_content(std::path::Path::new("/opt/Game Hours/gamehours"));
         assert!(content.contains("Exec=\"/opt/Game Hours/gamehours\" --minimized"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_autostart_quotes_special_paths_for_desktop_entry() {
+        let quoted = desktop_exec_quote(std::path::Path::new("/home/a b/$100%/game\"x"));
+        assert_eq!(quoted, "\"/home/a b/\\$100%%/game\\\"x\"");
+        assert!(!quoted.contains('\n'));
     }
 
     #[cfg(target_os = "macos")]

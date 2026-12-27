@@ -17,6 +17,7 @@
 
   function hide() {
     root.hidden = true;
+    if (typeof root.setAttribute === 'function') root.setAttribute('data-settled', '');
     if (activeEl) activeEl.textContent = '';
     if (totalEl) totalEl.textContent = '';
   }

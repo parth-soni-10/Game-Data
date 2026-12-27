@@ -16,6 +16,15 @@ impl Shared {
     /// window on the next frame. Other devices see the change at their next
     /// upload answer or account request.
     pub fn request_account_change(self: &Arc<Self>, change: AccountChange) {
+        if self.config().local_only {
+            if let Ok(mut slot) = self.account_message.lock() {
+                *slot = Some(
+                    "Local-only mode is on. Turn it off in Settings to change your web profile."
+                        .into(),
+                );
+            }
+            return;
+        }
         if self.account_busy.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -54,6 +63,14 @@ impl Shared {
     /// new key file is written first and put back if the server refuses, so a
     /// failed reset keeps the old working key.
     pub fn request_key_reset(self: &Arc<Self>) {
+        if self.config().local_only {
+            if let Ok(mut slot) = self.account_message.lock() {
+                *slot = Some(
+                    "Local-only mode is on. Turn it off in Settings to reset the web key.".into(),
+                );
+            }
+            return;
+        }
         if self.account_busy.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -81,6 +98,11 @@ impl Shared {
     }
 
     fn perform_key_reset(&self) -> Result<String, String> {
+        if self.config().local_only {
+            return Err(
+                "Local-only mode is on. Turn it off in Settings to reset the web key.".into(),
+            );
+        }
         self.perform_key_reset_at(&crate::leaderboard::account_endpoint())
     }
 
@@ -126,6 +148,12 @@ impl Shared {
 
     /// Read the public leaderboard in the background. This needs no key.
     pub fn refresh_leaderboard(self: &Arc<Self>) {
+        if self.config().local_only {
+            if let Ok(mut status) = self.leaderboard_status.lock() {
+                *status = crate::leaderboard::LOCAL_ONLY_NOTE.into();
+            }
+            return;
+        }
         if self.leaderboard_busy.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -186,6 +214,17 @@ impl Shared {
             let Ok(mut cache) = profile_cache().lock() else {
                 return;
             };
+            if self.config().local_only {
+                cache.insert(
+                    key,
+                    ProfileCacheEntry {
+                        reply: None,
+                        status: crate::leaderboard::LOCAL_ONLY_NOTE.into(),
+                        busy: false,
+                    },
+                );
+                return;
+            }
             if let Some(entry) = cache.get(&key) {
                 if entry.busy || entry.reply.is_some() {
                     return;
