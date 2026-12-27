@@ -41,6 +41,10 @@ pub struct Baseline {
     /// "manual", "steam", "gog" or "epic".
     pub source: String,
     pub added: String,
+    /// Date the old hours are from (YYYY-MM-DD), chosen by the user. Kept
+    /// apart from tracked sessions and never rewritten by sync or re-import.
+    #[serde(default)]
+    pub played_on: String,
 }
 
 impl Default for Baseline {
@@ -52,7 +56,22 @@ impl Default for Baseline {
             seconds: 0,
             source: "manual".into(),
             added: String::new(),
+            played_on: String::new(),
         }
+    }
+}
+
+/// True when `text` is a real calendar date in YYYY-MM-DD form.
+pub fn valid_before_date(text: &str) -> bool {
+    chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").is_ok()
+}
+
+fn clean_before_date(text: &str) -> String {
+    let trimmed = text.trim();
+    if valid_before_date(trimmed) {
+        trimmed.to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -69,6 +88,24 @@ impl Baseline {
             "epic" => "Epic files",
             _ => "Imported",
         }
+    }
+
+    /// Plain honest label: these are hours from before Game Hours, with the
+    /// date if one was recorded. Never mixed into tracked totals.
+    pub fn before_game_date(&self) -> &str {
+        if self.played_on.trim().is_empty() {
+            "date not set"
+        } else {
+            self.played_on.trim()
+        }
+    }
+
+    pub fn before_game_label(&self) -> String {
+        format!(
+            "{} before Game Hours ({})",
+            crate::format::fmt_duration(self.seconds.max(0), false),
+            self.before_game_date()
+        )
     }
 }
 
@@ -271,6 +308,7 @@ impl Extras {
             baseline.game = baseline.game.trim().to_string();
             baseline.platform = clean_platform(&baseline.platform);
             baseline.seconds = baseline.seconds.max(0);
+            baseline.played_on = clean_before_date(&baseline.played_on);
             if baseline.id.trim().is_empty() {
                 baseline.id = uuid::Uuid::new_v4().simple().to_string();
             }
@@ -349,11 +387,15 @@ impl Extras {
         if entry.id.trim().is_empty() {
             entry.id = uuid::Uuid::new_v4().simple().to_string();
         }
+        entry.played_on = clean_before_date(&entry.played_on);
         if let Some(index) = self.baselines.iter().position(|row| row.id == entry.id) {
             let id = self.baselines[index].id.clone();
             entry.id = id.clone();
             if entry.added.trim().is_empty() {
                 entry.added = self.baselines[index].added.clone();
+            }
+            if entry.played_on.is_empty() {
+                entry.played_on = self.baselines[index].played_on.clone();
             }
             self.baselines[index] = entry;
             return id;
@@ -367,6 +409,9 @@ impl Extras {
             let id = existing.id.clone();
             existing.game = entry.game;
             existing.seconds = entry.seconds;
+            if !entry.played_on.is_empty() {
+                existing.played_on = entry.played_on;
+            }
             if entry.added.trim().is_empty() {
                 existing.added = now.to_string();
             }
@@ -384,6 +429,7 @@ impl Extras {
         self.baselines.len() != before
     }
 
+    #[allow(dead_code)]
     pub fn baseline_seconds(&self, game: &str) -> i64 {
         let key = game_key(game);
         self.baselines
@@ -395,6 +441,38 @@ impl Extras {
 
     pub fn baseline_total(&self) -> i64 {
         self.baselines.iter().map(|row| row.seconds.max(0)).sum()
+    }
+
+    /// "12h before Game Hours (2014-03-02)" for one game, kept apart from
+    /// tracked time. None when the game has no dated old-hours rows.
+    pub fn before_game_label(&self, game: &str) -> Option<String> {
+        let key = game_key(game);
+        let rows = self
+            .baselines
+            .iter()
+            .filter(|row| game_key(&row.game) == key)
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            return None;
+        }
+        let seconds = rows.iter().map(|row| row.seconds.max(0)).sum::<i64>();
+        let mut dates = rows
+            .iter()
+            .map(|row| row.played_on.trim())
+            .filter(|date| valid_before_date(date))
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        dates.sort();
+        dates.dedup();
+        let date_text = if dates.is_empty() {
+            "date not set".to_string()
+        } else {
+            dates.join(", ")
+        };
+        Some(format!(
+            "{} before Game Hours ({date_text})",
+            crate::format::fmt_duration(seconds, false)
+        ))
     }
 
     pub fn set_tag(&mut self, game: &str, tag: &str) -> bool {
@@ -1010,6 +1088,7 @@ pub fn apply_import(extras: &mut Extras, plays: &[ImportedPlay], now: &str) -> u
                 seconds: play.seconds,
                 source: play.source.clone(),
                 added: String::new(),
+                played_on: String::new(),
             },
             now,
         );
@@ -1077,6 +1156,7 @@ mod tests {
                 seconds: 3600,
                 source: "manual".into(),
                 added: String::new(),
+                played_on: String::new(),
             },
             "2026-12-25",
         );
@@ -1089,6 +1169,7 @@ mod tests {
                 seconds: 7200,
                 source: "manual".into(),
                 added: String::new(),
+                played_on: String::new(),
             },
             "2026-12-25",
         );
@@ -1111,6 +1192,7 @@ mod tests {
                 seconds: 60,
                 source: "manual".into(),
                 added: String::new(),
+                played_on: String::new(),
             },
             "2026-12-25",
         );
@@ -1332,6 +1414,73 @@ mod tests {
     }
 
     #[test]
+    fn dated_base_hours_are_labelled_before_game_hours_and_kept_apart() {
+        let mut extras = Extras::default();
+        let id = extras.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: "Final Fantasy X".into(),
+                platform: "Console".into(),
+                seconds: 7200,
+                source: "manual".into(),
+                added: "2026-12-27".into(),
+                played_on: "2013-11-15".into(),
+            },
+            "2026-12-27",
+        );
+        assert_eq!(
+            extras.before_game_label("final fantasy x").as_deref(),
+            Some("2h 00m before Game Hours (2013-11-15)")
+        );
+        assert_eq!(extras.baseline_seconds("Final Fantasy X"), 7200);
+        // A re-import or sync upsert with no date must not wipe the date or double count.
+        extras.upsert_baseline(
+            Baseline {
+                id,
+                game: "Final Fantasy X".into(),
+                platform: "Console".into(),
+                seconds: 7200,
+                source: "manual".into(),
+                added: String::new(),
+                played_on: String::new(),
+            },
+            "2026-12-28",
+        );
+        assert_eq!(
+            extras.before_game_label("Final Fantasy X").as_deref(),
+            Some("2h 00m before Game Hours (2013-11-15)")
+        );
+        assert_eq!(extras.baseline_total(), 7200);
+        // A real session for the same game stays separate in summaries.
+        let sessions = vec![session("Final Fantasy X", "2026-12-01T10:00:00Z", 3600)];
+        let rows = game_summaries(&sessions, &extras);
+        assert_eq!(rows[0].tracked_seconds, 3600);
+        assert_eq!(rows[0].imported_seconds, 7200);
+        assert_eq!(rows[0].total_seconds, 10800);
+        // Invalid or missing dates are honest, never invented.
+        let mut undated = Extras::default();
+        undated.upsert_baseline(
+            Baseline {
+                id: String::new(),
+                game: "Old Game".into(),
+                platform: "Other".into(),
+                seconds: 60,
+                source: "steam".into(),
+                added: String::new(),
+                played_on: "not-a-date".into(),
+            },
+            "2026-12-27",
+        );
+        assert!(undated.baselines[0].played_on.is_empty());
+        assert!(undated
+            .before_game_label("Old Game")
+            .unwrap()
+            .contains("date not set"));
+        assert!(valid_before_date("2013-11-15"));
+        assert!(!valid_before_date("2013-02-30"));
+    }
+
+    #[test]
     fn extras_round_trip_through_json() {
         let root = std::env::temp_dir().join(format!("gh-extras-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).expect("dir");
@@ -1348,6 +1497,7 @@ mod tests {
                 seconds: 3600,
                 source: "manual".into(),
                 added: "2026-12-25".into(),
+                played_on: String::new(),
             },
             "2026-12-25",
         );

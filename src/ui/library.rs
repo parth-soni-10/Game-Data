@@ -191,8 +191,8 @@ pub(super) struct LibraryEntry<'a> {
 pub(super) struct LibraryRowOptions {
     pub bulk: bool,
     pub selected: bool,
-    /// Imported past hours for this game, shown apart from tracked time.
-    pub imported_seconds: i64,
+    /// Old hours before Game Hours, shown apart with the date they are from.
+    pub imported_before_label: String,
     /// Platform tags recorded for this game.
     pub platforms: Vec<String>,
 }
@@ -209,7 +209,7 @@ pub(super) fn library_row(
     let LibraryRowOptions {
         bulk,
         selected,
-        imported_seconds,
+        imported_before_label,
         platforms,
     } = opts;
     let game = entry.game;
@@ -291,11 +291,8 @@ pub(super) fn library_row(
         format!("{} · {}", game.source, game.install_dir)
     };
     let mut extra_note = String::new();
-    if imported_seconds > 0 {
-        extra_note.push_str(&format!(
-            " · {} imported",
-            crate::format::fmt_duration(imported_seconds, false)
-        ));
+    if !imported_before_label.is_empty() {
+        extra_note.push_str(&format!(" · {imported_before_label}"));
     }
     if !platforms.is_empty() {
         extra_note.push_str(&format!(" · {}", platforms.join(", ")));
@@ -765,7 +762,9 @@ impl GameHoursApp {
                                 LibraryRowOptions {
                                     bulk: lib_state.bulk,
                                     selected,
-                                    imported_seconds: extras.baseline_seconds(&scan_game.name),
+                                    imported_before_label: extras
+                                        .before_game_label(&scan_game.name)
+                                        .unwrap_or_default(),
                                     platforms: extras.platforms_for(&scan_game.name),
                                 },
                             ) {
