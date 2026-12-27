@@ -1,0 +1,67 @@
+name: Compare refresh
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Backup monthly run: 06:00 UTC on the 1st. The cron-job.org job is set up
+    # separately; this schedule is the fallback if that job does not run.
+    - cron: '0 6 1 * *'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: compare-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Test the refresh logic
+        run: node --test tests/compare-refresh.test.mjs
+
+      - name: Fetch rival sources and update the page data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/compare-refresh.mjs
+
+      - name: Stamp the service worker for the changed page
+        run: node scripts/stamp-sw.mjs
+
+      - name: Commit changed page data, page and service worker
+        id: commit
+        run: |
+          set -euo pipefail
+          files=(web/data/compare.json web/compare.html web/sitemap.xml web/sw.js)
+          if git diff --quiet -- "${files[@]}"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The fetched facts match the stored page data. No commit made."
+            exit 0
+          fi
+          git config user.name "Parth Soni"
+          git config user.email "soni.soni.parth@gmail.com"
+          git add "${files[@]}"
+          git commit -m "Refresh comparison page facts for $(date -u +%F)"
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Committed: $(git rev-parse --short HEAD)"
+
+      - name: Deploy the refreshed page
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web-deploy.yml --ref main --repo "$GITHUB_REPOSITORY"

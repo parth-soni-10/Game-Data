@@ -286,12 +286,12 @@ test('the bake tool replaces the fallback block and refuses empty or missing mar
 });
 
 test('public pages link Changelog in the main nav and footer with plain words', () => {
-  for (const page of ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html']) {
+  for (const page of ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html', '/compare.html']) {
     const html = readWeb(page);
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? '';
     assert.match(header, /<a href="\/changelog"[^>]*>Changelog<\/a>/, `${page} main nav`);
   }
-  for (const page of ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html', '/dashboard.html']) {
+  for (const page of ['/index.html', '/about.html', '/contact.html', '/privacy.html', '/login.html', '/leaderboard.html', '/404.html', '/changelog.html', '/dashboard.html', '/compare.html']) {
     const html = readWeb(page);
     const footer = html.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? '';
     assert.match(footer, /<a href="\/changelog">Changelog<\/a>/, `${page} footer`);

@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.19.0-63f301003bfb';
+const VERSION = '2.19.0-e3e2d9b56bea';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   '/about.html',
   '/contact.html',
   '/changelog.html',
+  '/compare.html',
   '/css/site.css',
   '/css/recap.css',
   '/css/leaderboard.css',
@@ -72,6 +73,7 @@ const NAV_ALIASES = {
   '/about': '/about.html',
   '/contact': '/contact.html',
   '/changelog': '/changelog.html',
+  '/compare': '/compare.html',
 };
 
 self.addEventListener('install', (event) => {

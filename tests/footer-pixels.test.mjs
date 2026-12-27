@@ -11,7 +11,7 @@ const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const css = read("web/css/site.css");
 const source = read("web/js/footer-pixels.js");
-const pages = ["index.html", "about.html", "contact.html", "privacy.html", "changelog.html", "login.html", "404.html"];
+const pages = ["index.html", "about.html", "contact.html", "privacy.html", "changelog.html", "login.html", "404.html", "compare.html"];
 
 function blockAfter(text, start) {
   const open = text.indexOf("{", start);

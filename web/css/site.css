@@ -237,6 +237,7 @@ textarea {
 
 .site-header__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -263,6 +264,7 @@ textarea {
 
 .nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   margin-inline-end: -0.875rem;
