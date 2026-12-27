@@ -705,6 +705,7 @@ impl Shared {
                     let count = value
                         .get("sessions")
                         .and_then(|sessions| sessions.as_array())
+                        .or_else(|| value.as_array())
                         .map(|rows| rows.len())
                         .unwrap_or(0);
                     format!("JSON snapshot readable ({count} sessions)")
