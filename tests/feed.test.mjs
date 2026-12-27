@@ -16,10 +16,11 @@ test('the committed changelog RSS feed is valid and uses real release data', () 
   assert.match(xml, /<atom:link [^>]*href="https:\/\/gamehours\.pages\.dev\/changelog\.xml"[^>]*rel="self"[^>]*type="application\/rss\+xml"/);
   const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1]);
   assert.ok(items.length >= 5, `expected real releases, got ${items.length}`);
-  assert.match(items[0], /<title>Game Hours v2\.21\.0-build\.260<\/title>/);
-  assert.match(items[0], /<link>https:\/\/github\.com\/parth-soni-10\/Game-Data\/releases\/tag\/v2\.21\.0-build\.260<\/link>/);
-  assert.match(items[0], /<pubDate>Sun, 27 Dec 2026 07:00:34 GMT<\/pubDate>/);
-  assert.match(items[0], /AI session notes/);
+  assert.match(items[0], /<title>Game Hours v2\.21\.0-build\.272<\/title>/);
+  assert.match(items[0], /<link>https:\/\/github\.com\/parth-soni-10\/Game-Data\/releases\/tag\/v2\.21\.0-build\.272<\/link>/);
+  assert.match(items[0], /<pubDate>Sun, 27 Dec 2026 22:21:55 GMT<\/pubDate>/);
+  assert.doesNotMatch(items[0], /AI session notes/);
+  assert.match(items[0], /Shelves and tier lists/);
   for (const item of items) {
     assert.match(item, /<guid isPermaLink="true">https:\/\/github\.com\/parth-soni-10\/Game-Data\/releases\/tag\/[^<]+<\/guid>/);
     assert.doesNotMatch(item, /&(?!amp;|lt;|gt;|quot;|apos;|#)/, 'raw ampersand in item');

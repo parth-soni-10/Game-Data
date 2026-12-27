@@ -416,6 +416,16 @@ fn migrate_legacy_settings(value: &mut Value) {
     let Some(object) = value.as_object_mut() else {
         return;
     };
+    // The AI session note drafting feature was removed. Drop its old settings
+    // so they do not linger in the saved config or the unknown-field map.
+    for key in [
+        "note_drafts_enabled",
+        "note_draft_endpoint",
+        "note_draft_model",
+        "note_draft_key",
+    ] {
+        object.remove(key);
+    }
     if object.contains_key("settings") {
         for setting in Setting::ALL {
             object.remove(setting.legacy_key());
@@ -542,13 +552,6 @@ pub struct Config {
     pub steam_id: String,
     /// Always-on-top compact overlay window for windowed/borderless games.
     pub overlay_enabled: bool,
-    /// Session note drafting is off unless the user opts in. With no endpoint
-    /// the draft is generated offline from real local session facts.
-    pub note_drafts_enabled: bool,
-    /// Optional OpenAI-compatible chat-completions endpoint. Empty = offline.
-    pub note_draft_endpoint: String,
-    pub note_draft_model: String,
-    pub note_draft_key: String,
     /// Optional Discord Rich Presence. Off by default and needs a Discord
     /// application client id supplied by the user.
     pub discord_rpc_enabled: bool,
@@ -610,10 +613,6 @@ impl Default for Config {
             steam_api_key: String::new(),
             steam_id: String::new(),
             overlay_enabled: false,
-            note_drafts_enabled: false,
-            note_draft_endpoint: String::new(),
-            note_draft_model: String::new(),
-            note_draft_key: String::new(),
             discord_rpc_enabled: false,
             discord_client_id: String::new(),
             alerts_enabled: false,
@@ -676,7 +675,6 @@ impl Config {
                     Ok(mut config) => {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
-                        config.note_draft_key = unprotect(&config.note_draft_key);
                         config.alert_webhook_url = unprotect(&config.alert_webhook_url);
                         config
                     }
@@ -708,7 +706,6 @@ impl Config {
         let mut copy = self.clone();
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
-        copy.note_draft_key = protect_token(&self.note_draft_key).map_err(std::io::Error::other)?;
         copy.alert_webhook_url =
             protect_token(&self.alert_webhook_url).map_err(std::io::Error::other)?;
         write_json(path, &copy)
@@ -1115,6 +1112,32 @@ mod tests {
         assert!(!config.sync_enabled());
         config.sync_folder = "C:\\Users\\Example\\OneDrive\\GameHours".into();
         assert!(config.sync_enabled());
+    }
+
+    #[test]
+    fn removed_ai_note_draft_settings_are_dropped_on_load() {
+        let mut value = serde_json::json!({
+            "sync_mode": "folder",
+            "theme_mode": "light",
+            "note_drafts_enabled": true,
+            "note_draft_endpoint": "https://api.example.com/v1/chat/completions",
+            "note_draft_model": "example-model",
+            "note_draft_key": "secret-key"
+        });
+        migrate_legacy_settings(&mut value);
+        let config: Config = serde_json::from_value(value).expect("config");
+        assert_eq!(config.sync_mode, "folder");
+        assert_eq!(config.theme_mode, "light");
+        let saved = serde_json::to_string(&config).expect("saved config");
+        for key in [
+            "note_drafts_enabled",
+            "note_draft_endpoint",
+            "note_draft_model",
+            "note_draft_key",
+        ] {
+            assert!(!saved.contains(key), "{key} must not be saved");
+        }
+        assert!(config.extra.is_empty(), "old draft fields must not linger");
     }
 
     #[test]

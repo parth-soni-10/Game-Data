@@ -432,7 +432,6 @@ impl GameHoursApp {
                     Self::reconcile_card,
                     Self::overlay_card,
                     Self::software_card,
-                    Self::drafting_card,
                     Self::limits_card,
                     Self::private_card,
                     Self::calibration_card,
@@ -2065,117 +2064,6 @@ impl GameHoursApp {
             self.dialog = Some(Dialog::Software(SoftwareDialog::new(
                 self.shared.software_report(),
             )));
-        }
-    }
-
-    fn drafting_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
-        let config = self.shared.config();
-        let show = search.row(
-            &["AI session drafts", "Session notes", "Drafts", "AI"],
-            &[
-                "Draft session notes from real session data only. Off unless you turn it on. With no endpoint the draft runs offline on this PC. The draft is editable before saving and nothing is sent unless you add an endpoint.",
-                "AI session drafting",
-            ],
-        );
-        if !show {
-            return;
-        }
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        let mut enabled = config.note_drafts_enabled;
-        let mut endpoint = config.note_draft_endpoint.clone();
-        let mut model = config.note_draft_model.clone();
-        let mut key = config.note_draft_key.clone();
-        let mut changed = false;
-        let mut save_fields = false;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            card_heading(
-                ui,
-                "sparkles",
-                "AI session drafts",
-                Some(if enabled { "On" } else { "Off" }),
-            );
-            if setting_toggle(
-                ui,
-                "Draft session notes",
-                "Off by default. When on, the Sessions note editor can fill an editable draft from this session's real game, length, start time and earlier local sessions. With no endpoint it runs offline and sends nothing.",
-                &mut enabled,
-            ) {
-                changed = true;
-            }
-            if enabled {
-                ui.add_space(GAP_SM);
-                ui.label(mono_label("OPTIONAL ENDPOINT (HTTPS)", 8.0));
-                let url = text_field(
-                    ui,
-                    "draft-endpoint",
-                    &mut endpoint,
-                    "https://api.example.com/v1/chat/completions",
-                    260.0,
-                    32.0,
-                );
-                ui.add_space(GAP_XS);
-                let model_field = text_field(
-                    ui,
-                    "draft-model",
-                    &mut model,
-                    "Model name (optional)",
-                    260.0,
-                    32.0,
-                );
-                ui.add_space(GAP_XS);
-                let key_field = text_field(
-                    ui,
-                    "draft-key",
-                    &mut key,
-                    "API key (optional, stored encrypted on Windows)",
-                    260.0,
-                    32.0,
-                );
-                if !endpoint.trim().is_empty() && !endpoint.trim().starts_with("https://") {
-                    ui.label(
-                        RichText::new("Only an https:// endpoint is called. Leaving it empty keeps drafts offline.")
-                            .font(FontId::proportional(10.0))
-                            .color(crate::ui_theme::bad()),
-                    );
-                }
-                ui.add_space(GAP_XS);
-                if primary_button(ui, "Save draft settings").clicked()
-                    || url.lost_focus()
-                    || model_field.lost_focus()
-                    || key_field.lost_focus()
-                {
-                    save_fields = true;
-                }
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("Any endpoint failure falls back to the offline draft. Drafts never leave this PC unless an endpoint is set.")
-                            .font(FontId::proportional(10.0))
-                            .color(muted_color()),
-                    )
-                    .wrap(),
-                );
-            }
-        });
-        if changed || save_fields {
-            self.shared.update_config(|config| {
-                config.note_drafts_enabled = enabled;
-                config.note_draft_endpoint = endpoint.trim().to_string();
-                config.note_draft_model = model.trim().to_string();
-                config.note_draft_key = key.trim().to_string();
-            });
-            self.notice = Some(if enabled {
-                if self.shared.config().note_draft_endpoint.is_empty() {
-                    "AI drafts are on and will run offline from real session data.".into()
-                } else {
-                    "AI drafts are on. The configured endpoint is used first, with the offline draft as fallback.".into()
-                }
-            } else {
-                "AI drafts are off.".into()
-            });
         }
     }
 
@@ -4063,6 +3951,22 @@ mod tests {
                 search.row(section, terms),
                 "empty search hid a real row: {terms:?}"
             );
+        }
+    }
+
+    #[test]
+    fn ai_note_drafting_setting_is_gone() {
+        let source = include_str!("settings.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or(source);
+        for gone in [
+            "AI session drafts",
+            "Draft session notes",
+            "Save draft settings",
+            "drafting_card",
+            "note_draft_endpoint",
+            "note_draft_key",
+        ] {
+            assert!(!production.contains(gone), "{gone} is still in Settings");
         }
     }
 
