@@ -5,7 +5,7 @@
 // browser new sw.js bytes, installs this worker, removes the old cache and
 // takes over open pages.
 
-const VERSION = '2.21.0-af9180de51d4';
+const VERSION = '2.21.0-27028339adfd';
 const CACHE = `gamehours-shell-${VERSION}`;
 const SHELL = [
   '/index.html',
@@ -19,6 +19,7 @@ const SHELL = [
   '/how-detection-works.html',
   '/head-to-head.html',
   '/roadmap.html',
+  '/open-source.html',
   '/compare.html',
   '/css/hashed/site.cd93e7aaa67e.css',
   '/css/hashed/recap.3ba5056c1ea8.css',
@@ -83,6 +84,7 @@ const NAV_ALIASES = {
   '/how-detection-works': '/how-detection-works.html',
   '/head-to-head': '/head-to-head.html',
   '/roadmap': '/roadmap.html',
+  '/open-source': '/open-source.html',
   '/compare': '/compare.html',
 };
 

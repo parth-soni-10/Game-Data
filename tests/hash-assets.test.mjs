@@ -23,6 +23,7 @@ const pages = [
   'how-detection-works.html',
   'head-to-head.html',
   'roadmap.html',
+  'open-source.html',
   '404.html',
   'help/why-is-my-playtime-wrong.html',
 ];

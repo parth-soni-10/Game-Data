@@ -20,6 +20,7 @@ const footerPages = [
   'web/compare.html',
   'web/head-to-head.html',
   'web/roadmap.html',
+  'web/open-source.html',
   'web/how-detection-works.html',
   'web/changelog.html',
   'web/login.html',
