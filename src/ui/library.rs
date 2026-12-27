@@ -455,24 +455,50 @@ pub(super) fn library_row(
     action
 }
 
-/// Count labels for the Library page and sidebar. `found` and `tracked_here`
-/// count games the scan found on this PC; `in_library` is the whole tracked
-/// library (games.json), so the two numbers never read as the same thing.
-pub(super) fn library_counts_label(
-    found_on_pc: usize,
-    tracked_on_pc: usize,
-    in_library: usize,
-) -> String {
-    format!(
-        "{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC · {in_library} TRACKED TOTAL"
-    )
+/// Count labels for the Library page and sidebar. `found_on_pc` counts games
+/// the scan found on this PC; `tracked_on_pc` counts the ones still tracked.
+/// The sidebar badge shows the same `tracked_on_pc` number, so the badge and
+/// the page always agree for the same data.
+pub(super) fn library_counts_label(found_on_pc: usize, tracked_on_pc: usize) -> String {
+    format!("{found_on_pc} FOUND ON THIS PC · {tracked_on_pc} TRACKED ON THIS PC")
 }
 
-/// Sidebar badge for the whole tracked library, named so it cannot be read as
-/// the number of games found on this PC. The word TRACKED matches the page's
-/// `TRACKED TOTAL` count.
-pub(super) fn library_nav_count(in_library: usize) -> String {
-    format!("{in_library} TRACKED")
+/// Sidebar badge for the tracked games the Library page lists. It takes the
+/// page's `TRACKED ON THIS PC` count, so the two numbers cannot disagree.
+pub(super) fn library_nav_count(tracked_on_pc: usize) -> String {
+    format!("{tracked_on_pc} TRACKED")
+}
+
+/// Scan-found games the Library page lists: ignored apps, removed apps and
+/// hidden titles are left out.
+pub(super) fn library_visible<'a>(
+    results: &'a [crate::scan::ScannedGame],
+    config: &crate::config::Config,
+) -> Vec<&'a crate::scan::ScannedGame> {
+    results
+        .iter()
+        .filter(|game| {
+            !config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
+                && !config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
+                && !config.is_hidden_title(&game.name)
+        })
+        .collect()
+}
+
+/// Tracked games the Library page lists (scan results on this PC). The page's
+/// `TRACKED ON THIS PC` count and the sidebar badge both come from here, so
+/// the two numbers always agree. `manual` holds the tracked game-name
+/// mappings and `detected` the running apps the detector found.
+pub(super) fn library_tracked_count(
+    results: &[crate::scan::ScannedGame],
+    config: &crate::config::Config,
+    manual: &BTreeMap<String, String>,
+    detected: &[crate::gamedetect::AutoGame],
+) -> usize {
+    library_visible(results, config)
+        .into_iter()
+        .filter(|game| crate::scan::is_tracked(game, config, manual, detected))
+        .count()
 }
 
 /// True when the Library card header has room for the heading and the full
@@ -535,15 +561,7 @@ impl GameHoursApp {
         let mut lib_state = ui
             .data(|data| data.get_temp::<LibraryUiState>(library_id))
             .unwrap_or_default();
-        let visible = state
-            .results
-            .iter()
-            .filter(|game| {
-                !config.is_app_ignored(&game.name, &game.exe_path, &game.install_dir)
-                    && !config.is_app_removed(&game.name, &game.exe_path, &game.install_dir)
-                    && !config.is_hidden_title(&game.name)
-            })
-            .collect::<Vec<_>>();
+        let visible = library_visible(&state.results, &config);
         let mut filtered = visible
             .iter()
             .copied()
@@ -565,10 +583,7 @@ impl GameHoursApp {
                 .map(|game| (*game).clone())
                 .collect()
         };
-        let tracked_count = visible
-            .iter()
-            .filter(|game| crate::scan::is_tracked(game, &config, &manual, &detected))
-            .count();
+        let tracked_count = library_tracked_count(&state.results, &config, &manual, &detected);
         let mut toggle: Option<(crate::scan::ScannedGame, bool)> = None;
         let mut ignore: Option<crate::scan::ScannedGame> = None;
         let mut delete: Option<crate::scan::ScannedGame> = None;
@@ -597,11 +612,7 @@ impl GameHoursApp {
                     let counts = if state.scanning || scan_failed {
                         state.status.clone()
                     } else {
-                        library_counts_label(
-                            visible.len(),
-                            tracked_count,
-                            self.shared.tracked_games().len(),
-                        )
+                        library_counts_label(visible.len(), tracked_count)
                     };
                     let counts_width = ui
                         .painter()
