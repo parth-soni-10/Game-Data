@@ -14,6 +14,7 @@ on:
       # The release baker, minifier, service worker stamp and Supabase schema check are website-only.
       - 'scripts/bake-release.mjs'
       - 'scripts/minify-assets.mjs'
+      - 'scripts/critical-css/**'
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/stamp-assets.mjs'

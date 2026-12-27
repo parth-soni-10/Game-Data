@@ -1,0 +1,1 @@
+(()=>{"use strict";const n=document.querySelectorAll("link[data-async-stylesheet]");for(const e of n){const t=()=>{e.media!=="all"&&(e.media="all")};e.sheet?t():(e.addEventListener("load",t,{once:!0}),e.addEventListener("error",t,{once:!0}))}})();
