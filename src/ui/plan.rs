@@ -95,6 +95,7 @@ impl GameHoursApp {
         let sessions = self.cache.all.clone();
         let config = shared.config();
         let extras = shared.extras_snapshot();
+        let lengths = crate::lengths::load_cache(&shared.paths.root);
         let today = local_date(utcnow());
         let state_id = ui.make_persistent_id("plan-ui-state");
         let mut state = ui
@@ -123,6 +124,7 @@ impl GameHoursApp {
         let mut remove_backlog: Option<String> = None;
         let mut change_status: Option<(String, String)> = None;
         let mut change_hours: Option<(String, f64)> = None;
+        let mut change_length_style: Option<(String, String)> = None;
         let mut save_goal: Option<u32> = None;
         let mut save_tag = false;
         let mut remove_tags: Option<(String, String)> = None;
@@ -413,6 +415,30 @@ impl GameHoursApp {
                                 {
                                     change_hours = Some((key.clone(), hours));
                                 }
+                                if let Some(length) = crate::lengths::lookup_length(&lengths, key) {
+                                    let selected = extras.length_style(key);
+                                    let mut style = selected;
+                                    egui::ComboBox::from_id_salt(("plan-length-style", key))
+                                        .selected_text(style.label())
+                                        .show_ui(ui, |ui| {
+                                            for option in crate::lengths::LengthStyle::ALL {
+                                                if ui
+                                                    .selectable_value(&mut style, option, option.label())
+                                                    .clicked()
+                                                {
+                                                    change_length_style = Some((
+                                                        key.clone(),
+                                                        option.key().to_string(),
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                    ui.label(
+                                        RichText::new(length.style_summary(selected))
+                                            .font(mono(8.5))
+                                            .color(muted_color()),
+                                    );
+                                }
                                 let mut meta = format!(
                                 "{} tracked · {}",
                                 hours_text(tracked),
@@ -605,7 +631,6 @@ impl GameHoursApp {
                         }
                         ui.checkbox(&mut state.tonight_playing, "Include playing");
                     });
-                    let lengths = crate::lengths::load_cache(&shared.paths.root);
                     let picks = crate::extras::what_to_play_tonight(
                         &extras,
                         &sessions,
@@ -1321,6 +1346,15 @@ impl GameHoursApp {
         if let Some((game, hours)) = change_hours {
             shared.update_extras(|extras| extras.set_backlog_hours(&game, hours));
         }
+        if let Some((game, style)) = change_length_style {
+            let label = crate::lengths::LengthStyle::from_key(&style)
+                .map(|value| value.label())
+                .unwrap_or("Length style");
+            shared.update_extras(|extras| {
+                extras.set_length_style(&game, &style);
+            });
+            state.notice = format!("{game}: {label} chosen for its HowLongToBeat length.");
+        }
         if let Some(goal) = save_goal {
             shared.update_extras(|extras| extras.yearly_goal = goal);
         }
@@ -1462,6 +1496,9 @@ mod tests {
                 main_seconds: Some(1800),
                 extra_seconds: None,
                 completionist_seconds: None,
+                main_count: Some(12),
+                extra_count: None,
+                completionist_count: None,
                 source: "HowLongToBeat".into(),
                 fetched_at: "2026-12-27".into(),
             },
@@ -1469,7 +1506,7 @@ mod tests {
         let picks = crate::extras::what_to_play_tonight(&extras, &[], &lengths, 60, false);
         assert_eq!(picks.len(), 2, "{picks:?}");
         assert_eq!(picks[0].game, "short game");
-        assert_eq!(picks[0].length_source, "HowLongToBeat");
+        assert_eq!(picks[0].length_source, "HowLongToBeat Main story");
         assert!(picks[0].fits);
         assert_eq!(picks[1].game, "mystery game");
         assert!(!picks[1].known);
@@ -1478,5 +1515,54 @@ mod tests {
         assert!(three_hours
             .iter()
             .any(|pick| pick.game == "long game" && pick.fits));
+    }
+
+    #[test]
+    fn chosen_length_style_changes_the_tonight_length_and_keeps_real_poll_counts() {
+        let mut extras = crate::extras::Extras::default();
+        extras.add_backlog(
+            "Hades",
+            0.0,
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap(),
+        );
+        assert!(extras.set_length_style("Hades", "main_plus"));
+        assert_eq!(
+            extras.length_style("HADES"),
+            crate::lengths::LengthStyle::MainPlusExtras
+        );
+        assert!(!extras.set_length_style("Hades", "invented"));
+        assert!(!extras.set_length_style("  ", "main"));
+        let mut lengths = BTreeMap::new();
+        let length = crate::lengths::GameLength {
+            game: "Hades".into(),
+            hltb_id: Some(62941),
+            main_seconds: Some(85054),
+            extra_seconds: Some(175351),
+            completionist_seconds: Some(342921),
+            main_count: Some(2316),
+            extra_count: Some(5663),
+            completionist_count: Some(1939),
+            source: "HowLongToBeat".into(),
+            fetched_at: "2026-12-27".into(),
+        };
+        assert_eq!(
+            length.style_summary(crate::lengths::LengthStyle::MainPlusExtras),
+            "Main + extras: 48 h 43 m - 5,663 polls"
+        );
+        lengths.insert(crate::lengths::normalize_name("Hades"), length);
+        let picks = crate::extras::what_to_play_tonight(&extras, &[], &lengths, 120, false);
+        assert!(picks.is_empty(), "main + extras does not fit in two hours");
+        let long = crate::extras::what_to_play_tonight(&extras, &[], &lengths, 180, true);
+        assert_eq!(long.len(), 1);
+        assert_eq!(long[0].length_source, "HowLongToBeat Main + extras");
+        assert!(long[0].length_hours > 48.0);
+        let json = serde_json::to_string(&extras).unwrap();
+        let loaded: crate::extras::Extras = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            loaded.stored_length_style("hades"),
+            Some(crate::lengths::LengthStyle::MainPlusExtras)
+        );
+        assert!(extras.remove_length_style("Hades"));
+        assert_eq!(extras.stored_length_style("Hades"), None);
     }
 }

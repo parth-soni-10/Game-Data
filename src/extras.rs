@@ -367,6 +367,10 @@ pub struct Extras {
     pub favourites: Vec<String>,
     /// Lowercase game key -> half-star score, verdict and notes.
     pub game_reviews: BTreeMap<String, GameReview>,
+    /// Lowercase game key -> HowLongToBeat length style key ("main",
+    /// "main_plus" or "completionist"). The measurement stays in lengths.json.
+    #[serde(default)]
+    pub length_styles: BTreeMap<String, String>,
     /// Saved Library filter views.
     pub library_views: Vec<LibraryView>,
     /// Manual game entries for retro, demo, Japanese, itch and disc releases.
@@ -456,6 +460,16 @@ impl Extras {
             !key.trim().is_empty()
                 && !(review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty())
         });
+        let cleaned_styles: BTreeMap<String, String> = self
+            .length_styles
+            .iter()
+            .filter_map(|(game, style)| {
+                let key = game_key(game);
+                let style = crate::lengths::LengthStyle::from_key(style)?;
+                (!key.is_empty()).then(|| (key, style.key().to_string()))
+            })
+            .collect();
+        self.length_styles = cleaned_styles;
         for tags in self.tags.values_mut() {
             tags.retain(|tag| !tag.trim().is_empty());
             tags.sort();
@@ -823,6 +837,38 @@ impl Extras {
 
     pub fn remove_game_review(&mut self, game: &str) -> bool {
         self.game_reviews.remove(&game_key(game)).is_some()
+    }
+
+    /// Stored length style for a game, or `None` when the user has not chosen
+    /// one yet. Plan and Tonight default to the main story without saving it.
+    pub fn stored_length_style(&self, game: &str) -> Option<crate::lengths::LengthStyle> {
+        self.length_styles
+            .get(&game_key(game))
+            .and_then(|style| crate::lengths::LengthStyle::from_key(style))
+    }
+
+    /// Effective length style for a game (main story by default).
+    pub fn length_style(&self, game: &str) -> crate::lengths::LengthStyle {
+        self.stored_length_style(game)
+            .unwrap_or(crate::lengths::LengthStyle::Main)
+    }
+
+    /// Save the chosen HowLongToBeat length style for one game.
+    pub fn set_length_style(&mut self, game: &str, style: &str) -> bool {
+        let key = game_key(game);
+        let Some(style) = crate::lengths::LengthStyle::from_key(style) else {
+            return false;
+        };
+        if key.is_empty() {
+            return false;
+        }
+        self.length_styles.insert(key, style.key().to_string());
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_length_style(&mut self, game: &str) -> bool {
+        self.length_styles.remove(&game_key(game)).is_some()
     }
 
     pub fn set_backlog_status(&mut self, game: &str, status: &str, today: NaiveDate) -> bool {
@@ -1315,9 +1361,13 @@ pub fn what_to_play_tonight(
         let (length_hours, length_source) = if entry.expected_hours > 0.0 {
             (entry.expected_hours, "Plan expected hours".to_string())
         } else if let Some(length) = crate::lengths::lookup_length(lengths, key) {
-            match length.main_seconds.filter(|seconds| *seconds > 0) {
-                Some(seconds) => (seconds as f64 / 3600.0, "HowLongToBeat".to_string()),
-                None => (0.0, "HowLongToBeat has no main time".to_string()),
+            let style = extras.length_style(key);
+            match style.seconds(length) {
+                Some(seconds) => (
+                    seconds as f64 / 3600.0,
+                    format!("HowLongToBeat {}", style.label()),
+                ),
+                None => (0.0, format!("HowLongToBeat has no {} time", style.label())),
             }
         } else {
             (0.0, "Length not checked".to_string())

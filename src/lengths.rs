@@ -29,8 +29,106 @@ pub struct GameLength {
     /// Completionist time in seconds.
     #[serde(default)]
     pub completionist_seconds: Option<i64>,
+    /// Real HowLongToBeat poll counts for each style, when returned.
+    #[serde(default)]
+    pub main_count: Option<u64>,
+    #[serde(default)]
+    pub extra_count: Option<u64>,
+    #[serde(default)]
+    pub completionist_count: Option<u64>,
     pub source: String,
     pub fetched_at: String,
+}
+
+/// The user's chosen HowLongToBeat length style for one game. The choice is
+/// stored per game in extras.json; no time is invented when a style has no
+/// real value or poll count yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LengthStyle {
+    Main,
+    MainPlusExtras,
+    Completionist,
+}
+
+impl LengthStyle {
+    pub const ALL: [LengthStyle; 3] = [
+        LengthStyle::Main,
+        LengthStyle::MainPlusExtras,
+        LengthStyle::Completionist,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            LengthStyle::Main => "main",
+            LengthStyle::MainPlusExtras => "main_plus",
+            LengthStyle::Completionist => "completionist",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LengthStyle::Main => "Main story",
+            LengthStyle::MainPlusExtras => "Main + extras",
+            LengthStyle::Completionist => "Completionist",
+        }
+    }
+
+    pub fn from_key(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "main" | "main_story" => Some(LengthStyle::Main),
+            "main_plus" | "main_plus_extras" => Some(LengthStyle::MainPlusExtras),
+            "completionist" | "complete" => Some(LengthStyle::Completionist),
+            _ => None,
+        }
+    }
+
+    pub fn seconds(self, length: &GameLength) -> Option<i64> {
+        let raw = match self {
+            LengthStyle::Main => length.main_seconds,
+            LengthStyle::MainPlusExtras => length.extra_seconds,
+            LengthStyle::Completionist => length.completionist_seconds,
+        };
+        raw.filter(|seconds| *seconds > 0)
+    }
+
+    pub fn poll_count(self, length: &GameLength) -> Option<u64> {
+        let raw = match self {
+            LengthStyle::Main => length.main_count,
+            LengthStyle::MainPlusExtras => length.extra_count,
+            LengthStyle::Completionist => length.completionist_count,
+        };
+        raw.filter(|count| *count > 0)
+    }
+
+    /// Selected style time and its real poll count, or a plain "not checked"
+    /// note saying what HowLongToBeat did not return.
+    pub fn summary(self, length: &GameLength) -> String {
+        let time = match self.seconds(length) {
+            Some(seconds) => format_length(Some(seconds)),
+            None => "time not checked (HowLongToBeat did not publish it)".to_string(),
+        };
+        let polls = match self.poll_count(length) {
+            Some(count) => format!(
+                "{} poll{}",
+                grouped_count(count),
+                if count == 1 { "" } else { "s" }
+            ),
+            None => "poll count not checked (HowLongToBeat did not return a count)".to_string(),
+        };
+        format!("{}: {} - {}", self.label(), time, polls)
+    }
+}
+
+fn grouped_count(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 impl GameLength {
@@ -41,6 +139,10 @@ impl GameLength {
             format_length(self.extra_seconds),
             format_length(self.completionist_seconds)
         )
+    }
+
+    pub fn style_summary(&self, style: LengthStyle) -> String {
+        style.summary(self)
     }
 }
 
@@ -80,6 +182,17 @@ fn positive_seconds(value: Option<&serde_json::Value>) -> Option<i64> {
             .or_else(|| number.as_f64().map(|v| v.round() as i64))
             .filter(|v| *v > 0),
         Some(serde_json::Value::String(text)) => text.trim().parse::<i64>().ok().filter(|v| *v > 0),
+        _ => None,
+    }
+}
+
+fn positive_count(value: Option<&serde_json::Value>) -> Option<u64> {
+    match value {
+        Some(serde_json::Value::Number(number)) => number
+            .as_u64()
+            .or_else(|| number.as_f64().map(|v| v.round() as u64))
+            .filter(|v| *v > 0),
+        Some(serde_json::Value::String(text)) => text.trim().parse::<u64>().ok().filter(|v| *v > 0),
         _ => None,
     }
 }
@@ -128,6 +241,9 @@ pub fn parse_hltb_search(body: &str, query: &str, fetched_at: &str) -> Result<Ga
         main_seconds,
         extra_seconds,
         completionist_seconds,
+        main_count: positive_count(picked.get("comp_main_count")),
+        extra_count: positive_count(picked.get("comp_plus_count")),
+        completionist_count: positive_count(picked.get("comp_100_count")),
         source: LENGTH_SOURCE.into(),
         fetched_at: fetched_at.to_string(),
     })
@@ -334,7 +450,7 @@ mod tests {
         "pageSize": 5,
         "data": [
             {"game_id": 87492, "game_name": "Disney's Hades Challenge", "comp_main": 3600, "comp_plus": 0, "comp_100": 0},
-            {"game_id": 62941, "game_name": "Hades", "comp_main": 85054, "comp_plus": 175351, "comp_100": 342921}
+            {"game_id": 62941, "game_name": "Hades", "comp_main": 85054, "comp_plus": 175351, "comp_100": 342921, "comp_main_count": 2316, "comp_plus_count": 5663, "comp_100_count": 1939}
         ]
     }"#;
 
@@ -358,11 +474,22 @@ mod tests {
         assert_eq!(length.main_seconds, Some(85054));
         assert_eq!(length.extra_seconds, Some(175351));
         assert_eq!(length.completionist_seconds, Some(342921));
+        assert_eq!(length.main_count, Some(2316));
+        assert_eq!(length.extra_count, Some(5663));
+        assert_eq!(length.completionist_count, Some(1939));
         assert_eq!(length.source, LENGTH_SOURCE);
         assert_eq!(length.fetched_at, "2026-12-27");
         assert_eq!(
             length.summary(),
             "Main 23 h 38 m · Main + extras 48 h 43 m · Completionist 95 h 15 m"
+        );
+        assert_eq!(
+            length.style_summary(LengthStyle::MainPlusExtras),
+            "Main + extras: 48 h 43 m - 5,663 polls"
+        );
+        assert_eq!(
+            length.style_summary(LengthStyle::Completionist),
+            "Completionist: 95 h 15 m - 1,939 polls"
         );
     }
 
@@ -373,7 +500,32 @@ mod tests {
         assert_eq!(length.main_seconds, Some(7200));
         assert_eq!(length.extra_seconds, None);
         assert_eq!(length.completionist_seconds, None);
+        assert_eq!(length.main_count, None);
+        assert_eq!(length.extra_count, None);
+        assert_eq!(length.completionist_count, None);
         assert_eq!(format_length(length.extra_seconds), "—");
+        assert_eq!(
+            length.style_summary(LengthStyle::Main),
+            "Main story: 2 h - poll count not checked (HowLongToBeat did not return a count)"
+        );
+        assert_eq!(
+            length.style_summary(LengthStyle::MainPlusExtras),
+            "Main + extras: time not checked (HowLongToBeat did not publish it) - poll count not checked (HowLongToBeat did not return a count)"
+        );
+        let counts = r#"{"data":[{"game_name":"Counted","comp_main":3600,"comp_main_count":"42","comp_plus_count":0}]}"#;
+        let counted = parse_hltb_search(counts, "Counted", "2026-12-27").expect("parse");
+        assert_eq!(counted.main_count, Some(42));
+        assert_eq!(counted.extra_count, None);
+        assert_eq!(
+            counted.style_summary(LengthStyle::Main),
+            "Main story: 1 h - 42 polls"
+        );
+        assert_eq!(
+            LengthStyle::from_key(" MAIN_PLUS "),
+            Some(LengthStyle::MainPlusExtras)
+        );
+        assert_eq!(LengthStyle::from_key("bad"), None);
+        assert_eq!(LengthStyle::ALL.len(), 3);
         let empty = r#"{"data":[]}"#;
         assert!(parse_hltb_search(empty, "Unknown", "2026-12-27").is_err());
         let no_times = r#"{"data":[{"game_name":"Upcoming","comp_main":0}]}"#;

@@ -1972,12 +1972,13 @@ impl GameHoursApp {
         *drawn = true;
         let mut refresh_achievements = false;
         let mut lookup_length = false;
+        let mut chosen_length_style: Option<(String, String)> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "download-01", "Game lengths & achievements", Some("Read-only"));
+            card_heading(ui, "download-01", "Game lengths & achievements", Some("Lookup + style"));
             ui.add(
                 egui::Label::new(
-                    RichText::new("Cache real HowLongToBeat lengths and Steam achievement progress without a password or any store write.")
+                    RichText::new("Cache real HowLongToBeat lengths and poll counts and Steam achievement progress without a password or any store write. Pick one length style per game; the choice is saved in extras.json.")
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                 )
@@ -2009,10 +2010,11 @@ impl GameHoursApp {
                 );
             }
             let length_cache = self.shared.length_cache();
+            let length_styles = self.shared.extras_snapshot();
             if length_cache.is_empty() {
                 ui.add(
                     egui::Label::new(
-                        RichText::new("No length data yet. Look up a game title to read HowLongToBeat's main story, main + extras and completionist times. Each result is cached with its source and date.")
+                        RichText::new("No length data yet. Look up a game title to read real HowLongToBeat times and poll counts. A failed lookup says why and adds nothing; missing poll counts say not checked.")
                             .font(FontId::proportional(10.0))
                             .color(faint_color()),
                     )
@@ -2020,14 +2022,26 @@ impl GameHoursApp {
                 );
             } else {
                 for length in length_cache.values().take(5) {
+                    let selected = length_styles.length_style(&length.game);
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
                         ui.label(
                             RichText::new(&length.game)
                                 .font(FontId::proportional(10.5))
                                 .color(text_color()),
-                        );
+                        )
+                        .on_hover_text(length.summary());
+                        for style in crate::lengths::LengthStyle::ALL {
+                            if ui
+                                .selectable_label(selected == style, style.label())
+                                .clicked()
+                            {
+                                chosen_length_style =
+                                    Some((length.game.clone(), style.key().to_string()));
+                            }
+                        }
                         ui.label(
-                            RichText::new(length.summary())
+                            RichText::new(length.style_summary(selected))
                                 .font(mono(8.5))
                                 .color(muted_color()),
                         );
@@ -2113,10 +2127,21 @@ impl GameHoursApp {
             let query = self.length_query.trim().to_string();
             match self.shared.lookup_game_length(&query) {
                 Ok(length) => {
-                    self.length_note = format!("{} - {}", length.game, length.summary());
+                    let style = self.shared.extras_snapshot().length_style(&length.game);
+                    self.length_note = format!("{} - {}", length.game, length.style_summary(style));
                 }
                 Err(err) => self.length_note = err,
             }
+        }
+        if let Some((game, style)) = chosen_length_style {
+            let label = crate::lengths::LengthStyle::from_key(&style)
+                .map(|value| value.label())
+                .unwrap_or("Length style");
+            self.shared.update_extras(|extras| {
+                extras.set_length_style(&game, &style);
+            });
+            self.length_note =
+                format!("{game}: {label} selected for HowLongToBeat length and poll count.");
         }
     }
 
