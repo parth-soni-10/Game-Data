@@ -67,6 +67,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/guides': 'web/guides.html',
         '/guides/how-to-track-playtime-on-windows': 'web/guides/how-to-track-playtime-on-windows.html',
         '/guides/steam-playtime-is-wrong': 'web/guides/steam-playtime-is-wrong.html',
+        '/guides/game-hours-vs-steam-hours': 'web/guides/game-hours-vs-steam-hours.html',
         '/how-detection-works': 'web/how-detection-works.html',
         '/wrapped': 'web/wrapped.html',
       }[ref];

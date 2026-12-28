@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Hours vs Steam hours: measured examples</title>
+  <meta name="description" content="Real measured Game Hours engine examples for idle, sleep and offline gaps next to how Steam playtime counts running time, without invented numbers.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/guides/game-hours-vs-steam-hours">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Game Hours vs Steam hours: measured examples">
+  <meta property="og:description" content="Real measured Game Hours engine examples for idle, sleep and offline gaps next to how Steam playtime counts running time, without invented numbers.">
+  <meta property="og:url" content="https://gamehours.pages.dev/guides/game-hours-vs-steam-hours">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Game Hours vs Steam hours: measured examples">
+  <meta name="twitter:description" content="Real measured Game Hours engine examples for idle, sleep and offline gaps next to how Steam playtime counts running time, without invented numbers.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
+  <style>
+    .alt { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); max-width: 64rem; }
+    .alt h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2rem, 1.3rem + 3.4vw, 3.4rem); font-weight: 500; line-height: 1; letter-spacing: -0.04em; }
+    .alt h2 { margin: 2rem 0 0.6rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .alt p, .alt li { overflow-wrap: anywhere; }
+    .alt a { text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    .alt__lead { max-width: 54rem; font-size: var(--text-body); }
+    .alt__meta { font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted); }
+    .alt__table-wrap { margin-top: 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .alt__table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); line-height: 1.45; }
+    .alt__table th, .alt__table td { padding: 0.75rem 0.85rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    .alt__table thead th { background: var(--paper); color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; }
+    .alt__table tbody tr:last-child th, .alt__table tbody tr:last-child td { border-bottom: 0; }
+    .alt__table tbody th { color: var(--muted); font-weight: 500; }
+    .alt__wins { margin: 0.5rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.4rem; }
+    .alt__wins li { font-size: var(--text-sm); }
+    .alt__steps { margin: 0.8rem 0 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.6rem; font-size: var(--text-sm); line-height: 1.55; }
+    .alt__shot { margin: 1rem 0 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--panel); }
+    .alt__shot img { display: block; width: 100%; height: auto; }
+    .alt__shot figcaption { padding: 0.6rem 0.8rem; color: var(--muted); font-size: var(--text-xs); }
+  </style>
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/guides/game-hours-vs-steam-hours#webpage",
+        "url": "https://gamehours.pages.dev/guides/game-hours-vs-steam-hours",
+        "name": "Game Hours vs Steam hours: measured examples",
+        "description": "Real measured Game Hours engine examples for idle, sleep and offline gaps next to how Steam playtime counts running time, without invented numbers.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-28",
+        "isPartOf": {"@type": "WebSite", "@id": "https://gamehours.pages.dev/#website", "name": "Game Hours", "url": "https://gamehours.pages.dev/"},
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/guides/game-hours-vs-steam-hours#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/guides/game-hours-vs-steam-hours#breadcrumb",
+        "itemListElement": [
+          {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://gamehours.pages.dev/"},
+          {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://gamehours.pages.dev/guides"},
+          {"@type": "ListItem", "position": 3, "name": "Game Hours vs Steam hours", "item": "https://gamehours.pages.dev/guides/game-hours-vs-steam-hours"}
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><div class="wrap site-header__row">
+      <a class="brand" href="/"><img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async"><span>Game Hours</span></a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/alternatives">Alternatives</a>
+        <a href="/guides" aria-current="page">Guides</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+  </div></header>
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/guides">Guides</a></li><li aria-current="page">Game Hours vs Steam hours</li></ol></nav>
+    <article class="alt">
+      <h1>Game Hours vs Steam hours</h1>
+      <p class="alt__lead">Steam and Game Hours measure different things. Steam reports playtime for games launched through Steam. Game Hours runs its own local session ledger with idle, away, sleep and lock protection. The numbers below are measured by the real Game Hours detection engine tests in this repository; Steam&#39;s own counter was not measured live for these runs, so the Steam side is marked not checked where it applies.</p>
+      <p class="alt__meta">Measured 28 December 2026 &middot; real Rust engine tests in <code>src/detector.rs</code> and <code>src/upload.rs</code></p>
+
+      <h2>Measured examples</h2>
+      <div class="alt__table-wrap">
+        <table class="alt__table">
+          <thead><tr><th scope="col">Scenario</th><th scope="col">Wall clock or event</th><th scope="col">Game Hours measured</th><th scope="col">What Steam counts</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row">Away with no input</th>
+              <td>10 minutes away (600 s) with a 2 minute (120 s) idle limit; input returns after 610 s and the game stops at 620 s.</td>
+              <td><strong>10 seconds recorded</strong> after input returned. The 10 minute away gap is excluded. Test: <code>away_auto_pause_uses_the_configured_limit_and_resumes_on_input</code>.</td>
+              <td>Steam keeps counting while the game runs through Steam, including idle time. The exact Steam total for this run is <strong>not checked</strong> here.</td>
+            </tr>
+            <tr>
+              <th scope="row">Sleep or hibernate</th>
+              <td>10 s before suspend, a 2 hour gap (7,210 s between ticks with the suspend event), then 10 s after wake.</td>
+              <td><strong>20 seconds recorded</strong> (10 s before + 10 s after). The 2 hour sleep gap is excluded. Test: <code>sleep_hibernate_and_lid_close_trim_sessions_honestly</code>.</td>
+              <td>Steam&#39;s client handles sleep differently by game and client version. The exact Steam total for this run is <strong>not checked</strong> here.</td>
+            </tr>
+            <tr>
+              <th scope="row">Offline session</th>
+              <td>Game Hours runs with the upload server unreachable when a session ends.</td>
+              <td>The session stays in the local ledger and upload queue; nothing is dropped. The queued session is sent at the next start. Test: <code>offline_session_stays_queued_and_is_sent_at_next_start</code>.</td>
+              <td>Steam Offline Mode can keep local playtime and sync later. Whether a particular game counts offline is <strong>not checked</strong> here.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>What Game Hours does by default</h2>
+      <ul class="alt__wins">
+        <li><strong>Idle pause:</strong> after 5 minutes (300 s) without keyboard or mouse input, recording pauses and a new segment starts when input returns.</li>
+        <li><strong>Forgotten game:</strong> a game still running after 30 minutes (1,800 s) idle is auto-closed and flagged for Undo.</li>
+        <li><strong>Sleep and lid close:</strong> a tick gap longer than 60 seconds, or a real suspend, hibernate or lid-close power event, ends the segment at the last sighting. The gap is not counted.</li>
+        <li><strong>Active versus recorded:</strong> active input time stops after 60 seconds without input while recorded time continues until the idle pause, so both numbers stay separate.</li>
+        <li><strong>Offline:</strong> tracking, library and stats work locally with no connection. Uploaded copies wait in the queue and retry later.</li>
+      </ul>
+
+      <figure class="alt__shot"><img src="/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp" width="1280" height="800" alt="Game Hours dark dashboard with weekly totals, top games and play rhythm." loading="lazy" decoding="async"><figcaption>Game Hours keeps its own local sessions next to the Steam total; it never changes Steam hours.</figcaption></figure>
+
+      <h2>How to compare on your own PC</h2>
+      <ol class="alt__steps">
+        <li>Play a game normally while Game Hours is running. <strong>Recap</strong> shows its recorded total; the Sessions page shows each segment and active input time.</li>
+        <li>Open the same title in your Steam library and compare the hours shown there. A difference is expected when a game sat idle, the PC slept, or the game started outside Steam.</li>
+        <li>Read <a href="/guides/steam-playtime-is-wrong">Steam playtime is wrong, here is why</a> for the full list of causes and <a href="/help/why-is-my-playtime-wrong">Why is my playtime wrong?</a> for detection help.</li>
+        <li>Use <a href="/guides/how-to-track-playtime-on-windows">How to track playtime on Windows</a> to check the idle limit and other tracking settings.</li>
+      </ol>
+      <p>Steam is a separate service and its numbers are not edited, imported or overwritten by Game Hours. Read <a href="/privacy">the privacy note</a> for what syncs.</p>
+    </article>
+  </main>
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/guides" aria-current="page">Guides</a>
+        <a href="/compare">Compare</a>
+        <a href="/alternatives">Alternatives</a>
+        <a href="/open-source">Open source</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

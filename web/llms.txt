@@ -25,3 +25,5 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 
 - [Source code on GitHub](https://github.com/parth-soni-10/Game-Data)
 - [Download for Windows](https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe)
+
+- [Game Hours vs Steam hours](https://gamehours.pages.dev/guides/game-hours-vs-steam-hours) - measured examples for idle, sleep and offline gaps

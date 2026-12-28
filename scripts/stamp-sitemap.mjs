@@ -47,6 +47,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/guides', file: 'web/guides.html' },
   { loc: 'https://gamehours.pages.dev/guides/how-to-track-playtime-on-windows', file: 'web/guides/how-to-track-playtime-on-windows.html' },
   { loc: 'https://gamehours.pages.dev/guides/steam-playtime-is-wrong', file: 'web/guides/steam-playtime-is-wrong.html' },
+  { loc: 'https://gamehours.pages.dev/guides/game-hours-vs-steam-hours', file: 'web/guides/game-hours-vs-steam-hours.html' },
 ];
 
 export function sitemapDates(xml) {
