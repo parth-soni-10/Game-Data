@@ -471,6 +471,7 @@ impl GameHoursApp {
                     Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
+                    Self::performance_card,
                     Self::privacy_card,
                     Self::account_card,
                     Self::conflicts_card,
@@ -3491,6 +3492,57 @@ impl GameHoursApp {
         }
     }
 
+    /// Published idle CPU and memory measurement from the real release build.
+    fn performance_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let section = ["Performance", "Benchmark", "Performance budget"];
+        let show = search.row(
+            &section,
+            &[
+                "Performance budget",
+                "Idle CPU",
+                "memory use",
+                "benchmark",
+                "measured",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "chart-02", "Performance", Some("Measured"));
+            match crate::perf::published() {
+                Ok(snapshot) => {
+                    for line in crate::perf::summary_lines(&snapshot) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(line)
+                                    .font(FontId::proportional(10.5))
+                                    .color(muted_color()),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+                Err(_) => {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("The published performance result could not be read.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+        });
+    }
+
     fn privacy_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let mut open_page = false;
         let section = ["Privacy", "On this PC"];
@@ -4051,6 +4103,10 @@ mod tests {
                 &["Data & maintenance", "Local ledger"],
                 &["Use import.json"],
             ),
+            (
+                &["Performance", "Benchmark"],
+                &["Performance budget", "Idle CPU"],
+            ),
             (&["Privacy", "On this PC"], &["Open privacy page"]),
             (&["Web sign-in", "Phone"], &["Copy key"]),
             (&["Web sign-in", "Phone"], &["Show QR"]),
@@ -4079,6 +4135,23 @@ mod tests {
         ] {
             assert!(!production.contains(gone), "{gone} is still in Settings");
         }
+    }
+
+    #[test]
+    fn performance_card_search_finds_the_measured_budget() {
+        let search = SettingsSearch::new("cpu");
+        let section = ["Performance", "Benchmark", "Performance budget"];
+        assert!(search.row(
+            &section,
+            &[
+                "Performance budget",
+                "Idle CPU",
+                "memory use",
+                "benchmark",
+                "measured",
+            ],
+        ));
+        assert!(!search.row(&["Updates", "GitHub"], &["Check now"]));
     }
 
     #[test]

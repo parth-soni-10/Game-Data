@@ -65,6 +65,28 @@ the installed exe.
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
+## Performance budget
+
+Idle CPU and memory are measured from the real release executable with
+`pwsh -File scripts/benchmark-idle.ps1`. The raw result lives in
+`web/data/performance.json` and is published on the
+[open-source page](https://gamehours.pages.dev/open-source) and in the app
+under Settings -> Performance.
+
+Measured 2026-12-28 on Windows 11 Home Insider Preview (10.0.26320),
+AMD Ryzen 5 5600H, 12 logical cores, 21.9 GB RAM. The sample is 30 seconds
+after a 10 second warmup, hidden in the tray on a fresh local-only profile
+with no game running. Budget: at most 10% of one logical core and 250 MB
+working set. Both profiles were within budget.
+
+| Idle profile | CPU (one logical core) | CPU (all 12 threads) | Working set |
+|---|---|---|---|
+| Hidden in the tray | 7.97% | 0.66% | 202.9 MB |
+| Low-memory tray mode | 0.89% | 0.07% | 174.9 MB |
+
+These are real measurements from one PC; other Windows versions and hardware
+are not checked and may differ.
+
 ## Security
 
 `cargo audit` runs in the `check` job on every pull request and on `main`. The
