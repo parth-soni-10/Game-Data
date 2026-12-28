@@ -16,7 +16,7 @@ const main = read('src/main.rs');
 const scriptPath = 'scripts/benchmark-idle.ps1';
 const script = read(scriptPath);
 
-const pct = (value) => value.toFixed(2) + '%';
+const pct = (value, digits = 2) => value.toFixed(digits) + '%';
 const mb = (value) => value.toFixed(1) + ' MB';
 
 test('the published performance JSON is a real measured release run inside its budget', () => {
@@ -59,10 +59,10 @@ test('the open-source page, README, app card and JSON publish the same measured 
   const low = data.profiles.low_memory_tray;
   for (const [text, label] of [[html, 'open-source page'], [readme, 'README']]) {
     assert.ok(text.includes(pct(tray.cpu_percent_one_core)), label + ' tray CPU');
-    assert.ok(text.includes(pct(tray.cpu_percent_all_cores)), label + ' tray all-core CPU');
+    assert.ok(text.includes(pct(tray.cpu_percent_all_cores, 3)), label + ' tray all-core CPU');
     assert.ok(text.includes(mb(tray.working_set_mb)), label + ' tray memory');
     assert.ok(text.includes(pct(low.cpu_percent_one_core)), label + ' low-memory CPU');
-    assert.ok(text.includes(pct(low.cpu_percent_all_cores)), label + ' low-memory all-core CPU');
+    assert.ok(text.includes(pct(low.cpu_percent_all_cores, 3)), label + ' low-memory all-core CPU');
     assert.ok(text.includes(mb(low.working_set_mb)), label + ' low-memory memory');
     assert.ok(text.includes('10% of one logical core'), label + ' CPU budget');
     assert.ok(text.includes('250 MB'), label + ' memory budget');

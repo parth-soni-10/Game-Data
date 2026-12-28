@@ -71,7 +71,7 @@ function Measure-IdleProfile {
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         $workingSet = [System.Collections.Generic.List[double]]::new()
         $private = [System.Collections.Generic.List[double]]::new()
-        while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        for ($sample = 0; $sample -lt $Seconds; $sample += 1) {
             $proc.Refresh()
             if ($proc.HasExited) {
                 throw "Game Hours exited during the $Name sample (exit $($proc.ExitCode))"

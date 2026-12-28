@@ -75,14 +75,14 @@ pub fn summary_lines(snapshot: &Snapshot) -> Vec<String> {
             snapshot.ram_gb,
         ),
         format!(
-            "Hidden tray: {:.2}% of one core ({:.2}% of {} threads), {:.1} MB working set.",
+            "Hidden tray: {:.2}% of one core ({:.3}% of {} threads), {:.1} MB working set.",
             tray.cpu_percent_one_core,
             tray.cpu_percent_all_cores,
             cores,
             tray.working_set_mb,
         ),
         format!(
-            "Low-memory tray: {:.2}% of one core ({:.2}% of {} threads), {:.1} MB working set.",
+            "Low-memory tray: {:.2}% of one core ({:.3}% of {} threads), {:.1} MB working set.",
             low.cpu_percent_one_core,
             low.cpu_percent_all_cores,
             cores,

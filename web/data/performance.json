@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured_at": "2026-12-28T06:56:52Z",
+  "measured_at": "2026-12-28T09:41:03Z",
   "date": "2026-12-28",
   "build": "release",
   "scenario": "Hidden in the tray on a fresh local-only profile, no game running",
@@ -11,21 +11,21 @@
   "within_budget": true,
   "profiles": {
     "tray": {
-      "cpu_percent_one_core": 7.97,
-      "cpu_percent_all_cores": 0.664,
-      "working_set_mb": 202.9,
-      "working_set_peak_mb": 204.7,
-      "private_mb": 187.3,
-      "private_peak_mb": 189.1,
+      "cpu_percent_one_core": 8.54,
+      "cpu_percent_all_cores": 0.712,
+      "working_set_mb": 203.5,
+      "working_set_peak_mb": 205.2,
+      "private_mb": 187.8,
+      "private_peak_mb": 189.5,
       "samples": 30
     },
     "low_memory_tray": {
-      "cpu_percent_one_core": 0.89,
-      "cpu_percent_all_cores": 0.074,
+      "cpu_percent_one_core": 0.99,
+      "cpu_percent_all_cores": 0.082,
       "working_set_mb": 174.9,
       "working_set_peak_mb": 176.9,
       "private_mb": 173.2,
-      "private_peak_mb": 176.8,
+      "private_peak_mb": 176.7,
       "samples": 30
     }
   },
@@ -34,7 +34,7 @@
   "logical_cores": 12,
   "ram_gb": 21.9,
   "exe": "gamehours.exe",
-  "exe_bytes": 14544896,
-  "exe_sha256": "0919e73759693735168b6b42c13e7132484d8fd42550c7ed28d8897287e4cbc9",
+  "exe_bytes": 14579712,
+  "exe_sha256": "4867283073a7448ab853117d30f85c5b81029abbecef57a9bfec4367c48ecb56",
   "method": "Process TotalProcessorTime delta divided by wall time after warmup; WorkingSet64 and PrivateMemorySize64 sampled once per second; CPU is reported both as percentage of one logical core and across all logical cores."
 }
