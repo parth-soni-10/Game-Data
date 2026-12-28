@@ -73,6 +73,60 @@ const LIGHT: Palette = Palette {
     hero_b: Color32::from_rgb(252, 241, 232),
 };
 
+/// High-contrast dark palette: black surfaces, white text, yellow focus and
+/// bright borders.
+const HIGH_CONTRAST_DARK: Palette = Palette {
+    bg: Color32::from_rgb(0, 0, 0),
+    sidebar: Color32::from_rgb(0, 0, 0),
+    panel: Color32::from_rgb(0, 0, 0),
+    panel_soft: Color32::from_rgb(18, 18, 18),
+    text: Color32::from_rgb(255, 255, 255),
+    muted: Color32::from_rgb(235, 235, 235),
+    faint: Color32::from_rgb(210, 210, 210),
+    line: Color32::from_rgb(255, 255, 255),
+    accent: Color32::from_rgb(255, 221, 51),
+    accent_fill: Color32::from_rgb(255, 221, 51),
+    on_accent: Color32::from_rgb(0, 0, 0),
+    warn: Color32::from_rgb(255, 214, 102),
+    bad: Color32::from_rgb(255, 153, 153),
+    field: Color32::from_rgb(0, 0, 0),
+    hover: Color32::from_rgb(36, 36, 36),
+    good: Color32::from_rgb(130, 255, 180),
+    hero_a: Color32::from_rgb(28, 28, 28),
+    hero_b: Color32::from_rgb(0, 0, 0),
+};
+
+/// High-contrast light palette: white surfaces, black text and ink borders.
+const HIGH_CONTRAST_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(255, 255, 255),
+    sidebar: Color32::from_rgb(255, 255, 255),
+    panel: Color32::from_rgb(255, 255, 255),
+    panel_soft: Color32::from_rgb(240, 240, 240),
+    text: Color32::from_rgb(0, 0, 0),
+    muted: Color32::from_rgb(20, 20, 20),
+    faint: Color32::from_rgb(40, 40, 40),
+    line: Color32::from_rgb(0, 0, 0),
+    accent: Color32::from_rgb(0, 45, 160),
+    accent_fill: Color32::from_rgb(0, 0, 0),
+    on_accent: Color32::from_rgb(255, 255, 255),
+    warn: Color32::from_rgb(120, 60, 0),
+    bad: Color32::from_rgb(160, 0, 0),
+    field: Color32::from_rgb(255, 255, 255),
+    hover: Color32::from_rgb(224, 224, 224),
+    good: Color32::from_rgb(0, 95, 45),
+    hero_a: Color32::from_rgb(232, 232, 232),
+    hero_b: Color32::from_rgb(255, 255, 255),
+};
+
+/// True high-contrast palette for the current light/dark mode.
+pub fn high_contrast_palette(light: bool) -> Palette {
+    if light {
+        HIGH_CONTRAST_LIGHT
+    } else {
+        HIGH_CONTRAST_DARK
+    }
+}
+
 /// December palette, dark base. Built from the winter reference colours:
 /// The Gorge #1e3743, Mountains #346283, Frost #0e5b8b, Heaven #6ea1c0 and
 /// Snowflake #f1f0ee.
@@ -152,8 +206,29 @@ static WINTER_MODE: AtomicBool = AtomicBool::new(false);
 static FONTS_READY: AtomicBool = AtomicBool::new(false);
 /// The user's graph colour as 0x0100_0000 | RGB. Zero means the theme accent.
 static GRAPH_COLOR: AtomicU32 = AtomicU32::new(0);
+static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+static REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
+
+pub fn set_high_contrast(on: bool) {
+    HIGH_CONTRAST.store(on, Ordering::Relaxed);
+}
+
+pub fn high_contrast() -> bool {
+    HIGH_CONTRAST.load(Ordering::Relaxed)
+}
+
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, Ordering::Relaxed);
+}
+
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(Ordering::Relaxed)
+}
 
 pub fn palette_for(light: bool, winter: bool) -> Palette {
+    if high_contrast() {
+        return high_contrast_palette(light);
+    }
     match (light, winter) {
         (true, true) => WINTER_LIGHT,
         (false, true) => WINTER_DARK,
@@ -543,6 +618,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str, winter: bool) {
     LIGHT_MODE.store(light, Ordering::Relaxed);
     WINTER_MODE.store(winter, Ordering::Relaxed);
     let palette = colors();
+    let border_width = if high_contrast() { 2.0 } else { 1.0 };
     log::info!(
         "theme applied: {}{}",
         if light { "light" } else { "dark" },
@@ -566,24 +642,24 @@ pub fn apply_theme(ctx: &egui::Context, mode: &str, winter: bool) {
     visuals.hyperlink_color = palette.accent;
     visuals.warn_fg_color = palette.warn;
     visuals.error_fg_color = palette.bad;
-    visuals.window_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.window_stroke = Stroke::new(border_width, palette.line);
     visuals.window_corner_radius = 14.0.into();
     visuals.widgets.noninteractive.bg_fill = palette.panel;
     visuals.widgets.noninteractive.weak_bg_fill = palette.panel;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(border_width, palette.line);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.muted);
     visuals.widgets.inactive.bg_fill = palette.panel;
     visuals.widgets.inactive.weak_bg_fill = palette.panel;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, palette.line);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(border_width, palette.line);
     visuals.widgets.hovered.bg_fill = palette.hover;
     visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, palette.text);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, palette.accent);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(border_width, palette.accent);
     visuals.widgets.active.bg_fill = palette.accent_fill;
     visuals.widgets.active.weak_bg_fill = palette.accent_fill;
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.on_accent);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, palette.accent_fill);
+    visuals.widgets.active.bg_stroke = Stroke::new(border_width, palette.accent_fill);
     visuals.widgets.inactive.corner_radius = 10.0.into();
     visuals.widgets.hovered.corner_radius = 10.0.into();
     visuals.widgets.active.corner_radius = 10.0.into();
@@ -643,7 +719,9 @@ impl Card {
     ) -> egui::InnerResponse<R> {
         let card_id = ui.next_auto_id().value();
         let inner = self.0.show(ui, add_contents);
-        crate::snow::paint_cap(ui.painter(), inner.response.rect, card_id);
+        if !reduce_motion() {
+            crate::snow::paint_cap(ui.painter(), inner.response.rect, card_id);
+        }
         inner
     }
 
@@ -1033,7 +1111,25 @@ pub fn text_field(
             StrokeKind::Inside,
         );
     }
+    output.inner.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::TextInput,
+            ui.is_enabled(),
+            field_accessible_name(hint),
+        )
+    });
     output.inner
+}
+
+/// Screen-reader name for a text field: its hint, or a plain fallback when a
+/// caller has no visible hint.
+pub fn field_accessible_name(hint: &str) -> &str {
+    let trimmed = hint.trim();
+    if trimmed.is_empty() {
+        "Text field"
+    } else {
+        trimmed
+    }
 }
 
 /// Pill search field with the Hugeicons search glyph inside, matching the
@@ -1089,6 +1185,13 @@ pub fn search_field(
             StrokeKind::Inside,
         );
     }
+    output.inner.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::TextInput,
+            ui.is_enabled(),
+            field_accessible_name(hint),
+        )
+    });
     output.inner
 }
 
@@ -1754,5 +1857,72 @@ mod tests {
             let ratio = contrast(fg, bg);
             assert!(ratio >= 4.5, "dark {name} on {:?}: {ratio:.2}", bg);
         }
+    }
+}
+
+#[cfg(test)]
+mod accessibility_tests {
+    use super::*;
+
+    fn luminance(color: Color32) -> f32 {
+        let channel = |value: u8| {
+            let v = value as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    #[test]
+    fn high_contrast_palettes_keep_text_and_borders_readable() {
+        for palette in [high_contrast_palette(false), high_contrast_palette(true)] {
+            for background in [
+                palette.bg,
+                palette.panel,
+                palette.panel_soft,
+                palette.field,
+                palette.hover,
+            ] {
+                assert!(
+                    contrast(palette.text, background) >= 7.0,
+                    "text on background needs AAA contrast"
+                );
+                assert!(
+                    contrast(palette.muted, background) >= 4.5,
+                    "muted text needs AA contrast"
+                );
+                assert!(
+                    contrast(palette.faint, background) >= 4.5,
+                    "faint text needs AA contrast"
+                );
+            }
+            assert!(contrast(palette.accent, palette.bg) >= 4.5);
+            assert!(contrast(palette.on_accent, palette.accent_fill) >= 4.5);
+            assert!(contrast(palette.line, palette.panel) >= 4.5);
+        }
+        assert_ne!(high_contrast_palette(false).bg, DARK.bg);
+        assert_ne!(high_contrast_palette(true).bg, LIGHT.bg);
+    }
+
+    #[test]
+    fn text_fields_have_a_screen_reader_name_even_without_a_hint() {
+        assert_eq!(
+            field_accessible_name("Search settings."),
+            "Search settings."
+        );
+        assert_eq!(field_accessible_name("   "), "Text field");
+        let source = include_str!("ui_theme.rs");
+        assert!(source.contains("egui::Role::TextInput"));
+        assert!(source.contains("field_accessible_name(hint)"));
+        let snow = include_str!("snow.rs");
+        assert!(snow.contains("crate::ui_theme::reduce_motion()"));
     }
 }

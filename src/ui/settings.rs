@@ -553,6 +553,10 @@ impl GameHoursApp {
                 "Cool blue colours and snow in December. It turns off by itself after New Year's.",
             ],
         );
+        let show_high_contrast =
+            search.row(&section, &["High contrast", "Accessibility", "contrast"]);
+        let show_reduce_motion =
+            search.row(&section, &["Reduce motion", "Accessibility", "motion"]);
         let show_graph = search.row(&section, &["Graph colour"]);
         let show_text_size = search.row(
             &section,
@@ -566,7 +570,14 @@ impl GameHoursApp {
                 "Only English is checked so far. More languages join when their strings are checked.",
             ],
         );
-        if !(show_theme || show_winter || show_graph || show_text_size || show_language) {
+        if !(show_theme
+            || show_winter
+            || show_high_contrast
+            || show_reduce_motion
+            || show_graph
+            || show_text_size
+            || show_language)
+        {
             return;
         }
         if *drawn {
@@ -607,6 +618,40 @@ impl GameHoursApp {
                 ) {
                     self.shared
                         .update_config(|config| config.winter_theme = winter);
+                }
+            }
+            if show_high_contrast {
+                gaps.gap(ui, GAP_MD);
+                let mut high = self.shared.config().high_contrast;
+                if setting_toggle(
+                    ui,
+                    "High contrast",
+                    "Use black/white surfaces, brighter borders and stronger text contrast in both themes.",
+                    &mut high,
+                ) {
+                    self.shared
+                        .update_config(|config| config.high_contrast = high);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::set_high_contrast(high);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
+                }
+            }
+            if show_reduce_motion {
+                gaps.gap(ui, GAP_MD);
+                let mut motion = self.shared.config().reduce_motion;
+                if setting_toggle(
+                    ui,
+                    "Reduce motion",
+                    "Hide the drifting snow and stop app motion while keeping the same screens and data.",
+                    &mut motion,
+                ) {
+                    self.shared
+                        .update_config(|config| config.reduce_motion = motion);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::set_reduce_motion(motion);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
                 }
             }
             if show_graph {

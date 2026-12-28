@@ -481,6 +481,12 @@ pub struct Config {
     pub graph_color: String,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
+    /// High-contrast palette and stronger borders.
+    #[serde(default)]
+    pub high_contrast: bool,
+    /// Stop drifting snow and other motion in the app.
+    #[serde(default)]
+    pub reduce_motion: bool,
     /// Chosen UI language. Only checked catalogues are offered.
     pub language: String,
     /// Local-only mode: send nothing to the Game Hours server. New installs
@@ -566,6 +572,8 @@ impl Default for Config {
             winter_theme: true,
             graph_color: String::new(),
             ui_scale: 1.0,
+            high_contrast: false,
+            reduce_motion: false,
             language: "en".into(),
             local_only: false,
             paused: false,
