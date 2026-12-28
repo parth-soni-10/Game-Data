@@ -437,6 +437,7 @@ impl GameHoursApp {
                     Self::system_card,
                     Self::shortcuts_card,
                     Self::detection_card,
+                    Self::user_rules_card,
                     Self::advanced_detection_card,
                     Self::game_folders_card,
                     Self::tracking_card,
@@ -912,7 +913,14 @@ impl GameHoursApp {
                 "Add installed Steam and library-folder games automatically.",
             ],
         );
-        if !(show_all_games || show_steam) {
+        let show_test = search.row(
+            &section,
+            &[
+                "Test detection",
+                "See what is running now and why each app is counted or ignored.",
+            ],
+        );
+        if !(show_all_games || show_steam || show_test) {
             return;
         }
         if *drawn {
@@ -947,7 +955,247 @@ impl GameHoursApp {
                     self.shared.set_detect_steam(steam);
                 }
             }
+            if show_test {
+                ui.add_space(GAP_MD);
+                let results_id = ui.make_persistent_id("detection-test-results");
+                ui.horizontal(|ui| {
+                    if secondary_button(ui, "Test detection").clicked() {
+                        let rows = crate::gamedetect::test_detection(&self.shared.config());
+                        ui.data_mut(|data| data.insert_temp(results_id, rows));
+                    }
+                    ui.label(
+                        RichText::new("Shows running apps and the real reason each one is counted or ignored.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                });
+                if let Some(rows) = ui.data(|data| data.get_temp::<Vec<crate::gamedetect::DetectionCheck>>(results_id)) {
+                    ui.add_space(GAP_SM);
+                    if rows.is_empty() {
+                        ui.label(
+                            RichText::new("Nothing is running now that detection can see.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        );
+                    } else {
+                        ui.label(mono_label(format!("RUNNING NOW · {}", rows.len()), 10.0));
+                        ui.add_space(GAP_XS);
+                        for row in &rows {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new((ui.available_width() - 150.0).max(140.0), 34.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&row.app)
+                                                    .font(FontId::proportional(11.5))
+                                                    .color(text_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(format!("{} · {}", row.process, row.reason))
+                                                    .font(mono(9.5))
+                                                    .color(faint_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let color = match row.verdict {
+                                        crate::gamedetect::DetectionVerdict::BuiltIn
+                                        | crate::gamedetect::DetectionVerdict::UserRule => accent(),
+                                        crate::gamedetect::DetectionVerdict::NotAGame => muted_color(),
+                                        crate::gamedetect::DetectionVerdict::Ignored => faint_color(),
+                                    };
+                                    ui.label(
+                                        RichText::new(row.verdict.label())
+                                            .font(FontId::proportional(10.5))
+                                            .color(color),
+                                    );
+                                });
+                            });
+                            ui.add_space(2.0);
+                        }
+                    }
+                }
+            }
         });
+    }
+
+    /// User-edited executable names. One simple list, with pause, resume and
+    /// remove. Built-in detection rules are not changed.
+    fn user_rules_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let rules = config.user_game_rules.clone();
+        let section = ["User detection rules", "Detection rules", "User rules"];
+        let input_id = ui.make_persistent_id("user-rule-input");
+        let error_id = ui.make_persistent_id("user-rule-error");
+        let mut input = ui.data(|data| data.get_temp::<String>(input_id).unwrap_or_default());
+        let mut error = ui.data(|data| data.get_temp::<String>(error_id).unwrap_or_default());
+        let show_add = search.row(
+            &section,
+            &[
+                "Add a game executable",
+                "User detection rules",
+                "hollow_knight.exe",
+                "Examples",
+            ],
+        );
+        let row_visible: Vec<bool> = rules
+            .iter()
+            .map(|rule| {
+                search.row(
+                    &section,
+                    &[
+                        rule.name.as_str(),
+                        rule.exe.as_str(),
+                        if rule.paused { "Resume" } else { "Pause" },
+                        "Remove",
+                    ],
+                )
+            })
+            .collect();
+        let show_empty =
+            rules.is_empty() && search.row(&section, &["NO USER RULES YET", "No user rules yet"]);
+        if !show_add && !row_visible.iter().any(|show| *show) && !show_empty {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut action: Option<(u8, String)> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "radar-01",
+                "User detection rules",
+                Some(&format!("{} rules", rules.len())),
+            );
+            ui.label(
+                RichText::new(
+                    "Add a game's executable name and it is tracked as soon as it runs, even when the built-in rules do not know it. Built-in rules stay as they are. A not-a-game rule or ignored app still wins.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new("Examples: hollow_knight.exe → Hollow Knight, celeste.exe, MyIndieGame.exe")
+                    .font(mono(9.5))
+                    .color(faint_color()),
+            );
+            if show_add {
+                ui.add_space(GAP_MD);
+                let width = (ui.available_width() - 92.0).max(120.0);
+                let mut submit = false;
+                ui.horizontal(|ui| {
+                    let response = text_field(
+                        ui,
+                        "user-rule-input-field",
+                        &mut input,
+                        "Game executable, e.g. hollow_knight.exe",
+                        width,
+                        CONTROL_H,
+                    );
+                    if response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                    {
+                        submit = true;
+                    }
+                    if secondary_button(ui, "Add rule").clicked() {
+                        submit = true;
+                    }
+                });
+                if submit {
+                    let mut updated = self.shared.config();
+                    match updated.add_user_game_rule(&input) {
+                        Ok(_) => {
+                            self.shared.save_config(updated);
+                            input.clear();
+                            error.clear();
+                        }
+                        Err(message) => error = message,
+                    }
+                }
+                if !error.is_empty() {
+                    ui.label(
+                        RichText::new(&error)
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    );
+                }
+            }
+            ui.add_space(GAP_MD);
+            if rules.is_empty() {
+                ui.label(mono_label("NO USER RULES YET", 10.0));
+            } else {
+                for (rule, show) in rules.iter().zip(row_visible.iter()) {
+                    if !*show {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 148.0).max(120.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(width, 34.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&rule.name)
+                                            .font(FontId::proportional(11.5))
+                                            .color(if rule.paused { muted_color() } else { text_color() }),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!(
+                                            "{}{}",
+                                            rule.exe,
+                                            if rule.paused { " · paused" } else { "" }
+                                        ))
+                                        .font(mono(9.5))
+                                        .color(faint_color()),
+                                    )
+                                    .truncate(),
+                                );
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if quiet_button(ui, "Remove").clicked() {
+                                action = Some((2, rule.exe.clone()));
+                            }
+                            let label = if rule.paused { "Resume" } else { "Pause" };
+                            if quiet_button(ui, label).clicked() {
+                                action = Some((if rule.paused { 1 } else { 0 }, rule.exe.clone()));
+                            }
+                        });
+                    });
+                }
+            }
+        });
+        if let Some((kind, exe)) = action {
+            self.shared.update_config(|config| match kind {
+                0 => {
+                    config.set_user_game_rule_paused(&exe, true);
+                }
+                1 => {
+                    config.set_user_game_rule_paused(&exe, false);
+                }
+                _ => {
+                    config.remove_user_game_rule(&exe);
+                }
+            });
+        }
+        ui.data_mut(|data| data.insert_temp(input_id, input));
+        ui.data_mut(|data| data.insert_temp(error_id, error));
     }
 
     /// The scan switches. They live in their own card below the first screen,

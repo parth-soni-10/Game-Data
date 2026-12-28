@@ -362,6 +362,7 @@ pub fn probe(paths: &AppPaths, config: &Config, games: &GameList, store: &Sessio
         &config.ignored_processes,
         &config.ignored_paths,
         config.enabled(Setting::AggressiveDetection),
+        &config.user_game_rules,
     );
     if auto.is_empty() {
         say!("detected games: none");

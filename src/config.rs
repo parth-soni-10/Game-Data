@@ -533,6 +533,9 @@ pub struct Config {
     pub ignored_apps: Vec<crate::apprules::AppRule>,
     /// Per-app "yes, track it" answers for unknown apps. Local only.
     pub allowed_apps: Vec<crate::apprules::AppRule>,
+    /// User-edited executable names that are always tracked as games. Local
+    /// only, with pause and remove controls in Settings.
+    pub user_game_rules: Vec<crate::userrules::UserGameRule>,
     /// Apps deleted from the library for good. They stay out of scans and
     /// tracking; they are not shown in the Ignored apps list.
     pub removed_apps: Vec<crate::apprules::AppRule>,
@@ -604,6 +607,7 @@ impl Default for Config {
             game_names: BTreeMap::new(),
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
+            user_game_rules: Vec::new(),
             removed_apps: Vec::new(),
             tracked_apps_hidden: Vec::new(),
             non_game_purge_version: 0,
@@ -770,6 +774,37 @@ impl Config {
     /// True when an active "this is not a game" rule matches this app.
     pub fn is_app_ignored(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
         crate::apprules::app_is_ignored(&self.ignored_apps, name, exe_path, install_dir)
+    }
+
+    /// True when an active user detection rule names this executable.
+    pub fn is_user_game(&self, name: &str, exe_path: &str) -> bool {
+        crate::userrules::is_user_game(&self.user_game_rules, name, exe_path)
+    }
+
+    /// True when a paused user rule names this executable.
+    #[allow(dead_code)]
+    pub fn is_user_game_rule_paused(&self, name: &str, exe_path: &str) -> bool {
+        crate::userrules::rule_for_process(&self.user_game_rules, name, exe_path)
+            .map(|rule| rule.paused)
+            .unwrap_or(false)
+    }
+
+    /// Add one executable name to the user detection list.
+    pub fn add_user_game_rule(
+        &mut self,
+        input: &str,
+    ) -> Result<crate::userrules::UserGameRule, String> {
+        crate::userrules::add_rule(&mut self.user_game_rules, input)
+    }
+
+    /// Remove one executable name from the user detection list.
+    pub fn remove_user_game_rule(&mut self, exe: &str) -> bool {
+        crate::userrules::remove_rule(&mut self.user_game_rules, exe)
+    }
+
+    /// Pause or resume one user detection rule.
+    pub fn set_user_game_rule_paused(&mut self, exe: &str, paused: bool) -> bool {
+        crate::userrules::set_paused(&mut self.user_game_rules, exe, paused)
     }
 
     /// True when an active rule matches a saved session.
@@ -1282,10 +1317,34 @@ mod tests {
     }
 
     #[test]
+    fn user_game_rules_round_trip_and_keep_their_pause_state() {
+        let mut config = Config::default();
+        let rule = config
+            .add_user_game_rule("hollow_knight.exe")
+            .expect("add user rule");
+        assert_eq!(rule.name, "Hollow Knight");
+        assert!(config.is_user_game(
+            "hollow_knight.exe",
+            r"D:\Games\Hollow Knight\hollow_knight.exe"
+        ));
+        assert!(config.set_user_game_rule_paused("hollow_knight.exe", true));
+        assert!(!config.is_user_game("hollow_knight.exe", ""));
+        assert!(config.is_user_game_rule_paused("hollow_knight.exe", ""));
+        let text = serde_json::to_string(&config).expect("json");
+        let loaded: Config = serde_json::from_str(&text).expect("config");
+        assert_eq!(loaded.user_game_rules, config.user_game_rules);
+        assert!(loaded.is_user_game_rule_paused("hollow_knight.exe", ""));
+        let mut loaded = loaded;
+        assert!(loaded.remove_user_game_rule("hollow_knight.exe"));
+        assert!(loaded.user_game_rules.is_empty());
+    }
+
+    #[test]
     fn new_settings_have_safe_defaults() {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert!(config.hidden_titles.is_empty());
         assert!(config.ignored_apps.is_empty());
+        assert!(config.user_game_rules.is_empty());
         assert!(config.removed_apps.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));

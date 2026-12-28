@@ -1926,3 +1926,44 @@ fn local_only_blocks_web_account_key_and_leaderboard_requests() {
     shared.request_profile("Someone");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn tray_quick_add_saves_a_past_manual_session_and_rejects_bad_ranges() {
+    let root = std::env::temp_dir().join(format!("gh-quick-add-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let now = crate::timeutil::utcnow();
+    let start = now - chrono::Duration::hours(2);
+    let end = start + chrono::Duration::minutes(90);
+    let saved = shared
+        .add_manual_session("Indie Quest", start, end)
+        .expect("save past manual session");
+    assert_eq!(saved.game, "Indie Quest");
+    assert_eq!(saved.duration, 5400);
+    assert_eq!(
+        saved.extra.get("store").and_then(|value| value.as_str()),
+        Some("Manual")
+    );
+    assert_eq!(
+        saved.extra.get("manual").and_then(|value| value.as_bool()),
+        Some(true)
+    );
+    let saved_sessions = shared.included_sessions();
+    assert_eq!(saved_sessions.len(), 1);
+    assert_eq!(saved_sessions[0].id, saved.id);
+
+    assert!(shared
+        .add_manual_session("  ", start, end)
+        .unwrap_err()
+        .contains("game name"));
+    assert!(shared
+        .add_manual_session("Indie Quest", end, start)
+        .unwrap_err()
+        .contains("after the start"));
+    let future = now + chrono::Duration::hours(2);
+    assert!(shared
+        .add_manual_session("Indie Quest", start, future)
+        .unwrap_err()
+        .contains("future"));
+    assert_eq!(shared.included_sessions().len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}

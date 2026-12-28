@@ -189,7 +189,12 @@ fn tracker_loop(shared: Arc<Shared>) {
                 &config.ignored_processes,
                 &config.ignored_paths,
                 config.enabled(Setting::AggressiveDetection),
+                &config.user_game_rules,
             )
+        } else if config.user_game_rules.iter().any(|rule| !rule.paused) {
+            // User rules are explicit, so they still apply when universal
+            // detection is turned off.
+            crate::gamedetect::apply_user_rules(&snapshot, Vec::new(), &config.user_game_rules)
         } else {
             Vec::new()
         };
