@@ -25,6 +25,8 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Updates](https://gamehours.pages.dev/help/updates): Stable updates from GitHub Releases, automatic installs and rollback.
 - [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by play time for the week, month or all time.
 - [Changelog](https://gamehours.pages.dev/changelog): Every Game Hours release, newest first, with its version, date and release notes.
+- [Releases archive](https://gamehours.pages.dev/releases): Every version with notes, date, SHA-256 checksums and direct downloads.
+- [Public profile](https://gamehours.pages.dev/profile): Opt-in public profile with hours, top games, recent activity, wrapped card and SVG cards.
 
 ## Optional
 
