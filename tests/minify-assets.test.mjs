@@ -31,8 +31,8 @@ test('the minify helpers shrink real CSS and JS and keep their imports and asset
 
 test('every source CSS and JS file minifies smaller', () => {
   const { css, js, before, after } = minifiedSources(webDir);
-  assert.equal(css.length, 4, 'four CSS files');
-  assert.equal(js.length, 19, 'nineteen JS files');
+  assert.equal(css.length, 5, 'five CSS files');
+  assert.equal(js.length, 23, 'twenty-three JS files');
   for (const file of [...css, ...js]) {
     assert.ok(file.bytes < file.sourceBytes, `${file.name} did not shrink`);
   }
@@ -47,8 +47,8 @@ test('minifyAssets writes intermediates to the output folder without touching th
     const outDir = join(dir, '.min');
     const sourceBefore = readFileSync(join(tempWeb, 'css', 'site.css'), 'utf8');
     const result = minifyAssets({ webDir: tempWeb, outDir });
-    assert.equal(result.css, 4);
-    assert.equal(result.js, 19);
+    assert.equal(result.css, 5);
+    assert.equal(result.js, 23);
     assert.ok(result.after < result.before);
     assert.equal(readFileSync(join(tempWeb, 'css', 'site.css'), 'utf8'), sourceBefore, 'source CSS stays unminified');
     assert.ok(existsSync(join(outDir, 'css', 'site.css')));

@@ -19,7 +19,7 @@ const BUDGETS = {
   "/js/i18n.js": 1200,
   "/js/leaderboard.js": 10500,
   "/js/dashboard.js": 25500,
-  "/css/site.css": 10200,
+  "/css/site.css": 10700,
   "/css/recap.css": 15500,
   "/css/leaderboard.css": 10000,
   "/assets/icons/hugeicons.svg": 7000,
