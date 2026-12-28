@@ -318,7 +318,9 @@ test('renderComparePage updates only the generated block and JSON-LD dateModifie
 test('sitemap update changes only the compare lastmod and rejects bad input', () => {
   const updated = updateCompareSitemap(sitemap, '2027-01-01');
   assert.match(updated, /<loc>https:\/\/gamehours\.pages\.dev\/compare<\/loc>\s*<lastmod>2027-01-01<\/lastmod>/);
-  assert.match(updated, /<loc>https:\/\/gamehours\.pages\.dev\/about<\/loc>\s*<lastmod>2026-12-27<\/lastmod>/);
+  const aboutDate = sitemap.match(/<loc>https:\/\/gamehours\.pages\.dev\/about<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/)?.[1];
+  assert.ok(aboutDate, 'the real sitemap has an about lastmod');
+  assert.match(updated, new RegExp(`<loc>https://gamehours\\.pages\\.dev/about</loc>\\s*<lastmod>${aboutDate}</lastmod>`));
   assert.equal((updated.match(/<loc>/g) || []).length, (sitemap.match(/<loc>/g) || []).length);
   assert.throws(() => updateCompareSitemap(sitemap, '1 January 2027'), /bad sitemap date/);
   assert.throws(() => updateCompareSitemap(sitemap.replace('/compare', '/missing'), '2027-01-01'), /missing the \/compare URL/);
