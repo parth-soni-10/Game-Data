@@ -24,6 +24,7 @@ sha2 = "0.11"
 regex = "1"
 # 0.41 is the first release that bundles the patched SQLite 3.54 (see README, Security).
 rusqlite = { version = "0.44", features = ["bundled"] }
+vrc-get-litedb = { version = "0.3.0-beta.8", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 flate2 = "1"
 tray-icon = "0.28"

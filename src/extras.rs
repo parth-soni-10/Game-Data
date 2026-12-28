@@ -139,6 +139,7 @@ impl Baseline {
             "steam" => "Steam local files",
             "gog" => "GOG files",
             "epic" => "Epic files",
+            "playnite" => "Playnite library",
             _ => "Imported",
         }
     }
@@ -504,6 +505,7 @@ impl Extras {
             "steam" => "steam",
             "gog" => "gog",
             "epic" => "epic",
+            "playnite" => "playnite",
             _ => "manual",
         }
         .into();

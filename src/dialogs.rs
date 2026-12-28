@@ -11,6 +11,7 @@ use eframe::egui::{
 
 use crate::format::fmt_duration;
 use crate::fullbackup::FullImportPreview;
+use crate::playnite::PlaynitePreview;
 use crate::shared::{BackupEntry, Shared, SiblingSuggestion, TrackedApp, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
@@ -63,6 +64,7 @@ pub enum Dialog {
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
     FullImport(FullImportDialog),
+    PlayniteImport(PlayniteImportDialog),
     Reconcile(ReconcileDialog),
     Software(SoftwareDialog),
     GameDetails(GameDetailsDialog),
@@ -139,6 +141,7 @@ impl Dialog {
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
                 Self::FullImport(dialog) => dialog.open = false,
+                Self::PlayniteImport(dialog) => dialog.open = false,
                 Self::Reconcile(dialog) => dialog.open = false,
                 Self::Software(dialog) => dialog.open = false,
                 Self::GameDetails(dialog) => dialog.open = false,
@@ -166,6 +169,7 @@ impl Dialog {
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
             Self::FullImport(dialog) => dialog.show(ctx, shared),
+            Self::PlayniteImport(dialog) => dialog.show(ctx, shared),
             Self::Reconcile(dialog) => dialog.show(ctx, shared),
             Self::Software(dialog) => dialog.show(ctx),
             Self::GameDetails(dialog) => dialog.show(ctx, shared),
@@ -4376,6 +4380,114 @@ impl FullImportDialog {
         });
         if confirm {
             match shared.apply_full_import(&self.preview) {
+                Ok(message) => self.done = Some(message),
+                Err(err) => self.error = Some(format!("Import failed: {err}")),
+            }
+            self.open = true;
+            return true;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ----------------------------------------------------------- playnite import
+pub struct PlayniteImportDialog {
+    preview: PlaynitePreview,
+    pub open: bool,
+    done: Option<String>,
+    error: Option<String>,
+}
+
+impl PlayniteImportDialog {
+    pub fn new(preview: PlaynitePreview) -> Self {
+        Self {
+            preview,
+            open: true,
+            done: None,
+            error: None,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Playnite import complete", 480.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Data & maintenance",
+                    "Playnite import complete",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
+        let mut keep = self.open;
+        let mut confirm = false;
+        modal("Import from Playnite", 520.0).show(ctx, |ui| {
+            modal_header(ui, "upload-01", "Data & maintenance", "Import from Playnite?", "", &mut keep);
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("File: {}", self.preview.file_name))
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.preview.summary())
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Playnite stores a lifetime Playtime total per game, not separate session timestamps, so each total becomes a before-Game-Hours row with the real LastActivity date when present. Names, platforms, stores and completion statuses are added as metadata. Existing Game Hours sessions stay untouched.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                if let Some(err) = &self.error {
+                    ui.add_space(GAP_XS);
+                    ui.label(RichText::new(err).font(FontId::proportional(11.5)).color(accent()));
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "upload-01", "Import Playnite library").clicked() {
+                    confirm = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if confirm {
+            match shared.apply_playnite_import(&self.preview.games, &self.preview.file_name) {
                 Ok(message) => self.done = Some(message),
                 Err(err) => self.error = Some(format!("Import failed: {err}")),
             }

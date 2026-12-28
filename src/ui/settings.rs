@@ -42,6 +42,32 @@ pub(super) fn pick_import_file() -> Option<std::path::PathBuf> {
     }
 }
 
+pub(super) fn pick_playnite_file() -> Option<std::path::PathBuf> {
+    let open = || {
+        rfd::FileDialog::new()
+            .set_title("Import Playnite CSV export")
+            .add_filter("Playnite CSV", &["csv"])
+            .pick_file()
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("playnite-picker".into())
+            .spawn(move || {
+                let _ = tx.send(open());
+            });
+        if spawned.is_err() {
+            return None;
+        }
+        rx.recv().ok().flatten()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open()
+    }
+}
+
 /// The real key handlers in `ui.rs`: dashboard, settings, sessions search,
 /// library, reload local data and quit.
 pub(super) const SHORTCUTS: [(&str, &str); 6] = [
@@ -2684,6 +2710,18 @@ impl GameHoursApp {
             ],
         );
         let show_use_import = search.row(&section, &["Use import.json", "import.json"]);
+        let show_playnite_library = search.row(
+            &section,
+            &[
+                "Import from Playnite",
+                "Playnite library",
+                "installed Playnite",
+            ],
+        );
+        let show_playnite_csv = search.row(
+            &section,
+            &["Import Playnite CSV", "Playnite export", "Playnite file"],
+        );
         let show_delete_all = search.row(
             &section,
             &["Delete everything", "Delete all data", "Reset app", "Wipe"],
@@ -2697,6 +2735,8 @@ impl GameHoursApp {
             || show_use_import
             || show_full_export
             || show_full_import
+            || show_playnite_library
+            || show_playnite_csv
             || show_delete_all;
         if !(show_storage || show_first_buttons || show_second_buttons || show_files) {
             return;
@@ -2897,6 +2937,41 @@ impl GameHoursApp {
                                         .and_then(|part| part.to_str())
                                         .unwrap_or("file");
                                     self.notice = Some(format!("Import failed ({name}): {err}"));
+                                }
+                            }
+                        }
+                    }
+                    if show_playnite_library
+                        && secondary_icon_button(ui, "upload-01", "Import from Playnite").clicked()
+                    {
+                        match crate::playnite::installed_library_path() {
+                            Some(path) => match crate::playnite::preview_from_path(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::PlayniteImport(PlayniteImportDialog::new(preview)));
+                                }
+                                Err(err) => self.notice = Some(format!("Playnite import failed: {err}")),
+                            },
+                            None => {
+                                self.notice = Some(
+                                    "Playnite was not found at %APPDATA%\\Playnite\\library\\games.db. Export your Playnite library to CSV and use Import Playnite CSV.".into(),
+                                );
+                            }
+                        }
+                    }
+                    if show_playnite_csv
+                        && secondary_icon_button(ui, "upload-01", "Import Playnite CSV").clicked()
+                    {
+                        if let Some(path) = pick_playnite_file() {
+                            match crate::playnite::preview_from_path(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::PlayniteImport(PlayniteImportDialog::new(preview)));
+                                }
+                                Err(err) => {
+                                    let name = path
+                                        .file_name()
+                                        .and_then(|part| part.to_str())
+                                        .unwrap_or("file");
+                                    self.notice = Some(format!("Playnite import failed ({name}): {err}"));
                                 }
                             }
                         }

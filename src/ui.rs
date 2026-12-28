@@ -14,8 +14,8 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     AddGameDialog, ConfirmDialog, Dialog, FullImportDialog, ImportResultDialog, KeyQrDialog,
-    KeyResetDialog, LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames,
-    RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog,
+    KeyResetDialog, LibraryRenameDialog, PendingDelete, PlayniteImportDialog, ReconcileDialog,
+    RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog,
     SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog,
     UpdateConfirmDialog, WhatsNewDialog,
 };

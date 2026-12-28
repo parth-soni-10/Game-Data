@@ -31,6 +31,7 @@ mod nongames;
 mod notify;
 mod pairing;
 mod picker;
+mod playnite;
 mod playorder;
 mod posters;
 mod power;
