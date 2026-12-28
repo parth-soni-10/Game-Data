@@ -161,6 +161,36 @@ pub struct LiveSession {
     pub exe_path: String,
 }
 
+/// True when the process behind an active session is still in the process
+/// snapshot. A real exit closes the session at once; the grace window only
+/// covers focus loss or idle pauses while the game still runs.
+fn session_process_alive(
+    session: &ActiveSession,
+    snapshot: &Snapshot,
+    lowered_paths: &[String],
+) -> bool {
+    if !session.exe_path.is_empty() {
+        if session.exe_path.starts_with("<protected>") {
+            let name = session
+                .exe_path
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or_default()
+                .to_lowercase();
+            snapshot.by_name.contains_key(&name)
+        } else {
+            lowered_paths.contains(&crate::steam::normalize_match_path(&session.exe_path))
+        }
+    } else if session.exe.starts_with("steam:") {
+        let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
+        !prefix.is_empty() && lowered_paths.iter().any(|path| path.starts_with(&prefix))
+    } else if !session.exe.starts_with("auto:") {
+        snapshot.by_name.contains_key(&session.exe.to_lowercase())
+    } else {
+        false
+    }
+}
+
 /// The real executable path and install folder for a tracked key. New
 /// sessions store them so an account rule can key on the exe and path.
 fn exe_details(
@@ -324,6 +354,34 @@ impl DetectionEngine {
             session.paused = true;
         }
         self.persist_journal();
+    }
+
+    /// Close active sessions whose game process has exited, without adding
+    /// play time. The tracker calls this while tracking is paused, when no
+    /// normal tick runs, so a game closed during a pause still ends its
+    /// session in the normal detection window.
+    pub fn finish_exited(&mut self, snapshot: &Snapshot) -> Vec<Session> {
+        let lowered_paths = snapshot
+            .paths
+            .iter()
+            .map(|path| crate::steam::normalize_match_path(path))
+            .collect::<Vec<_>>();
+        let dead = self
+            .active
+            .iter()
+            .filter(|(_, session)| !session_process_alive(session, snapshot, &lowered_paths))
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        let mut finished = Vec::new();
+        for key in dead {
+            if let Some(session) = self.active.remove(&key) {
+                finished.push(self.finish_record(&session));
+            }
+        }
+        if !finished.is_empty() {
+            self.persist_journal();
+        }
+        finished
     }
 
     pub fn recover(&mut self) -> Vec<Session> {
@@ -1747,6 +1805,69 @@ mod tests {
         assert_eq!(result.finished[0].end, format_iso(seen));
         assert_eq!(result.finished[0].duration, 1);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_paused_then_closed_game_ends_its_session() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-paused-close-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_file(&path);
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let auto = vec![AutoGame {
+            key: "auto:paused-close".into(),
+            name: "Paused Close Game".into(),
+            window_title: "Paused Close Game".into(),
+            has_visible_window: true,
+            exe_path: r"C:\Games\Paused Close\game.exe".into(),
+            score: 12,
+            reasons: vec!["game folder".into()],
+            store: "Other".into(),
+        }];
+        let running = Snapshot {
+            paths: vec![r"C:\Games\Paused Close\game.exe".into()],
+            ..Snapshot::default()
+        };
+        let now = Utc::now();
+        let started = engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            now,
+        );
+        assert_eq!(started.started.len(), 1);
+        let seen = now + Duration::seconds(10);
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &auto,
+            &Default::default(),
+            seen,
+        );
+        // The user pauses tracking, then closes the game during the pause.
+        engine.pause_all();
+        assert_eq!(
+            engine.live().len(),
+            1,
+            "a paused running game is still open"
+        );
+        let finished = engine.finish_exited(&Snapshot::default());
+        assert_eq!(
+            finished.len(),
+            1,
+            "a game closed during a tracking pause must end its session"
+        );
+        assert_eq!(finished[0].end, format_iso(seen));
+        assert_eq!(finished[0].duration, 10);
+        assert!(engine.live().is_empty());
+        assert!(
+            !path.exists(),
+            "the journal is removed when no session stays open"
+        );
     }
 
     #[test]

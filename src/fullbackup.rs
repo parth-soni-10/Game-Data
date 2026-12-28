@@ -82,7 +82,6 @@ fn export_config(shared: &Shared) -> Config {
     // Credentials stay on this PC and never go into a portable export.
     config.github.token.clear();
     config.cloud.token.clear();
-    config.note_draft_key.clear();
     config.steam_api_key.clear();
     config
 }
@@ -169,7 +168,6 @@ impl Shared {
         let mut config = preview.export.config.clone();
         config.github.token = current.github.token.clone();
         config.cloud.token = current.cloud.token.clone();
-        config.note_draft_key = current.note_draft_key.clone();
         config.steam_api_key = current.steam_api_key.clone();
 
         let restored_sessions = self.sessions.replace_all(preview.export.sessions.clone())?;
@@ -242,7 +240,6 @@ mod tests {
             config.pause_hotkey = "Ctrl+Alt+F9".into();
             config.github.token = "github-secret-value".into();
             config.cloud.token = "cloud-secret-value".into();
-            config.note_draft_key = "draft-secret-value".into();
             config.steam_api_key = "steam-secret-value".into();
             config
                 .game_notes

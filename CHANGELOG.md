@@ -2,7 +2,6 @@
 
 ## 2.21.0
 
-- **AI session notes.** Sessions can draft a note from real facts on this PC: game, length, start time and earlier local notes. Drafting works offline with a deterministic local draft, or with an optional `https://` OpenAI-compatible endpoint when a key is set; a failed request falls back to the local draft, drafts stay editable and facts are never invented.
 - **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).
 - **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.
 - **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.

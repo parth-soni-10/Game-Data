@@ -95,9 +95,12 @@ pub fn dir_appid(install_dir: &str) -> String {
     format!("dir:{}", file_name_of(install_dir))
 }
 
-/// True when the tracker currently sees this game running. A scan result
-/// keeps the state from scan time, so the Library asks the live snapshot
-/// instead of showing a game as running after it closed.
+/// True when the tracker currently sees this game running: a live session
+/// with the same name or exe path, or an auto-detected game whose process is
+/// running on this tick. A scan result keeps the state from scan time, so the
+/// Library asks the live snapshot instead of showing a game as running after
+/// it closed. `detected` must be `Snapshot::detected_running`: the detector's
+/// recent list (`Snapshot::detected`) keeps closed games for 15 minutes.
 pub fn is_running_now(
     game: &ScannedGame,
     live: &[crate::detector::LiveSession],
@@ -108,12 +111,15 @@ pub fn is_running_now(
     if name.is_empty() && exe.is_empty() {
         return false;
     }
-    live.iter()
-        .any(|session| !name.is_empty() && session.game.trim().to_lowercase() == name)
-        || detected.iter().any(|auto| {
-            (!name.is_empty() && auto.name.trim().to_lowercase() == name)
-                || (!exe.is_empty() && auto.exe_path.trim().to_lowercase() == exe)
-        })
+    live.iter().any(|session| {
+        (!name.is_empty() && session.game.trim().to_lowercase() == name)
+            || (!exe.is_empty()
+                && !session.exe_path.is_empty()
+                && session.exe_path.trim().to_lowercase() == exe)
+    }) || detected.iter().any(|auto| {
+        (!name.is_empty() && auto.name.trim().to_lowercase() == name)
+            || (!exe.is_empty() && auto.exe_path.trim().to_lowercase() == exe)
+    })
 }
 
 pub fn is_tracked(
@@ -1796,93 +1802,148 @@ fn disk_roots() -> Vec<PathBuf> {
     }
 }
 
-/// Look one and two folders deep on every fixed disk for a folder that holds a
-/// game. A copied game usually sits in `<disk>\Games\<name>` or
-/// `<disk>\<name>`, so this is enough and stays quick. A child folder named
-/// `games` is looked into one level deeper, so `<disk>\<parent>\Games\<name>`
-/// is found too, inside the same time and folder budget.
-fn disk_games() -> Vec<Found> {
-    disk_games_from(&disk_roots())
+/// One disk scan's budget: folders visited and time spent, shared by all
+/// roots. The same limits apply before and after the container walk.
+const DISK_SCAN_MAX_FOLDERS: usize = 3000;
+const DISK_SCAN_MAX_SECONDS: u64 = 20;
+/// Folder names worth stepping into when a copied game or library is nested:
+/// `<disk>\Games\SteamLibrary\steamapps\common\<game>` and
+/// `<disk>\Library\Games\Steam\steamapps\common\<game>`.
+const DISK_CONTAINERS: &[&str] = &[
+    "games",
+    "library",
+    "steamlibrary",
+    "steam",
+    "steamapps",
+    "common",
+];
+/// Deepest folder below a disk root that can hold a game:
+/// `<disk>\Library\Games\Steam\steamapps\common\<game>` is six folders deep.
+const DISK_MAX_DEPTH: usize = 6;
+
+/// Result of one disk scan, with the folder count it spent, for tests and
+/// measurement.
+struct DiskScan {
+    found: Vec<Found>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    visited: usize,
 }
 
-fn disk_games_from(roots: &[PathBuf]) -> Vec<Found> {
-    let started = Instant::now();
-    let mut found = Vec::new();
-    let mut visited = 0usize;
-    let mut seen: HashSet<String> = HashSet::new();
-    for root in roots {
-        let Ok(entries) = fs::read_dir(root) else {
-            continue;
+struct DiskWalk {
+    started: Instant,
+    max_folders: usize,
+    max_time: Duration,
+    visited: usize,
+    /// Folders already looked at, so the same folder is never scanned twice.
+    walked: HashSet<String>,
+    /// Folders already checked by `plausible_folder`.
+    seen: HashSet<String>,
+    found: Vec<Found>,
+}
+
+impl DiskWalk {
+    fn out_of_budget(&self) -> bool {
+        self.visited > self.max_folders || self.started.elapsed() > self.max_time
+    }
+
+    /// Visit the direct children of `dir`. A child is `depth` folders below
+    /// the disk root. A game folder is accepted and not searched any deeper.
+    /// Outside a game, only known container folders are stepped into below
+    /// the first level, up to `DISK_MAX_DEPTH`.
+    fn walk(&mut self, dir: &Path, depth: usize) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
         };
         for entry in entries.flatten() {
-            if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                return finish_disk(found);
+            if self.out_of_budget() {
+                return;
             }
             if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if skip_folder(&name) || name.starts_with('.') {
+            if name.starts_with('.') {
                 continue;
             }
-            let dir = entry.path();
-            visited += 1;
-            if let Some(game) = plausible_folder(&dir, &mut seen) {
-                found.push(game);
+            // System folders stay skipped, except a SteamLibrary that sits
+            // inside a Games or Library container (copied library).
+            let steam_library_in_container = name == "steamlibrary"
+                && dir.file_name().is_some_and(|parent| {
+                    let parent = parent.to_string_lossy().to_lowercase();
+                    parent == "games" || parent == "library"
+                });
+            if skip_folder(&name) && !steam_library_in_container {
                 continue;
             }
-            let Ok(children) = fs::read_dir(&dir) else {
+            let path = entry.path();
+            if !self.walked.insert(normalize_dir(&path.to_string_lossy())) {
                 continue;
-            };
-            for child in children.flatten() {
-                if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                    return finish_disk(found);
-                }
-                if !child.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
-                    continue;
-                }
-                let child_name = child.file_name().to_string_lossy().to_lowercase();
-                if skip_folder(&child_name) || child_name.starts_with('.') {
-                    continue;
-                }
-                visited += 1;
-                let path = child.path();
-                if let Some(game) = plausible_folder(&path, &mut seen) {
-                    found.push(game);
-                    continue;
-                }
-                // `<disk>\<parent>\Games\<name>`: one more level inside a
-                // folder called "games", within the same budget.
-                if child_name != "games" {
-                    continue;
-                }
-                let Ok(grandchildren) = fs::read_dir(&path) else {
-                    continue;
-                };
-                for grandchild in grandchildren.flatten() {
-                    if visited > 3000 || started.elapsed() > Duration::from_secs(20) {
-                        return finish_disk(found);
-                    }
-                    if !grandchild
-                        .file_type()
-                        .map(|kind| kind.is_dir())
-                        .unwrap_or(false)
-                    {
-                        continue;
-                    }
-                    let grand_name = grandchild.file_name().to_string_lossy().to_lowercase();
-                    if skip_folder(&grand_name) || grand_name.starts_with('.') {
-                        continue;
-                    }
-                    visited += 1;
-                    if let Some(game) = plausible_folder(&grandchild.path(), &mut seen) {
-                        found.push(game);
-                    }
+            }
+            self.visited += 1;
+            if let Some(game) = plausible_folder(&path, &mut self.seen) {
+                self.found.push(game);
+                continue;
+            }
+            let container = DISK_CONTAINERS.contains(&name.as_str()) || steam_library_in_container;
+            let descend = depth == 1 || (container && depth < DISK_MAX_DEPTH);
+            if descend {
+                self.walk(&path, depth + 1);
+                if self.out_of_budget() {
+                    return;
                 }
             }
         }
     }
-    finish_disk(found)
+}
+
+/// Look one and two folders deep on every fixed disk for a folder that holds a
+/// game, and follow the known container names (`Games`, `Library`,
+/// `SteamLibrary`, `steamapps`, `common`, `Steam`) deeper, so layouts like
+/// `<disk>\Games\SteamLibrary\steamapps\common\<name>` and
+/// `<disk>\Library\Games\Steam\steamapps\common\<name>` are found inside the
+/// same time and folder budget.
+fn disk_games() -> Vec<Found> {
+    disk_games_from(&disk_roots())
+}
+
+fn disk_games_from(roots: &[PathBuf]) -> Vec<Found> {
+    disk_scan_limited(
+        roots,
+        DISK_SCAN_MAX_FOLDERS,
+        Duration::from_secs(DISK_SCAN_MAX_SECONDS),
+    )
+    .found
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn disk_scan_from(roots: &[PathBuf]) -> DiskScan {
+    disk_scan_limited(
+        roots,
+        DISK_SCAN_MAX_FOLDERS,
+        Duration::from_secs(DISK_SCAN_MAX_SECONDS),
+    )
+}
+
+fn disk_scan_limited(roots: &[PathBuf], max_folders: usize, max_time: Duration) -> DiskScan {
+    let mut walk = DiskWalk {
+        started: Instant::now(),
+        max_folders,
+        max_time,
+        visited: 0,
+        walked: HashSet::new(),
+        seen: HashSet::new(),
+        found: Vec::new(),
+    };
+    for root in roots {
+        if walk.out_of_budget() {
+            break;
+        }
+        walk.walk(root, 1);
+    }
+    DiskScan {
+        found: finish_disk(walk.found),
+        visited: walk.visited,
+    }
 }
 
 fn finish_disk(found: Vec<Found>) -> Vec<Found> {
@@ -1925,6 +1986,78 @@ fn plausible_folder(dir: &Path, seen: &mut HashSet<String>) -> Option<Found> {
     Some(found)
 }
 
+// ------------------------------------------------------------------ ROM games
+
+/// One Found entry per real ROM file in a ROM folder that the emulator
+/// discovery found. The title is the file name cleaned like other titles,
+/// and the emulator family comes from the file extension. A ROM file is never
+/// listed twice, a non-ROM file is ignored, and a folder that no longer exists
+/// is skipped quietly.
+fn rom_games_from(discovery: &crate::roms::EmulatorDiscovery) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut seen_files: HashSet<String> = HashSet::new();
+    let mut folders: Vec<&crate::roms::RomFolder> = discovery.rom_folders.iter().collect();
+    folders.sort_by(|a, b| a.path.cmp(&b.path).then(a.family.cmp(&b.family)));
+    for folder in folders {
+        let dir = Path::new(&folder.path);
+        if !dir.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .collect();
+        files.sort();
+        for file in files {
+            let Some(ext) = file.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            let Some(family) = crate::roms::family_for_extension(ext) else {
+                continue;
+            };
+            let file_text = display_path(&file);
+            if !seen_files.insert(normalize_dir(&file_text)) {
+                continue;
+            }
+            let stem = file
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let name = crate::gamedetect::clean_name(&stem);
+            if name.is_empty() || crate::nongames::is_non_game_title(&name) {
+                continue;
+            }
+            let dir_text = display_path(dir);
+            let appid = format!("dir:rom:{family}:{}", normalize_dir(&file_text));
+            found.push(Found {
+                rank: 8,
+                game: ScannedGame {
+                    name,
+                    store: family.to_string(),
+                    source: "Emulator ROM",
+                    install_dir: dir_text,
+                    exe_path: file_text,
+                    appid: Some(appid),
+                    kind: ScanKind::Folder,
+                    running: false,
+                },
+            });
+        }
+    }
+    found
+}
+
+/// ROM games for the configured game folders, through the same emulator
+/// discovery Settings shows.
+fn rom_games(config: &Config) -> Vec<Found> {
+    let discovery = crate::roms::discover_system(&config.game_folders);
+    rom_games_from(&discovery)
+}
+
 // ------------------------------------------------------------------ driver
 
 /// True when another source already put this game, its folder or a parent
@@ -1961,6 +2094,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
     all.extend(store_games_from_registry());
     all.extend(installed_programs());
     all.extend(configured_folders(config));
+    all.extend(rom_games(config));
     if config.enabled(Setting::ScanAllDisks) {
         all.extend(disk_games());
     }
@@ -2509,6 +2643,92 @@ mod tests {
         assert!(!is_running_now(&truck, &live, &[]));
     }
 
+    #[test]
+    fn a_running_game_still_shows_as_running() {
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into();
+        truck.exe_path =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                .into();
+        let live = vec![crate::detector::LiveSession {
+            game: "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into(),
+            start: "2026-12-27T20:45:26Z".into(),
+            session_id: "test-truck".into(),
+            exe: "steam:dir:Euro.Truck.Simulator.2.v1.62.4.2-P2P".into(),
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+        }];
+        assert!(
+            is_running_now(&truck, &live, &[]),
+            "a live session is running now"
+        );
+        // An auto-detected game whose process runs now is running too.
+        let running_auto = vec![crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        }];
+        assert!(is_running_now(&truck, &[], &running_auto));
+        // The live snapshot matches by exe path even when the name differs.
+        let mut renamed = truck.clone();
+        renamed.name = "Euro Truck Simulator 2".into();
+        assert!(is_running_now(&renamed, &live, &[]));
+    }
+
+    #[test]
+    fn the_library_state_after_a_close_is_not_running() {
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into();
+        truck.exe_path =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                .into();
+        let closed_auto = crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        };
+        // The session ended when the game closed; the detector keeps the
+        // closed game in its recent list for 15 minutes.
+        let snapshot = crate::shared::Snapshot {
+            detected: vec![closed_auto],
+            ..Default::default()
+        };
+        assert!(
+            !is_running_now(&truck, &snapshot.live, &snapshot.detected_running),
+            "the Library must not use the recent detected list for RUNNING NOW"
+        );
+        assert!(
+            is_running_now(&truck, &snapshot.live, &snapshot.detected),
+            "the recent detected list still names the closed game; that is the old bug"
+        );
+        // A paused tracker clears live and running games, so the row is not running.
+        let paused = crate::shared::Snapshot {
+            detected: snapshot.detected.clone(),
+            paused: true,
+            ..Default::default()
+        };
+        assert!(!is_running_now(
+            &truck,
+            &paused.live,
+            &paused.detected_running
+        ));
+    }
+
     #[cfg(windows)]
     #[test]
     fn normalize_dir_strips_extended_prefix() {
@@ -2903,6 +3123,183 @@ mod tests {
     }
 
     #[test]
+    fn a_rom_in_a_configured_folder_appears_in_found_games_with_title_and_family() {
+        let root = std::env::temp_dir().join(format!("gh-rom-found-{}", uuid::Uuid::new_v4()));
+        let configured = root.join("games");
+        let switch_dir = configured.join("Switch Games");
+        let snes_dir = configured.join("Snes Games");
+        fs::create_dir_all(&switch_dir).expect("switch dir");
+        fs::create_dir_all(&snes_dir).expect("snes dir");
+        fs::write(switch_dir.join("Metroid Dread.nsp"), b"rom").expect("switch rom");
+        fs::write(snes_dir.join("Super Metroid.sfc"), b"rom").expect("snes rom");
+        let discovery =
+            crate::roms::discover(&[configured.to_string_lossy().to_string()], &[], &[]);
+        let found = rom_games_from(&discovery);
+        let switch = found
+            .iter()
+            .find(|item| item.game.name == "Metroid Dread")
+            .unwrap_or_else(|| panic!("Metroid Dread missing: {found:?}"));
+        assert_eq!(switch.game.store, "yuzu");
+        assert_eq!(switch.game.source, "Emulator ROM");
+        assert_eq!(switch.game.kind, ScanKind::Folder);
+        assert_eq!(
+            normalize_dir(&switch.game.install_dir),
+            normalize_dir(&display_path(&switch_dir))
+        );
+        let exe_path = normalize_dir(&switch.game.exe_path)
+            .replace('\\', "/")
+            .to_lowercase();
+        assert!(
+            exe_path.ends_with("switch games/metroid dread.nsp"),
+            "{exe_path}"
+        );
+        let appid = switch.game.appid.as_deref().expect("stable rom id");
+        assert!(appid.starts_with("dir:rom:yuzu:"), "{appid}");
+        assert!(!crate::stores::is_store_appid(appid), "{appid}");
+        let snes = found
+            .iter()
+            .find(|item| item.game.name == "Super Metroid")
+            .unwrap_or_else(|| panic!("Super Metroid missing: {found:?}"));
+        assert_eq!(snes.game.store, "retroarch");
+        assert_eq!(found.len(), 2, "{found:?}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_second_discovery_run_does_not_duplicate_a_rom_game() {
+        let root = std::env::temp_dir().join(format!("gh-rom-twice-{}", uuid::Uuid::new_v4()));
+        let configured = root.join("games");
+        let roms = configured.join("Switch");
+        fs::create_dir_all(&roms).expect("rom dir");
+        fs::write(roms.join("Metroid Dread.nsp"), b"rom").expect("rom");
+        let configure = [configured.to_string_lossy().to_string()];
+        let first = rom_games_from(&crate::roms::discover(&configure, &[], &[]));
+        let second = rom_games_from(&crate::roms::discover(&configure, &[], &[]));
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert_eq!(second.len(), 1, "{second:?}");
+        let game = &first[0].game;
+        let dirs = vec![normalize_dir(&game.install_dir)];
+        let names: HashSet<String> = [crate::nongames::norm(&game.name)].into_iter().collect();
+        let exes: HashSet<String> = [game.exe_path.to_lowercase()].into_iter().collect();
+        assert!(
+            already_listed(&second[0].game, &dirs, &names, &exes),
+            "the second run must be a duplicate"
+        );
+        // The same folder named by two families still gives one ROM entry.
+        let twice = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![
+                crate::roms::RomFolder {
+                    family: "yuzu".into(),
+                    path: display_path(&roms),
+                    source: "game folder scan".into(),
+                },
+                crate::roms::RomFolder {
+                    family: "ryujinx".into(),
+                    path: display_path(&roms),
+                    source: "Ryujinx games folder".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let once = rom_games_from(&twice);
+        assert_eq!(
+            once.len(),
+            1,
+            "one ROM must not appear under two families: {once:?}"
+        );
+        assert_eq!(once[0].game.store, "yuzu");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_rom_folder_logs_nothing_and_panics_nothing() {
+        let root = std::env::temp_dir().join(format!("gh-rom-gone-{}", uuid::Uuid::new_v4()));
+        let missing = root.join("Gone Roms");
+        let discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "yuzu".into(),
+                path: missing.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(rom_games_from(&discovery).is_empty());
+        let config = Config {
+            game_folders: vec![missing.to_string_lossy().to_string()],
+            ..Config::default()
+        };
+        assert!(rom_games(&config).is_empty());
+    }
+
+    #[test]
+    fn a_non_rom_file_in_a_rom_folder_is_ignored() {
+        let root = std::env::temp_dir().join(format!("gh-rom-other-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("Roms");
+        fs::create_dir_all(&folder).expect("rom dir");
+        fs::write(folder.join("README.txt"), b"notes").expect("readme");
+        fs::write(folder.join("cover.jpg"), b"image").expect("cover");
+        let mut discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "retroarch".into(),
+                path: folder.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        // Only non-ROM files: no game is guessed from the folder name.
+        assert!(rom_games_from(&discovery).is_empty());
+        fs::write(folder.join("Metroid Fusion.gba"), b"rom").expect("gba rom");
+        discovery.rom_folders[0].path = folder.to_string_lossy().to_string();
+        let found = rom_games_from(&discovery);
+        let names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
+        assert_eq!(names, vec!["Metroid Fusion"]);
+        assert_eq!(found[0].game.store, "retroarch");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_rom_game_the_library_already_has_as_a_normal_game_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-rom-dup-{}", uuid::Uuid::new_v4()));
+        let roms = root.join("Switch");
+        fs::create_dir_all(&roms).expect("rom dir");
+        fs::write(roms.join("Metroid Dread.nsp"), b"rom").expect("rom");
+        let discovery = crate::roms::EmulatorDiscovery {
+            rom_folders: vec![crate::roms::RomFolder {
+                family: "yuzu".into(),
+                path: roms.to_string_lossy().to_string(),
+                source: "config".into(),
+            }],
+            ..Default::default()
+        };
+        let found = rom_games_from(&discovery);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // A normal game with the same title keeps its row.
+        let store_game = ScannedGame {
+            name: "Metroid Dread".into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: r"C:\SteamLibrary\steamapps\common\Metroid Dread".into(),
+            exe_path: r"C:\SteamLibrary\steamapps\common\Metroid Dread\game.exe".into(),
+            appid: Some("900500".into()),
+            kind: ScanKind::Steam,
+            running: false,
+        };
+        let names: HashSet<String> = [crate::nongames::norm(&store_game.name)]
+            .into_iter()
+            .collect();
+        assert!(already_listed(&found[0].game, &[], &names, &HashSet::new()));
+        // A normal game in the same folder also wins by folder.
+        let dirs = vec![normalize_dir(&found[0].game.install_dir)];
+        assert!(already_listed(
+            &found[0].game,
+            &dirs,
+            &HashSet::new(),
+            &HashSet::new()
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn an_epic_launcher_manifest_is_found_with_its_title_and_folder() {
         let root = std::env::temp_dir().join(format!("gh-epic-ok-{}", uuid::Uuid::new_v4()));
         let manifests = root.join("Manifests");
@@ -3174,6 +3571,110 @@ mod tests {
             exe_path.ends_with("shortcut quest/shortcutquest.exe"),
             "{exe_path}"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_game_under_games_steamlibrary_steamapps_common_is_found() {
+        let root = std::env::temp_dir().join(format!("gh-scan-nested-{}", uuid::Uuid::new_v4()));
+        let first = root
+            .join("Games")
+            .join("SteamLibrary")
+            .join("steamapps")
+            .join("common")
+            .join("Some Game");
+        fixture_marked_game(&first, "SomeGame.exe");
+        let second = root
+            .join("Library")
+            .join("Games")
+            .join("Steam")
+            .join("steamapps")
+            .join("common")
+            .join("Other Game");
+        fixture_marked_game(&second, "OtherGame.exe");
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        let mut names: Vec<&str> = scan
+            .found
+            .iter()
+            .map(|item| item.game.name.as_str())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Other Game", "Some Game"],
+            "found: {:?}",
+            scan.found
+        );
+        assert_eq!(
+            scan.visited, 11,
+            "each container and game folder is visited once"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_same_tree_is_not_scanned_twice() {
+        let root = std::env::temp_dir().join(format!("gh-scan-once-{}", uuid::Uuid::new_v4()));
+        let games = root.join("Games");
+        let game_dir = games
+            .join("SteamLibrary")
+            .join("steamapps")
+            .join("common")
+            .join("Some Game");
+        fixture_marked_game(&game_dir, "SomeGame.exe");
+        let single = disk_scan_from(std::slice::from_ref(&root));
+        // The same tree offered twice (a root and a folder inside it) still
+        // visits each folder once and lists the game once.
+        let overlap = disk_scan_from(&[root.clone(), games]);
+        assert_eq!(single.visited, 5);
+        assert_eq!(overlap.visited, single.visited);
+        assert_eq!(overlap.found.len(), 1, "found: {:?}", overlap.found);
+        assert_eq!(overlap.found[0].game.name, "Some Game");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_disk_scan_budget_still_stops_a_huge_tree() {
+        let root = std::env::temp_dir().join(format!("gh-scan-budget-{}", uuid::Uuid::new_v4()));
+        for index in 0..40 {
+            fs::create_dir_all(root.join(format!("Folder {index:02}"))).expect("folder");
+        }
+        let limited = disk_scan_limited(std::slice::from_ref(&root), 10, Duration::from_secs(60));
+        assert!(
+            limited.visited <= 11 && limited.visited >= 10,
+            "stopped near the budget, visited {}",
+            limited.visited
+        );
+        // The default budget reaches all 40 folders.
+        let all = disk_scan_from(std::slice::from_ref(&root));
+        assert_eq!(all.visited, 40);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_system_folder_is_still_skipped_in_the_disk_scan() {
+        let root = std::env::temp_dir().join(format!("gh-scan-system-{}", uuid::Uuid::new_v4()));
+        fixture_marked_game(&root.join("Windows").join("Some Game"), "WinGame.exe");
+        fixture_marked_game(
+            &root.join("$Recycle.Bin").join("Recycled Game"),
+            "RecycledGame.exe",
+        );
+        fixture_marked_game(
+            &root.join("Program Files").join("Some Game"),
+            "ProgramGame.exe",
+        );
+        // A top-level SteamLibrary stays skipped; the Steam reader owns it.
+        fixture_marked_game(
+            &root
+                .join("SteamLibrary")
+                .join("steamapps")
+                .join("common")
+                .join("Root Steam Game"),
+            "RootSteam.exe",
+        );
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        assert!(scan.found.is_empty(), "found: {:?}", scan.found);
+        assert_eq!(scan.visited, 0);
         let _ = fs::remove_dir_all(root);
     }
 

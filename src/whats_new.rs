@@ -242,6 +242,9 @@ mod tests {
         assert!(!notes.is_empty());
         assert!(notes
             .iter()
+            .any(|note| note.title.contains("Shelves and tier lists")));
+        assert!(!notes
+            .iter()
             .any(|note| note.title.contains("AI session notes")));
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);

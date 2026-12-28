@@ -15,7 +15,6 @@ mod detlog;
 mod dialogs;
 mod digest;
 mod discoveries;
-mod drafts;
 mod extras;
 mod format;
 mod fullbackup;

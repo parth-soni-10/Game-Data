@@ -1466,20 +1466,6 @@ impl GameHoursApp {
                                         note_save = Some((id, sstate.note_text.trim().to_string()));
                                     }
                                 }
-                                if self.shared.config().note_drafts_enabled
-                                    && secondary_button(ui, "Draft note").clicked()
-                                {
-                                    if let Some(id) = sstate.note_id.clone() {
-                                        let config = self.shared.config();
-                                        if let Some(draft) = crate::drafts::draft_for_id(
-                                            &self.cache.all,
-                                            &id,
-                                            &config,
-                                        ) {
-                                            sstate.note_text = draft;
-                                        }
-                                    }
-                                }
                                 if primary_button(ui, "Save note").clicked() {
                                     if let Some(id) = sstate.note_id.clone() {
                                         note_save = Some((id, sstate.note_text.trim().to_string()));
@@ -1794,6 +1780,17 @@ mod tests {
             deleted: false,
             extra: serde_json::Map::new(),
         }
+    }
+
+    #[test]
+    fn manual_notes_stay_and_the_ai_draft_button_is_gone() {
+        let source = include_str!("sessions.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or(source);
+        assert!(production.contains("Add note"));
+        assert!(production.contains("Save note"));
+        assert!(production.contains("session_note"));
+        assert!(!production.contains("Draft note"));
+        assert!(!production.contains("drafts::"));
     }
 
     #[test]
