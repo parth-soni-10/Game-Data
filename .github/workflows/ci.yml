@@ -42,6 +42,34 @@ jobs:
       - name: Security audit
         run: cargo audit
 
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux tray dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check (portable targets)
+        run: cargo check --all-targets --locked
+
+      - name: Tests (portable targets)
+        run: cargo test --locked
+
   web:
     runs-on: ubuntu-latest
     steps:
