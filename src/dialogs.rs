@@ -70,6 +70,7 @@ pub enum Dialog {
     GameDetails(GameDetailsDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
+    Profiles(ProfilesDialog),
 }
 
 #[derive(Clone, Default)]
@@ -147,6 +148,7 @@ impl Dialog {
                 Self::GameDetails(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
+                Self::Profiles(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -175,6 +177,7 @@ impl Dialog {
             Self::GameDetails(dialog) => dialog.show(ctx, shared),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
+            Self::Profiles(dialog) => dialog.show(ctx, shared),
         };
         if !keep {
             finish_dialog(ctx);
@@ -3993,6 +3996,201 @@ impl WhatsNewDialog {
                     }
                 });
         });
+        self.open = keep;
+        keep
+    }
+}
+
+// ------------------------------------------------------------------- profiles
+/// Quick switcher and setup for shared PC profiles. It shows the real
+/// profiles.json list, lets the current profile be renamed, adds an empty
+/// profile, and restarts the app into the selected profile.
+pub struct ProfilesDialog {
+    rename_name: String,
+    new_name: String,
+    error: String,
+    notice: String,
+    pub open: bool,
+}
+
+impl ProfilesDialog {
+    pub fn new(current_name: impl Into<String>) -> Self {
+        Self {
+            rename_name: current_name.into(),
+            new_name: String::new(),
+            error: String::new(),
+            notice: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let base = crate::profiles::base_dir(&shared.paths.root);
+        let store = crate::profiles::load_store(&base);
+        let mut keep = self.open;
+        let mut switch_to: Option<String> = None;
+        let mut rename_now = false;
+        let mut create_now = false;
+        modal("Switch profile", 520.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "user-circle",
+                "Profiles",
+                "Shared PC profiles",
+                "Each profile keeps its own playtime, sessions, goals, settings and sign-in on this PC.",
+                &mut keep,
+            );
+            ScrollArea::vertical()
+                .id_salt("gh-profiles-list")
+                .max_height((ctx.content_rect().height() - 260.0).max(140.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for profile in &store.profiles {
+                        let current = profile.id == store.active;
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&profile.name)
+                                                .font(display_font(12.5))
+                                                .color(text_color()),
+                                        )
+                                        .truncate(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(if current {
+                                                "Current profile".to_string()
+                                            } else if profile.id == crate::profiles::DEFAULT_ID {
+                                                "Keeps the original data folder".to_string()
+                                            } else {
+                                                format!("Folder: profiles/{}", profile.id)
+                                            })
+                                            .font(mono(8.5))
+                                            .color(faint_color()),
+                                        )
+                                        .truncate(),
+                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if current {
+                                        ui.label(
+                                            RichText::new("CURRENT")
+                                                .font(mono(8.5))
+                                                .color(accent()),
+                                        );
+                                    } else if secondary_button(ui, "Switch").clicked() {
+                                        switch_to = Some(profile.id.clone());
+                                    }
+                                });
+                            });
+                        });
+                        ui.add_space(GAP_XS);
+                    }
+                });
+            ui.add_space(GAP_MD);
+            field(
+                ui,
+                "profile-rename",
+                "Current profile name",
+                &mut self.rename_name,
+                "Profile name",
+            );
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Rename profile").clicked() {
+                rename_now = true;
+            }
+            ui.add_space(GAP_MD);
+            section_divider(ui);
+            field(
+                ui,
+                "profile-new",
+                "Add a profile",
+                &mut self.new_name,
+                "Profile name",
+            );
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new("The new profile starts empty and opens after Game Hours restarts. Existing data is not copied between profiles.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if primary_icon_button(ui, "add-01", "Add profile and switch").clicked() {
+                create_now = true;
+            }
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            if !self.notice.is_empty() {
+                ui.add_space(GAP_MD);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&self.notice)
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+
+        if rename_now {
+            match crate::profiles::rename_active(&base, &self.rename_name) {
+                Ok(profile) => {
+                    self.rename_name = profile.name;
+                    self.error.clear();
+                    self.notice = "Profile renamed.".into();
+                }
+                Err(err) => {
+                    self.error = err;
+                    self.notice.clear();
+                }
+            }
+        }
+        if create_now {
+            match crate::profiles::create_profile(&base, &self.new_name) {
+                Ok(profile) => {
+                    self.new_name.clear();
+                    self.error.clear();
+                    self.notice.clear();
+                    switch_to = Some(profile.id);
+                }
+                Err(err) => {
+                    self.error = err;
+                    self.notice.clear();
+                }
+            }
+        }
+        if let Some(id) = switch_to {
+            if id == store.active {
+                keep = false;
+            } else if !shared.tracking_idle_for_close() {
+                self.error = "A game is being tracked. Stop it before switching profiles.".into();
+                self.notice.clear();
+            } else {
+                match crate::profiles::switch_and_restart(&base, &id) {
+                    Ok(()) => {
+                        shared
+                            .update_quit
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                        self.error.clear();
+                        self.notice.clear();
+                        keep = false;
+                    }
+                    Err(err) => {
+                        self.error = err;
+                        self.notice.clear();
+                    }
+                }
+            }
+        }
         self.open = keep;
         keep
     }

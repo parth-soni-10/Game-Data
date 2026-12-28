@@ -14,10 +14,10 @@ use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
     AddGameDialog, ConfirmDialog, Dialog, FullImportDialog, ImportResultDialog, KeyQrDialog,
-    KeyResetDialog, LibraryRenameDialog, PendingDelete, PlayniteImportDialog, ReconcileDialog,
-    RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog,
-    SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog,
-    UpdateConfirmDialog, WhatsNewDialog,
+    KeyResetDialog, LibraryRenameDialog, PendingDelete, PlayniteImportDialog, ProfilesDialog,
+    ReconcileDialog, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog,
+    SessionEditor, SiblingDialog, SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess,
+    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -1394,9 +1394,11 @@ impl GameHoursApp {
         };
         let tracked_apps = self.shared.tracked_apps().len().to_string();
         let week_buckets = self.cache.week.buckets.clone();
+        let profile_name = crate::profiles::current_name_for_root(&self.shared.paths.root);
         let rail = SidebarRail {
             compact,
             screen: self.screen,
+            profile_name: &profile_name,
             session_count: &session_count,
             library_count: &library_count,
             tracked_apps: &tracked_apps,
@@ -1430,6 +1432,11 @@ impl GameHoursApp {
         }
         if rail_out.open_tracked {
             self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
+        }
+        if rail_out.open_profiles {
+            self.dialog = Some(Dialog::Profiles(ProfilesDialog::new(
+                crate::profiles::current_name_for_root(&self.shared.paths.root),
+            )));
         }
         if let Some(screen) = rail_out.next_screen {
             self.screen = screen;
@@ -2399,6 +2406,7 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
 struct SidebarRail<'a> {
     compact: bool,
     screen: Screen,
+    profile_name: &'a str,
     session_count: &'a str,
     library_count: &'a str,
     tracked_apps: &'a str,
@@ -2422,6 +2430,12 @@ struct SidebarRailOut {
     open_search: bool,
     next_screen: Option<Screen>,
     open_tracked: bool,
+    open_profiles: bool,
+}
+
+/// Label under the brand: the active shared PC profile and the quick switcher.
+fn profile_switcher_label(name: &str) -> String {
+    format!("{} · Switch profile", name.trim())
 }
 
 /// Draws the scrolling part of the sidebar rail: brand, search pill, nav lists
@@ -2439,7 +2453,8 @@ fn sidebar_rail(
     let mut open_search = false;
     let mut next_screen = None;
     let mut open_tracked = false;
-    ui.horizontal(|ui| {
+    let mut open_profiles = false;
+    let brand = ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
         let icon = posters::app_icon_texture(ui.ctx(), app_icon);
         if let Some(texture) = icon {
@@ -2467,13 +2482,40 @@ fn sidebar_rail(
                     .font(display_font(15.0))
                     .color(text_color()),
             );
-            ui.label(
-                RichText::new("Play recap")
-                    .font(FontId::proportional(10.0))
-                    .color(muted_color()),
+            ui.add(
+                egui::Label::new(
+                    RichText::new(profile_switcher_label(rail.profile_name))
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .truncate(),
             );
         });
     });
+    let brand_response = ui.interact(
+        brand.response.rect,
+        ui.scope_id().with("profile-switcher"),
+        Sense::click(),
+    );
+    brand_response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("Switch profile. Current profile {}", rail.profile_name),
+        )
+    });
+    let brand_response = brand_response.on_hover_text("Switch PC profile");
+    if brand_response.clicked() || crate::ui_theme::activated(ui, &brand_response) {
+        open_profiles = true;
+    }
+    if brand_response.has_focus() {
+        ui.painter().rect_stroke(
+            brand.response.rect.expand(4.0),
+            10.0,
+            Stroke::new(1.4_f32, accent()),
+            StrokeKind::Inside,
+        );
+    }
     ui.add_space(if compact { GAP_SM } else { GAP_LG });
 
     let (rect, response) =
@@ -2671,6 +2713,7 @@ fn sidebar_rail(
         open_search,
         next_screen,
         open_tracked,
+        open_profiles,
     }
 }
 

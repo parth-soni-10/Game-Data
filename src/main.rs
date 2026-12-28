@@ -38,6 +38,7 @@ mod posters;
 mod power;
 mod presence;
 mod procs;
+mod profiles;
 mod qr;
 mod recap;
 mod reconcile;

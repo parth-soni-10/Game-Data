@@ -326,6 +326,8 @@ force a folder. Debug builds use `data/` in the project folder.
 | File | Purpose |
 |---|---|
 | `config.json` | local settings (tokens DPAPI-encrypted) |
+| `profiles.json` | shared PC profile names and the active profile; existing data stays in the default profile folder |
+| `profiles/<id>/` | separate data folder for each extra shared PC profile (config, sessions, goals, extras, caches and sign-in files) |
 | `games.json` | manual process name → display name |
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |

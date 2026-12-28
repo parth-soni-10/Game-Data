@@ -146,6 +146,37 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn delete_everything_keeps_other_shared_profiles() {
+        let root = std::env::temp_dir().join(format!("gh-wipe-profiles-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let shared: Arc<Shared> = Shared::new(
+            AppPaths { root: root.clone() },
+            Config::default(),
+            GameList::default(),
+            SessionStore::load(root.join("sessions.json")),
+        );
+        crate::profiles::create_profile(&root, "Sam").unwrap();
+        crate::profiles::set_active(&root, &crate::profiles::load_store(&root).profiles[1].id)
+            .unwrap();
+        let other_id = crate::profiles::load_store(&root).profiles[1].id.clone();
+        let other_root = crate::profiles::profile_root(&root, &other_id);
+        fs::write(other_root.join("sessions.json"), r#"[{"id":"sam-1"}]"#).unwrap();
+        // Wipe runs in the default profile root while another profile is active
+        // in the registry; the other profile folder must survive untouched.
+        crate::profiles::set_active(&root, crate::profiles::DEFAULT_ID).unwrap();
+        fs::write(root.join("sessions.json"), "[]").unwrap();
+        shared.delete_all_data().expect("wipe default profile");
+        assert!(root.join("profiles.json").is_file());
+        assert!(other_root.is_dir(), "other profile folder must stay");
+        assert_eq!(
+            fs::read_to_string(other_root.join("sessions.json")).unwrap(),
+            r#"[{"id":"sam-1"}]"#
+        );
+        assert_eq!(crate::profiles::load_store(&root).profiles.len(), 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn delete_everything_resets_data_and_keeps_local_only_mode() {
         let root = std::env::temp_dir().join(format!("gh-wipe-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();

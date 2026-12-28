@@ -811,6 +811,15 @@ fn sidebar_search_pill_has_even_padding_even_gaps_and_a_roomy_keycap() {
 }
 
 #[test]
+fn sidebar_profile_switcher_label_names_current_profile() {
+    assert_eq!(super::profile_switcher_label("Sam"), "Sam · Switch profile");
+    assert_eq!(
+        super::profile_switcher_label("  Parth  "),
+        "Parth · Switch profile"
+    );
+}
+
+#[test]
 fn sidebar_search_pill_clears_snow_and_uses_computed_keycap_markup() {
     let source = include_str!("../ui.rs");
     let start = source
@@ -1546,6 +1555,7 @@ fn sidebar_shows_settings_and_the_whole_week_card_at_800_and_900() {
                     let rail = SidebarRail {
                         compact,
                         screen: Screen::Library,
+                        profile_name: "Player 1",
                         session_count: "29",
                         library_count: "3",
                         tracked_apps: "4",
