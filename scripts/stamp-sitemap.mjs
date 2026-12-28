@@ -24,7 +24,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/help/what-leaves-my-pc', file: 'web/help/what-leaves-my-pc.html' },
   { loc: 'https://gamehours.pages.dev/help', file: 'web/help.html' },
   { loc: 'https://gamehours.pages.dev/help/export', file: 'web/help/export.html' },
-  { loc: 'https://gamehours.pages.dev/help/dashboard', file: 'web/help/dashboard.html' },
+  { loc: 'https://gamehours.pages.dev/help/web-dashboard', file: 'web/help/web-dashboard.html' },
   { loc: 'https://gamehours.pages.dev/help/pairing', file: 'web/help/pairing.html' },
   { loc: 'https://gamehours.pages.dev/help/updates', file: 'web/help/updates.html' },
   { loc: 'https://gamehours.pages.dev/contact', file: 'web/contact.html' },

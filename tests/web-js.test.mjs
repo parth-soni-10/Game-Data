@@ -60,7 +60,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/help': 'web/help.html',
         '/help/what-leaves-my-pc': 'web/help/what-leaves-my-pc.html',
         '/help/export': 'web/help/export.html',
-        '/help/dashboard': 'web/help/dashboard.html',
+        '/help/web-dashboard': 'web/help/web-dashboard.html',
         '/help/pairing': 'web/help/pairing.html',
         '/help/updates': 'web/help/updates.html',
         '/contact': 'web/contact.html',

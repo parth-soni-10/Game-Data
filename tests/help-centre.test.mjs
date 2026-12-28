@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf
 const pages = [
   ['web/help.html', '/help', 'Game Hours help centre: detection, privacy and updates'],
   ['web/help/export.html', '/help/export', 'Export and backup Game Hours data: JSON, CSV and full export'],
-  ['web/help/dashboard.html', '/help/dashboard', 'Web dashboard help: sign in, sync, manual sessions'],
+  ['web/help/web-dashboard.html', '/help/web-dashboard', 'Web dashboard help: sign in, sync, manual sessions'],
   ['web/help/pairing.html', '/help/pairing', 'Device pairing help: encrypted invites and revoke'],
   ['web/help/updates.html', '/help/updates', 'Game Hours updates help: stable channel, automatic install'],
 ];
@@ -29,7 +29,7 @@ test('the help centre and every topic page exist with real navigation, metadata 
 });
 test('the hub covers each required topic with real pages and links every public footer to the help centre', () => {
   const hub = read('web/help.html');
-  for (const link of ['/help/why-is-my-playtime-wrong', '/privacy', '/help/what-leaves-my-pc', '/help/export', '/help/dashboard', '/help/pairing', '/help/updates', '/guides']) {
+  for (const link of ['/help/why-is-my-playtime-wrong', '/privacy', '/help/what-leaves-my-pc', '/help/export', '/help/web-dashboard', '/help/pairing', '/help/updates', '/guides']) {
     assert.ok(hub.includes('href="' + link + '"'), 'hub missing ' + link);
   }
   for (const page of ['web/index.html', 'web/about.html', 'web/privacy.html', 'web/contact.html', 'web/changelog.html', 'web/help/why-is-my-playtime-wrong.html']) {
@@ -37,7 +37,7 @@ test('the hub covers each required topic with real pages and links every public 
   }
   assert.match(read('web/help/export.html'), /sessions-export-\*\.json/);
   assert.match(read('web/help/export.html'), /pre-restore-\*\.db/);
-  assert.match(read('web/help/dashboard.html'), /local-only mode/i);
+  assert.match(read('web/help/web-dashboard.html'), /local-only mode/i);
   assert.match(read('web/help/pairing.html'), /X25519/);
   assert.match(read('web/help/pairing.html'), /5 minutes/);
   assert.match(read('web/help/updates.html'), /gamehours\.previous\.exe/);

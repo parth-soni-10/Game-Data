@@ -280,7 +280,7 @@ test('heading order never skips a level and each page has exactly one h1', () =>
 
 test('sitemap stamper writes real dates and rejects any other URL list', () => {
   const sitemap = readWeb('/sitemap.xml');
-  const dates = new Map(SITEMAP_PAGES.map((page, index) => [page.file, `2026-12-${String(1 + index).padStart(2, '0')}`]));
+  const dates = new Map(SITEMAP_PAGES.map((page, index) => [page.file, new Date(Date.UTC(2026, 11, 1 + index)).toISOString().slice(0, 10)]));
   const stamped = stampSitemap(sitemap, (file) => dates.get(file));
   assert.deepEqual(sitemapDates(stamped), [...dates.values()]);
   assert.deepEqual(
@@ -309,7 +309,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`]);
+  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/web-dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`]);
   const lastmods = sitemapDates(sitemap);
   assert.equal(lastmods.length, locs.length);
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
