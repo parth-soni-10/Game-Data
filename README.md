@@ -137,8 +137,8 @@ working set. Both profiles were within budget.
 
 | Idle profile | CPU (one logical core) | CPU (all 12 threads) | Working set |
 |---|---|---|---|
-| Hidden in the tray | 8.54% | 0.712% | 203.5 MB |
-| Low-memory tray mode | 0.99% | 0.082% | 174.9 MB |
+| Hidden in the tray | 8.12% | 0.676% | 213.1 MB |
+| Low-memory tray mode | 1.46% | 0.121% | 174.9 MB |
 
 These are real measurements from one PC; other Windows versions and hardware
 are not checked and may differ.
