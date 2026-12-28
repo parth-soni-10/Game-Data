@@ -19,6 +19,17 @@ class El {
     this.src = '';
     this.alt = '';
     this.href = '';
+    const classes = new Set();
+    this.classList = {
+      add: (...names) => { for (const name of names) classes.add(name); },
+      remove: (...names) => { for (const name of names) classes.delete(name); },
+      contains: (name) => classes.has(name),
+      toggle: (name, force) => {
+        const on = force === undefined ? !classes.has(name) : Boolean(force);
+        if (on) classes.add(name); else classes.delete(name);
+        return on;
+      },
+    };
   }
   appendChild(child) { this.children.push(child); return child; }
   setAttribute(key, value) { this.attrs[key] = String(value); }
@@ -27,7 +38,7 @@ class El {
   select() {}
 }
 function runProfile(search, data, fetchImpl) {
-  const ids = ['profile-loading', 'profile-error', 'profile-error-text', 'profile-retry', 'profile-private', 'profile-private-text', 'profile-lookup', 'profile-lookup-input', 'profile-lookup-note', 'profile-view', 'profile-name', 'profile-avatar', 'profile-total', 'profile-sessions', 'profile-week', 'profile-games', 'profile-games-empty', 'profile-recent', 'profile-recent-empty', 'profile-wrapped', 'profile-wrapped-empty', 'profile-card-player', 'profile-card-week', 'profile-card-top10', 'profile-card-markdown', 'profile-copy-card', 'profile-copy-note', 'profile-top10-markdown', 'profile-copy-top10', 'profile-top10-note', 'profile-beats', 'profile-beats-empty', 'profile-beats-title'];
+  const ids = ['profile-loading', 'profile-error', 'profile-error-text', 'profile-retry', 'profile-private', 'profile-private-text', 'profile-lookup', 'profile-lookup-input', 'profile-lookup-note', 'profile-view', 'profile-name', 'profile-avatar', 'profile-total', 'profile-sessions', 'profile-week', 'profile-games', 'profile-games-empty', 'profile-recent', 'profile-recent-empty', 'profile-wrapped', 'profile-wrapped-empty', 'profile-reviews', 'profile-reviews-empty', 'profile-reviews-title', 'profile-card-player', 'profile-card-week', 'profile-card-top10', 'profile-card-markdown', 'profile-copy-card', 'profile-copy-note', 'profile-top10-markdown', 'profile-copy-top10', 'profile-top10-note', 'profile-beats', 'profile-beats-empty', 'profile-beats-title'];
   const els = Object.fromEntries(ids.map((id) => [id, new El()]));
   for (const id of ids) els[id].id = id;
   els['profile-view'].hidden = true;
@@ -52,6 +63,9 @@ test('the public profile page has its own metadata, canonical URL, sitemap entry
   assert.match(html, /<h1>Public profile<\/h1>/);
   assert.match(html, /<form class="profile-lookup" id="profile-lookup"/);
   assert.match(html, /id="profile-wrapped"/);
+  assert.match(html, /<section aria-labelledby="profile-reviews-title">/);
+  assert.match(html, /id="profile-reviews"/);
+  assert.match(html, /href="\/dashboard\/leaderboard#shared-reviews"/);
   assert.match(html, /id="profile-card-player"/);
   assert.match(html, /<script type="module" src="\/js\/hashed\/profile\.[0-9a-f]{12}\.js"><\/script>/);
   assert.ok(SITEMAP_PAGES.some((entry) => entry.loc === 'https://gamehours.pages.dev/profile' && entry.file === 'web/profile.html'));
@@ -118,6 +132,51 @@ test('finished games on the public profile show beat-it cards with safe Markdown
   assert.match(caption.textContent, /Hades \(II\) · finished 20 Dec 2026/);
   assert.match(code.textContent, /kind=beat&game=Hades%20%28II%29/);
   assert.match(code.textContent, /profile\?name=Parth_7/);
+});
+test('shared reviews render on the public profile with a spoiler blur and reveal toggle', async () => {
+  const profile = {
+    displayName: 'Parth_7',
+    totalSeconds: 9000,
+    sessionCount: 12,
+    weekSeconds: 4500,
+    topGames: [{ name: 'Hades II', seconds: 7200 }],
+    recentActivity: [],
+    playDays: [],
+    reviews: [
+      { game: 'Hades II', gameKey: 'hades ii', halfStars: 9, verdict: 'Great bosses', notes: 'The hidden twist is real', spoiler: true, updatedAt: '2026-12-28T10:00:00.000Z' },
+      { game: 'Celeste', gameKey: 'celeste', halfStars: 10, verdict: 'Perfect', notes: 'No spoilers here', spoiler: false, updatedAt: '2026-12-27T10:00:00.000Z' },
+    ],
+  };
+  const page = runProfile('?name=Parth_7', { ok: true, public: true, profile });
+  await page.promise;
+  const list = page.els['profile-reviews'];
+  assert.equal(page.els['profile-reviews-empty'].hidden, true);
+  assert.equal(list.children.length, 2);
+  const first = list.children[0];
+  assert.equal(first.className, 'profile-review');
+  assert.equal(first.children[0].children[0].textContent, 'Hades II');
+  assert.match(first.children[0].children[1].textContent, /4\.5 \/ 5 stars · Spoiler notes/);
+  assert.equal(first.children[1].textContent, 'Great bosses');
+  const spoiler = first.children[2];
+  assert.equal(spoiler.className, 'review-spoiler');
+  const button = spoiler.children[0];
+  const notes = spoiler.children[1];
+  assert.equal(button.textContent, 'Reveal spoiler');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(notes.textContent, 'The hidden twist is real');
+  assert.equal(notes.classList.contains('is-spoiler'), true);
+  assert.equal(notes.classList.contains('is-revealed'), false);
+  await button.listeners.click();
+  assert.equal(notes.classList.contains('is-revealed'), true);
+  assert.equal(button.textContent, 'Hide spoiler');
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  await button.listeners.click();
+  assert.equal(notes.classList.contains('is-revealed'), false);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  const second = list.children[1];
+  assert.equal(second.children[2].className, 'review-notes');
+  assert.equal(second.children[2].classList.contains('is-spoiler'), false);
+  assert.equal(second.children[2].textContent, 'No spoilers here');
 });
 test('private or unknown profiles show no stats, and lookup and failure states are honest', async () => {
   const privatePage = runProfile('?name=Private_One', { ok: true, public: false });

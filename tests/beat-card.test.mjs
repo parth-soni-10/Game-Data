@@ -11,6 +11,7 @@ const PID = 'aaaaaaaa-0000-0000-0000-000000000001';
 let db;
 let calls;
 let gameDetailsMissing;
+let sharedReviewsMissing;
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -48,6 +49,9 @@ async function fakeFetch(url, init = {}) {
   const table = target.pathname.slice(prefix.length);
   if (table === 'game_details' && gameDetailsMissing) {
     return jsonResponse({ message: 'relation gamehours.game_details does not exist' }, 404);
+  }
+  if (table === 'shared_reviews' && sharedReviewsMissing) {
+    return jsonResponse({ message: 'relation gamehours.shared_reviews does not exist' }, 404);
   }
   if (!Object.prototype.hasOwnProperty.call(db, table)) {
     return jsonResponse({ message: `relation gamehours.${table} does not exist` }, 404);
@@ -99,6 +103,10 @@ function resetDb() {
     games,
     sessions,
     game_details: details,
+    shared_reviews: [
+      { profile_id: PID, game_key: 'hades ii', game_name: 'Hades II', half_stars: 9, verdict: 'Great bosses', notes: 'Hidden <b>twist</b>', spoiler: true, updated_at: '2026-12-27T10:00:00Z' },
+      { profile_id: PID, game_key: 'celeste', game_name: 'Celeste', half_stars: 10, verdict: 'Perfect', notes: 'No spoilers', spoiler: false, updated_at: '2026-12-28T10:00:00Z' },
+    ],
   };
 }
 
@@ -119,6 +127,7 @@ beforeEach(() => {
   resetDb();
   calls = [];
   gameDetailsMissing = false;
+  sharedReviewsMissing = false;
   resetCardLimits();
   globalThis.fetch = fakeFetch;
 });
@@ -141,10 +150,23 @@ test('the optional public library adds up to ten real top games and finished gam
   assert.deepEqual(profile.finishedGames.map((g) => g.name), ['Celeste', 'Hades II', '<script>alert(1)</script>', 'Old Finish']);
   assert.equal(profile.finishedGames.some((g) => g.name === 'Hollow Knight'), false, 'playing games are not finished');
   assert.equal(profile.finishedGames.some((g) => g.name === 'Game 6'), false, 'dropped games stay out of beat-it cards');
+  assert.equal(profile.reviews.length, 2);
+  const hadesReview = profile.reviews.find((r) => r.game === 'Hades II');
+  assert.deepEqual(hadesReview, {
+    game: 'Hades II',
+    gameKey: 'hades ii',
+    halfStars: 9,
+    verdict: 'Great bosses',
+    notes: 'Hidden <b>twist</b>',
+    spoiler: true,
+    updatedAt: '2026-12-27T10:00:00.000Z',
+  });
+  assert.equal(profile.reviews.find((r) => r.game === 'Celeste').spoiler, false);
   const text = JSON.stringify(data);
   assert.doesNotMatch(text, /key_hash|profile_id|leak/i);
   assert.ok(calls.some((call) => call.path.endsWith('/games')));
   assert.ok(calls.some((call) => call.path.endsWith('/game_details')));
+  assert.ok(calls.some((call) => call.path.endsWith('/shared_reviews')));
 });
 
 test('without include=library the profile endpoint keeps its original calls and fields', async () => {
@@ -162,6 +184,7 @@ test('library visibility off empties every public library list and hides finishe
   assert.deepEqual(data.profile.topGames, []);
   assert.deepEqual(data.profile.recentActivity, []);
   assert.deepEqual(data.profile.finishedGames, []);
+  assert.deepEqual(data.profile.reviews, []);
   const card = await cardGet('?name=Parth_7&kind=beat&game=Hades%20II');
   assert.equal(card.status, 200);
   assert.equal(card.headers.get('cache-control'), 'no-store');
@@ -180,9 +203,21 @@ test('a missing game_details table still gives a top 10 grid but no invented fin
   const data = await res.json();
   assert.equal(data.profile.topGames.length, 10);
   assert.deepEqual(data.profile.finishedGames, []);
+  assert.equal(data.profile.reviews.length, 2, 'shared reviews still load without game_details');
   const card = await cardGet('?name=Parth_7&kind=top10');
   assert.equal(card.status, 200);
   assert.match(await card.text(), /GAME HOURS · TOP 10/);
+});
+
+test('a missing shared reviews table still gives the rest of the public library', async () => {
+  sharedReviewsMissing = true;
+  const res = await profileGet('?name=Parth_7&include=library');
+  const data = await res.json();
+  assert.equal(data.profile.topGames.length, 10);
+  assert.equal(data.profile.finishedGames.length, 4);
+  assert.deepEqual(data.profile.reviews, []);
+  const card = await cardGet('?name=Parth_7&kind=beat&game=Hades%20II');
+  assert.equal(card.status, 200);
 });
 
 test('a beat-it card uses one real finished game with date, play time, rating, verdict and profile link', async () => {

@@ -84,6 +84,14 @@ hours, library and wrapped sections before the response is built.
 
 The card reads only the same public profile data as `/api/profile`; it never
 exposes private profiles or changes the downloads counter.
+The profile page also shows shared notes and reviews written from the signed-in
+dashboard. A review can mark its notes as a spoiler; the public page blurs them
+until the reader presses **Reveal spoiler**. Reviews are saved with the account
+key through `POST /api/review` (`list`, `save`, `delete`) into the optional
+`gamehours.shared_reviews` table from `web/supabase/reviews.sql`. They are
+hidden when the profile is private or library visibility is off, and the
+endpoint says honestly when the migration has not been run instead of faking
+reviews.
 
 Two more card kinds use the same opt-in public profile and its real library:
 

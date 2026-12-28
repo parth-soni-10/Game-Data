@@ -1,6 +1,7 @@
 // Public profile page: reads /api/profile for one opted-in username and
 // draws only what the API returns. Missing/private profiles show a plain
 // privacy message and no stats. All text uses textContent.
+import { renderPublicReviews } from './reviews-ui.js';
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 function make(doc, tag, className, text) {
@@ -123,6 +124,7 @@ export async function initProfilePage(doc = document, fetchImpl = globalThis.fet
       }
     }
     show(get('profile-wrapped-empty'), days.length === 0);
+    renderPublicReviews(doc, get('profile-reviews'), get('profile-reviews-empty'), profile.reviews);
     const encoded = encodeURIComponent(name);
     const playerUrl = '/api/card?name=' + encoded;
     const weekUrl = '/api/card?name=' + encoded + '&kind=week';

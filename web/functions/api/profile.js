@@ -5,10 +5,11 @@
 // returns no rows and this endpoint returns only { ok, public: false } with no
 // stats. A public profile returns only that player's display name, total
 // seconds, session count, top games and a small recent-activity list.
-// Adding ?include=library also reads up to ten real top games and the
-// finished games (with optional game_details) for the beat-it and top 10
-// cards; library privacy off empties every list, and a missing optional table
-// never invents rows.
+// Adding ?include=library also reads up to ten real top games, the finished
+// games (with optional game_details) for the beat-it and top 10 cards, and
+// shared reviews (with optional reviews.sql) linked from the public page;
+// library privacy off empties every list, and a missing optional table never
+// invents rows.
 //
 // Response: { ok: true, public: false }
 //        or { ok: true, public: true,
@@ -205,6 +206,8 @@ async function daysFromSessions(env, displayName) {
     .map(([date, secs]) => ({ date, seconds: secs }));
 }
 
+import { cleanReviewRow } from './review.js';
+
 async function fetchPagedRows(env, path, { pageSize = 1000, maxRows = 20000 } = {}) {
   const out = [];
   for (let offset = 0; offset < maxRows; offset += pageSize) {
@@ -236,7 +239,7 @@ function halfStarCount(value) {
 // emptied. A missing game_details table simply yields no finished games.
 async function withPublicLibrary(env, displayName, profile) {
   const id = await profileIdFor(env, displayName);
-  if (!id) return { ...profile, finishedGames: [] };
+  if (!id) return { ...profile, finishedGames: [], reviews: [] };
   let showLibrary = true;
   try {
     const res = await rest(
@@ -251,7 +254,19 @@ async function withPublicLibrary(env, displayName, profile) {
     // Optional social.sql table: keep the safe default visible.
   }
   if (!showLibrary) {
-    return { ...profile, topGames: [], recentActivity: [], finishedGames: [] };
+    return { ...profile, topGames: [], recentActivity: [], finishedGames: [], reviews: [] };
+  }
+  let reviews = [];
+  try {
+    const shared = await fetchPagedRows(
+      env,
+      `shared_reviews?select=game_key,game_name,half_stars,verdict,notes,spoiler,updated_at&profile_id=eq.${encodeURIComponent(id)}&order=updated_at.desc`,
+      { pageSize: 100, maxRows: 200 },
+    );
+    reviews = shared.map(cleanReviewRow).filter(Boolean).slice(0, 50);
+  } catch (_) {
+    // reviews.sql is optional; without it the profile simply has no shared
+    // reviews instead of inventing any.
   }
   let games = [];
   let sessions = [];
@@ -269,7 +284,7 @@ async function withPublicLibrary(env, displayName, profile) {
       ),
     ]);
   } catch (_) {
-    return { ...profile, finishedGames: [] };
+    return { ...profile, finishedGames: [], reviews };
   }
   let details = [];
   try {
@@ -331,6 +346,7 @@ async function withPublicLibrary(env, displayName, profile) {
     ...profile,
     topGames: topGames.length > 0 ? topGames : profile.topGames,
     finishedGames,
+    reviews,
   };
 }
 
@@ -353,7 +369,7 @@ export async function loadPublicProfile(env, name, options = {}) {
       try {
         profile = await withPublicLibrary(env, row.display_name, profile);
       } catch (_) {
-        profile = { ...profile, finishedGames: [] };
+        profile = { ...profile, finishedGames: [], reviews: [] };
       }
     }
     return { ok: true, public: true, profile };

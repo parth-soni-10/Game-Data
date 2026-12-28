@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <script src="/js/hashed/dashboard-guard.93c55be0dabf.js"></script>
+  <script src="/js/hashed/dashboard-guard.aa4bec3ab502.js"></script>
   <title>Your Game Hours recap: play time, games and rhythm</title>
   <meta name="description" content="Your private Game Hours recap: weekly, monthly and yearly play time, daily bars, top games, ratings, finished marks, poster wall, leaderboard and friends.">
   <meta name="robots" content="noindex, follow">
@@ -641,6 +641,44 @@
                     <button class="recap-button recap-button--primary" type="button" id="save-privacy">Save privacy</button>
                   </div>
                   <p class="leaderboard-note" id="privacy-note" role="status" aria-live="polite" hidden></p>
+                </div>
+                <div class="leaderboard-privacy" id="shared-reviews" aria-labelledby="reviews-title">
+                  <h3 id="reviews-title">Shared reviews</h3>
+                  <p class="leaderboard-note">Write a review or note for a game in your library. Shared reviews appear on your public profile when your profile is public and library visibility is on. Mark notes as a spoiler to blur them on the public profile until the reader chooses to reveal them.</p>
+                  <form class="reviews-form" id="review-form" novalidate>
+                    <label class="leaderboard-label" for="review-game">Game</label>
+                    <input class="leaderboard-input" id="review-game" name="game" type="text" maxlength="200" list="review-game-list" autocomplete="off" placeholder="Game name from your library" required>
+                    <datalist id="review-game-list"></datalist>
+                    <label class="leaderboard-label" for="review-stars">Rating</label>
+                    <select class="leaderboard-input" id="review-stars" name="halfStars">
+                      <option value="0">Unrated</option>
+                      <option value="1">0.5 / 5 stars</option>
+                      <option value="2">1.0 / 5 stars</option>
+                      <option value="3">1.5 / 5 stars</option>
+                      <option value="4">2.0 / 5 stars</option>
+                      <option value="5">2.5 / 5 stars</option>
+                      <option value="6">3.0 / 5 stars</option>
+                      <option value="7">3.5 / 5 stars</option>
+                      <option value="8">4.0 / 5 stars</option>
+                      <option value="9">4.5 / 5 stars</option>
+                      <option value="10">5.0 / 5 stars</option>
+                    </select>
+                    <label class="leaderboard-label" for="review-verdict">One-line verdict</label>
+                    <input class="leaderboard-input" id="review-verdict" name="verdict" type="text" maxlength="120" autocomplete="off" placeholder="One line, no spoilers">
+                    <label class="leaderboard-label" for="review-notes">Notes</label>
+                    <textarea class="leaderboard-input review-form__notes" id="review-notes" name="notes" maxlength="2000" rows="4" placeholder="Notes or full review"></textarea>
+                    <label class="review-spoiler-option" for="review-spoiler">
+                      <input type="checkbox" id="review-spoiler" name="spoiler">
+                      <span>Blur notes as a spoiler on the public profile</span>
+                    </label>
+                    <div class="leaderboard-form__row">
+                      <button class="recap-button recap-button--primary" type="submit" id="review-save">Save shared review</button>
+                      <button class="recap-button" type="button" id="review-cancel" hidden>Cancel edit</button>
+                    </div>
+                  </form>
+                  <p class="leaderboard-note" id="review-note" role="status" aria-live="polite" hidden></p>
+                  <ul class="review-list" id="review-list" role="list"></ul>
+                  <p class="leaderboard-empty" id="review-empty" hidden>No shared reviews yet.</p>
                 </div>
               </article>
               <div class="leaderboard-lists">
