@@ -836,7 +836,7 @@ fn heatmap_grid(ui: &mut Ui, cells: &[HeatCell]) {
             _ => graph,
         };
         let cell_rect = Rect::from_min_size(egui::pos2(x, y), Vec2::splat(cell));
-        painter.rect_filled(cell_rect, 2.0, color);
+        crate::ui_theme::paint_chart_fill(painter, cell_rect, 2.0, color, entry.level as usize);
     }
     if let Some(entry) = hovered {
         let _ = response.on_hover_text(heatmap_tooltip(entry.date, entry.seconds));

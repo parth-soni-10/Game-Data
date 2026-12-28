@@ -487,6 +487,9 @@ pub struct Config {
     /// Stop drifting snow and other motion in the app.
     #[serde(default)]
     pub reduce_motion: bool,
+    /// Colour-blind-safe chart palette plus pattern fills beyond colour.
+    #[serde(default)]
+    pub colorblind_charts: bool,
     /// Chosen UI language. Only checked catalogues are offered.
     pub language: String,
     /// Local-only mode: send nothing to the Game Hours server. New installs
@@ -574,6 +577,7 @@ impl Default for Config {
             ui_scale: 1.0,
             high_contrast: false,
             reduce_motion: false,
+            colorblind_charts: false,
             language: "en".into(),
             local_only: false,
             paused: false,

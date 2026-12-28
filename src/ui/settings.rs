@@ -557,6 +557,15 @@ impl GameHoursApp {
             search.row(&section, &["High contrast", "Accessibility", "contrast"]);
         let show_reduce_motion =
             search.row(&section, &["Reduce motion", "Accessibility", "motion"]);
+        let show_colorblind = search.row(
+            &section,
+            &[
+                "Colour-blind-safe charts",
+                "Color blind",
+                "chart patterns",
+                "Accessibility",
+            ],
+        );
         let show_graph = search.row(&section, &["Graph colour"]);
         let show_text_size = search.row(
             &section,
@@ -574,6 +583,7 @@ impl GameHoursApp {
             || show_winter
             || show_high_contrast
             || show_reduce_motion
+            || show_colorblind
             || show_graph
             || show_text_size
             || show_language)
@@ -618,6 +628,23 @@ impl GameHoursApp {
                 ) {
                     self.shared
                         .update_config(|config| config.winter_theme = winter);
+                }
+            }
+            if show_colorblind {
+                gaps.gap(ui, GAP_MD);
+                let mut charts = self.shared.config().colorblind_charts;
+                if setting_toggle(
+                    ui,
+                    "Colour-blind-safe charts",
+                    "Use a colour-blind-safe series palette and stripe, dot or line pattern fills, so chart series are never told apart by colour alone.",
+                    &mut charts,
+                ) {
+                    self.shared
+                        .update_config(|config| config.colorblind_charts = charts);
+                    crate::ui_theme::set_colorblind_charts(charts);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
                 }
             }
             if show_high_contrast {

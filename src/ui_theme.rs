@@ -208,6 +208,7 @@ static FONTS_READY: AtomicBool = AtomicBool::new(false);
 static GRAPH_COLOR: AtomicU32 = AtomicU32::new(0);
 static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
 static REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
+static COLORBLIND_CHARTS: AtomicBool = AtomicBool::new(false);
 
 pub fn set_high_contrast(on: bool) {
     HIGH_CONTRAST.store(on, Ordering::Relaxed);
@@ -223,6 +224,110 @@ pub fn set_reduce_motion(on: bool) {
 
 pub fn reduce_motion() -> bool {
     REDUCE_MOTION.load(Ordering::Relaxed)
+}
+
+pub fn set_colorblind_charts(on: bool) {
+    COLORBLIND_CHARTS.store(on, Ordering::Relaxed);
+}
+
+pub fn colorblind_charts() -> bool {
+    COLORBLIND_CHARTS.load(Ordering::Relaxed)
+}
+
+/// Okabe-Ito colour-blind-safe palette for multi-series charts.
+pub fn colorblind_palette() -> [Color32; 6] {
+    [
+        Color32::from_rgb(0, 114, 178),   // blue
+        Color32::from_rgb(230, 159, 0),   // orange
+        Color32::from_rgb(0, 158, 115),   // bluish green
+        Color32::from_rgb(204, 121, 167), // reddish purple
+        Color32::from_rgb(213, 94, 0),    // vermillion
+        Color32::from_rgb(86, 180, 233),  // sky blue
+    ]
+}
+
+/// Colour plus pattern name for chart series. Patterns repeat every three
+/// indices, while the palette gives every series a distinct safe colour.
+pub fn chart_series_style(index: usize) -> (Color32, &'static str) {
+    let patterns = ["stripes", "dots", "lines"];
+    let pattern = patterns[index % patterns.len()];
+    let color = if colorblind_charts() {
+        colorblind_palette()[index % 6]
+    } else if index == 0 {
+        graph_color()
+    } else {
+        let alpha = match index {
+            1 => 170,
+            2 => 130,
+            3 => 95,
+            _ => 65,
+        };
+        with_alpha(graph_color(), alpha)
+    };
+    (color, pattern)
+}
+
+/// Fill a chart shape with its colour and, when colour-blind-safe charts are
+/// on, a contrasting stripe/dot/line pattern so series differ beyond colour.
+pub fn paint_chart_fill(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    color: Color32,
+    index: usize,
+) {
+    painter.rect_filled(rect, radius, color);
+    if !colorblind_charts() || rect.width() < 4.0 || rect.height() < 4.0 {
+        return;
+    }
+    let lum =
+        (u32::from(color.r()) * 299 + u32::from(color.g()) * 587 + u32::from(color.b()) * 114)
+            / 1000;
+    let ink = if lum > 140 {
+        Color32::from_black_alpha(120)
+    } else {
+        Color32::from_white_alpha(150)
+    };
+    let clipped = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    match index % 3 {
+        0 => {
+            let step = 6.0;
+            let mut x = rect.left() - rect.height();
+            while x < rect.right() {
+                clipped.line_segment(
+                    [
+                        egui::pos2(x, rect.bottom()),
+                        egui::pos2(x + rect.height(), rect.top()),
+                    ],
+                    Stroke::new(1.0_f32, ink),
+                );
+                x += step;
+            }
+        }
+        1 => {
+            let step = 5.0;
+            let mut y = rect.top() + 2.5;
+            while y < rect.bottom() {
+                let mut x = rect.left() + 2.5;
+                while x < rect.right() {
+                    clipped.circle_filled(egui::pos2(x, y), 1.1, ink);
+                    x += step;
+                }
+                y += step;
+            }
+        }
+        _ => {
+            let step = 5.0;
+            let mut y = rect.top() + 2.5;
+            while y < rect.bottom() {
+                clipped.line_segment(
+                    [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                    Stroke::new(1.0_f32, ink),
+                );
+                y += step;
+            }
+        }
+    }
 }
 
 pub fn palette_for(light: bool, winter: bool) -> Palette {
@@ -1924,5 +2029,22 @@ mod accessibility_tests {
         assert!(source.contains("field_accessible_name(hint)"));
         let snow = include_str!("snow.rs");
         assert!(snow.contains("crate::ui_theme::reduce_motion()"));
+    }
+
+    #[test]
+    fn colour_blind_chart_styles_use_distinct_patterns_and_a_safe_palette() {
+        let (first, p0) = chart_series_style(0);
+        let (second, p1) = chart_series_style(1);
+        assert_eq!(p0, "stripes");
+        assert_eq!(p1, "dots");
+        assert_eq!(chart_series_style(2).1, "lines");
+        assert_eq!(chart_series_style(3).1, "stripes");
+        assert_ne!(first, second);
+        let palette = colorblind_palette();
+        for (i, a) in palette.iter().enumerate() {
+            for b in palette.iter().skip(i + 1) {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

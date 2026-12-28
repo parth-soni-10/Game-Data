@@ -590,7 +590,7 @@ pub(super) fn mini_bars(ui: &mut Ui, buckets: &[Bucket]) {
             } else {
                 with_alpha(graph, if crate::ui_theme::is_light() { 115 } else { 95 })
             };
-            painter.rect_filled(bar, 2.5, color);
+            crate::ui_theme::paint_chart_fill(painter, bar, 2.5, color, 0);
             if Some(index) == peak_index {
                 let label = crate::format::fmt_duration(bucket.seconds, false);
                 let font = mono_semibold(10.0);
@@ -717,7 +717,7 @@ pub(super) fn ranked_row(
             },
         )
     };
-    painter.rect_filled(fill, 2.5, color);
+    crate::ui_theme::paint_chart_fill(painter, fill, 2.5, color, 0);
     if !meta.is_empty() {
         painter.text(
             egui::pos2(rect.left(), rect.top() + 40.0),

@@ -86,14 +86,7 @@ fn recap_change_note(recap: &crate::recap::RecapSummary) -> (String, Color32) {
 
 /// Share bar colours: top game in full accent, lower shares fade to the panel.
 fn share_color(index: usize) -> Color32 {
-    let accent = crate::ui_theme::graph_color();
-    match index {
-        0 => accent,
-        1 => crate::ui_theme::blend(accent, panel(), 0.30),
-        2 => crate::ui_theme::blend(accent, panel(), 0.52),
-        3 => crate::ui_theme::blend(accent, panel(), 0.70),
-        _ => crate::ui_theme::blend(line(), text_color(), 0.18),
-    }
+    crate::ui_theme::chart_series_style(index).0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -640,10 +633,12 @@ impl GameHoursApp {
             let mut x = track.left();
             for (index, part) in parts.iter().enumerate() {
                 let w = widths[index];
-                painter.rect_filled(
+                crate::ui_theme::paint_chart_fill(
+                    &painter,
                     Rect::from_min_size(egui::pos2(x, bar_top), Vec2::new(w, bar_h)),
                     bar_h * 0.5,
                     share_color(part.2),
+                    part.2,
                 );
                 x += w + gap;
             }
@@ -2043,7 +2038,7 @@ fn day_bar_chart(ui: &mut Ui, bars: &[DayBar], label_each: bool) {
             } else {
                 crate::ui_theme::graph_color()
             };
-            ui.painter().rect_filled(fill, 2.0, color);
+            crate::ui_theme::paint_chart_fill(ui.painter(), fill, 2.0, color, 0);
         }
         if label_each || index == 0 || index + 1 == count || index % 5 == 4 {
             let label = if count > 14 {

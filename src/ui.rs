@@ -479,6 +479,7 @@ impl GameHoursApp {
             crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Screenshot);
         crate::ui_theme::set_high_contrast(shared.config().high_contrast);
         crate::ui_theme::set_reduce_motion(shared.config().reduce_motion);
+        crate::ui_theme::set_colorblind_charts(shared.config().colorblind_charts);
         crate::ui_theme::apply_theme(
             &cc.egui_ctx,
             &theme_mode,
@@ -2078,9 +2079,11 @@ impl eframe::App for GameHoursApp {
             || winter != crate::ui_theme::is_winter()
             || app_config.high_contrast != crate::ui_theme::high_contrast()
             || app_config.reduce_motion != crate::ui_theme::reduce_motion()
+            || app_config.colorblind_charts != crate::ui_theme::colorblind_charts()
         {
             crate::ui_theme::set_high_contrast(app_config.high_contrast);
             crate::ui_theme::set_reduce_motion(app_config.reduce_motion);
+            crate::ui_theme::set_colorblind_charts(app_config.colorblind_charts);
             crate::ui_theme::apply_theme(ctx, &theme_mode, winter);
             self.theme_mode = theme_mode;
         }
