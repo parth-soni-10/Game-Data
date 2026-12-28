@@ -252,6 +252,9 @@ impl Shared {
         saved
     }
 
+    /// Add a finished manual session directly from the tray quick-add window.
+    /// Unlike Stop on the Track screen, this does not open the dashboard or
+    /// queue a review prompt; the session is saved and synced quietly.
     pub fn stop_manual(&self) -> Option<Session> {
         let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
         remove_manual_file(&self.paths.root);

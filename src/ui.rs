@@ -2386,6 +2386,7 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
     ui.add_space(GAP_MD);
 }
 
+/// What the sidebar rail shows at a glance.
 struct SidebarRail<'a> {
     compact: bool,
     screen: Screen,

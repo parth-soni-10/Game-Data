@@ -454,17 +454,34 @@ fn suggest_dialog_starts_neither_sent_nor_closed() {
 }
 
 #[test]
-fn settings_cards_use_one_full_width_column_at_every_size() {
-    for window in [640.0, 1024.0, 1280.0, 1920.0] {
+fn settings_use_two_columns_on_normal_windows_and_one_on_narrow_windows() {
+    for (window, columns) in [
+        (640.0, 1),
+        (1024.0, 1),
+        (1280.0, 2),
+        (1320.0, 2),
+        (1920.0, 2),
+    ] {
         let page = page_content_width(window);
         assert!(page >= 240.0, "window {window} leaves room for a card");
-        assert_eq!(settings_card_width(page), page);
+        assert_eq!(settings_columns(page), columns, "window {window}");
+        let card = settings_card_width(page);
+        if columns == 2 {
+            assert!(card >= 240.0, "card too narrow at {window}: {card}");
+            assert!(
+                card * 2.0 + SETTINGS_COLUMN_GAP <= page + 0.5,
+                "two cards and the gap overflow at {window}: {card}*2 + {SETTINGS_COLUMN_GAP} > {page}"
+            );
+        } else {
+            assert_eq!(card, page, "one column fills the page at {window}");
+        }
     }
     let source = include_str!("settings.rs");
     assert!(
-        !source.contains("horizontal_top"),
-        "Settings must not split into two columns"
+        source.contains("horizontal_top"),
+        "Settings uses two columns on a normal window"
     );
+    assert!(source.contains("settings_columns(settings_w) == 2"));
 }
 
 #[test]

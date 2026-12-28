@@ -294,9 +294,12 @@ impl AutoDetector {
         ignored_names: &[String],
         ignored_paths: &[String],
         aggressive: bool,
+        user_rules: &[crate::userrules::UserGameRule],
     ) -> Vec<AutoGame> {
         let windows = collect_windows();
-        self.games_with_windows(snapshot, &windows, ignored_names, ignored_paths, aggressive)
+        let games =
+            self.games_with_windows(snapshot, &windows, ignored_names, ignored_paths, aggressive);
+        apply_user_rules_with_windows(snapshot, games, user_rules, &windows)
     }
 
     fn games_with_windows(
@@ -1143,6 +1146,319 @@ impl AutoDetector {
 /// such as `splash`, `bin`, `win64` and `launcher` climb one level so an exe
 /// in `<Game>\splash\splash.exe` matches `<Game>\game.exe`. Two games in
 /// different sibling folders never share a root.
+/// Add the active user detection rules to the games found by the built-in
+/// detector. A running process whose executable name matches an active rule
+/// is tracked even when the built-in detector does not know it. The built-in
+/// rules are not changed: a built-in non-game still wins.
+pub fn apply_user_rules(
+    snapshot: &Snapshot,
+    games: Vec<AutoGame>,
+    rules: &[crate::userrules::UserGameRule],
+) -> Vec<AutoGame> {
+    apply_user_rules_with_windows(snapshot, games, rules, &HashMap::new())
+}
+
+fn apply_user_rules_with_windows(
+    snapshot: &Snapshot,
+    mut games: Vec<AutoGame>,
+    rules: &[crate::userrules::UserGameRule],
+    windows: &HashMap<u32, WindowInfo>,
+) -> Vec<AutoGame> {
+    if rules.is_empty() {
+        return games;
+    }
+    let mut seen_exe: HashSet<String> = HashSet::new();
+    for proc in &snapshot.entries {
+        let Some(rule) = crate::userrules::active_rule_for_process(rules, &proc.name, &proc.exe)
+        else {
+            continue;
+        };
+        if !seen_exe.insert(rule.exe.clone()) {
+            continue;
+        }
+        let path = if proc.exe.trim().is_empty() {
+            format!("<protected>\\{}", proc.name)
+        } else {
+            proc.exe.clone()
+        };
+        // Built-in not-a-game rules still win and are not changed.
+        if crate::nongames::reason_for_install(&proc.name, "", &path).is_some() {
+            continue;
+        }
+        let reason = format!("user rule: {}", rule.exe);
+        let matched = games
+            .iter()
+            .enumerate()
+            .filter(|(_, game)| {
+                norm_path(&game.exe_path) == norm_path(&path)
+                    || crate::apprules::exe_name(&game.exe_path) == rule.exe
+            })
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        if !matched.is_empty() {
+            for index in matched {
+                let game = &mut games[index];
+                if !game
+                    .reasons
+                    .iter()
+                    .any(|item| item.starts_with("user rule:"))
+                {
+                    game.reasons.push(reason.clone());
+                    game.reasons.sort();
+                    game.reasons.dedup();
+                }
+            }
+            continue;
+        }
+        let name = if rule.name.trim().is_empty() {
+            crate::userrules::display_name_from_exe(&rule.exe)
+        } else {
+            rule.name.trim().to_string()
+        };
+        let window = windows.get(&proc.pid);
+        let title = window.map(|item| item.title.clone()).unwrap_or_default();
+        let visible = window.map(|item| item.visible).unwrap_or(false);
+        let store = crate::stores::from_path(&path);
+        let game = AutoGame {
+            key: format!("auto:{}", short_hash(&norm_path(&path))),
+            name: name.clone(),
+            window_title: title.clone(),
+            has_visible_window: visible,
+            exe_path: path.clone(),
+            score: 100,
+            reasons: vec![reason.clone()],
+            store: store.clone(),
+        };
+        crate::detlog::record(
+            &proc.name,
+            &title,
+            &path,
+            crate::detlog::Action::Counted,
+            &format!("{name} [{store}] score 100: {reason}"),
+        );
+        games.push(game);
+    }
+    games
+}
+
+/// The result group shown by the Settings "Test detection" list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetectionVerdict {
+    BuiltIn,
+    UserRule,
+    NotAGame,
+    Ignored,
+}
+
+impl DetectionVerdict {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BuiltIn => "Matched built-in rule",
+            Self::UserRule => "User rule",
+            Self::NotAGame => "Not a game",
+            Self::Ignored => "Ignored",
+        }
+    }
+}
+
+/// One running app and the real reason it is counted or ignored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetectionCheck {
+    pub process: String,
+    pub app: String,
+    pub verdict: DetectionVerdict,
+    pub reason: String,
+}
+
+/// Scan what is running now and report each app whose detection result the
+/// user can see. The reasons come from the detector's own signals, the
+/// built-in non-game list and the configured ignore/user rules.
+pub fn test_detection(config: &crate::config::Config) -> Vec<DetectionCheck> {
+    let snapshot = crate::procs::current_snapshot();
+    let windows = collect_windows();
+    test_detection_with_windows(config, &snapshot, &windows)
+}
+
+fn test_detection_with_windows(
+    config: &crate::config::Config,
+    snapshot: &Snapshot,
+    windows: &HashMap<u32, WindowInfo>,
+) -> Vec<DetectionCheck> {
+    let mut detector = AutoDetector::new();
+    let built = if config.enabled(crate::config::Setting::DetectAllGames) {
+        detector.games_with_windows(
+            snapshot,
+            windows,
+            &config.ignored_processes,
+            &config.ignored_paths,
+            config.enabled(crate::config::Setting::AggressiveDetection),
+        )
+    } else {
+        Vec::new()
+    };
+    let games = apply_user_rules_with_windows(snapshot, built, &config.user_game_rules, windows);
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut rows = Vec::new();
+    for proc in &snapshot.entries {
+        let key = if proc.exe.trim().is_empty() {
+            format!("name:{}", proc.name.to_lowercase())
+        } else {
+            norm_path(&proc.exe)
+        };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let window = windows.get(&proc.pid);
+        let title = window.map(|item| item.title.clone()).unwrap_or_default();
+        let visible = window.map(|item| item.visible).unwrap_or(false);
+        let dir = crate::confirm::install_dir(&proc.exe);
+        let ignored_name = config.is_ignored_process(&proc.name)
+            || config.is_ignored_process(&crate::nongames::stem(&proc.name));
+        let ignored_path = config.is_ignored_path(&proc.exe);
+        let ignored_app = config.is_app_ignored(&proc.name, &proc.exe, &dir);
+        let removed_app = config.is_app_removed(&proc.name, &proc.exe, &dir);
+        let paused_rule =
+            crate::userrules::rule_for_process(&config.user_game_rules, &proc.name, &proc.exe)
+                .filter(|rule| rule.paused);
+        let active_rule = crate::userrules::active_rule_for_process(
+            &config.user_game_rules,
+            &proc.name,
+            &proc.exe,
+        );
+        let nongame = crate::nongames::reason_for_install(&proc.name, "", &proc.exe);
+        let matched = games.iter().find(|game| {
+            norm_path(&game.exe_path) == key
+                || (proc.exe.trim().is_empty()
+                    && norm_path(&game.exe_path)
+                        .ends_with(&format!("\\{}", proc.name.to_lowercase())))
+        });
+        let relevant = matched.is_some()
+            || visible
+            || ignored_name
+            || ignored_path
+            || ignored_app
+            || removed_app
+            || paused_rule.is_some()
+            || active_rule.is_some()
+            || nongame.is_some();
+        if !relevant {
+            continue;
+        }
+        let app = if title.trim().is_empty() {
+            proc.name.clone()
+        } else {
+            title.clone()
+        };
+        let (verdict, reason) = if removed_app {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: removed from the library".into(),
+            )
+        } else if ignored_app {
+            let label = crate::apprules::matching_rule_label(
+                &config.ignored_apps,
+                &proc.name,
+                &proc.exe,
+                &dir,
+            )
+            .unwrap_or_else(|| "app rule".into());
+            (
+                DetectionVerdict::NotAGame,
+                format!("Not a game rule: {label}"),
+            )
+        } else if ignored_name {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: ignored process name (Settings)".into(),
+            )
+        } else if ignored_path {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: ignored folder path (Settings)".into(),
+            )
+        } else if !title.trim().is_empty() && config.is_hidden_title(&title) {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: hidden title (Settings)".into(),
+            )
+        } else if config.is_game_private(&proc.name)
+            || (!title.trim().is_empty() && config.is_game_private(&title))
+        {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: private game mode (Settings)".into(),
+            )
+        } else if let Some(rule) = paused_rule {
+            (
+                DetectionVerdict::Ignored,
+                format!("User rule paused: {}", rule.exe),
+            )
+        } else if let Some(reason) = nongame {
+            (
+                DetectionVerdict::NotAGame,
+                format!("Built-in not a game: {reason}"),
+            )
+        } else if let Some(game) = matched {
+            let user = game
+                .reasons
+                .iter()
+                .find(|item| item.starts_with("user rule:"))
+                .cloned();
+            let built_reasons = game
+                .reasons
+                .iter()
+                .filter(|item| !item.starts_with("user rule:"))
+                .cloned()
+                .collect::<Vec<_>>();
+            if let Some(user_reason) = user {
+                let reason = if built_reasons.is_empty() {
+                    format!("{user_reason} [score {}]", game.score)
+                } else {
+                    format!("{}; {user_reason}", built_reasons.join(", "))
+                };
+                (DetectionVerdict::UserRule, reason)
+            } else {
+                (
+                    DetectionVerdict::BuiltIn,
+                    format!(
+                        "Built-in: {} [score {}]",
+                        built_reasons.join(", "),
+                        game.score
+                    ),
+                )
+            }
+        } else if !config.enabled(crate::config::Setting::DetectAllGames) {
+            (
+                DetectionVerdict::Ignored,
+                "Ignored: Universal detection is off (Settings)".into(),
+            )
+        } else {
+            (
+                DetectionVerdict::Ignored,
+                "Not counted: no built-in rule matched (AutoDetector returned no match)".into(),
+            )
+        };
+        rows.push(DetectionCheck {
+            process: proc.name.clone(),
+            app,
+            verdict,
+            reason,
+        });
+    }
+    rows.sort_by(|a, b| {
+        let rank = |verdict| match verdict {
+            DetectionVerdict::BuiltIn | DetectionVerdict::UserRule => 0,
+            DetectionVerdict::NotAGame => 1,
+            DetectionVerdict::Ignored => 2,
+        };
+        rank(a.verdict)
+            .cmp(&rank(b.verdict))
+            .then_with(|| a.app.to_lowercase().cmp(&b.app.to_lowercase()))
+            .then_with(|| a.process.to_lowercase().cmp(&b.process.to_lowercase()))
+    });
+    rows
+}
+
 fn install_root(path: &str) -> Option<String> {
     let normalized = norm_path(path);
     let mut parent = split_path_parent(&normalized)?;
@@ -3358,5 +3674,162 @@ mod tests {
             menu.is_empty(),
             "emulator menu must not be a game: {menu:?}"
         );
+    }
+
+    #[test]
+    fn a_user_rule_tracks_an_unknown_indie_exe_and_pause_stops_it() {
+        let snapshot = Snapshot {
+            entries: vec![test_process(
+                40,
+                "myindie.exe",
+                r"C:\Indie\myindie.exe",
+                None,
+            )],
+            ..Default::default()
+        };
+        let mut rules = Vec::new();
+        crate::userrules::add_rule(&mut rules, "myindie.exe").expect("add rule");
+        let games = apply_user_rules(&snapshot, Vec::new(), &rules);
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Myindie");
+        assert!(games[0]
+            .reasons
+            .iter()
+            .any(|reason| reason == "user rule: myindie.exe"));
+        assert!(crate::userrules::set_paused(
+            &mut rules,
+            "myindie.exe",
+            true
+        ));
+        assert!(apply_user_rules(&snapshot, Vec::new(), &rules).is_empty());
+    }
+
+    #[test]
+    fn a_user_rule_does_not_override_a_built_in_non_game() {
+        let snapshot = Snapshot {
+            entries: vec![test_process(
+                41,
+                "vlc.exe",
+                r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+                None,
+            )],
+            ..Default::default()
+        };
+        let mut rules = Vec::new();
+        crate::userrules::add_rule(&mut rules, "vlc.exe").expect("add rule");
+        assert!(apply_user_rules(&snapshot, Vec::new(), &rules).is_empty());
+    }
+
+    #[test]
+    fn test_detection_reports_built_in_user_not_a_game_and_ignored() {
+        let snapshot = Snapshot {
+            entries: vec![
+                test_process(
+                    50,
+                    "FixtureQuest.exe",
+                    r"D:\SteamLibrary\steamapps\common\Fixture Quest\FixtureQuest.exe",
+                    None,
+                ),
+                test_process(51, "myindie.exe", r"C:\Indie\myindie.exe", None),
+                test_process(
+                    52,
+                    "vlc.exe",
+                    r"C:\Program Files\VideoLAN\VLC\vlc.exe",
+                    None,
+                ),
+                test_process(53, "notes.exe", r"C:\Apps\notes\notes.exe", None),
+                test_process(54, "pausedgame.exe", r"C:\Indie\pausedgame.exe", None),
+                test_process(55, "unknown.exe", r"C:\Apps\unknown\unknown.exe", None),
+            ],
+            ..Default::default()
+        };
+        let windows: HashMap<u32, WindowInfo> = vec![
+            (50, test_window("Fixture Quest")),
+            (
+                51,
+                WindowInfo {
+                    visible: true,
+                    ..WindowInfo::default()
+                },
+            ),
+            (52, test_window("VLC media player")),
+            (53, test_window("Notes")),
+            (
+                54,
+                WindowInfo {
+                    visible: true,
+                    ..WindowInfo::default()
+                },
+            ),
+            (
+                55,
+                WindowInfo {
+                    visible: true,
+                    ..WindowInfo::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut config = crate::config::Config::default();
+        config.ignored_processes.push("notes.exe".into());
+        config.add_user_game_rule("myindie.exe").expect("add rule");
+        config
+            .add_user_game_rule("pausedgame.exe")
+            .expect("add paused rule");
+        config.set_user_game_rule_paused("pausedgame.exe", true);
+        let rows = test_detection_with_windows(&config, &snapshot, &windows);
+        let find = |name: &str| {
+            rows.iter()
+                .find(|row| row.process.eq_ignore_ascii_case(name))
+                .unwrap_or_else(|| panic!("missing row for {name}: {rows:?}"))
+        };
+        let built = find("FixtureQuest.exe");
+        assert_eq!(built.verdict, DetectionVerdict::BuiltIn);
+        assert!(built.reason.starts_with("Built-in: "), "{}", built.reason);
+        let user = find("myindie.exe");
+        assert_eq!(user.verdict, DetectionVerdict::UserRule);
+        assert!(user.reason.contains("user rule: myindie.exe"));
+        let vlc = find("vlc.exe");
+        assert_eq!(vlc.verdict, DetectionVerdict::NotAGame);
+        assert!(vlc.reason.starts_with("Built-in not a game: "));
+        let notes = find("notes.exe");
+        assert_eq!(notes.verdict, DetectionVerdict::Ignored);
+        assert!(notes.reason.contains("ignored process name"));
+        let paused = find("pausedgame.exe");
+        assert_eq!(paused.verdict, DetectionVerdict::Ignored);
+        assert!(paused.reason.contains("paused"));
+        let unknown = find("unknown.exe");
+        assert_eq!(unknown.verdict, DetectionVerdict::Ignored);
+        assert!(unknown.reason.contains("AutoDetector returned no match"));
+    }
+
+    #[test]
+    fn test_detection_honours_a_not_a_game_app_rule() {
+        let snapshot = Snapshot {
+            entries: vec![test_process(
+                60,
+                "mystery.exe",
+                r"C:\Apps\Mystery\mystery.exe",
+                None,
+            )],
+            ..Default::default()
+        };
+        let windows: HashMap<u32, WindowInfo> =
+            vec![(60, test_window("Mystery"))].into_iter().collect();
+        let mut config = crate::config::Config::default();
+        let rule = crate::apprules::AppRule::new(
+            "Mystery",
+            r"C:\Apps\Mystery\mystery.exe",
+            r"C:\Apps\Mystery",
+        );
+        config.set_app_ignored(rule, true);
+        let rows = test_detection_with_windows(&config, &snapshot, &windows);
+        let row = rows
+            .iter()
+            .find(|row| row.process.eq_ignore_ascii_case("mystery.exe"))
+            .expect("mystery row");
+        assert_eq!(row.verdict, DetectionVerdict::NotAGame);
+        assert!(row.reason.starts_with("Not a game rule: "));
     }
 }

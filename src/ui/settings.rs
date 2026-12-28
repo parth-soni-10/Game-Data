@@ -310,10 +310,31 @@ pub(super) fn last_played_label(last_played: Option<&str>) -> String {
     }
 }
 
-/// Settings is one column at every width, so no card leaves a hole under a
-/// shorter column and every block keeps the same gap.
+/// Settings uses two columns on a normal window and one column on a narrow
+/// window so cards never clip. The threshold is the page width inside the
+/// sidebar and page padding.
+pub(super) const SETTINGS_TWO_COLUMN_MIN_WIDTH: f32 = 900.0;
+pub(super) const SETTINGS_COLUMN_GAP: f32 = GAP_LG;
+
+/// Two columns when the page has room for two readable cards, else one.
+pub(super) fn settings_columns(page_width: f32) -> usize {
+    if page_width >= SETTINGS_TWO_COLUMN_MIN_WIDTH {
+        2
+    } else {
+        1
+    }
+}
+
+/// Width of one card. In two-column mode each card gets half the page minus
+/// the gap; in one-column mode the card fills the page.
 pub(super) fn settings_card_width(page_width: f32) -> f32 {
-    page_width.max(240.0)
+    if settings_columns(page_width) == 2 {
+        ((page_width - SETTINGS_COLUMN_GAP) * 0.5)
+            .floor()
+            .max(240.0)
+    } else {
+        page_width.max(240.0)
+    }
 }
 
 /// Short quiet state for the Pause tracking header chip.
@@ -427,12 +448,12 @@ impl GameHoursApp {
                     Self::system_card,
                     Self::shortcuts_card,
                     Self::detection_card,
+                    Self::user_rules_card,
                     Self::advanced_detection_card,
                     Self::game_folders_card,
                     Self::tracking_card,
                     Self::tracked_apps_card,
                     Self::ignored_apps_card,
-                    Self::rules_card,
                     Self::left_out_card,
                 ];
                 let right = [
@@ -453,15 +474,43 @@ impl GameHoursApp {
                     Self::account_card,
                     Self::conflicts_card,
                 ];
-                ui.set_width(settings_card_width(settings_w));
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // One column at every window size. Two separate column flows
-                // left a large blank under the shorter column's last card.
-                let mut drawn = false;
-                for card in left.iter().chain(right.iter()) {
-                    card(self, ui, &search, &mut drawn);
+                let mut drawn = [false, false];
+                if settings_columns(settings_w) == 2 {
+                    let card_w = settings_card_width(settings_w);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = SETTINGS_COLUMN_GAP;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                for card in left.iter() {
+                                    card(self, ui, &search, &mut drawn[0]);
+                                }
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                for card in right.iter() {
+                                    card(self, ui, &search, &mut drawn[1]);
+                                }
+                            },
+                        );
+                    });
+                } else {
+                    ui.set_width(settings_card_width(settings_w));
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for card in left.iter().chain(right.iter()) {
+                        card(self, ui, &search, &mut drawn[0]);
+                    }
                 }
-                if search.active() && !drawn {
+                if search.active() && !drawn[0] && !drawn[1] {
+                    ui.set_width(settings_w);
                     tight_card_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
@@ -889,7 +938,14 @@ impl GameHoursApp {
                 "Add installed Steam and library-folder games automatically.",
             ],
         );
-        if !(show_all_games || show_steam) {
+        let show_test = search.row(
+            &section,
+            &[
+                "Test detection",
+                "See what is running now and why each app is counted or ignored.",
+            ],
+        );
+        if !(show_all_games || show_steam || show_test) {
             return;
         }
         if *drawn {
@@ -924,7 +980,247 @@ impl GameHoursApp {
                     self.shared.set_detect_steam(steam);
                 }
             }
+            if show_test {
+                ui.add_space(GAP_MD);
+                let results_id = ui.make_persistent_id("detection-test-results");
+                ui.horizontal(|ui| {
+                    if secondary_button(ui, "Test detection").clicked() {
+                        let rows = crate::gamedetect::test_detection(&self.shared.config());
+                        ui.data_mut(|data| data.insert_temp(results_id, rows));
+                    }
+                    ui.label(
+                        RichText::new("Shows running apps and the real reason each one is counted or ignored.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                });
+                if let Some(rows) = ui.data(|data| data.get_temp::<Vec<crate::gamedetect::DetectionCheck>>(results_id)) {
+                    ui.add_space(GAP_SM);
+                    if rows.is_empty() {
+                        ui.label(
+                            RichText::new("Nothing is running now that detection can see.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        );
+                    } else {
+                        ui.label(mono_label(format!("RUNNING NOW · {}", rows.len()), 10.0));
+                        ui.add_space(GAP_XS);
+                        for row in &rows {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new((ui.available_width() - 150.0).max(140.0), 34.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&row.app)
+                                                    .font(FontId::proportional(11.5))
+                                                    .color(text_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(format!("{} · {}", row.process, row.reason))
+                                                    .font(mono(9.5))
+                                                    .color(faint_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let color = match row.verdict {
+                                        crate::gamedetect::DetectionVerdict::BuiltIn
+                                        | crate::gamedetect::DetectionVerdict::UserRule => accent(),
+                                        crate::gamedetect::DetectionVerdict::NotAGame => muted_color(),
+                                        crate::gamedetect::DetectionVerdict::Ignored => faint_color(),
+                                    };
+                                    ui.label(
+                                        RichText::new(row.verdict.label())
+                                            .font(FontId::proportional(10.5))
+                                            .color(color),
+                                    );
+                                });
+                            });
+                            ui.add_space(2.0);
+                        }
+                    }
+                }
+            }
         });
+    }
+
+    /// User-edited executable names. One simple list, with pause, resume and
+    /// remove. Built-in detection rules are not changed.
+    fn user_rules_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let rules = config.user_game_rules.clone();
+        let section = ["User detection rules", "Detection rules", "User rules"];
+        let input_id = ui.make_persistent_id("user-rule-input");
+        let error_id = ui.make_persistent_id("user-rule-error");
+        let mut input = ui.data(|data| data.get_temp::<String>(input_id).unwrap_or_default());
+        let mut error = ui.data(|data| data.get_temp::<String>(error_id).unwrap_or_default());
+        let show_add = search.row(
+            &section,
+            &[
+                "Add a game executable",
+                "User detection rules",
+                "hollow_knight.exe",
+                "Examples",
+            ],
+        );
+        let row_visible: Vec<bool> = rules
+            .iter()
+            .map(|rule| {
+                search.row(
+                    &section,
+                    &[
+                        rule.name.as_str(),
+                        rule.exe.as_str(),
+                        if rule.paused { "Resume" } else { "Pause" },
+                        "Remove",
+                    ],
+                )
+            })
+            .collect();
+        let show_empty =
+            rules.is_empty() && search.row(&section, &["NO USER RULES YET", "No user rules yet"]);
+        if !show_add && !row_visible.iter().any(|show| *show) && !show_empty {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut action: Option<(u8, String)> = None;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "radar-01",
+                "User detection rules",
+                Some(&format!("{} rules", rules.len())),
+            );
+            ui.label(
+                RichText::new(
+                    "Add a game's executable name and it is tracked as soon as it runs, even when the built-in rules do not know it. Built-in rules stay as they are. A not-a-game rule or ignored app still wins.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
+            );
+            ui.add_space(GAP_XS);
+            ui.label(
+                RichText::new("Examples: hollow_knight.exe → Hollow Knight, celeste.exe, MyIndieGame.exe")
+                    .font(mono(9.5))
+                    .color(faint_color()),
+            );
+            if show_add {
+                ui.add_space(GAP_MD);
+                let width = (ui.available_width() - 92.0).max(120.0);
+                let mut submit = false;
+                ui.horizontal(|ui| {
+                    let response = text_field(
+                        ui,
+                        "user-rule-input-field",
+                        &mut input,
+                        "Game executable, e.g. hollow_knight.exe",
+                        width,
+                        CONTROL_H,
+                    );
+                    if response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                    {
+                        submit = true;
+                    }
+                    if secondary_button(ui, "Add rule").clicked() {
+                        submit = true;
+                    }
+                });
+                if submit {
+                    let mut updated = self.shared.config();
+                    match updated.add_user_game_rule(&input) {
+                        Ok(_) => {
+                            self.shared.save_config(updated);
+                            input.clear();
+                            error.clear();
+                        }
+                        Err(message) => error = message,
+                    }
+                }
+                if !error.is_empty() {
+                    ui.label(
+                        RichText::new(&error)
+                            .font(FontId::proportional(10.5))
+                            .color(text_color()),
+                    );
+                }
+            }
+            ui.add_space(GAP_MD);
+            if rules.is_empty() {
+                ui.label(mono_label("NO USER RULES YET", 10.0));
+            } else {
+                for (rule, show) in rules.iter().zip(row_visible.iter()) {
+                    if !*show {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 148.0).max(120.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(width, 34.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&rule.name)
+                                            .font(FontId::proportional(11.5))
+                                            .color(if rule.paused { muted_color() } else { text_color() }),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!(
+                                            "{}{}",
+                                            rule.exe,
+                                            if rule.paused { " · paused" } else { "" }
+                                        ))
+                                        .font(mono(9.5))
+                                        .color(faint_color()),
+                                    )
+                                    .truncate(),
+                                );
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if quiet_button(ui, "Remove").clicked() {
+                                action = Some((2, rule.exe.clone()));
+                            }
+                            let label = if rule.paused { "Resume" } else { "Pause" };
+                            if quiet_button(ui, label).clicked() {
+                                action = Some((if rule.paused { 1 } else { 0 }, rule.exe.clone()));
+                            }
+                        });
+                    });
+                }
+            }
+        });
+        if let Some((kind, exe)) = action {
+            self.shared.update_config(|config| match kind {
+                0 => {
+                    config.set_user_game_rule_paused(&exe, true);
+                }
+                1 => {
+                    config.set_user_game_rule_paused(&exe, false);
+                }
+                _ => {
+                    config.remove_user_game_rule(&exe);
+                }
+            });
+        }
+        ui.data_mut(|data| data.insert_temp(input_id, input));
+        ui.data_mut(|data| data.insert_temp(error_id, error));
     }
 
     /// The scan switches. They live in their own card below the first screen,
@@ -2469,106 +2765,6 @@ impl GameHoursApp {
     /// The apps marked "This is not a game", with a one-click restore. A
     /// restore brings the app back as a game; sessions deleted by hand stay
     /// deleted, and the card says so.
-    fn rules_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
-        let rules = self.shared.config().active_allowed_apps();
-        let show = search.row(
-            &["Detection rules", "Custom game rules", "My games", "Exe rules"],
-            &[
-                "Add a game executable name to track it right away without an app update. Pause or remove a rule at any time. Built-in detection rules stay untouched.",
-                "Examples: MyIndieGame.exe, RetroArch.exe, itch_game.exe",
-            ],
-        );
-        if !show {
-            return;
-        }
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        let input_id = egui::Id::unique("gh-user-rule-input");
-        let mut input = ui
-            .data(|data| data.get_temp::<String>(input_id))
-            .unwrap_or_default();
-        let mut add = false;
-        let mut toggle: Option<(String, bool)> = None;
-        let mut remove: Option<String> = None;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            card_heading(ui, "add-01", "Detection rules", Some("Exe names"));
-            ui.add(
-                egui::Label::new(
-                    RichText::new("Add a game's .exe name to track it right away. Built-in detection rules are not changed. Examples: MyIndieGame.exe, RetroArch.exe.")
-                        .font(FontId::proportional(10.5))
-                        .color(muted_color()),
-                )
-                .wrap(),
-            );
-            ui.add_space(GAP_SM);
-            ui.horizontal_wrapped(|ui| {
-                text_field(ui, "user-rule-exe", &mut input, "Game exe, e.g. MyIndieGame.exe", 220.0, 32.0);
-                if secondary_button(ui, "Add rule").clicked() {
-                    add = true;
-                }
-            });
-            if !rules.is_empty() {
-                ui.add_space(GAP_SM);
-                for rule in rules.iter().take(30) {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(&rule.name)
-                                .font(FontId::proportional(11.0))
-                                .color(text_color()),
-                        );
-                        ui.label(
-                            RichText::new(if rule.paused { format!("{} - paused", rule.exe) } else { rule.exe.clone() })
-                                .font(mono(8.5))
-                                .color(muted_color()),
-                        );
-                        if secondary_button(ui, if rule.paused { "Resume" } else { "Pause" }).clicked() {
-                            toggle = Some((rule.exe.clone(), !rule.paused));
-                        }
-                        if secondary_icon_button(ui, "trash", "Remove rule").clicked() {
-                            remove = Some(rule.exe.clone());
-                        }
-                    });
-                }
-            }
-        });
-        ui.data_mut(|data| data.insert_temp(input_id, input.clone()));
-        if add {
-            match self.shared.config().add_user_game_rule(&input) {
-                Ok(rule) => {
-                    let exe = rule.exe.clone();
-                    self.shared.update_config(|config| {
-                        let _ = config.add_user_game_rule(&exe);
-                    });
-                    self.shared.bump();
-                    self.notice = Some(format!("Added game rule for {}.", rule.exe));
-                    ui.data_mut(|data| data.insert_temp(input_id, String::new()));
-                }
-                Err(err) => self.notice = Some(err),
-            }
-        }
-        if let Some((exe, paused)) = toggle {
-            self.shared.update_config(|config| {
-                config.set_app_allowed_paused(&exe, paused);
-            });
-            self.shared.bump();
-            self.notice = Some(if paused {
-                format!("Paused game rule for {exe}.")
-            } else {
-                format!("Resumed game rule for {exe}.")
-            });
-        }
-        if let Some(exe) = remove {
-            self.shared.update_config(|config| {
-                config.remove_app_allowed(&exe);
-            });
-            self.shared.bump();
-            self.notice = Some(format!("Removed game rule for {exe}."));
-        }
-    }
-
     fn ignored_apps_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let rules = self.shared.config().active_ignored_apps();
         let mut undo: Option<crate::apprules::AppRule> = None;

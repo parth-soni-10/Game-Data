@@ -2107,6 +2107,7 @@ pub fn scan_system(config: &Config) -> Vec<ScannedGame> {
         &config.ignored_processes,
         &config.ignored_paths,
         config.enabled(Setting::AggressiveDetection),
+        &config.user_game_rules,
     );
     for game in detected {
         if crate::nongames::is_non_game_title(&game.name) {

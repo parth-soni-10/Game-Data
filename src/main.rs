@@ -61,6 +61,7 @@ mod ui_theme;
 mod unplayed;
 mod updater;
 mod upload;
+mod userrules;
 mod watchlist;
 mod whats_new;
 mod window_state;

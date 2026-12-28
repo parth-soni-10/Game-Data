@@ -508,6 +508,9 @@ pub struct Config {
     pub ignored_apps: Vec<crate::apprules::AppRule>,
     /// Per-app "yes, track it" answers for unknown apps. Local only.
     pub allowed_apps: Vec<crate::apprules::AppRule>,
+    /// User-edited executable names that are always tracked as games. Local
+    /// only, with pause and remove controls in Settings.
+    pub user_game_rules: Vec<crate::userrules::UserGameRule>,
     /// Apps deleted from the library for good. They stay out of scans and
     /// tracking; they are not shown in the Ignored apps list.
     pub removed_apps: Vec<crate::apprules::AppRule>,
@@ -574,6 +577,7 @@ impl Default for Config {
             game_names: BTreeMap::new(),
             ignored_apps: Vec::new(),
             allowed_apps: Vec::new(),
+            user_game_rules: Vec::new(),
             removed_apps: Vec::new(),
             tracked_apps_hidden: Vec::new(),
             non_game_purge_version: 0,
@@ -734,6 +738,37 @@ impl Config {
         crate::apprules::app_is_ignored(&self.ignored_apps, name, exe_path, install_dir)
     }
 
+    /// True when an active user detection rule names this executable.
+    pub fn is_user_game(&self, name: &str, exe_path: &str) -> bool {
+        crate::userrules::is_user_game(&self.user_game_rules, name, exe_path)
+    }
+
+    /// True when a paused user rule names this executable.
+    #[allow(dead_code)]
+    pub fn is_user_game_rule_paused(&self, name: &str, exe_path: &str) -> bool {
+        crate::userrules::rule_for_process(&self.user_game_rules, name, exe_path)
+            .map(|rule| rule.paused)
+            .unwrap_or(false)
+    }
+
+    /// Add one executable name to the user detection list.
+    pub fn add_user_game_rule(
+        &mut self,
+        input: &str,
+    ) -> Result<crate::userrules::UserGameRule, String> {
+        crate::userrules::add_rule(&mut self.user_game_rules, input)
+    }
+
+    /// Remove one executable name from the user detection list.
+    pub fn remove_user_game_rule(&mut self, exe: &str) -> bool {
+        crate::userrules::remove_rule(&mut self.user_game_rules, exe)
+    }
+
+    /// Pause or resume one user detection rule.
+    pub fn set_user_game_rule_paused(&mut self, exe: &str, paused: bool) -> bool {
+        crate::userrules::set_paused(&mut self.user_game_rules, exe, paused)
+    }
+
     /// True when an active rule matches a saved session.
     pub fn is_session_ignored(&self, game: &str, exe_path: &str, exe_key: &str) -> bool {
         crate::apprules::session_is_ignored(&self.ignored_apps, game, exe_path, exe_key)
@@ -771,64 +806,6 @@ impl Config {
         rule
     }
 
-    /// A simple user-editable game rule: add one exe name and track it
-    /// without changing the built-in detection rules.
-    pub fn add_user_game_rule(&mut self, raw: &str) -> Result<crate::apprules::AppRule, String> {
-        let trimmed = raw.trim().trim_matches('"');
-        if trimmed.contains(['\\', '/']) {
-            return Err("Use the executable file name only, without folders or wildcards.".into());
-        }
-        let exe = crate::apprules::exe_name(raw);
-        if exe.is_empty() {
-            return Err("Enter an executable name, for example MyGame.exe.".into());
-        }
-        if exe.len() > 120 || !exe.ends_with(".exe") {
-            return Err("Enter an executable name ending in .exe, for example MyGame.exe.".into());
-        }
-        if exe
-            .chars()
-            .any(|ch| ch == '*' || ch == '?' || ch == '\\' || ch == '/')
-        {
-            return Err("Use the executable file name only, without folders or wildcards.".into());
-        }
-        let stem = exe.trim_end_matches(".exe").trim();
-        if stem.is_empty() {
-            return Err("Enter an executable name ending in .exe, for example MyGame.exe.".into());
-        }
-        let fallback_name = stem.to_string();
-        let name: String = stem
-            .split(['-', '_'])
-            .filter(|part| !part.is_empty())
-            .map(|part| {
-                let mut chars = part.chars();
-                match chars.next() {
-                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                    None => String::new(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        let rule = crate::apprules::AppRule {
-            exe,
-            path: String::new(),
-            name: if name.is_empty() { fallback_name } else { name },
-            ..Default::default()
-        };
-        if let Some(existing) = self
-            .allowed_apps
-            .iter_mut()
-            .find(|item| item.exe.eq_ignore_ascii_case(&rule.exe) && item.path.is_empty())
-        {
-            let mut revived = existing.clone();
-            revived.deleted = false;
-            revived.paused = false;
-            revived.updated = crate::apprules::now_millis().max(existing.updated + 1);
-            *existing = revived.clone();
-            return Ok(revived);
-        }
-        Ok(self.set_app_allowed(rule))
-    }
-
     pub fn active_allowed_apps(&self) -> Vec<crate::apprules::AppRule> {
         self.allowed_apps
             .iter()
@@ -837,39 +814,6 @@ impl Config {
             .collect()
     }
 
-    pub fn set_app_allowed_paused(&mut self, exe: &str, paused: bool) -> bool {
-        let exe = crate::apprules::exe_name(exe);
-        let Some(rule) = self
-            .allowed_apps
-            .iter_mut()
-            .find(|rule| !rule.deleted && rule.exe == exe)
-        else {
-            return false;
-        };
-        if rule.paused == paused {
-            return false;
-        }
-        rule.paused = paused;
-        rule.updated = crate::apprules::now_millis().max(rule.updated + 1);
-        true
-    }
-
-    pub fn remove_app_allowed(&mut self, exe: &str) -> bool {
-        let exe = crate::apprules::exe_name(exe);
-        let Some(rule) = self
-            .allowed_apps
-            .iter_mut()
-            .find(|rule| !rule.deleted && rule.exe == exe)
-        else {
-            return false;
-        };
-        rule.deleted = true;
-        rule.paused = false;
-        rule.updated = crate::apprules::now_millis().max(rule.updated + 1);
-        true
-    }
-
-    /// True when an app was deleted from the library for good.
     pub fn is_app_removed(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
         crate::apprules::app_is_ignored(&self.removed_apps, name, exe_path, install_dir)
     }
@@ -1318,10 +1262,34 @@ mod tests {
     }
 
     #[test]
+    fn user_game_rules_round_trip_and_keep_their_pause_state() {
+        let mut config = Config::default();
+        let rule = config
+            .add_user_game_rule("hollow_knight.exe")
+            .expect("add user rule");
+        assert_eq!(rule.name, "Hollow Knight");
+        assert!(config.is_user_game(
+            "hollow_knight.exe",
+            r"D:\Games\Hollow Knight\hollow_knight.exe"
+        ));
+        assert!(config.set_user_game_rule_paused("hollow_knight.exe", true));
+        assert!(!config.is_user_game("hollow_knight.exe", ""));
+        assert!(config.is_user_game_rule_paused("hollow_knight.exe", ""));
+        let text = serde_json::to_string(&config).expect("json");
+        let loaded: Config = serde_json::from_str(&text).expect("config");
+        assert_eq!(loaded.user_game_rules, config.user_game_rules);
+        assert!(loaded.is_user_game_rule_paused("hollow_knight.exe", ""));
+        let mut loaded = loaded;
+        assert!(loaded.remove_user_game_rule("hollow_knight.exe"));
+        assert!(loaded.user_game_rules.is_empty());
+    }
+
+    #[test]
     fn new_settings_have_safe_defaults() {
         let config: Config = serde_json::from_str("{}").expect("config");
         assert!(config.hidden_titles.is_empty());
         assert!(config.ignored_apps.is_empty());
+        assert!(config.user_game_rules.is_empty());
         assert!(config.removed_apps.is_empty());
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));
@@ -1566,35 +1534,5 @@ mod tests {
         config.save(&path).expect("save goal off");
         assert_eq!(Config::load(&path).daily_goal_minutes, 0);
         let _ = fs::remove_dir_all(dir);
-    }
-}
-
-#[cfg(test)]
-mod user_rule_tests {
-    use super::*;
-
-    #[test]
-    fn user_game_rules_add_pause_resume_and_remove_without_touching_builtins() {
-        let mut config = Config::default();
-        assert!(config.add_user_game_rule("   ").is_err());
-        assert!(config.add_user_game_rule("notes.txt").is_err());
-        assert!(config.add_user_game_rule("C:\\Games\\thing.exe").is_err());
-        let rule = config
-            .add_user_game_rule("  my_indie-game.EXE  ")
-            .expect("rule");
-        assert_eq!(rule.exe, "my_indie-game.exe");
-        assert_eq!(rule.name, "My Indie Game");
-        assert_eq!(config.active_allowed_apps().len(), 1);
-        assert!(config.is_app_allowed("My Indie Game", "C:\\Games\\MyIndieGame.exe", ""));
-        assert!(config.set_app_allowed_paused("my_indie-game.exe", true));
-        assert!(!config.active_allowed_apps().is_empty());
-        assert!(config.active_allowed_apps()[0].paused);
-        assert!(config.set_app_allowed_paused("my_indie-game.exe", false));
-        assert!(config.remove_app_allowed("my_indie-game.exe"));
-        assert!(config.active_allowed_apps().is_empty());
-        assert!(
-            config.ignored_apps.is_empty(),
-            "built-in/ignored rules stay untouched"
-        );
     }
 }

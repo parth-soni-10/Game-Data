@@ -77,6 +77,9 @@ pub fn is_known_game(
     if config.is_app_allowed(&game.name, &game.exe_path, &dir) {
         return true;
     }
+    if config.is_user_game(&game.name, &game.exe_path) {
+        return true;
+    }
     let title = title_for_match(game);
     if !crate::nongames::is_non_game_title(title)
         && !crate::nongames::is_non_game_title(&game.name)
@@ -156,7 +159,12 @@ pub fn screen_auto_games(
     let mut keep = Vec::with_capacity(auto_games.len());
     for game in auto_games.drain(..) {
         let dir = install_dir(&game.exe_path);
-        if background_or_tool_reason(&game).is_some() {
+        // An active user rule is an explicit yes, so a background or tool
+        // window reason does not drop it. Ignored and removed apps still win
+        // just below.
+        if !config.is_user_game(&game.name, &game.exe_path)
+            && background_or_tool_reason(&game).is_some()
+        {
             plan.excluded.push(game);
             continue;
         }
