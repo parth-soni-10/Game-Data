@@ -94,17 +94,37 @@ function cleanDays(value) {
   return out;
 }
 
+// Real play time in the last seven UTC days (today included), from the same
+// play_days rows returned by the public profile function. Respects privacy:
+// when hours or wrapped are off, play_days is empty and this is zero.
+export function weekSecondsFor(playDays, nowMs = Date.now()) {
+  const today = new Date(nowMs);
+  const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const start = end - 6 * 86400000;
+  let total = 0;
+  for (const day of Array.isArray(playDays) ? playDays : []) {
+    const date = typeof (day && day.date) === 'string' ? day.date.trim() : '';
+    const secs = seconds(day && day.seconds);
+    const ms = Date.parse(date + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(ms) || secs <= 0) continue;
+    if (ms >= start && ms <= end) total += secs;
+  }
+  return Math.round(total);
+}
+
 function cleanProfile(row, playDays) {
   if (!row || typeof row !== 'object') return null;
   const displayName = String(row.display_name || '').trim().slice(0, NAME_MAX);
   if (!displayName) return null;
+  const days = cleanDays(playDays);
   return {
     displayName,
     totalSeconds: seconds(row.total_seconds),
     sessionCount: count(row.session_count),
     topGames: cleanGames(row.top_games),
     recentActivity: cleanRecent(row.recent_activity),
-    playDays: cleanDays(playDays),
+    playDays: days,
+    weekSeconds: weekSecondsFor(days),
   };
 }
 

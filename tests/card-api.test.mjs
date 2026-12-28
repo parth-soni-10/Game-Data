@@ -1,7 +1,7 @@
 // Tests for the embeddable SVG player card endpoint.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequest, renderPlayerCard, resetCardLimits, formatCardTime } from '../web/functions/api/card.js';
+import { onRequest, renderPlayerCard, renderWeekCard, resetCardLimits, formatCardTime } from '../web/functions/api/card.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
 const realFetch = globalThis.fetch;
@@ -87,4 +87,23 @@ test('card requests are rate limited per client', async () => {
   const blocked = await get();
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+});
+
+test('the README week card shows real last-7-day play time and respects privacy', async () => {
+  const now = new Date();
+  const iso = (offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset)).toISOString().slice(0, 10);
+  row.play_days = [{ date: iso(6), seconds: 1800 }, { date: iso(2), seconds: 2700 }, { date: iso(9), seconds: 5000 }];
+  const res = await get('?name=Parth_7&kind=week');
+  assert.equal(res.status, 200);
+  const svg = await res.text();
+  assert.match(svg, /PLAYED THIS WEEK/);
+  assert.match(svg, /1h 15m/, 'only play time inside the last seven UTC days counts');
+  assert.match(svg, /2h 30m/, 'all-time time still comes from the real total');
+  assert.match(svg, /2 days with play time/);
+  row = null;
+  const hidden = await (await get('?name=Private_Player&kind=week')).text();
+  assert.match(hidden, /Private profile or player not found/);
+  assert.doesNotMatch(hidden, /PLAYED THIS WEEK|1h 15m|2h 30m/);
+  assert.equal((await get('?name=Parth_7&kind=unknown')).status, 400);
+  assert.match(renderWeekCard(null), /Private profile or player not found/);
 });

@@ -71,7 +71,12 @@ An opted-in public profile has a small SVG card at
 `https://gamehours.pages.dev/api/card?name=<username>`. It shows the public
 display name, total play time and top game, follows the light and dark system
 theme, and links back to `gamehours.pages.dev/profile?name=<username>`.
-Private profiles and unknown names get a neutral card with no stats.
+Private profiles and unknown names get a neutral card with no stats. The
+same endpoint with `&kind=week` returns a small "Played this week" card from
+the real last seven UTC days in `playDays`; `weekSeconds` is also included
+in the read-only public JSON at `GET https://gamehours.pages.dev/api/profile?name=<username>`.
+The JSON is public only when the profile is opted in, and privacy flags hide
+hours, library and wrapped sections before the response is built.
 
 ```md
 [![Game Hours player card](https://gamehours.pages.dev/api/card?name=USERNAME)](https://gamehours.pages.dev/profile?name=USERNAME)

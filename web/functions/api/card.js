@@ -76,6 +76,36 @@ function svgDocument(body, title) {
 </svg>`;
 }
 
+export function renderWeekCard(profile) {
+  if (!profile) return renderPlayerCard(null);
+  const name = String(profile.displayName || 'Player').slice(0, 60);
+  const week = formatCardTime(profile.weekSeconds);
+  const today = new Date();
+  const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const start = end - 6 * 86400000;
+  const seen = new Set();
+  for (const day of Array.isArray(profile.playDays) ? profile.playDays : []) {
+    const date = typeof (day && day.date) === 'string' ? day.date.trim() : '';
+    const ms = Date.parse(date + 'T00:00:00Z');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(ms) && ms >= start && ms <= end && (Number(day && day.seconds) || 0) > 0) seen.add(date);
+  }
+  const days = seen.size;
+  const total = formatCardTime(profile.totalSeconds);
+  return svgDocument({
+    profileName: name,
+    content: `
+    <text class="brand accent" x="34" y="44">GAME HOURS · THIS WEEK</text>
+    <text class="name ink" x="34" y="84">${escapeXml(name)}</text>
+    <line class="rule" x1="34" y1="102" x2="566" y2="102" stroke-width="1"/>
+    <text class="label muted" x="34" y="128">PLAYED THIS WEEK</text>
+    <text class="value ink" x="34" y="154">${escapeXml(week)}</text>
+    <text class="label muted" x="212" y="128">ALL TIME</text>
+    <text class="value ink" x="212" y="154">${escapeXml(total)}</text>
+    <text class="small muted" x="34" y="202">${days ? `${days} ${days === 1 ? 'day' : 'days'} with play time in the last 7 days · ` : ''}Played on Game Hours</text>
+    <text class="small accent" x="566" y="202" text-anchor="end">gamehours.pages.dev/profile</text>`,
+  }, `Game Hours weekly card for ${name}`);
+}
+
 export function renderPlayerCard(profile) {
   if (!profile) {
     return svgDocument({
@@ -146,16 +176,21 @@ export async function onRequest(context) {
     });
   }
   let name = '';
+  let kind = 'player';
   try {
-    name = String(new URL(request.url).searchParams.get('name') || '').trim();
+    const params = new URL(request.url).searchParams;
+    name = String(params.get('name') || '').trim();
+    kind = String(params.get('kind') || 'player').trim().toLowerCase() || 'player';
   } catch (_) {
     name = '';
+    kind = 'player';
   }
   if (!name || name.length > NAME_MAX) return errorResponse(400, 'bad_request');
+  if (kind !== 'player' && kind !== 'week') return errorResponse(400, 'bad_request');
   const result = await loadPublicProfile(env, name);
   if (!result) return errorResponse(502, 'unavailable');
   const profile = result.public === true ? result.profile : null;
-  const svg = renderPlayerCard(profile);
+  const svg = kind === 'week' ? renderWeekCard(profile) : renderPlayerCard(profile);
   const response = svgResponse(svg, 200, profile ? 'public, max-age=300' : 'no-store');
   if (method === 'HEAD') {
     return new Response(null, { status: response.status, headers: response.headers });
