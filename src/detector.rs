@@ -2313,6 +2313,97 @@ mod tests {
     }
 
     #[test]
+    fn a_few_seconds_away_keeps_one_session_and_excludes_the_gap() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-short-gap-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        // Idle auto-pause is off, so only focus (away) and the 5-minute rule apply.
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 0);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let focused = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let away = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "browser.exe".into(),
+                exe: r"C:\Browser\browser.exe".into(),
+            }),
+            ..focused.clone()
+        };
+        let started = engine.tick(&focused, &manual, &[], &[], &stores, now);
+        assert_eq!(started.started.len(), 1);
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        // Away for a few seconds only: one away tick, then back on the game.
+        let during = engine.tick(
+            &away,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(15),
+        );
+        assert!(
+            during.finished.is_empty(),
+            "a few seconds away must not end the session"
+        );
+        assert_eq!(engine.live().len(), 1);
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(20),
+        );
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(25),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1, "a few seconds away keeps one session");
+        assert_eq!(finished[0].start, format_iso(now));
+        assert_eq!(finished[0].end, format_iso(now + Duration::seconds(25)));
+        assert_eq!(
+            finished[0].duration, 15,
+            "10s before plus 5s after the away gap; the 10s away is not play time"
+        );
+        assert_eq!(
+            finished[0].active_seconds(),
+            Some(15),
+            "away time is not active input time"
+        );
+        let segments = finished[0]
+            .extra
+            .get("segments")
+            .and_then(serde_json::Value::as_array)
+            .expect("segments saved");
+        assert_eq!(segments.len(), 2);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn absence_over_five_minutes_ends_the_session_at_the_last_sighting() {
         let path = std::env::temp_dir().join(format!(
             "gamehours-long-away-test-{}.json",

@@ -942,11 +942,15 @@ mod tests {
         let text = "\"LibraryFolders\"\n{\n  \"TimeNextStatsReport\" \"1234567890\"\n  \"ContentStatsID\" \"-123\"\n  \"1\" \"E:\\\\OldSteamLibrary\"\n  \"2\" \"F:\\\\Second Library\"\n}\n";
         let folders = parsed_library_folders(text, Path::new(r"D:\Steam"));
         assert!(
-            folders.iter().any(|path| path == Path::new(r"E:\OldSteamLibrary")),
+            folders
+                .iter()
+                .any(|path| path == Path::new(r"E:\OldSteamLibrary")),
             "{folders:?}"
         );
         assert!(
-            folders.iter().any(|path| path == Path::new(r"F:\Second Library")),
+            folders
+                .iter()
+                .any(|path| path == Path::new(r"F:\Second Library")),
             "{folders:?}"
         );
         assert!(
