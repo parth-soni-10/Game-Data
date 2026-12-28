@@ -16,7 +16,8 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Alternatives](https://gamehours.pages.dev/alternatives): Honest per-rival Game Hours alternative pages from the checked comparison data.
 - [Guides](https://gamehours.pages.dev/guides): How to track playtime on Windows and why Steam playtime can look wrong.
 - [Contact](https://gamehours.pages.dev/contact): Report a bug, ask a question or request data removal through GitHub issues.
-- [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.
+- [Privacy](https://gamehours.pages.dev/privacy
+- https://gamehours.pages.dev/help/what-leaves-my-pc - field-by-field upload list): What the Windows app and web dashboard store, upload and keep.
 - [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by play time for the week, month or all time.
 - [Changelog](https://gamehours.pages.dev/changelog): Every Game Hours release, newest first, with its version, date and release notes.
 

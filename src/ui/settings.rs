@@ -458,6 +458,7 @@ impl GameHoursApp {
                 ];
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
+                    Self::transparency_card,
                     Self::devices_card,
                     Self::stores_card,
                     Self::imports_card,
@@ -3404,6 +3405,89 @@ impl GameHoursApp {
             } else {
                 "Local-only mode is off. Game Hours may sync to the web dashboard again.".into()
             });
+        }
+    }
+
+    /// Field-by-field list built from the real upload payload code.
+    fn transparency_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let section = [
+            "Upload transparency",
+            "What leaves this PC",
+            "Upload fields",
+            "Transparency",
+        ];
+        let show = search.row(
+            &section,
+            &[
+                "Upload transparency",
+                "field by field",
+                "what leaves this PC",
+                "local-only mode",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut open_help = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "upload-01",
+                "Upload transparency",
+                Some("Field by field"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::transparency::status_line(config.local_only))
+                        .font(FontId::proportional(10.5))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            let mut last_group = "";
+            for row in crate::transparency::SENT_FIELDS {
+                if row.group != last_group {
+                    last_group = row.group;
+                    ui.add_space(GAP_XS);
+                    ui.label(mono_label(row.group.to_uppercase(), 8.0));
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{} - {}", row.field, row.detail))
+                            .font(mono(9.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("STAYS ON THIS PC", 8.0));
+            for (title, detail) in crate::transparency::STAYS_LOCAL {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{title} - {detail}"))
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Open upload help page").clicked() {
+                open_help = true;
+            }
+        });
+        if open_help {
+            if let Err(err) = open::that("https://gamehours.pages.dev/help/what-leaves-my-pc") {
+                self.notice = Some(format!("Could not open the upload help page: {err}"));
+            }
         }
     }
 

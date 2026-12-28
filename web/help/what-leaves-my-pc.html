@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What leaves my PC? Game Hours upload help</title>
+  <meta name="description" content="A field-by-field list of what the Game Hours Windows app uploads when signed in, and what stays on your PC, taken from the real upload code.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/help/what-leaves-my-pc">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="What leaves my PC? Game Hours upload help">
+  <meta property="og:description" content="A field-by-field list of what the Game Hours Windows app uploads when signed in, and what stays on your PC, taken from the real upload code.">
+  <meta property="og:url" content="https://gamehours.pages.dev/help/what-leaves-my-pc">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="What leaves my PC? Game Hours upload help">
+  <meta name="twitter:description" content="A field-by-field list of what the Game Hours Windows app uploads when signed in, and what stays on your PC, taken from the real upload code.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.cd93e7aaa67e.css">
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/help/what-leaves-my-pc#webpage",
+        "url": "https://gamehours.pages.dev/help/what-leaves-my-pc",
+        "name": "What leaves my PC? Game Hours upload help",
+        "description": "A field-by-field list of what the Game Hours Windows app uploads when signed in, and what stays on your PC, taken from the real upload code.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-28",
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://gamehours.pages.dev/#website",
+          "name": "Game Hours",
+          "url": "https://gamehours.pages.dev/"
+        },
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/help/what-leaves-my-pc#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/help/what-leaves-my-pc#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://gamehours.pages.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "What leaves my PC?",
+            "item": "https://gamehours.pages.dev/help/what-leaves-my-pc"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="/">Home</a></li>
+        <li aria-current="page">What leaves my PC?</li>
+      </ol>
+    </nav>
+
+    <article class="prose" data-reveal>
+      <h1>What leaves my PC?</h1>
+      <p class="prose__updated">Last updated 28 December 2026</p>
+
+      <p>This page lists every field the Windows app can send to the Game Hours server, field by field, from the real upload payload code in <code>src/upload.rs</code>. The same list is in Settings  <strong>Upload transparency</strong>.</p>
+
+      <h2>Local-only mode first</h2>
+      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is on, the app skips uploads completely: nothing is sent to the Game Hours server, including no key hash, device, game names, sessions, ratings, rules, goals, deletes, shelves or tiers. Tracking, library, stats, charts, reviews, goals and export keep working on local data. Turning it on stops uploads to this site; turn it off in Settings to sync again.</p>
+      <p>When local-only mode is off and an account key exists on this PC, the app sends the fields below to <code>/api/upload</code> at launch and after a session ends. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Local tracking works offline.</p>
+
+      <h2>Fields sent to /api/upload</h2>
+
+      <h3>Account</h3>
+      <ul>
+        <li><code>keyHash</code> - SHA-256 of the normalized account key; the raw key stays on this PC.</li>
+        <li><code>device.id</code> - Random device id from <code>identity.json</code>.</li>
+        <li><code>device.name</code> - This PC's name shown in your device list.</li>
+      </ul>
+
+      <h3>Profile</h3>
+      <ul>
+        <li><code>dailyGoalMinutes</code> - Your daily playtime goal in minutes (0 when off).</li>
+        <li><code>shelves</code> - Shelf id, shelf name and the game names on each shelf; private games are removed.</li>
+        <li><code>tiers</code> - Tier row ids, labels and game names plus unranked games; private games are removed.</li>
+      </ul>
+
+      <h3>Sessions</h3>
+      <ul>
+        <li><code>sessions[].id</code> - Local session id, so edits and retries update the same row.</li>
+        <li><code>sessions[].game</code> - Game title.</li>
+        <li><code>sessions[].source</code> - Store or source label, for example Steam or Other.</li>
+        <li><code>sessions[].startedAt</code> - Session start time (UTC ISO).</li>
+        <li><code>sessions[].endedAt</code> - Session end time (UTC ISO).</li>
+        <li><code>sessions[].seconds</code> - Recorded session length in seconds.</li>
+        <li><code>sessions[].rating</code> - Session 1-5 star rating, or null when not rated.</li>
+        <li><code>sessions[].finished</code> - Whether the session was marked finished.</li>
+        <li><code>sessions[].activeSeconds</code> - Measured active input seconds, only when recorded.</li>
+      </ul>
+
+      <h3>Games</h3>
+      <ul>
+        <li><code>games[].name</code> - Game title.</li>
+        <li><code>games[].source</code> - Store or source label.</li>
+        <li><code>games[].iconUrl</code> - Icon URL when a real icon was resolved.</li>
+        <li><code>games[].exe</code> - Executable file name only, not the full path.</li>
+        <li><code>games[].pathPattern</code> - Drive and user wildcarded path pattern used to match app rules.</li>
+        <li><code>games[].posterUrl</code> - Resolved poster URL, when one was chosen or found.</li>
+        <li><code>games[].artworkUrl</code> - Resolved artwork URL, when one was chosen.</li>
+        <li><code>games[].igdbId</code> - Chosen IGDB id, when a saved poster choice has one.</li>
+        <li><code>games[].steamAppId</code> - Numeric Steam app id when no manual poster is chosen.</li>
+      </ul>
+
+      <h3>Deletes</h3>
+      <ul>
+        <li><code>deletedSessions</code> - Ids of deleted, hidden, private or ignored sessions.</li>
+        <li><code>deletedGames</code> - Names of deleted games waiting to be removed from the web profile.</li>
+      </ul>
+
+      <h3>Rules</h3>
+      <ul>
+        <li><code>ignoredApps[].exe</code> - Executable file name of an app rule.</li>
+        <li><code>ignoredApps[].pathPattern</code> - Wildcarded path pattern for the app rule.</li>
+        <li><code>ignoredApps[].name</code> - Display name of the ignored app.</li>
+        <li><code>ignoredApps[].deleted</code> - Whether the rule is a deleted tombstone.</li>
+        <li><code>ignoredApps[].updated</code> - Last-change timestamp used to merge rules across PCs.</li>
+      </ul>
+
+      <h3>Full sync</h3>
+      <ul>
+        <li><code>fullSync</code> - True on a full startup pass, so the server can prune sessions that are no longer local.</li>
+        <li><code>keepSessionIds</code> - Session ids to keep on the server during a full sync.</li>
+      </ul>
+
+      <h2>What stays on this PC</h2>
+      <ul>
+        <li><strong>Raw account key</strong> - Stored in <code>identity.json</code> on this PC. Only its SHA-256 hash is uploaded; the raw key is sent only when you type it on the sign-in page.</li>
+        <li><strong>Exact executable paths and install folders</strong> - Only the file name and wildcarded path pattern go in the payload.</li>
+        <li><strong>Session tags, notes, counters and extra fields</strong> - Only <code>rating</code>, <code>finished</code> and <code>activeSeconds</code> are sent from a session.</li>
+        <li><strong>Game notes, backlog, reviews, tags and manual entries</strong> - Saved in <code>config.json</code> and <code>extras.json</code> and never uploaded.</li>
+        <li><strong>Before-Game-Hours rows, library views, watchlist and play-limit reasons</strong> - Stored locally in <code>extras.json</code> and <code>alerts.json</code> and never uploaded.</li>
+        <li><strong>Weekly goal, daily limits, theme and accessibility settings</strong> - Kept in <code>config.json</code> and never uploaded.</li>
+        <li><strong>Steam API key, Steam ID, GitHub/cloud tokens and sync folder</strong> - Credentials stay on this PC.</li>
+        <li><strong>Private and hidden titles and their sessions</strong> - Excluded from sessions, games, shelves and tiers before upload.</li>
+        <li><strong>Screenshots, covers, logs, backups and trust log</strong> - Local files only; never uploaded.</li>
+      </ul>
+
+      <h2>Other network requests</h2>
+      <p>Poster search runs only when local-only mode is off. It sends your key hash and the game name you search to this site, which asks Steam's public store search, or to IGDB when Twitch keys are configured. The update check asks GitHub for the latest release. When your profile is public, the app sends a small live-status heartbeat with your key hash and the name of the game being tracked; a private profile never keeps or shares this live status. See the <a href="/privacy">privacy page</a> for the full privacy rules and <a href="/help/why-is-my-playtime-wrong">Why is my playtime wrong?</a> for detection and session fixes.</p>
+      <p>This page is written from the Game Hours app code and its payload test; it has not been checked against every launcher, store, game or PC setup.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/help/what-leaves-my-pc" aria-current="page">What leaves my PC?</a>
+        <a href="/guides">Guides</a>
+        <a href="/alternatives">Alternatives</a>
+        <a href="/compare">Compare</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

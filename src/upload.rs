@@ -1331,6 +1331,72 @@ mod tests {
     }
 
     #[test]
+    fn payload_fields_match_the_upload_transparency_panel() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut saved = record("s1", "Hades II");
+        saved.extra.insert("rating".into(), json!(4));
+        saved.extra.insert("finished".into(), json!(true));
+        saved.extra.insert("activeSeconds".into(), json!(1200));
+        saved
+            .extra
+            .insert("notes".into(), json!("private local note"));
+        sessions.add_session(saved);
+        let mut config = sync_config();
+        config.ignored_apps.push(crate::apprules::AppRule::new(
+            "Chat App",
+            r"C:\Users\Parth\Chat\chat.exe",
+            "",
+        ));
+        let w = worker(&dir, sessions, "http://127.0.0.1:1/api/upload".into());
+        *w.config.lock().unwrap() = config;
+        let payload = w.payload(
+            &w.sessions.records(),
+            &["gone".into()],
+            &["Old Game".into()],
+            Some(&["s1".into()]),
+        );
+        let top: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        for key in &top {
+            assert!(
+                crate::transparency::TOP_LEVEL_FIELDS.contains(key),
+                "undocumented upload field {key}"
+            );
+        }
+        for key in crate::transparency::TOP_LEVEL_FIELDS {
+            assert!(top.contains(key), "documented upload field {key} missing");
+        }
+        let device = payload["device"].as_object().unwrap();
+        assert!(device
+            .keys()
+            .all(|key| crate::transparency::DEVICE_FIELDS.contains(&key.as_str())));
+        let session = payload["sessions"][0].as_object().unwrap();
+        assert!(session
+            .keys()
+            .all(|key| crate::transparency::SESSION_FIELDS.contains(&key.as_str())));
+        let game = payload["games"][0].as_object().unwrap();
+        assert!(game
+            .keys()
+            .all(|key| crate::transparency::GAME_FIELDS.contains(&key.as_str())));
+        let rule = payload["ignoredApps"][0].as_object().unwrap();
+        assert!(rule
+            .keys()
+            .all(|key| crate::transparency::RULE_FIELDS.contains(&key.as_str())));
+        let text = payload.to_string();
+        assert!(
+            !text.contains("private local note"),
+            "session notes must stay local"
+        );
+        assert!(text.contains("keyHash") && !text.contains("secret"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn key_hash_matches_the_web_page() {
         // Vector made with the same normalise + SHA-256 steps as summary.js.
         assert_eq!(normalize_key("  Lime   Otter-42\t"), "lime otter-42");

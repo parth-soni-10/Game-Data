@@ -53,6 +53,7 @@ mod stores;
 mod suggest;
 mod sync;
 mod timeutil;
+mod transparency;
 mod tray;
 mod trustlog;
 mod ui;

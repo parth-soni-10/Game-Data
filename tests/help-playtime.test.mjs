@@ -15,6 +15,7 @@ const footerPages = [
   'web/index.html',
   'web/about.html',
   pagePath,
+  'web/help/what-leaves-my-pc.html',
   'web/contact.html',
   'web/privacy.html',
   'web/compare.html',
