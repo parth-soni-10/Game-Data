@@ -16,8 +16,13 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Alternatives](https://gamehours.pages.dev/alternatives): Honest per-rival Game Hours alternative pages from the checked comparison data.
 - [Guides](https://gamehours.pages.dev/guides): How to track playtime on Windows and why Steam playtime can look wrong.
 - [Contact](https://gamehours.pages.dev/contact): Report a bug, ask a question or request data removal through GitHub issues.
-- [Privacy](https://gamehours.pages.dev/privacy
-- https://gamehours.pages.dev/help/what-leaves-my-pc - field-by-field upload list): What the Windows app and web dashboard store, upload and keep.
+- [Privacy](https://gamehours.pages.dev/privacy): What the Windows app and web dashboard store, upload and keep.
+- [What leaves my PC?](https://gamehours.pages.dev/help/what-leaves-my-pc): Field-by-field upload transparency list and what stays local.
+- [Help centre](https://gamehours.pages.dev/help): One page each for detection, privacy, export, web dashboard, device pairing and updates.
+- [Export and backup](https://gamehours.pages.dev/help/export): Export JSON or CSV, one-file full export and previewed import, daily backups and restore.
+- [Web dashboard help](https://gamehours.pages.dev/help/dashboard): Private key, uploads, manual sessions, leaderboard and privacy.
+- [Device pairing](https://gamehours.pages.dev/help/pairing): Encrypted X25519 and AES-256-GCM pairing, invite code, devices and revoke.
+- [Updates](https://gamehours.pages.dev/help/updates): Stable updates from GitHub Releases, automatic installs and rollback.
 - [Leaderboard](https://gamehours.pages.dev/leaderboard): The public, opt-in leaderboard of top games and players by play time for the week, month or all time.
 - [Changelog](https://gamehours.pages.dev/changelog): Every Game Hours release, newest first, with its version, date and release notes.
 
@@ -26,4 +31,4 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Source code on GitHub](https://github.com/parth-soni-10/Game-Data)
 - [Download for Windows](https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe)
 
-- [Game Hours vs Steam hours](https://gamehours.pages.dev/guides/game-hours-vs-steam-hours) - measured examples for idle, sleep and offline gaps
+- [Game Hours vs Steam hours](https://gamehours.pages.dev/guides/game-hours-vs-steam-hours): Measured engine examples for idle, sleep and offline gaps.
