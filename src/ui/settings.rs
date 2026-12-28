@@ -2777,6 +2777,24 @@ impl GameHoursApp {
         let show_export_csv = search.row(&section, &["Export CSV"]);
         let show_restore = search.row(&section, &["Restore backup", "Restore backup…"]);
         let show_import = search.row(&section, &["Import JSON", "Import JSON…"]);
+        let show_full_export = search.row(
+            &section,
+            &[
+                "Export everything",
+                "Full export",
+                "Export all data",
+                "single file",
+            ],
+        );
+        let show_full_import = search.row(
+            &section,
+            &[
+                "Import everything",
+                "Full import",
+                "Import full export",
+                "another PC",
+            ],
+        );
         let show_use_import = search.row(&section, &["Use import.json", "import.json"]);
         let show_delete_all = search.row(
             &section,
@@ -2789,6 +2807,8 @@ impl GameHoursApp {
             || show_restore
             || show_import
             || show_use_import
+            || show_full_export
+            || show_full_import
             || show_delete_all;
         if !(show_storage || show_first_buttons || show_second_buttons || show_files) {
             return;
@@ -2956,6 +2976,39 @@ impl GameHoursApp {
                                 }
                                 Err(err) => {
                                     self.notice = Some(format!("Import failed (import.json): {err}"))
+                                }
+                            }
+                        }
+                    }
+                    if show_full_export
+                        && secondary_icon_button(ui, "download-01", "Export everything").clicked()
+                    {
+                        let path = root.join(format!("gamehours-export-{stamp}.json"));
+                        match crate::fullbackup::write_full_export(&self.shared, &path) {
+                            Ok(export) => {
+                                self.notice = Some(format!(
+                                    "Exported {} session(s), games, extras and settings to {}",
+                                    export.sessions.len(),
+                                    path.display()
+                                ));
+                            }
+                            Err(err) => self.notice = Some(format!("Export failed: {err}")),
+                        }
+                    }
+                    if show_full_import
+                        && secondary_icon_button(ui, "upload-01", "Import everything").clicked()
+                    {
+                        if let Some(path) = pick_import_file() {
+                            match crate::fullbackup::preview_full_import(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::FullImport(FullImportDialog::new(preview)));
+                                }
+                                Err(err) => {
+                                    let name = path
+                                        .file_name()
+                                        .and_then(|part| part.to_str())
+                                        .unwrap_or("file");
+                                    self.notice = Some(format!("Import failed ({name}): {err}"));
                                 }
                             }
                         }

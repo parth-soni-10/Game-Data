@@ -18,6 +18,7 @@ mod discoveries;
 mod drafts;
 mod extras;
 mod format;
+mod fullbackup;
 mod gamedetect;
 mod heatmap;
 mod hotkey;

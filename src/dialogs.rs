@@ -10,6 +10,7 @@ use eframe::egui::{
 };
 
 use crate::format::fmt_duration;
+use crate::fullbackup::FullImportPreview;
 use crate::shared::{BackupEntry, Shared, SiblingSuggestion, TrackedApp, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
@@ -61,6 +62,7 @@ pub enum Dialog {
     RenameLibrary(LibraryRenameDialog),
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
+    FullImport(FullImportDialog),
     Reconcile(ReconcileDialog),
     Software(SoftwareDialog),
     GameDetails(GameDetailsDialog),
@@ -136,6 +138,7 @@ impl Dialog {
                 Self::RenameLibrary(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
+                Self::FullImport(dialog) => dialog.open = false,
                 Self::Reconcile(dialog) => dialog.open = false,
                 Self::Software(dialog) => dialog.open = false,
                 Self::GameDetails(dialog) => dialog.open = false,
@@ -162,6 +165,7 @@ impl Dialog {
             Self::RenameLibrary(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
+            Self::FullImport(dialog) => dialog.show(ctx, shared),
             Self::Reconcile(dialog) => dialog.show(ctx, shared),
             Self::Software(dialog) => dialog.show(ctx),
             Self::GameDetails(dialog) => dialog.show(ctx, shared),
@@ -4270,6 +4274,114 @@ impl ImportResultDialog {
                 }
             });
         });
+        self.open = keep;
+        keep
+    }
+}
+
+// --------------------------------------------------------------- full import
+pub struct FullImportDialog {
+    preview: FullImportPreview,
+    pub open: bool,
+    done: Option<String>,
+    error: Option<String>,
+}
+
+impl FullImportDialog {
+    pub fn new(preview: FullImportPreview) -> Self {
+        Self {
+            preview,
+            open: true,
+            done: None,
+            error: None,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Import complete", 460.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Data & maintenance",
+                    "Import complete",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
+        let mut keep = self.open;
+        let mut confirm = false;
+        modal("Import everything", 500.0).show(ctx, |ui| {
+            modal_header(ui, "upload-01", "Data & maintenance", "Replace local data?", "", &mut keep);
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("File: {} (exported {})", self.preview.file_name, self.preview.exported_at))
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.preview.summary())
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Importing replaces all local sessions, games, extras and settings. Sign-in tokens and API keys already on this PC stay. A full safety copy is written to backups/ first.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                if let Some(err) = &self.error {
+                    ui.add_space(GAP_XS);
+                    ui.label(RichText::new(err).font(FontId::proportional(11.5)).color(accent()));
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "upload-01", "Replace local data").clicked() {
+                    confirm = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if confirm {
+            match shared.apply_full_import(&self.preview) {
+                Ok(message) => self.done = Some(message),
+                Err(err) => self.error = Some(format!("Import failed: {err}")),
+            }
+            self.open = true;
+            return true;
+        }
         self.open = keep;
         keep
     }

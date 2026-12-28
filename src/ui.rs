@@ -13,11 +13,11 @@ use crate::aggregate::{
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    AddGameDialog, ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog,
-    LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames, RenameGameDialog,
-    RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog, SoftwareDialog,
-    StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog,
-    WhatsNewDialog,
+    AddGameDialog, ConfirmDialog, Dialog, FullImportDialog, ImportResultDialog, KeyQrDialog,
+    KeyResetDialog, LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames,
+    RenameGameDialog, RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog,
+    SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog,
+    UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
