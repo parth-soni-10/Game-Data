@@ -65,6 +65,21 @@ the installed exe.
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
+## Embeddable player card
+
+An opted-in public profile has a small SVG card at
+`https://gamehours.pages.dev/api/card?name=<username>`. It shows the public
+display name, total play time and top game, follows the light and dark system
+theme, and links back to `gamehours.pages.dev/profile?name=<username>`.
+Private profiles and unknown names get a neutral card with no stats.
+
+```md
+[![Game Hours player card](https://gamehours.pages.dev/api/card?name=USERNAME)](https://gamehours.pages.dev/profile?name=USERNAME)
+```
+
+The card reads only the same public profile data as `/api/profile`; it never
+exposes private profiles or changes the downloads counter.
+
 ## Performance budget
 
 Idle CPU and memory are measured from the real release executable with

@@ -181,6 +181,27 @@ async function daysFromSessions(env, displayName) {
     .map(([date, secs]) => ({ date, seconds: secs }));
 }
 
+// Shared by /api/profile and the embeddable SVG cards. Caller validates the
+// request method, environment and name. Returns the real public payload or a
+// plain unavailable marker; private and unknown profiles return public:false.
+export async function loadPublicProfile(env, name) {
+  try {
+    const rows = await profileFor(env, name);
+    const row = rows.length > 0 ? rows[0] : null;
+    if (!row || typeof row !== 'object' || !String(row.display_name || '').trim()) {
+      return { ok: true, public: false };
+    }
+    const playDays = Array.isArray(row.play_days)
+      ? row.play_days
+      : await daysFromSessions(env, row.display_name);
+    const profile = cleanProfile(row, playDays);
+    if (!profile) return { ok: true, public: false };
+    return { ok: true, public: true, profile };
+  } catch {
+    return null;
+  }
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -196,19 +217,7 @@ export async function onRequest(context) {
     name = '';
   }
   if (!name || name.length > NAME_MAX) return json({ error: 'bad_request' }, 400);
-  try {
-    const rows = await profileFor(env, name);
-    const row = rows.length > 0 ? rows[0] : null;
-    if (!row || typeof row !== 'object' || !String(row.display_name || '').trim()) {
-      return json({ ok: true, public: false });
-    }
-    const playDays = Array.isArray(row.play_days)
-      ? row.play_days
-      : await daysFromSessions(env, row.display_name);
-    const profile = cleanProfile(row, playDays);
-    if (!profile) return json({ ok: true, public: false });
-    return json({ ok: true, public: true, profile });
-  } catch {
-    return json({ error: 'unavailable' }, 502);
-  }
+  const result = await loadPublicProfile(env, name);
+  if (!result) return json({ error: 'unavailable' }, 502);
+  return json(result);
 }
