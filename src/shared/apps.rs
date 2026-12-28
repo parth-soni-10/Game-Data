@@ -31,14 +31,9 @@ pub struct LastTrackedApp {
     pub install_dir: String,
 }
 
-/// One app candidate for "this is a game" and tray Start playing.
-#[allow(dead_code)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecentApp {
-    pub name: String,
-    pub exe_path: String,
-    pub install_dir: String,
-}
+/// One app candidate for "this is a game" and tray Start playing. It has the
+/// same shape as `LastTrackedApp`, so both share one definition.
+pub type RecentApp = LastTrackedApp;
 
 /// What a short Undo can reverse after an app-level action.
 #[derive(Clone, Debug)]

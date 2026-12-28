@@ -33,7 +33,7 @@ pub struct PeriodData {
     pub total_seconds: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bucket {
     pub day: NaiveDate,
     pub label: String,

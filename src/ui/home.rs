@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use chrono::NaiveDate;
 
+use crate::aggregate::Bucket;
+
 use super::posters::*;
 use super::widgets::*;
 use super::*;
@@ -96,17 +98,10 @@ fn share_color(index: usize) -> Color32 {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct DayBar {
-    pub day: NaiveDate,
-    pub label: String,
-    pub seconds: i64,
-}
-
 /// One bar per day for the last `days` days ending at `today`, from real
 /// sessions. Time is clipped at local midnight, so a late session does not
 /// spill into the next day.
-pub(super) fn daily_bars(records: &[Session], today: NaiveDate, days: usize) -> Vec<DayBar> {
+pub(super) fn daily_bars(records: &[Session], today: NaiveDate, days: usize) -> Vec<Bucket> {
     let days = days.clamp(1, 366) as i64;
     let start = today - chrono::Duration::days(days - 1);
     (0..days)
@@ -117,7 +112,7 @@ pub(super) fn daily_bars(records: &[Session], today: NaiveDate, days: usize) -> 
                 .map(|record| crate::aggregate::clipped_seconds(record, day, day))
                 .sum::<i64>()
                 .max(0);
-            DayBar {
+            Bucket {
                 day,
                 label: day.format("%d %b").to_string(),
                 seconds,
@@ -1858,7 +1853,7 @@ impl GameHoursApp {
     }
 }
 
-fn day_bar_chart(ui: &mut Ui, bars: &[DayBar], label_each: bool) {
+fn day_bar_chart(ui: &mut Ui, bars: &[Bucket], label_each: bool) {
     let height = 112.0;
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());

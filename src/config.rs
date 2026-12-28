@@ -364,21 +364,12 @@ impl Setting {
         Setting::ScreenshotCapture,
     ];
 
-    /// The old bool key that held this setting. The serde name is the same.
-    fn legacy_key(self) -> &'static str {
-        match self {
-            Setting::Notifications => "notifications",
-            Setting::DetectAllGames => "detect_all_games",
-            Setting::AggressiveDetection => "aggressive_detection",
-            Setting::DetectSteam => "detect_steam",
-            Setting::CountOnlyFocused => "count_only_focused",
-            Setting::StartMinimized => "start_minimized",
-            Setting::ScanAllDisks => "scan_all_disks",
-            Setting::GlobalShortcut => "global_shortcut",
-            Setting::LongSessionNote => "long_session_note",
-            Setting::ShowCostPerHour => "show_cost_per_hour",
-            Setting::AutoUpdate => "auto_update",
-            Setting::ScreenshotCapture => "screenshot_capture",
+    /// The old bool key that held this setting. The serde name is the same,
+    /// so the stored list and the old bool keys come from one place.
+    fn legacy_key(self) -> String {
+        match serde_json::to_value(self) {
+            Ok(Value::String(key)) => key,
+            _ => String::new(),
         }
     }
 
@@ -428,13 +419,13 @@ fn migrate_legacy_settings(value: &mut Value) {
     }
     if object.contains_key("settings") {
         for setting in Setting::ALL {
-            object.remove(setting.legacy_key());
+            object.remove(&setting.legacy_key());
         }
         return;
     }
     let mut settings = Setting::defaults();
     for setting in Setting::ALL {
-        if let Some(old) = object.remove(setting.legacy_key()) {
+        if let Some(old) = object.remove(&setting.legacy_key()) {
             let on = old.as_bool().unwrap_or(setting.default_on());
             setting.apply(&mut settings, on);
         }
@@ -1433,7 +1424,7 @@ mod tests {
         );
         for setting in Setting::ALL {
             assert!(
-                !config.extra.contains_key(setting.legacy_key()),
+                !config.extra.contains_key(&setting.legacy_key()),
                 "old key {} must move out of extra",
                 setting.legacy_key()
             );

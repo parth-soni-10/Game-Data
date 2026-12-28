@@ -940,15 +940,7 @@ fn first_run_makes_one_key_shows_it_once_and_keeps_it_local() {
 
 #[test]
 fn successful_key_reset_keeps_the_device_and_saves_the_new_key() {
-    use serde::Deserialize;
     use std::io::{Read, Write};
-
-    #[derive(Deserialize)]
-    struct SavedIdentity {
-        key: String,
-        device_id: String,
-        device_name: String,
-    }
 
     let root = std::env::temp_dir().join(format!("gh-key-reset-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
@@ -1014,7 +1006,7 @@ fn successful_key_reset_keeps_the_device_and_saves_the_new_key() {
     let new_key = shared.upload.key();
     assert_ne!(new_key, old_key);
     assert_eq!(shared.upload.device_name(), old_device);
-    let saved: SavedIdentity = serde_json::from_str(
+    let saved: crate::upload::Identity = serde_json::from_str(
         &std::fs::read_to_string(root.join("identity.json")).expect("identity file"),
     )
     .expect("saved identity");
