@@ -177,7 +177,14 @@ fn flat_pairs(text: &str) -> Vec<(String, String)> {
 fn parsed_library_folders(text: &str, root: &Path) -> Vec<PathBuf> {
     let mut folders = vec![root.to_path_buf()];
     for (key, value) in flat_pairs(text) {
-        if key != "path" || value.is_empty() {
+        if value.is_empty() {
+            continue;
+        }
+        // Current Steam writes `"path" "D:\\SteamLibrary"` inside a numbered
+        // block. Older Steam wrote `"1" "D:\\SteamLibrary"` directly.
+        let numbered = !key.is_empty() && key.chars().all(|ch| ch.is_ascii_digit());
+        let looks_like_path = value.contains('\\') || value.contains('/') || value.contains(':');
+        if !(key == "path" || (numbered && looks_like_path)) {
             continue;
         }
         let candidate = PathBuf::from(value);
@@ -474,11 +481,8 @@ impl<'a> VdfReader<'a> {
             match kind {
                 0x08 => return Some(fields),
                 0x00 => {
+                    // A map is 0x00, key, then its fields up to 0x08.
                     let key = self.text()?;
-                    // Steam writes a map as 0x00, key, 0x00, then the fields.
-                    if self.byte()? != 0x00 {
-                        return None;
-                    }
                     let _ = self.object(depth + 1)?;
                     fields.push((key, VdfValue::Object));
                 }
@@ -547,8 +551,13 @@ fn shortcut_from_fields(fields: &[(String, VdfValue)]) -> Option<SteamShortcut> 
     })
 }
 
-/// Offset of the next `0x00 "<digits>" 0x00 0x00` entry header at or after
-/// `from`, used to resume after a malformed entry.
+/// True for a binary VDF value type byte the reader knows.
+fn is_value_type(byte: u8) -> bool {
+    matches!(byte, 0x00..=0x07 | 0x0a)
+}
+
+/// Offset of the next `0x00 "<digits>" 0x00 <field type>` entry header at or
+/// after `from`, used to resume after a malformed entry.
 fn next_shortcut_start(data: &[u8], from: usize) -> Option<usize> {
     let mut index = from;
     while index + 4 < data.len() {
@@ -557,7 +566,7 @@ fn next_shortcut_start(data: &[u8], from: usize) -> Option<usize> {
             while end < data.len() && data[end].is_ascii_digit() {
                 end += 1;
             }
-            if end + 1 < data.len() && data[end] == 0x00 && data[end + 1] == 0x00 {
+            if end + 1 < data.len() && data[end] == 0x00 && is_value_type(data[end + 1]) {
                 return Some(index);
             }
         }
@@ -578,12 +587,11 @@ pub fn parse_shortcuts(data: &[u8]) -> ParsedShortcuts {
         pos: 0,
         eof: false,
     };
-    // Header: 0x00 "shortcuts" 0x00 0x00 (object type).
+    // Header: 0x00 "shortcuts" 0x00. The first entry's type byte follows.
     let header = reader.byte() == Some(0x00)
         && reader
             .text()
-            .is_some_and(|key| key.eq_ignore_ascii_case("shortcuts"))
-        && reader.byte() == Some(0x00);
+            .is_some_and(|key| key.eq_ignore_ascii_case("shortcuts"));
     if !header {
         parsed.truncated = true;
         return parsed;
@@ -614,12 +622,10 @@ pub fn parse_shortcuts(data: &[u8]) -> ParsedShortcuts {
         let start = reader.pos;
         reader.eof = false;
         let entry = (|| -> Option<SteamShortcut> {
+            // Entry: 0x00 "<index>" 0x00, then the fields up to 0x08.
             reader.byte()?;
             let key = reader.text()?;
             if key.is_empty() || !key.chars().all(|ch| ch.is_ascii_digit()) {
-                return None;
-            }
-            if reader.byte()? != 0x00 {
                 return None;
             }
             let fields = reader.object(1)?;
@@ -931,6 +937,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn old_style_library_folders_file_lists_extra_libraries() {
+        let text = "\"LibraryFolders\"\n{\n  \"TimeNextStatsReport\" \"1234567890\"\n  \"ContentStatsID\" \"-123\"\n  \"1\" \"E:\\\\OldSteamLibrary\"\n  \"2\" \"F:\\\\Second Library\"\n}\n";
+        let folders = parsed_library_folders(text, Path::new(r"D:\Steam"));
+        assert!(
+            folders.iter().any(|path| path == Path::new(r"E:\OldSteamLibrary")),
+            "{folders:?}"
+        );
+        assert!(
+            folders.iter().any(|path| path == Path::new(r"F:\Second Library")),
+            "{folders:?}"
+        );
+        assert!(
+            !folders
+                .iter()
+                .any(|path| path.to_string_lossy().contains("1234567890")),
+            "stats values are not folders: {folders:?}"
+        );
+    }
+
     fn vdf_key(key: &str) -> Vec<u8> {
         let mut bytes = key.as_bytes().to_vec();
         bytes.push(0);
@@ -951,11 +977,11 @@ mod tests {
         bytes
     }
 
+    /// One entry as Steam writes it: 0x00, index, 0x00, then the fields.
     fn shortcut_entry(index: usize, appid: i32, name: &str, exe: &str, start_dir: &str) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.push(0x00);
         bytes.extend(vdf_key(&index.to_string()));
-        bytes.push(0x00);
         bytes.extend(vdf_int("appid", appid));
         bytes.extend(vdf_text("AppName", name));
         bytes.extend(vdf_text("Exe", exe));
@@ -964,23 +990,53 @@ mod tests {
         // Nested tags object, written by Steam as 0..n.
         bytes.push(0x00);
         bytes.extend(vdf_key("tags"));
-        bytes.push(0x00);
         bytes.extend(vdf_text("0", "favorite"));
         bytes.push(0x08);
         bytes.push(0x08);
         bytes
     }
 
+    /// The whole file: 0x00 "shortcuts" 0x00, the entries, then 0x08 0x08.
     fn shortcuts_file(entries: &[Vec<u8>]) -> Vec<u8> {
         let mut bytes = vec![0x00];
         bytes.extend(vdf_key("shortcuts"));
-        bytes.push(0x00);
         for entry in entries {
             bytes.extend(entry);
         }
         bytes.push(0x08);
         bytes.push(0x08);
         bytes
+    }
+
+    #[test]
+    fn real_steam_layout_without_padding_bytes_parses() {
+        // Raw bytes in Steam's own layout: no extra 0x00 after "shortcuts" or
+        // after the entry index. Tags are a nested map ending in 0x08.
+        let mut data = Vec::new();
+        data.extend(b"\x00shortcuts\x00");
+        data.extend(b"\x000\x00");
+        data.extend(vdf_int("appid", -42));
+        data.extend(vdf_text("AppName", "Real Layout Game"));
+        data.extend(vdf_text("Exe", "\"D:\\Games\\Real\\real.exe\""));
+        data.extend(vdf_text("StartDir", "\"D:\\Games\\Real\""));
+        data.extend(vdf_text("LaunchOptions", ""));
+        data.extend(b"\x00tags\x00");
+        data.extend(vdf_text("0", "favorite"));
+        data.extend(b"\x08\x08\x08");
+        let parsed = parse_shortcuts(&data);
+        assert!(!parsed.truncated);
+        assert_eq!(parsed.skipped, 0);
+        assert_eq!(parsed.entries.len(), 1, "{:?}", parsed.entries);
+        assert_eq!(parsed.entries[0].appid, "-42");
+        assert_eq!(parsed.entries[0].name, "Real Layout Game");
+        assert_eq!(
+            shortcut_path(&parsed.entries[0].exe),
+            "D:\\Games\\Real\\real.exe"
+        );
+        assert_eq!(
+            shortcut_path(&parsed.entries[0].start_dir),
+            "D:\\Games\\Real"
+        );
     }
 
     #[test]
@@ -1047,7 +1103,6 @@ mod tests {
         // Entry 1 has an unknown value type (0x09) after AppName.
         let mut bad = vec![0x00];
         bad.extend(vdf_key("1"));
-        bad.push(0x00);
         bad.extend(vdf_text("AppName", "Broken Game"));
         bad.push(0x09);
         bad.extend(vdf_key("broken"));
