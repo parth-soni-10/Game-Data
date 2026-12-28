@@ -13,7 +13,7 @@ const web = join(root, 'web');
 const read = (rel) => readFileSync(join(web, rel), 'utf8');
 const guardSource = read('js/dashboard-guard.js');
 
-function runGuard({ key = null, readyState = 'loading' } = {}) {
+function runGuard({ key = null, readyState = 'loading', search = '' } = {}) {
   const calls = { replace: [], stop: 0, appended: [], clone: 0, body: [] };
   const head = { appendChild(el) { calls.appended.push(el); return el; } };
   const template = {
@@ -42,7 +42,7 @@ function runGuard({ key = null, readyState = 'loading' } = {}) {
   let stored = key;
   const sandbox = {
     window: { stop() { calls.stop += 1; } },
-    location: { replace(url) { calls.replace.push(url); } },
+    location: { replace(url) { calls.replace.push(url); }, search },
     localStorage: {
       getItem(name) { return name === 'gamehours.key' ? stored : null; },
     },
@@ -93,10 +93,29 @@ test('the guard boots the dashboard assets and shell only after the key check pa
   assert.equal(calls.body.length, 1);
   const scripts = calls.appended.filter((el) => el.tagName === 'SCRIPT');
   assert.ok(scripts.some((el) => el.src === '/js/friends.js'));
+  assert.equal(scripts.some((el) => el.src === '/js/dashboard-demo.js'), false, 'normal dashboard never loads sample demo data');
   const app = scripts.find((el) => el.src === '/js/dashboard.js');
   assert.ok(app);
   assert.equal(app.type, 'module');
   assert.equal(app.async, false);
+});
+
+test('the guard allows /dashboard?demo=1 without a key, loads the demo data first and still redirects demo=0', () => {
+  const demo = runGuard({ key: null, search: '?demo=1' });
+  assert.deepEqual(demo.calls.replace, []);
+  assert.equal(demo.calls.stop, 0);
+  demo.fireDomReady();
+  assert.equal(demo.calls.clone, 1);
+  const scripts = demo.calls.appended.filter((el) => el.tagName === 'SCRIPT');
+  assert.equal(scripts[0].src, '/js/dashboard-demo.js');
+  const demoIndex = scripts.findIndex((el) => el.src === '/js/dashboard-demo.js');
+  const appIndex = scripts.findIndex((el) => el.src === '/js/dashboard.js');
+  assert.ok(demoIndex >= 0 && appIndex > demoIndex, 'demo data runs before the real dashboard module');
+  assert.equal(demo.calls.appended.find((el) => el.tagName === 'SCRIPT' && el.src === '/js/dashboard-demo.js').type, undefined);
+
+  const zero = runGuard({ key: null, search: '?demo=0' });
+  assert.deepEqual(zero.calls.replace, ['/login']);
+  assert.equal(zero.calls.appended.length, 0);
 });
 
 test('the hashed guard references hashed CSS and JS only', () => {
@@ -108,6 +127,7 @@ test('the hashed guard references hashed CSS and JS only', () => {
   assert.match(guard, /\/css\/hashed\/site\.[0-9a-f]{12}\.css/);
   assert.match(guard, /\/css\/hashed\/recap\.[0-9a-f]{12}\.css/);
   assert.match(guard, /\/js\/hashed\/friends\.[0-9a-f]{12}\.js/);
+  assert.match(guard, /\/js\/hashed\/dashboard-demo\.[0-9a-f]{12}\.js/);
   assert.match(guard, /\/js\/hashed\/dashboard\.[0-9a-f]{12}\.js/);
   assert.doesNotMatch(guard, /"\/(?:css|js)\/(?!hashed\/)[^"]+\.(?:css|js)"/);
 });

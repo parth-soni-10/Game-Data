@@ -56,6 +56,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/guides/game-hours-vs-steam-hours', file: 'web/guides/game-hours-vs-steam-hours.html' },
   { loc: 'https://gamehours.pages.dev/profile', file: 'web/profile.html' },
   { loc: 'https://gamehours.pages.dev/status', file: 'web/status.html' },
+  { loc: 'https://gamehours.pages.dev/demo', file: 'web/demo.html' },
 ];
 
 export function sitemapDates(xml) {

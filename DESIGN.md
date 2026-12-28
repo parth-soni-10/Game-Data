@@ -21,7 +21,8 @@ The site and the dashboard/leaderboard are two surfaces of the same product:
 
 Relevant pages are `web/index.html`, `web/about.html`, `web/contact.html`,
 `web/privacy.html`, `web/changelog.html`, `web/leaderboard.html`,
-`web/login.html`, `web/dashboard.html`, `web/wrapped.html` and `web/404.html`.
+`web/login.html`, `web/dashboard.html`, `web/demo.html`, `web/wrapped.html` and
+`web/404.html`.
 The 2026 wrapped film on the home page and on `/wrapped` is drawn on a canvas
 that keeps its fixed cream paper look in both themes; the page around it uses
 the site tokens. Theme scripts are

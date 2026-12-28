@@ -4,14 +4,18 @@
 (() => {
   'use strict';
 
+  const search = typeof location.search === 'string' ? location.search : '';
+  const demo = /(?:^\?|&)demo=1(?:&|$)/.test(search);
   let key = null;
-  try {
-    key = localStorage.getItem('gamehours.key');
-  } catch (_) {
-    key = null;
+  if (!demo) {
+    try {
+      key = localStorage.getItem('gamehours.key');
+    } catch (_) {
+      key = null;
+    }
   }
 
-  if (!key) {
+  if (!demo && !key) {
     try {
       window.stop();
     } catch (_) {
@@ -45,12 +49,16 @@
   addLink('stylesheet', '/css/recap.css');
 
   const scripts = [
+    ...(demo ? [['/js/dashboard-demo.js', false]] : []),
     ['/js/i18n.js', false],
     ['/js/suggest.js', false],
     ['/js/tooltip.js', false],
     ['/js/friends.js', false],
     ['/js/dashboard.js', true],
   ];
+  if (demo) {
+    try { window.__GAMEHOURS_DEMO__ = true; } catch (_) { /* Demo still runs from the sample responses. */ }
+  }
 
   let started = false;
   function boot() {

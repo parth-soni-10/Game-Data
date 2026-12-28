@@ -24,6 +24,7 @@ const pages = [
   { file: '/open-source.html', route: '/open-source', title: 'Open source: Game Hours code, licence and data' },
   { file: '/burn-rate-calculator.html', route: '/burn-rate-calculator', title: 'Burn rate calculator: when will your backlog clear?' },
   { file: '/compare.html', route: '/compare', title: 'How Game Hours compares with play time trackers' },
+  { file: '/demo.html', route: '/demo', title: 'Try the Game Hours dashboard demo with sample data' },
   { file: '/login.html', route: '/login', title: 'Sign in to your Game Hours dashboard with your key' },
   { file: '/dashboard.html', route: '/dashboard', title: 'Your Game Hours recap: play time, games and rhythm' },
   { file: '/404.html', route: '/404.html', title: 'Page not found: Game Hours play time tracker' },
@@ -105,6 +106,7 @@ test('every page has a unique title, a 130-160 character description, canonical 
       '/open-source.html': 'social-card-2026-12.jpg',
       '/burn-rate-calculator.html': 'social-card-2026-12.jpg',
       '/compare.html': 'social-card-2026-12.jpg',
+      '/demo.html': 'social-card-2026-12.jpg',
       '/login.html': 'social-card-2026-12.jpg',
       '/dashboard.html': 'social-card-2026-12.jpg',
       '/404.html': 'social-card-2026-12.jpg',
@@ -309,7 +311,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/web-dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/releases`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`, `${BASE}/profile`, `${BASE}/status`]);
+  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/web-dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/releases`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`, `${BASE}/profile`, `${BASE}/status`, `${BASE}/demo`]);
   const lastmods = sitemapDates(sitemap);
   assert.equal(lastmods.length, locs.length);
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));

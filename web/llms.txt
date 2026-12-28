@@ -28,6 +28,7 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Releases archive](https://gamehours.pages.dev/releases): Every version with notes, date, SHA-256 checksums and direct downloads.
 - [Public profile](https://gamehours.pages.dev/profile): Opt-in public profile with hours, top games, recent activity, wrapped card and SVG cards.
 - [Status](https://gamehours.pages.dev/status): Live availability of the site, web dashboard and Windows download, with the last release publish time.
+- [Dashboard demo](https://gamehours.pages.dev/demo): The real web dashboard running with sample data, with no key or account needed.
 
 ## Optional
 
