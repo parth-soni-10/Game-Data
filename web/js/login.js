@@ -41,6 +41,18 @@
     if (status) status.textContent = message;
   }
 
+  // Where to go after a good key. Only the known `next=wrapped` target is
+  // allowed, so the login link can never bounce to another site.
+  function nextTarget() {
+    try {
+      const next = new URL(location.href).searchParams.get('next') || '';
+      if (next === 'wrapped') return '/wrapped';
+    } catch (_) {
+      // Fall through to the dashboard.
+    }
+    return '/dashboard';
+  }
+
   function takeKeyFromUrl() {
     let url;
     try {
@@ -136,8 +148,9 @@
         setError('This browser would not save your key. Allow site data for this page and try again.');
         return;
       }
-      setStatus('Signed in. Opening your dashboard…');
-      location.assign('/dashboard');
+      const target = nextTarget();
+      setStatus(target === '/wrapped' ? 'Signed in. Opening your 2026 wrapped…' : 'Signed in. Opening your dashboard…');
+      location.assign(target);
     } catch (_) {
       setStatus('');
       setError('Could not reach Game Hours. Check your connection and try again.');
@@ -165,7 +178,7 @@
 
   try {
     if (localStorage.getItem(STORAGE_KEY)) {
-      location.replace('/dashboard');
+      location.replace(nextTarget());
       return;
     }
   } catch (_) {

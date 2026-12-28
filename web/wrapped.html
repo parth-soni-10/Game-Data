@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your 2026 wrapped: Game Hours year in play time</title>
+  <meta name="description" content="Watch your 2026 Game Hours wrapped: total hours, top game, sessions, longest streak and busiest month in one vertical film built from your real sessions.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
+  <link rel="stylesheet" href="/css/hashed/wrapped.7b4073c075b3.css">
+  <script type="module" src="/js/hashed/wrapped-page.19b962b2e97d.js"></script>
+</head>
+<body class="wrapped-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async">
+        <span>Game Hours</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap wrapped" tabindex="-1" data-state="loading">
+    <div class="wrapped__head">
+      <p class="wrapped__eyebrow">Game Hours · 2026 wrapped</p>
+      <h1 class="wrapped__title">Your year, counted.</h1>
+      <p class="wrapped__lead" id="wrapped-lead">Building your 2026 wrapped from your sessions…</p>
+      <p class="wrapped__source" id="wrapped-source"></p>
+    </div>
+
+    <div class="wrapped__grid">
+      <section class="wrapped__film" aria-labelledby="wrapped-film-title">
+        <h2 class="sr-only" id="wrapped-film-title">2026 wrapped film</h2>
+        <p class="wrapped__tagline"><span class="wrapped__tag" id="wrapped-tag">Preview · sample data</span></p>
+        <div class="wrapped__stage" id="wrapped-stage" hidden>
+          <canvas id="wrapped-canvas" width="1080" height="1920" role="img" aria-label="2026 wrapped film"></canvas>
+        </div>
+        <div class="wrapped__controls">
+          <button class="btn btn--primary" type="button" id="wrapped-play" aria-pressed="false" disabled><span class="btn__text">Play</span></button>
+          <button class="btn btn--quiet" type="button" id="wrapped-retry" hidden>Try again</button>
+        </div>
+        <p class="wrapped__status" id="wrapped-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <aside class="wrapped__side" aria-label="Save, share and read the wrapped">
+        <section class="wrapped__panel" id="wrapped-actions" aria-labelledby="wrapped-actions-title" hidden>
+          <h2 id="wrapped-actions-title">Keep it or share it</h2>
+          <p>Save the film, save a still, or share a link. Nothing is posted anywhere unless you send the link yourself.</p>
+          <div class="wrapped__actions">
+            <button class="btn btn--primary" type="button" id="wrapped-save-video"><span class="btn__text">Save video clip</span></button>
+            <button class="btn btn--quiet" type="button" id="wrapped-save-still"><span class="btn__text">Save still image</span></button>
+            <button class="btn btn--quiet" type="button" id="wrapped-copy-link"><span class="btn__text">Copy share link</span></button>
+            <button class="btn btn--quiet" type="button" id="wrapped-share" hidden><span class="btn__text">Share…</span></button>
+          </div>
+          <input class="wrapped__link" id="wrapped-link" type="text" readonly aria-label="Share link" hidden>
+          <p class="wrapped__format" id="wrapped-format"></p>
+          <p class="wrapped__note" id="wrapped-note">The share link carries your wrapped numbers after the #. The Game Hours server never sees them, and the link only opens the wrapped you chose to send.</p>
+        </section>
+
+        <section class="wrapped__panel wrapped__signin" id="wrapped-signin" aria-labelledby="wrapped-signin-title" hidden>
+          <h2 id="wrapped-signin-title">Your own 2026 wrapped</h2>
+          <p id="wrapped-signin-note">Your key stays in this browser. You can open the wrapped as often as you like.</p>
+          <a class="btn btn--primary" id="wrapped-cta" href="/login?next=wrapped"><span class="btn__text">Sign in for your 2026 wrapped</span></a>
+        </section>
+
+        <section class="wrapped__panel" aria-labelledby="wrapped-text-title">
+          <h2 id="wrapped-text-title">The wrapped as text</h2>
+          <p class="wrapped__transcript" id="wrapped-text">The film has a plain text version here for screen readers and for copying.</p>
+        </section>
+      </aside>
+    </div>
+
+    <noscript>
+      <p class="wrapped__panel">The 2026 wrapped film plays in your browser and needs JavaScript. Nothing on this page loads without it.</p>
+    </noscript>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/compare">Compare</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>
