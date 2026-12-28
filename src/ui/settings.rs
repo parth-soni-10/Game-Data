@@ -299,10 +299,31 @@ pub(super) fn format_cost(value: f64) -> String {
     format!("${value:.2}")
 }
 
-/// Settings is one column at every width, so no card leaves a hole under a
-/// shorter column and every block keeps the same gap.
+/// Settings uses two columns on a normal window and one column on a narrow
+/// window so cards never clip. The threshold is the page width inside the
+/// sidebar and page padding.
+pub(super) const SETTINGS_TWO_COLUMN_MIN_WIDTH: f32 = 900.0;
+pub(super) const SETTINGS_COLUMN_GAP: f32 = GAP_LG;
+
+/// Two columns when the page has room for two readable cards, else one.
+pub(super) fn settings_columns(page_width: f32) -> usize {
+    if page_width >= SETTINGS_TWO_COLUMN_MIN_WIDTH {
+        2
+    } else {
+        1
+    }
+}
+
+/// Width of one card. In two-column mode each card gets half the page minus
+/// the gap; in one-column mode the card fills the page.
 pub(super) fn settings_card_width(page_width: f32) -> f32 {
-    page_width.max(240.0)
+    if settings_columns(page_width) == 2 {
+        ((page_width - SETTINGS_COLUMN_GAP) * 0.5)
+            .floor()
+            .max(240.0)
+    } else {
+        page_width.max(240.0)
+    }
 }
 
 /// Short quiet state for the Pause tracking header chip.
@@ -422,6 +443,11 @@ impl GameHoursApp {
                     Self::tracked_apps_card,
                     Self::ignored_apps_card,
                     Self::left_out_card,
+                    Self::overlay_card,
+                    Self::limits_card,
+                    Self::private_card,
+                    Self::alerts_card,
+                    Self::titles_card,
                 ];
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
@@ -430,30 +456,53 @@ impl GameHoursApp {
                     Self::imports_card,
                     Self::emulators_card,
                     Self::reconcile_card,
-                    Self::overlay_card,
                     Self::software_card,
-                    Self::limits_card,
-                    Self::private_card,
                     Self::calibration_card,
                     Self::detection_log_card,
-                    Self::alerts_card,
                     Self::cost_card,
-                    Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
                     Self::privacy_card,
                     Self::account_card,
                     Self::conflicts_card,
                 ];
-                ui.set_width(settings_card_width(settings_w));
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // One column at every window size. Two separate column flows
-                // left a large blank under the shorter column's last card.
-                let mut drawn = false;
-                for card in left.iter().chain(right.iter()) {
-                    card(self, ui, &search, &mut drawn);
+                let mut drawn = [false, false];
+                if settings_columns(settings_w) == 2 {
+                    let card_w = settings_card_width(settings_w);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = SETTINGS_COLUMN_GAP;
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                for card in left.iter() {
+                                    card(self, ui, &search, &mut drawn[0]);
+                                }
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                for card in right.iter() {
+                                    card(self, ui, &search, &mut drawn[1]);
+                                }
+                            },
+                        );
+                    });
+                } else {
+                    ui.set_width(settings_card_width(settings_w));
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for card in left.iter().chain(right.iter()) {
+                        card(self, ui, &search, &mut drawn[0]);
+                    }
                 }
-                if search.active() && !drawn {
+                if search.active() && !drawn[0] && !drawn[1] {
+                    ui.set_width(settings_w);
                     tight_card_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(

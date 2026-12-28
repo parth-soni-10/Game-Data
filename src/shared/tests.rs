@@ -546,7 +546,8 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
     );
     let due = first + ChronoDuration::days(3) + ChronoDuration::seconds(1);
 
-    // An active automatic session blocks the install.
+    // A just-ended automatic session and a recently closed game that the
+    // detector still remembers do not mean a game is running. Update is allowed.
     {
         let mut snapshot = restarted.snapshot.lock().expect("snapshot");
         snapshot.live.push(crate::detector::LiveSession {
@@ -556,14 +557,27 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
             exe: "hades2.exe".into(),
             exe_path: String::new(),
         });
+        snapshot.detected.push(crate::gamedetect::AutoGame {
+            key: "auto:closed".into(),
+            name: "Closed Game".into(),
+            window_title: "Closed Game".into(),
+            has_visible_window: false,
+            exe_path: r"C:\Games\Closed\game.exe".into(),
+            score: 12,
+            reasons: vec!["game folder".into()],
+            store: "Other".into(),
+        });
     }
-    assert!(!restarted.tracking_idle());
+    assert!(
+        restarted.tracking_idle(),
+        "a closed game and an ended session must not block an update"
+    );
     assert_eq!(
         restarted.auto_update_decision_at(due, restarted.tracking_idle()),
-        AutoUpdateDecision::Busy
+        AutoUpdateDecision::Install
     );
 
-    // A tracked game process running in its grace window also blocks it.
+    // A tracked game process that is really running blocks it.
     {
         let mut snapshot = restarted.snapshot.lock().expect("snapshot");
         snapshot.live.clear();

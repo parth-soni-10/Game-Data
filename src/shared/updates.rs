@@ -315,15 +315,17 @@ impl Shared {
             return false;
         }
         let snapshot = self.snapshot();
-        (!require_ready || snapshot.tracking_ready)
-            && snapshot.live.is_empty()
-            && !snapshot.game_running
-            && snapshot.detected.is_empty()
+        // Only a game process that is really running now, or a manual session,
+        // blocks an update. `snapshot.detected` keeps auto-detected games for
+        // 15 minutes after they close, and `snapshot.live` can still hold a
+        // just-ended automatic session for a tick; neither means a game is
+        // running, so both must not cause the "game is being tracked" error.
+        (!require_ready || snapshot.tracking_ready) && !snapshot.game_running
     }
 
-    /// True only when no automatic session, manual session, running tracked
-    /// game or grace-window game is active. It also stays false until the
-    /// tracker has completed its first scan after launch.
+    /// True only when no running tracked game or manual session is active. It
+    /// also stays false until the tracker has completed its first scan after
+    /// launch.
     pub fn tracking_idle(&self) -> bool {
         self.tracking_idle_with(true)
     }
@@ -822,6 +824,78 @@ mod tests {
         assert_eq!(
             shared.morning_update_action_at(at_eight, true),
             MorningUpdateAction::Off
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn closed_auto_game(name: &str) -> crate::gamedetect::AutoGame {
+        crate::gamedetect::AutoGame {
+            key: format!("auto:{name}"),
+            name: name.into(),
+            window_title: name.into(),
+            has_visible_window: false,
+            exe_path: format!(r"C:\Games\{name}\game.exe"),
+            score: 12,
+            reasons: vec!["game folder".into()],
+            store: "Other".into(),
+        }
+    }
+
+    #[test]
+    fn update_allows_no_running_game_and_waits_for_a_real_running_game() {
+        let root = std::env::temp_dir().join(format!("gh-update-idle-{}", uuid::Uuid::new_v4()));
+        let shared = shared_at(root.clone());
+        let at_eight = local_date_time("2026-12-23 08:00");
+        let first = parse_iso("2026-12-18T12:00:00Z").expect("first seen");
+        let info = release_info("9.9.9-build.2");
+        shared.remember_update_available(&info, first);
+        let due = first + ChronoDuration::days(3) + ChronoDuration::seconds(1);
+
+        // App open, no game running. A recently closed game stays in
+        // `detected` for 15 minutes and a session may still be in `live`.
+        {
+            let mut snapshot = shared.snapshot.lock().expect("snapshot");
+            snapshot.tracking_ready = true;
+            snapshot.game_running = false;
+            snapshot.detected = vec![closed_auto_game("Closed Game")];
+            snapshot.live = vec![crate::detector::LiveSession {
+                game: "Closed Game".into(),
+                start: format_iso(first),
+                session_id: "ended-a-moment-ago".into(),
+                exe: "auto:Closed Game".into(),
+                exe_path: String::new(),
+            }];
+        }
+        assert!(
+            shared.tracking_idle(),
+            "no game is running, so tracking is idle"
+        );
+        assert!(shared.tracking_idle_with(false));
+        assert!(shared.tracking_idle_for_close());
+        assert_eq!(
+            shared.auto_update_decision_at(due, shared.tracking_idle()),
+            AutoUpdateDecision::Install,
+            "no game is tracked, so the update is allowed"
+        );
+        assert_eq!(
+            shared.morning_update_action_at(at_eight, shared.tracking_idle()),
+            MorningUpdateAction::Check
+        );
+
+        // A game that is really running blocks the update until it ends.
+        {
+            let mut snapshot = shared.snapshot.lock().expect("snapshot");
+            snapshot.game_running = true;
+        }
+        assert!(!shared.tracking_idle());
+        assert!(!shared.tracking_idle_with(false));
+        assert_eq!(
+            shared.auto_update_decision_at(due, shared.tracking_idle()),
+            AutoUpdateDecision::Busy
+        );
+        assert_eq!(
+            shared.morning_update_action_at(at_eight, shared.tracking_idle()),
+            MorningUpdateAction::Busy
         );
         let _ = std::fs::remove_dir_all(root);
     }

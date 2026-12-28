@@ -19,6 +19,11 @@ const MAX_CREDIT_GAP_SECONDS: i64 = 60;
 /// A running game left idle this long (30 minutes) is closed as a forgotten
 /// session. The stop is flagged so the window can offer Undo.
 pub const AUTO_CLOSE_IDLE_SECONDS: i64 = 1800;
+/// A game that is not the foreground window (the player is away from it) ends
+/// its session after this long (5 minutes). Short absences keep one session;
+/// the away gap is excluded by the normal pause segments and active input
+/// rules.
+pub const AWAY_END_SECONDS: i64 = 300;
 /// Input within this many seconds counts as active input time next to the
 /// recorded session time.
 pub const ACTIVE_INPUT_SECONDS: u64 = 60;
@@ -164,6 +169,41 @@ pub struct LiveSession {
 /// True when the process behind an active session is still in the process
 /// snapshot. A real exit closes the session at once; the grace window only
 /// covers focus loss or idle pauses while the game still runs.
+/// True when the foreground window belongs to this tracked game key.
+fn game_is_focused(
+    key: &str,
+    snapshot: &Snapshot,
+    steam_games: &[SteamGame],
+    auto_games: &[AutoGame],
+) -> bool {
+    let Some(foreground) = snapshot.foreground.as_ref() else {
+        return false;
+    };
+    let fg_name = foreground.name.to_lowercase();
+    let fg_exe = crate::steam::normalize_match_path(&foreground.exe);
+    if let Some(game) = steam_games.iter().find(|game| game.key() == key) {
+        !fg_exe.is_empty() && fg_exe.starts_with(&game.prefix())
+    } else if let Some(game) = auto_games.iter().find(|game| game.key == key) {
+        if game.exe_path.starts_with("<protected>") {
+            Path::new(&game.exe_path)
+                .file_name()
+                .map(|name| {
+                    name.to_string_lossy()
+                        .eq_ignore_ascii_case(&foreground.name)
+                })
+                .unwrap_or(false)
+        } else {
+            !fg_exe.is_empty() && crate::steam::normalize_match_path(&game.exe_path) == fg_exe
+        }
+    } else {
+        fg_name == key
+            || Path::new(&foreground.exe)
+                .file_name()
+                .map(|name| name.to_string_lossy().eq_ignore_ascii_case(key))
+                .unwrap_or(false)
+    }
+}
+
 fn session_process_alive(
     session: &ActiveSession,
     snapshot: &Snapshot,
@@ -510,47 +550,15 @@ impl DetectionEngine {
         let mut active = running.clone();
         if self.focus_only {
             active.clear();
-            if let Some(foreground) = snapshot.foreground.as_ref() {
-                let fg_name = foreground.name.to_lowercase();
-                let fg_exe = crate::steam::normalize_match_path(&foreground.exe);
-                for key in running.iter() {
-                    let focused = if let Some(game) =
-                        steam_games.iter().find(|game| game.key() == key.as_str())
-                    {
-                        !fg_exe.is_empty() && fg_exe.starts_with(&game.prefix())
-                    } else if let Some(game) =
-                        auto_games.iter().find(|game| game.key == key.as_str())
-                    {
-                        if game.exe_path.starts_with("<protected>") {
-                            Path::new(&game.exe_path)
-                                .file_name()
-                                .map(|name| {
-                                    name.to_string_lossy()
-                                        .eq_ignore_ascii_case(&foreground.name)
-                                })
-                                .unwrap_or(false)
-                        } else {
-                            !fg_exe.is_empty()
-                                && crate::steam::normalize_match_path(&game.exe_path) == fg_exe
-                        }
-                    } else {
-                        fg_name == key.as_str()
-                            || Path::new(&foreground.exe)
-                                .file_name()
-                                .map(|name| name.to_string_lossy().eq_ignore_ascii_case(key))
-                                .unwrap_or(false)
-                    };
-                    if focused {
-                        active.insert(key.clone());
-                    }
+            for key in running.iter() {
+                if game_is_focused(key, snapshot, steam_games, auto_games) {
+                    active.insert(key.clone());
                 }
             }
         }
         if self.idle_held(snapshot.idle_seconds) {
             active.clear();
         }
-
-        let inactive_grace = Duration::seconds(self.grace_seconds.max(self.idle_pause));
         let mut started = Vec::new();
         let mut finished = Vec::new();
         for (key, display) in known.iter() {
@@ -628,10 +636,14 @@ impl DetectionEngine {
                     session.paused = true;
                     let idle_now =
                         self.idle_pause > 0 && snapshot.idle_seconds >= self.idle_pause as u64;
-                    let limit = if idle_now {
+                    let focused = game_is_focused(key, snapshot, steam_games, auto_games);
+                    // Away from the game (not focused) ends after 5 minutes.
+                    // A game left focused and idle keeps the older 30-minute
+                    // forgotten-session close. Both exclude the gap.
+                    let limit = if idle_now && focused {
                         Duration::seconds(AUTO_CLOSE_IDLE_SECONDS)
                     } else {
-                        inactive_grace
+                        Duration::seconds(AWAY_END_SECONDS)
                     };
                     let expired = now - session.last_seen > limit;
                     if expired {
@@ -1817,18 +1829,30 @@ mod tests {
             1
         );
         engine.set_rules(60, true, 0);
+        // A short absence must not end the session.
+        assert!(engine
+            .tick(
+                &snapshot,
+                &manual,
+                &[],
+                &[],
+                &HashMap::new(),
+                now + Duration::seconds(61),
+            )
+            .finished
+            .is_empty());
         let result = engine.tick(
             &snapshot,
             &manual,
             &[],
             &[],
             &HashMap::new(),
-            now + Duration::seconds(61),
+            now + Duration::seconds(AWAY_END_SECONDS + 1),
         );
         assert_eq!(
             result.finished.len(),
             1,
-            "focus-only must apply to the session already running"
+            "focus-only still applies after the 5-minute away limit"
         );
         assert!(engine.live().is_empty());
         let _ = std::fs::remove_file(path);
@@ -2093,11 +2117,11 @@ mod tests {
             now + Duration::seconds(10),
         );
         let idle = Snapshot {
-            foreground: None,
+            foreground: focused.foreground.clone(),
             idle_seconds: 300,
             ..focused.clone()
         };
-        // After 20 minutes idle it is still open (not yet the long limit).
+        // After 20 minutes focused and idle it is still open (not yet the long limit).
         let early = engine.tick(
             &idle,
             &manual,
@@ -2197,6 +2221,161 @@ mod tests {
                 .and_then(|v| v.as_i64()),
             Some(20)
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn short_absence_keeps_one_session_and_excludes_the_gap() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-short-away-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        // Idle auto-pause is off, so only the 5-minute away rule applies.
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 0);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let focused = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let away = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "browser.exe".into(),
+                exe: r"C:\Browser\browser.exe".into(),
+            }),
+            ..focused.clone()
+        };
+        let started = engine.tick(&focused, &manual, &[], &[], &stores, now);
+        assert_eq!(started.started.len(), 1);
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        // Away for 2 minutes: short of the 5-minute limit.
+        let during = engine.tick(
+            &away,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(130),
+        );
+        assert!(
+            during.finished.is_empty(),
+            "a 2-minute absence must not end the session"
+        );
+        assert_eq!(engine.live().len(), 1);
+        // Back on the game: the same session continues in a new segment.
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(140),
+        );
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(150),
+        );
+        let finished = engine.stop(true);
+        assert_eq!(finished.len(), 1, "short absence keeps one session");
+        assert_eq!(finished[0].start, format_iso(now));
+        assert_eq!(finished[0].end, format_iso(now + Duration::seconds(150)));
+        assert_eq!(
+            finished[0].duration, 20,
+            "10s before plus 10s after the gap"
+        );
+        assert_eq!(finished[0].active_seconds(), Some(20));
+        let segments = finished[0]
+            .extra
+            .get("segments")
+            .and_then(serde_json::Value::as_array)
+            .expect("segments saved");
+        assert_eq!(segments.len(), 2);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn absence_over_five_minutes_ends_the_session_at_the_last_sighting() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-long-away-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut engine = DetectionEngine::new(path.clone(), 60, true, 300);
+        let manual =
+            std::collections::BTreeMap::from([("game.exe".to_string(), "Game".to_string())]);
+        let stores = HashMap::new();
+        let now = Utc::now();
+        let focused = Snapshot {
+            by_name: HashMap::from([("game.exe".to_string(), HashSet::from([1]))]),
+            paths: vec![r"C:\Games\game.exe".into()],
+            foreground: Some(crate::procs::Foreground {
+                name: "game.exe".into(),
+                exe: r"C:\Games\game.exe".into(),
+            }),
+            idle_seconds: 0,
+            ..Snapshot::default()
+        };
+        let away = Snapshot {
+            foreground: Some(crate::procs::Foreground {
+                name: "browser.exe".into(),
+                exe: r"C:\Browser\browser.exe".into(),
+            }),
+            idle_seconds: 400,
+            ..focused.clone()
+        };
+        engine.tick(&focused, &manual, &[], &[], &stores, now);
+        engine.tick(
+            &focused,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10),
+        );
+        // Exactly 5 minutes away is still inside the limit.
+        let at_limit = engine.tick(
+            &away,
+            &manual,
+            &[],
+            &[],
+            &stores,
+            now + Duration::seconds(10 + AWAY_END_SECONDS),
+        );
+        assert!(
+            at_limit.finished.is_empty(),
+            "the session ends only after more than 5 minutes away"
+        );
+        let finished = engine
+            .tick(
+                &away,
+                &manual,
+                &[],
+                &[],
+                &stores,
+                now + Duration::seconds(10 + AWAY_END_SECONDS + 1),
+            )
+            .finished;
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].end, format_iso(now + Duration::seconds(10)));
+        assert_eq!(finished[0].duration, 10, "the away gap is not counted");
         let _ = std::fs::remove_file(path);
     }
 }
