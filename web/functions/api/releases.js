@@ -36,6 +36,27 @@ function json(data, status = 200, extra = {}) {
   });
 }
 
+function cleanAssets(value) {
+  if (!Array.isArray(value)) return [];
+  const base = `https://github.com/${REPO}/releases/download/`;
+  const out = [];
+  for (const raw of value.slice(0, 40)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const name = text(raw.name).trim();
+    const url = text(raw.browser_download_url).trim();
+    if (!name || name.length > 160 || !url.startsWith(base) || /\s/.test(url)) continue;
+    const size = Number(raw.size);
+    const digest = text(raw.digest).trim().toLowerCase();
+    out.push({
+      name,
+      size: Number.isFinite(size) && size >= 0 ? Math.round(size) : 0,
+      url,
+      sha256: /^sha256:[0-9a-f]{64}$/.test(digest) ? digest.slice(7) : '',
+    });
+  }
+  return out;
+}
+
 export function cleanRelease(raw) {
   if (!raw || typeof raw !== 'object' || raw.draft === true) return null;
   const tag = text(raw.tag_name).trim();
@@ -54,6 +75,7 @@ export function cleanRelease(raw) {
     published_at: new Date(time).toISOString(),
     body: text(raw.body),
     prerelease: raw.prerelease === true,
+    assets: cleanAssets(raw.assets),
   };
 }
 

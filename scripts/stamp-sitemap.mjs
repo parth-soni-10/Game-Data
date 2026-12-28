@@ -31,6 +31,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/privacy', file: 'web/privacy.html' },
   { loc: 'https://gamehours.pages.dev/leaderboard', file: 'web/leaderboard.html' },
   { loc: 'https://gamehours.pages.dev/changelog', file: 'web/changelog.html' },
+  { loc: 'https://gamehours.pages.dev/releases', file: 'web/releases.html' },
   { loc: 'https://gamehours.pages.dev/how-detection-works', file: 'web/how-detection-works.html' },
   { loc: 'https://gamehours.pages.dev/open-source', file: 'web/open-source.html' },
   { loc: 'https://gamehours.pages.dev/burn-rate-calculator', file: 'web/burn-rate-calculator.html' },
