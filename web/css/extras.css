@@ -472,6 +472,65 @@ cursor: pointer;
 outline: 2px solid var(--recap-accent);
 outline-offset: 2px;
 }
+.devices-panel {
+margin-top: 1.2rem;
+padding-top: 1rem;
+border-top: 1px solid var(--recap-line);
+display: flex;
+flex-direction: column;
+gap: 0.6rem;
+min-width: 0;
+}
+.devices-panel__head h3 {
+margin: 0 0 0.2rem;
+color: var(--recap-text);
+font-size: 0.98rem;
+}
+.devices-list {
+list-style: none;
+margin: 0;
+padding: 0;
+display: flex;
+flex-direction: column;
+gap: 0.5rem;
+}
+.device-item {
+display: flex;
+flex-wrap: wrap;
+justify-content: space-between;
+align-items: center;
+gap: 0.5rem;
+padding: 0.65rem;
+border: 1px solid var(--recap-line);
+border-radius: 12px;
+background: var(--recap-panel-2);
+min-width: 0;
+}
+.device-item__info {
+display: flex;
+flex-direction: column;
+gap: 0.15rem;
+min-width: 0;
+flex: 1 1 200px;
+}
+.device-item__name {
+color: var(--recap-text);
+font-size: 0.9rem;
+overflow-wrap: anywhere;
+}
+.device-item__meta {
+color: var(--recap-muted);
+font-family: var(--recap-mono, ui-monospace, monospace);
+font-size: 0.74rem;
+overflow-wrap: anywhere;
+}
+.device-item__kind {
+color: var(--recap-muted);
+font-family: var(--recap-mono, ui-monospace, monospace);
+font-size: 0.7rem;
+letter-spacing: 0.04em;
+text-transform: uppercase;
+}
 @media (max-width: 520px) {
 .review-item__actions {
 width: 100%;

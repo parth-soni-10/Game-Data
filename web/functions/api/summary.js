@@ -278,20 +278,40 @@ function isoOrNull(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// `devices.last_seen` is refreshed by every upload. Older databases may not
-// have the table or column, so a missing value never breaks the dashboard.
-async function fetchLastUpdated(env, pid) {
+// `devices.last_seen` is refreshed by every upload and by web manual sessions.
+// Older databases may not have the table or name column, so a missing value
+// never breaks the dashboard. Any row created by the website is named
+// "Game Hours Web" by ensureWebDevice; all other rows are desktop PCs.
+export function cleanDeviceList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const row of value.slice(0, 100)) {
+    if (!row || typeof row !== 'object') continue;
+    const name = String(row.name || '').trim().slice(0, 80) || 'PC';
+    const lastSeen = isoOrNull(row.lastSeen ?? row.last_seen);
+    if (!lastSeen) continue;
+    out.push({
+      name,
+      kind: name === 'Game Hours Web' ? 'web' : 'pc',
+      lastSeen,
+    });
+  }
+  out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.name.localeCompare(b.name));
+  return out.slice(0, 50);
+}
+
+async function fetchDevices(env, pid) {
   try {
     const res = await rest(
       env,
-      `devices?select=last_seen&profile_id=eq.${encodeURIComponent(pid)}&last_seen=not.is.null&order=last_seen.desc&limit=1`,
+      `devices?select=id,name,last_seen&profile_id=eq.${encodeURIComponent(pid)}&last_seen=not.is.null&order=last_seen.desc&limit=100`,
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    return isoOrNull(rows[0] && rows[0].last_seen);
+    if (!Array.isArray(rows)) return [];
+    return cleanDeviceList(rows);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -752,15 +772,17 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions, ignoredApps, lastUpdated, active, layout, gameDetails] = await Promise.all([
+    const [games, sessions, ignoredApps, deviceRows, active, layout, gameDetails] = await Promise.all([
       fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
       fetchIgnoredApps(env, pid),
-      fetchLastUpdated(env, pid),
+      fetchDevices(env, pid),
       fetchActive(env, pid),
       fetchLayout(env, pid),
       fetchGameDetails(env, pid),
     ]);
+    const devices = cleanDeviceList(deviceRows);
+    const lastUpdated = devices.length > 0 ? devices[0].lastSeen : null;
     for (const game of games.rows) {
       const detail = gameDetails.map.get(String(game.id));
       if (detail) Object.assign(game, detail);
@@ -779,6 +801,7 @@ export async function onRequest(context) {
       active.map,
       layout,
     );
+    summary.devices = devices;
     summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated || gameDetails.truncated;
     return json(summary);
   } catch {

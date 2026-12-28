@@ -384,6 +384,49 @@ tiersRoot.append(line);
 }
 root.hidden = false;
 }
+export function deviceKindLabel(device) {
+if (!device || typeof device !== 'object') return 'Desktop PC';
+if (device.kind === 'web' || String(device.name || '').trim() === 'Game Hours Web') return 'Web or phone';
+return 'Desktop PC';
+}
+export function deviceWhenText(iso) {
+const ms = Date.parse(String(iso || ''));
+if (!Number.isFinite(ms)) return '';
+try {
+return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+} catch (_) {
+return new Date(ms).toISOString();
+}
+}
+function renderDevices(devices) {
+const list = document.getElementById('devices-list');
+const empty = document.getElementById('devices-empty');
+if (!list) return;
+list.textContent = '';
+const rows = Array.isArray(devices) ? devices : [];
+if (empty) empty.hidden = rows.length > 0;
+for (const device of rows) {
+if (!device || typeof device !== 'object') continue;
+const name = String(device.name || '').trim() || 'PC';
+const when = deviceWhenText(device.lastSeen);
+const li = document.createElement('li');
+li.className = 'device-item';
+const info = document.createElement('div');
+info.className = 'device-item__info';
+const title = document.createElement('strong');
+title.className = 'device-item__name';
+title.textContent = name;
+const meta = document.createElement('span');
+meta.className = 'device-item__meta';
+meta.textContent = when ? `Last synced ${when}` : 'Sync time not recorded';
+info.append(title, meta);
+const kind = document.createElement('span');
+kind.className = 'device-item__kind';
+kind.textContent = deviceKindLabel(device);
+li.append(info, kind);
+list.append(li);
+}
+}
 async function loadInsights() {
 if (typeof document === 'undefined') return;
 const root = document.getElementById('insights-extra');
@@ -404,6 +447,7 @@ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
 });
 if (!res.ok) return;
 const summary = await res.json();
+renderDevices(summary.devices);
 const gameOptions = document.getElementById('review-game-list');
 if (gameOptions && Array.isArray(summary.games)) {
 gameOptions.textContent = '';

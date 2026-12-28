@@ -92,6 +92,10 @@ key through `POST /api/review` (`list`, `save`, `delete`) into the optional
 hidden when the profile is private or library visibility is off, and the
 endpoint says honestly when the migration has not been run instead of faking
 reviews.
+The Manage games page shows a synced device list from the real `devices` rows
+(name, desktop PC or web/phone, and last sync time). A desktop upload refreshes
+its row's `last_seen`; adding a manual web session refreshes the single
+`Game Hours Web` row instead of creating a new device each time.
 
 Two more card kinds use the same opt-in public profile and its real library:
 

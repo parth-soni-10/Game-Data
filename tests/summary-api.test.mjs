@@ -2,7 +2,7 @@
 // Run with: node --test tests/summary-api.test.mjs
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSummary, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
+import { buildSummary, cleanDeviceList, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
 import { resetPosterCache } from '../web/functions/api/posters.js';
 
 beforeEach(() => {
@@ -556,6 +556,83 @@ test('the summary exposes the latest device upload time and ignores bad values',
     buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW, [], '', undefined, 'not-a-date').lastUpdated,
     null,
   );
+});
+
+test('cleanDeviceList keeps real PCs and the web or phone device newest first and drops bad rows', () => {
+  assert.deepEqual(cleanDeviceList(null), []);
+  const list = cleanDeviceList([
+    { id: 'secret-pc', name: 'Parth-PC', last_seen: '2026-12-16T10:00:00Z' },
+    { id: 'secret-web', name: 'Game Hours Web', last_seen: '2026-12-16T11:00:00+00:00', key_hash: 'leak' },
+    { name: 'Bad date', last_seen: 'not-a-date' },
+    { name: '', last_seen: '2026-12-15T09:00:00Z' },
+    null,
+  ]);
+  assert.deepEqual(list, [
+    { name: 'Game Hours Web', kind: 'web', lastSeen: '2026-12-16T11:00:00.000Z' },
+    { name: 'Parth-PC', kind: 'pc', lastSeen: '2026-12-16T10:00:00.000Z' },
+    { name: 'PC', kind: 'pc', lastSeen: '2026-12-15T09:00:00.000Z' },
+  ]);
+  const many = Array.from({ length: 70 }, (_, index) => ({
+    name: `PC ${index}`,
+    last_seen: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+  }));
+  const capped = cleanDeviceList(many);
+  assert.equal(capped.length, 50);
+  assert.equal(capped[0].name, 'PC 69');
+  assert.equal(JSON.stringify(list).includes('secret'), false);
+  assert.equal(JSON.stringify(list).includes('leak'), false);
+});
+
+test('the summary response lists each synced PC and the web or phone device with its last sync time', async () => {
+  const originalFetch = globalThis.fetch;
+  const request = () => new Request('https://example.test/api/summary', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+  });
+  const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+  try {
+    let deviceQuery = '';
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status });
+      if (target.includes('/profiles?')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.includes('/devices?')) {
+        deviceQuery = target;
+        return reply([
+          { id: 'device-secret', name: 'Parth-PC', last_seen: '2026-12-16T10:15:00+00:00' },
+          { id: 'web-secret', name: 'Game Hours Web', last_seen: '2026-12-16T11:30:00+00:00' },
+          { id: 'bad', name: 'Broken', last_seen: null },
+        ]);
+      }
+      return reply([]);
+    };
+    const res = await onRequest({ request: request(), env });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.lastUpdated, '2026-12-16T11:30:00.000Z');
+    assert.deepEqual(body.devices, [
+      { name: 'Game Hours Web', kind: 'web', lastSeen: '2026-12-16T11:30:00.000Z' },
+      { name: 'Parth-PC', kind: 'pc', lastSeen: '2026-12-16T10:15:00.000Z' },
+    ]);
+    assert.match(deviceQuery, /devices\?select=id,name,last_seen/);
+    const text = JSON.stringify(body);
+    assert.doesNotMatch(text, /device-secret|web-secret|id":"web-secret/);
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes('/profiles?')) return new Response(JSON.stringify([{ id: 'p1', name: 'Parth' }]), { status: 200 });
+      if (target.includes('/devices?')) return new Response('{}', { status: 500 });
+      return new Response('[]', { status: 200 });
+    };
+    const failed = await onRequest({ request: request(), env });
+    const failedBody = await failed.json();
+    assert.equal(failed.status, 200);
+    assert.equal(failedBody.lastUpdated, null);
+    assert.deepEqual(failedBody.devices, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('the summary response reads devices.last_seen and still loads when devices fail', async () => {
