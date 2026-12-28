@@ -45,6 +45,41 @@ pub const SENT_FIELDS: &[SentField] = &[
         detail: "Tier row ids, labels and game names plus unranked games; private games removed.",
     },
     SentField {
+        group: "Game details",
+        field: "gameDetails[].name",
+        detail: "Game title.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].status",
+        detail: "Backlog, playing, on hold, finished, completed or dropped, when set.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].startedOn",
+        detail: "Local date the game was started, when set.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].finishedOn",
+        detail: "Local date the game was finished or beaten, when set.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].halfStars",
+        detail: "Half-star score from 1 to 10 (0.5 to 5 stars), when rated.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].verdict",
+        detail: "One-line verdict, when written.",
+    },
+    SentField {
+        group: "Game details",
+        field: "gameDetails[].notes",
+        detail: "Per-game review notes, when written.",
+    },
+    SentField {
         group: "Sessions",
         field: "sessions[].id",
         detail: "Local session id, so edits and retries update the same row.",
@@ -186,11 +221,11 @@ pub const STAYS_LOCAL: &[(&str, &str)] = &[
     ("Raw account key", "Stored in identity.json on this PC. Only its SHA-256 hash is uploaded."),
     ("Exact executable paths and install folders", "Only the file name and wildcarded path pattern go in the payload."),
     ("Session tags, notes, counters and extra fields", "Only rating, finished and activeSeconds are sent from a session."),
-    ("Game notes, backlog, reviews, tags and manual entries", "Saved in config.json/extras.json and never uploaded."),
+    ("Game tags, manual entries, library views and watchlist", "Saved in config.json/extras.json and never uploaded."),
     ("Before-Game-Hours rows, library views, watchlist and play-limit reasons", "Stored locally in extras.json/alerts.json and never uploaded."),
     ("Weekly goal, daily limits, theme and accessibility settings", "Kept in config.json and never uploaded."),
     ("Steam API key, Steam ID, GitHub/cloud tokens and sync folder", "Credentials stay on this PC."),
-    ("Private and hidden titles and their sessions", "Excluded from sessions, games, shelves and tiers before upload."),
+    ("Private and hidden titles and their sessions", "Excluded from sessions, games, shelves, tiers and game details before upload."),
     ("Screenshots, covers, logs, backups and trust log", "Local files only; never uploaded."),
     ("Everything when local-only mode is on", "Sync skipped: no key hash, device, game names, sessions, ratings, rules, goals, deletes, shelves or tiers are sent."),
 ];
@@ -207,6 +242,7 @@ pub const TOP_LEVEL_FIELDS: &[&str] = &[
     "ignoredApps",
     "shelves",
     "tiers",
+    "gameDetails",
     "fullSync",
     "keepSessionIds",
 ];
@@ -238,6 +274,16 @@ pub const GAME_FIELDS: &[&str] = &[
 ];
 #[cfg(test)]
 pub const RULE_FIELDS: &[&str] = &["exe", "pathPattern", "name", "deleted", "updated"];
+#[cfg(test)]
+pub const GAME_DETAIL_FIELDS: &[&str] = &[
+    "name",
+    "status",
+    "startedOn",
+    "finishedOn",
+    "halfStars",
+    "verdict",
+    "notes",
+];
 
 pub fn status_line(local_only: bool) -> &'static str {
     if local_only {
@@ -264,7 +310,13 @@ mod tests {
                 "top-level field {field} missing from transparency list"
             );
         }
-        for list in [DEVICE_FIELDS, SESSION_FIELDS, GAME_FIELDS, RULE_FIELDS] {
+        for list in [
+            DEVICE_FIELDS,
+            SESSION_FIELDS,
+            GAME_FIELDS,
+            RULE_FIELDS,
+            GAME_DETAIL_FIELDS,
+        ] {
             for field in list {
                 assert!(
                     field_names()

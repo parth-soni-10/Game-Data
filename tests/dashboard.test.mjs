@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { clampSeconds, formatDuration, formatFull } from '../web/js/duration.js';
 import { gameStoreUrl } from '../web/js/store-links.js';
+import { appendGameMeta, renderPlayHeatmap } from '../web/js/dashboard-meta.js';
 import { recapImageData, recapImageName, drawRecapImage } from '../web/js/recap-image.js';
 
 const rawSource = readFileSync(new URL('../web/js/dashboard.js', import.meta.url), 'utf8');
@@ -108,7 +109,8 @@ function runDashboard({
     'goal-note', 'period-change', 'profile-name', 'recap-freshness', 'last-updated',
     'stale-note', 'empty-freshness', 'empty-last-updated', 'empty-stale-note',
     'recap-content', 'period-empty',
-    'again-period', 'recap-bars', 'busiest-label', 'game-count', 'game-count-word', 'recap-games',
+    'again-period', 'recap-bars', 'busiest-label', 'play-heatmap', 'play-heatmap-note', 'play-heatmap-empty',
+    'game-count', 'game-count-word', 'recap-games',
     'games', 'games-title', 'games-empty', 'hide-zero-games', 'nav-manage-count', 'truncated-note', 'sign-out', 'export-week', 'action-note',
     'account', 'account-button', 'account-menu', 'confirm-dialog', 'confirm-title',
     'confirm-message', 'confirm-panel', 'confirm-ok', 'confirm-cancel', 'confirm-close',
@@ -371,6 +373,8 @@ function runDashboard({
     weekExportName: () => 'week.json',
     weekExportText: () => '{}',
     gameStoreUrl,
+    appendGameMeta,
+    renderPlayHeatmap,
     recapImageData,
     recapImageName,
     drawRecapImage,
@@ -533,6 +537,65 @@ test('the dashboard sends the key and timezone, shows the recap and uses the def
   assert.equal(page.els['leaderboard-lock-note'].hidden, true);
   assert.equal(page.els['main'].dataset.page, 'recap');
 });
+
+test('game cards show status dates and half-star review and notes from real summary data', async () => {
+    const detail = {
+      status: 'completed',
+      startedOn: '2026-12-01',
+      finishedOn: '2026-12-20',
+      halfStars: 9,
+      verdict: 'Great bosses',
+      notes: 'Finish the epilogue',
+    };
+    const period = { ...PERIOD, games: [{ ...PERIOD.games[0], ...detail }] };
+    const summary = {
+      ...SUMMARY,
+      games: [{ ...SUMMARY.games[0], ...detail }],
+      recap: { ...SUMMARY.recap, month: period },
+    };
+    const page = runDashboard({ summary });
+    await page.settle();
+    const tile = page.els['recap-games'].children[0];
+    assert.equal(tile.children.find((child) => child.className === 'poster-tile__meta').textContent, 'Completed · started 2026-12-01 · finished 2026-12-20');
+    assert.equal(tile.children.find((child) => child.className === 'poster-tile__review').textContent, '4.5 / 5 stars · Great bosses');
+    assert.equal(tile.children.find((child) => child.className === 'poster-tile__notes').textContent, 'Finish the epilogue');
+    const row = page.els.games.children[0];
+    const text = row.children.find((child) => child.className === 'game__main').children.find((child) => child.className === 'game__text');
+    assert.equal(text.children.find((child) => child.className === 'game__meta').textContent, 'Completed · started 2026-12-01 · finished 2026-12-20');
+    assert.equal(text.children.find((child) => child.className === 'game__review').textContent, '4.5 / 5 stars · Great bosses');
+    assert.equal(text.children.find((child) => child.className === 'game__notes').textContent, 'Finish the epilogue');
+  });
+
+  test('the weekday by hour heatmap draws 168 real cells, levels, labels and empty state', async () => {
+    const heatmap = Array.from({ length: 7 }, () => Array(24).fill(0));
+    heatmap[0][9] = 3600;
+    heatmap[0][10] = 1800;
+    heatmap[1][23] = 7200;
+    const page = runDashboard({ summary: { ...SUMMARY, heatmap } });
+    await page.settle();
+    const grid = page.els['play-heatmap'];
+    assert.equal(grid.hidden, false);
+    const rows = grid.children.filter((child) => String(child.className).includes('week-heatmap__row'));
+    assert.equal(rows.length, 8, 'hour header row plus seven weekday rows');
+    const cells = rows.flatMap((row) => row.children.filter((child) => String(child.className).includes('week-heatmap__cell')));
+    assert.equal(cells.length, 168);
+    const mondayNine = cells[9];
+    assert.match(mondayNine.getAttribute('aria-label'), /^Monday 09:00: 1h/);
+    assert.equal(String(mondayNine.className).includes('is-level-2'), true);
+    assert.equal(String(cells[10].className).includes('is-level-1'), true);
+    const tuesdayLate = cells[24 + 23];
+    assert.equal(String(tuesdayLate.className).includes('is-level-4'), true);
+    assert.match(grid.getAttribute('aria-label'), /Busiest: Tuesday 23:00/);
+    assert.equal(page.els['play-heatmap-empty'].hidden, true);
+    mondayNine.dispatch('keydown', { key: 'ArrowRight', preventDefault() {} });
+    assert.equal(cells[10].getAttribute('tabindex'), '0');
+
+    const empty = runDashboard({ summary: { ...SUMMARY, heatmap: Array.from({ length: 7 }, () => Array(24).fill(0)) } });
+    await empty.settle();
+    assert.equal(empty.els['play-heatmap'].hidden, true);
+    assert.equal(empty.els['play-heatmap-empty'].hidden, false);
+    assert.match(empty.els['play-heatmap-note'].textContent, /No play time recorded yet/);
+  });
 
 test('game rows describe the game, confirm both actions and announce success', async () => {
   const page = runDashboard({ summary: SUMMARY });

@@ -23,7 +23,7 @@ let calls;
 let failTable;
 
 function resetDb() {
-  db = { profiles: [], devices: [], games: [], sessions: [], ignored_apps: [], downloads: [] };
+  db = { profiles: [], devices: [], games: [], sessions: [], ignored_apps: [], game_details: [], downloads: [] };
   calls = [];
   failTable = null;
 }
@@ -39,6 +39,9 @@ function columnFilter(params) {
     } else if (value.startsWith('in.(') && value.endsWith(')')) {
       const list = value.slice(4, -1).split(',');
       filters.push((row) => list.includes(String(row[key] ?? '')));
+    } else if (value.startsWith('not.in.(') && value.endsWith(')')) {
+      const list = value.slice(8, -1).split(',');
+      filters.push((row) => !list.includes(String(row[key] ?? '')));
     }
   }
   return filters;
@@ -87,6 +90,7 @@ const UNIQUE = {
   games: [['id'], ['profile_id', 'name']],
   sessions: [['id']],
   ignored_apps: [['profile_id', 'rule_key']],
+  game_details: [['profile_id', 'game_id']],
 };
 
 async function fakeFetch(url, init = {}) {
@@ -653,6 +657,75 @@ test('an uploaded poster data URL is stored but a script URL is refused', async 
   assert.equal(row.poster_url ?? null, null);
   assert.equal(row.artwork_url ?? null, null);
   assert.equal(row.igdb_id ?? null, null);
+});
+
+test('game statuses, dates and reviews upload, clean, clear and stay optional', async () => {
+  const key = 'detail-otter-42';
+  const make = (gameDetails) => ({
+    keyHash: keyHash(key),
+    device: { id: DEVICE_A, name: 'Parth-PC' },
+    games: [{ name: 'Hades II', source: 'Steam' }, { name: 'Backlog Only', source: '' }],
+    sessions: [],
+    gameDetails,
+  });
+  const first = await upload(make([
+    {
+      name: 'Hades II',
+      status: 'completed',
+      startedOn: '2026-12-01',
+      finishedOn: '2026-12-20',
+      halfStars: 9,
+      verdict: '  Great bosses  ',
+      notes: '  Finish the epilogue  ',
+    },
+    { name: 'Backlog Only', status: 'backlog' },
+    { name: 'Bad Date', status: 'playing', startedOn: '2026-02-30', halfStars: 99, verdict: 'x'.repeat(200) },
+    { name: 'Junk Only', status: 'not-a-status', startedOn: 'nope', halfStars: 0, verdict: '  ', notes: '' },
+  ]));
+  assert.equal(first.status, 200);
+  assert.equal(db.games.some((game) => game.name === 'Backlog Only'), true, 'a backlog-only game gets a real game row');
+  const hades = db.games.find((game) => game.name === 'Hades II');
+  const backlog = db.games.find((game) => game.name === 'Backlog Only');
+  const detail = db.game_details.find((row) => row.game_id === hades.id);
+  assert.equal(detail.status, 'completed');
+  assert.equal(detail.started_on, '2026-12-01');
+  assert.equal(detail.finished_on, '2026-12-20');
+  assert.equal(detail.half_stars, 9);
+  assert.equal(detail.verdict, 'Great bosses');
+  assert.equal(detail.notes, 'Finish the epilogue');
+  const backlogDetail = db.game_details.find((row) => row.game_id === backlog.id);
+  assert.equal(backlogDetail.status, 'backlog');
+  assert.equal(db.game_details.some((row) => row.game_id === db.games.find((g) => g.name === 'Bad Date').id), true);
+  assert.equal(db.game_details.find((row) => row.game_id === db.games.find((g) => g.name === 'Bad Date').id).finished_on, null);
+  assert.equal(db.game_details.find((row) => row.game_id === db.games.find((g) => g.name === 'Bad Date').id).half_stars, 0);
+  assert.equal(db.game_details.find((row) => row.game_id === db.games.find((g) => g.name === 'Bad Date').id).verdict.length, 120);
+  assert.equal(db.game_details.some((row) => row.game_id === db.games.find((g) => g.name === 'Junk Only').id), false);
+
+  // An older app that omits gameDetails keeps the rows already stored.
+  const omitted = make(undefined);
+  delete omitted.gameDetails;
+  assert.equal((await upload(omitted)).status, 200);
+  assert.equal(db.game_details.length, 3, 'omitted key keeps saved details');
+
+  // A newer upload replaces the profile snapshot and clears removed fields.
+  assert.equal((await upload(make([{ name: 'Hades II', status: 'playing' }]))).status, 200);
+  assert.equal(db.game_details.length, 1);
+  const only = db.game_details[0];
+  assert.equal(only.status, 'playing');
+  assert.equal(only.started_on, null);
+  assert.equal(only.finished_on, null);
+  assert.equal(only.half_stars, 0);
+  assert.equal(only.verdict, '');
+
+  // An empty list clears every detail row.
+  assert.equal((await upload(make([]))).status, 200);
+  assert.equal(db.game_details.length, 0);
+
+  // Before game-details.sql runs the optional table returns 500 and uploads still work.
+  failTable = 'game_details';
+  const noTable = await upload(make([{ name: 'Hades II', status: 'completed', halfStars: 8 }]));
+  assert.equal(noTable.status, 200);
+  assert.equal(db.sessions.length, 0);
 });
 
 test('bad requests are refused', async () => {

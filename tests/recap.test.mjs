@@ -101,6 +101,28 @@ test('period games are sorted by time in that period, with a name tie-break', ()
   );
 });
 
+test('period game cards keep the status, dates and half-star review fields', () => {
+    const games = [{
+      id: 'g1', name: 'Hades II', source: 'Steam',
+      status: 'completed', started_on: '2026-12-01', finished_on: '2026-12-20',
+      half_stars: 9, verdict: 'Great bosses', notes: 'Finish it',
+    }];
+    const month = buildRecapPeriod(
+      games,
+      [{ game_id: 'g1', started_at: '2026-12-05T10:00:00Z', ended_at: '2026-12-05T11:00:00Z', seconds: 3600 }],
+      'month',
+      DEC_ANCHOR,
+      0,
+      NOW,
+    );
+    assert.equal(month.games[0].status, 'completed');
+    assert.equal(month.games[0].startedOn, '2026-12-01');
+    assert.equal(month.games[0].finishedOn, '2026-12-20');
+    assert.equal(month.games[0].halfStars, 9);
+    assert.equal(month.games[0].verdict, 'Great bosses');
+    assert.equal(month.games[0].notes, 'Finish it');
+  });
+
 test('the anchor moves Week, Month and Year together and previous labels are right', () => {
   const recap = buildRecap(GAMES, rows(), 0, NOW, '2026-11-10');
   assert.equal(recap.month.label, 'November 2026');

@@ -38,7 +38,7 @@ test('the content-hash check passes and every hash matches the file bytes', () =
   const result = stampAssets({ webDir, check: true });
   assert.equal(result.ok, true, `stale: ${result.stale.join(', ')}`);
   assert.equal(result.css, 5, 'five CSS files are hashed');
-  assert.equal(result.js, 23, 'twenty-three JS files are hashed');
+  assert.equal(result.js, 24, 'twenty-four JS files are hashed');
 
   const state = computeAssetState(webDir);
   for (const [source, asset] of state.mapping) {

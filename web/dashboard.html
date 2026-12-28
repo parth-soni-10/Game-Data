@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <script src="/js/hashed/dashboard-guard.4a4296abaaf2.js"></script>
+  <script src="/js/hashed/dashboard-guard.93c55be0dabf.js"></script>
   <title>Your Game Hours recap: play time, games and rhythm</title>
   <meta name="description" content="Your private Game Hours recap: weekly, monthly and yearly play time, daily bars, top games, ratings, finished marks, poster wall, leaderboard and friends.">
   <meta name="robots" content="noindex, follow">
@@ -29,6 +29,28 @@
 </head>
 <body class="recap-page recap-loading">
   <template id="dashboard-shell">
+    <style>
+      .recap-heatmap { padding: var(--recap-pad-card); border: 1px solid var(--recap-line); border-radius: var(--recap-radius-card); background: var(--recap-panel); box-shadow: var(--recap-shadow-raised); }
+      .recap-heatmap .recap-section__head { align-items: flex-start; gap: 0.75rem; }
+      .heat-legend { display: flex; flex: none; align-items: center; gap: 0.25rem; color: var(--recap-muted); font-family: var(--mono); font-size: 0.65rem; }
+      .heat-legend i { width: 0.72rem; height: 0.72rem; border: 1px solid var(--recap-line); border-radius: 3px; background: var(--recap-panel-2); }
+      .heat-legend i.is-level-1, .week-heatmap__cell.is-level-1 { background: color-mix(in srgb, var(--recap-accent) 22%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-2, .week-heatmap__cell.is-level-2 { background: color-mix(in srgb, var(--recap-accent) 45%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-3, .week-heatmap__cell.is-level-3 { background: color-mix(in srgb, var(--recap-accent) 70%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-4, .week-heatmap__cell.is-level-4 { background: var(--recap-accent); }
+      .week-heatmap__scroll { margin-top: 0.85rem; overflow-x: auto; padding-bottom: 0.2rem; }
+      .week-heatmap { display: grid; grid-template-columns: 2.2rem repeat(24, minmax(0.72rem, 1fr)); gap: 3px; min-width: 31rem; }
+      .week-heatmap__row { display: contents; }
+      .week-heatmap__day, .week-heatmap__hour { display: flex; align-items: center; color: var(--recap-muted); font-family: var(--mono); font-size: 0.64rem; line-height: 1; }
+      .week-heatmap__day { height: 0.95rem; }
+      .week-heatmap__hour { height: 0.8rem; justify-content: center; font-size: 0.6rem; }
+      .week-heatmap__cell { width: 100%; min-width: 0; height: 0.95rem; padding: 0; border: 1px solid var(--recap-line); border-radius: 3px; background: var(--recap-panel-2); font: inherit; cursor: default; -webkit-appearance: none; appearance: none; }
+      .week-heatmap__cell:focus-visible { outline: 2px solid var(--recap-accent); outline-offset: 2px; }
+      .week-heatmap__empty { margin-top: 0.75rem; }
+      .poster-tile__meta, .poster-tile__review, .poster-tile__notes, .game__meta, .game__review, .game__notes { margin: 0.18rem 0 0; color: var(--recap-muted); font-size: 0.72rem; line-height: 1.35; overflow-wrap: anywhere; }
+      .poster-tile__review, .game__review { color: var(--recap-text); }
+      .poster-tile__notes { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+    </style>
   <a class="skip" href="#main">Skip to content</a>
 
   <div class="recap-canvas">
@@ -443,6 +465,25 @@
                   <ol class="ranked" id="top-games"></ol>
                 </section>
               </div>
+
+              <!-- Weekday by hour play rhythm heatmap from real sessions -->
+              <section class="recap-section recap-heatmap" id="play-rhythm" data-page-section="recap rhythm" aria-labelledby="play-heatmap-title">
+                <div class="recap-section__head">
+                  <div>
+                    <h2 id="play-heatmap-title" tabindex="-1">Weekday and hour heatmap</h2>
+                    <p class="recap-note" id="play-heatmap-note">All play time by weekday and local hour. Darker cells mean more time.</p>
+                  </div>
+                  <div class="heat-legend" aria-hidden="true">
+                    <span>Less</span>
+                    <i class="is-level-0"></i><i class="is-level-1"></i><i class="is-level-2"></i><i class="is-level-3"></i><i class="is-level-4"></i>
+                    <span>More</span>
+                  </div>
+                </div>
+                <div class="week-heatmap__scroll">
+                  <div class="week-heatmap" id="play-heatmap" role="grid" aria-label="Play time by weekday and local hour"></div>
+                </div>
+                <p class="recap-note week-heatmap__empty" id="play-heatmap-empty" role="status" hidden>No play time recorded yet to build the weekday by hour heatmap.</p>
+              </section>
 
               <!-- Games poster wall -->
               <section class="recap-section recap-games" id="library" data-page-section="recap games" data-period-section aria-labelledby="games-title">

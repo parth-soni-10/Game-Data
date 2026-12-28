@@ -109,7 +109,7 @@
       <p>This page lists every field the Windows app can send to the Game Hours server, field by field, from the real upload payload code in <code>src/upload.rs</code>. The same list is in Settings  <strong>Upload transparency</strong>.</p>
 
       <h2>Local-only mode first</h2>
-      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is on, the app skips uploads completely: nothing is sent to the Game Hours server, including no key hash, device, game names, sessions, ratings, rules, goals, deletes, shelves or tiers. Tracking, library, stats, charts, reviews, goals and export keep working on local data. Turning it on stops uploads to this site; turn it off in Settings to sync again.</p>
+      <p><strong>Local-only mode is off by default for new installs.</strong> When local-only mode is on, the app skips uploads completely: nothing is sent to the Game Hours server, including no key hash, device, game names, sessions, ratings, rules, goals, deletes, shelves, tiers or game details. Tracking, library, stats, charts, reviews, goals and export keep working on local data. Turning it on stops uploads to this site; turn it off in Settings to sync again.</p>
       <p>When local-only mode is off and an account key exists on this PC, the app sends the fields below to <code>/api/upload</code> at launch and after a session ends. If an upload fails, the queue stays in <code>upload_queue.json</code> and is sent again later. Local tracking works offline.</p>
 
       <h2>Fields sent to /api/upload</h2>
@@ -126,6 +126,17 @@
         <li><code>dailyGoalMinutes</code> - Your daily playtime goal in minutes (0 when off).</li>
         <li><code>shelves</code> - Shelf id, shelf name and the game names on each shelf; private games are removed.</li>
         <li><code>tiers</code> - Tier row ids, labels and game names plus unranked games; private games are removed.</li>
+      </ul>
+
+      <h3>Game details</h3>
+      <ul>
+        <li><code>gameDetails[].name</code> - Game title.</li>
+        <li><code>gameDetails[].status</code> - Backlog, playing, on hold, finished, completed or dropped, when set.</li>
+        <li><code>gameDetails[].startedOn</code> - Local date the game was started, when set.</li>
+        <li><code>gameDetails[].finishedOn</code> - Local date the game was finished or beaten, when set.</li>
+        <li><code>gameDetails[].halfStars</code> - Half-star score from 1 to 10 (0.5 to 5 stars), when rated.</li>
+        <li><code>gameDetails[].verdict</code> - One-line verdict, when written.</li>
+        <li><code>gameDetails[].notes</code> - Per-game review notes, when written.</li>
       </ul>
 
       <h3>Sessions</h3>
@@ -180,11 +191,11 @@
         <li><strong>Raw account key</strong> - Stored in <code>identity.json</code> on this PC. Only its SHA-256 hash is uploaded; the raw key is sent only when you type it on the sign-in page.</li>
         <li><strong>Exact executable paths and install folders</strong> - Only the file name and wildcarded path pattern go in the payload.</li>
         <li><strong>Session tags, notes, counters and extra fields</strong> - Only <code>rating</code>, <code>finished</code> and <code>activeSeconds</code> are sent from a session.</li>
-        <li><strong>Game notes, backlog, reviews, tags and manual entries</strong> - Saved in <code>config.json</code> and <code>extras.json</code> and never uploaded.</li>
+        <li><strong>Game tags, manual entries, library views and watchlist</strong> - Saved in <code>config.json</code> and <code>extras.json</code> and never uploaded.</li>
         <li><strong>Before-Game-Hours rows, library views, watchlist and play-limit reasons</strong> - Stored locally in <code>extras.json</code> and <code>alerts.json</code> and never uploaded.</li>
         <li><strong>Weekly goal, daily limits, theme and accessibility settings</strong> - Kept in <code>config.json</code> and never uploaded.</li>
         <li><strong>Steam API key, Steam ID, GitHub/cloud tokens and sync folder</strong> - Credentials stay on this PC.</li>
-        <li><strong>Private and hidden titles and their sessions</strong> - Excluded from sessions, games, shelves and tiers before upload.</li>
+        <li><strong>Private and hidden titles and their sessions</strong> - Excluded from sessions, games, shelves, tiers and game details before upload.</li>
         <li><strong>Screenshots, covers, logs, backups and trust log</strong> - Local files only; never uploaded.</li>
       </ul>
 
