@@ -394,6 +394,7 @@ impl GameHoursApp {
                 if !self.cache.recap.has_sessions {
                     self.recap_hero(ui, content_w, compact);
                     ui.add_space(GAP_LG);
+                    self.daily_limit_card(ui, content_w);
                     self.weekly_goal_card(ui, content_w);
                     self.weekly_digest_card(ui, content_w);
                     self.past_session_card(ui, content_w);
@@ -402,6 +403,7 @@ impl GameHoursApp {
                 }
                 self.recap_top(ui, content_w, compact);
                 ui.add_space(if compact { GAP_SM } else { GAP_LG });
+                self.daily_limit_card(ui, content_w);
                 self.weekly_goal_card(ui, content_w);
                 self.weekly_digest_card(ui, content_w);
                 self.recap_stats(ui, content_w, compact);
@@ -1717,6 +1719,81 @@ impl GameHoursApp {
                 }
             }
         });
+    }
+
+    /// Daily summary of today's play limit with the live countdown and an
+    /// optional reason when the user goes past the limit.
+    fn daily_limit_card(&mut self, ui: &mut Ui, width: f32) {
+        let today = local_date(utcnow());
+        let config = self.shared.config();
+        let played = self.shared.today_playtime_seconds(today);
+        let reason = crate::alerts::limit_reason(&self.shared, today);
+        let Some(summary) = crate::alerts::limit_summary(&config, today, played, &reason) else {
+            return;
+        };
+        let input_id = ui.make_persistent_id("daily-limit-reason-input");
+        let mut input = ui.data(|data| data.get_temp::<String>(input_id).unwrap_or_default());
+        let mut save_reason = false;
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = GAP_XS;
+                section_icon(ui, "timer-02", "Daily summary · play limit");
+                let status = if summary.reached {
+                    format!(
+                        "Daily play limit reached: {} of {} today.",
+                        fmt_duration(summary.played_seconds, false),
+                        fmt_duration(summary.limit_seconds, false)
+                    )
+                } else {
+                    format!(
+                        "{} of {} today - {} left. {} limit: {}.",
+                        fmt_duration(summary.played_seconds, false),
+                        fmt_duration(summary.limit_seconds, false),
+                        fmt_duration(summary.remaining_seconds, false),
+                        crate::alerts::weekday_name(today),
+                        fmt_duration(summary.limit_seconds, false)
+                    )
+                };
+                ui.add(
+                    egui::Label::new(RichText::new(status).font(FontId::proportional(11.5)).color(text_color()))
+                        .wrap(),
+                );
+                if summary.reached && summary.reason.is_empty() {
+                    ui.label(
+                        RichText::new("Going past the limit? Add an optional reason for today; it stays on this PC.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    ui.horizontal(|ui| {
+                        text_field(
+                            ui,
+                            "daily-limit-reason",
+                            &mut input,
+                            "Optional reason for extra time",
+                            260.0,
+                            CONTROL_H,
+                        );
+                        if secondary_button(ui, "Save reason").clicked() {
+                            save_reason = true;
+                        }
+                    });
+                } else if !summary.reason.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Reason for extra time: {}", summary.reason))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+            });
+        });
+        if save_reason {
+            let saved = input.trim().to_string();
+            crate::alerts::set_limit_reason(&self.shared, today, &saved);
+            input.clear();
+        }
+        ui.data_mut(|data| data.insert_temp(input_id, input));
+        ui.add_space(GAP_LG);
     }
 
     /// Small form to add a past session by hand: date, game name and length.

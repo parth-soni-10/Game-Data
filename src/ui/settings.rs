@@ -2213,9 +2213,9 @@ impl GameHoursApp {
     fn limits_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let config = self.shared.config();
         let show = search.row(
-            &["Daily play limit", "Limits", "Warnings"],
+            &["Daily play limit", "Limits", "Warnings", "Weekday limits"],
             &[
-                "Optional per-day play limit. A tray notification warns once when you are close and once when the limit is hit. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
+                "Optional per-day-of-week play limit. A tray notification warns once when you are close and once when the limit is hit, and the tray shows a live countdown. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
             ],
         );
         if !show {
@@ -2225,13 +2225,19 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
         }
         *drawn = true;
-        let mut limit_on = config.daily_limit_minutes > 0;
-        let mut limit_minutes = if config.daily_limit_minutes == 0 {
-            90
-        } else {
+        let mut limit_on =
+            config.daily_limit_minutes > 0 || config.daily_limits.values().any(|value| *value > 0);
+        let fallback = if config.daily_limit_minutes > 0 {
             config.daily_limit_minutes
+        } else {
+            90
         };
+        let mut days: Vec<u64> = crate::alerts::WEEKDAY_KEYS
+            .iter()
+            .map(|key| config.daily_limits.get(*key).copied().unwrap_or(fallback))
+            .collect();
         let mut changed = false;
+        let mut toggled = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(
@@ -2243,46 +2249,72 @@ impl GameHoursApp {
             if setting_toggle_wrapped(
                 ui,
                 "Daily play limit",
-                "Off by default. When on, the tray shows a short neutral warning near the limit and once more when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
+                "Off by default. Set a minutes-per-day limit for each weekday; 0 turns that weekday off. The tray shows a live countdown, warns once near the limit and once when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
                 &mut limit_on,
             ) {
-                changed = true;
+                toggled = true;
             }
             if limit_on {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Limit (minutes per day)")
-                            .font(FontId::proportional(11.0))
-                            .color(text_color()),
-                    );
-                    if ui
-                        .add(egui::DragValue::new(&mut limit_minutes).range(15..=1440).speed(5))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
+                if toggled && days.iter().all(|value| *value == 0) {
+                    days = vec![90; 7];
+                }
+                ui.add_space(GAP_XS);
+                for (index, key) in crate::alerts::WEEKDAY_KEYS.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(crate::alerts::WEEKDAY_NAMES[index])
+                                .font(FontId::proportional(11.0))
+                                .color(text_color()),
+                        );
+                        let response = ui.add(
+                            egui::DragValue::new(&mut days[index])
+                                .range(0..=1440)
+                                .speed(5)
+                                .suffix(" min"),
+                        );
+                        if response.changed() {
+                            changed = true;
+                        }
+                        if *key == "mon" {
+                            ui.label(
+                                RichText::new("0 = no limit that day")
+                                    .font(FontId::proportional(9.5))
+                                    .color(faint_color()),
+                            );
+                        }
+                    });
+                }
             }
             ui.add(
                 egui::Label::new(
-                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server.")
+                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server. An optional reason can be added on the daily summary when you go past the limit.")
                         .font(FontId::proportional(10.0))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
         });
-        if changed {
-            let limit = if limit_on { limit_minutes } else { 0 };
-            self.shared.update_config(|config| {
-                config.daily_limit_minutes = limit;
-            });
-            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
-            self.notice = Some(if limit == 0 {
-                "Daily play limit is off.".into()
+        if toggled || changed {
+            if limit_on {
+                let map: std::collections::BTreeMap<String, u64> = crate::alerts::WEEKDAY_KEYS
+                    .iter()
+                    .enumerate()
+                    .map(|(index, key)| ((*key).to_string(), days[index]))
+                    .collect();
+                self.shared.update_config(|config| {
+                    config.daily_limit_minutes = 0;
+                    config.daily_limits = map;
+                });
+                let active = days.iter().filter(|value| **value > 0).count();
+                self.notice = Some(format!("Saved: daily limit set for {active} weekday(s)."));
             } else {
-                format!("Saved: daily limit {limit} minutes.")
-            });
+                self.shared.update_config(|config| {
+                    config.daily_limit_minutes = 0;
+                    config.daily_limits.clear();
+                });
+                self.notice = Some("Daily play limit is off.".into());
+            }
+            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
         }
     }
 

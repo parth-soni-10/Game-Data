@@ -343,7 +343,7 @@ impl TrayState {
             tray_tooltip_text(&snapshot.live, total_today, now),
             snapshot.paused,
         );
-        let limit_note = crate::alerts::limit_status(&shared.config(), total_today);
+        let limit_note = crate::alerts::limit_status(&shared.config(), total_today, today);
         let base = crate::alerts::with_limit_status(base, limit_note.as_deref());
         let version = shared.update_info().map(|info| info.version);
         let title = tray_tooltip_with_update(base, version.as_deref());

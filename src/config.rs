@@ -460,6 +460,10 @@ pub struct Config {
     pub weekly_goal_minutes: u64,
     /// Optional per-day play limit in minutes. 0 means off (default).
     pub daily_limit_minutes: u64,
+    /// Per-weekday play limits in minutes, keyed mon..sun. A present key wins
+    /// over `daily_limit_minutes`; 0 means no limit that weekday.
+    #[serde(default)]
+    pub daily_limits: BTreeMap<String, u64>,
     /// Low-memory tray mode: start hidden in the tray, skip painting while
     /// hidden and wake the hidden window far less often.
     #[serde(default)]
@@ -555,6 +559,7 @@ impl Default for Config {
             daily_goal_minutes: 0,
             weekly_goal_minutes: 0,
             daily_limit_minutes: 0,
+            daily_limits: BTreeMap::new(),
             low_memory_tray: false,
             goal_notice_week: None,
             theme_mode: "system".into(),
