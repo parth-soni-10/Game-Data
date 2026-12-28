@@ -55,6 +55,7 @@ export const SITEMAP_PAGES = [
   { loc: 'https://gamehours.pages.dev/guides/steam-playtime-is-wrong', file: 'web/guides/steam-playtime-is-wrong.html' },
   { loc: 'https://gamehours.pages.dev/guides/game-hours-vs-steam-hours', file: 'web/guides/game-hours-vs-steam-hours.html' },
   { loc: 'https://gamehours.pages.dev/profile', file: 'web/profile.html' },
+  { loc: 'https://gamehours.pages.dev/status', file: 'web/status.html' },
 ];
 
 export function sitemapDates(xml) {
