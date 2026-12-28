@@ -1,31 +1,31 @@
 {
   "schema": 1,
-  "measured_at": "2026-12-28T17:37:04Z",
+  "measured_at": "2026-12-28T18:03:46Z",
   "date": "2026-12-28",
   "build": "release",
   "scenario": "Hidden in the tray on a fresh local-only profile, no game running",
   "sample_seconds": 30,
   "warmup_seconds": 10,
-  "budget_cpu_percent_one_core": 10.0,
-  "budget_working_set_mb": 250.0,
+  "budget_cpu_percent_one_core": 10,
+  "budget_working_set_mb": 250,
   "within_budget": true,
   "profiles": {
     "tray": {
-      "cpu_percent_one_core": 8.12,
-      "cpu_percent_all_cores": 0.677,
-      "working_set_mb": 203.2,
-      "working_set_peak_mb": 205.1,
-      "private_mb": 187.5,
-      "private_peak_mb": 189.2,
+      "cpu_percent_one_core": 8.59,
+      "cpu_percent_all_cores": 0.716,
+      "working_set_mb": 226.9,
+      "working_set_peak_mb": 230.7,
+      "private_mb": 186.3,
+      "private_peak_mb": 189.8,
       "samples": 30
     },
     "low_memory_tray": {
-      "cpu_percent_one_core": 1.3,
-      "cpu_percent_all_cores": 0.109,
-      "working_set_mb": 174.7,
-      "working_set_peak_mb": 176.4,
-      "private_mb": 173.0,
-      "private_peak_mb": 176.2,
+      "cpu_percent_one_core": 1.46,
+      "cpu_percent_all_cores": 0.121,
+      "working_set_mb": 165.5,
+      "working_set_peak_mb": 167.6,
+      "private_mb": 163.6,
+      "private_peak_mb": 167.2,
       "samples": 30
     }
   },
@@ -33,8 +33,8 @@
   "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
   "logical_cores": 12,
   "ram_gb": 21.9,
-  "exe": "gamehours.exe",
-  "exe_bytes": 14596608,
-  "exe_sha256": "1367e765d93b36cc651959490d3d717ada3f538bf403d39888971e463d92a5b6",
+  "exe": "gamehours-windows-x64.exe",
+  "exe_bytes": 14555136,
+  "exe_sha256": "88279a2a20c8aed114106ebb0d0ddc1a02a1f212b5490b1a8b2864cd7ccb6c78",
   "method": "Process TotalProcessorTime delta divided by wall time after warmup; WorkingSet64 and PrivateMemorySize64 sampled once per second; CPU is reported both as percentage of one logical core and across all logical cores."
 }
