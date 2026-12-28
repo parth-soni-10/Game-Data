@@ -348,7 +348,11 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
   let totalSeconds = 0;
   let ratingSum = 0;
   let ratedCount = 0;
+  let sessionCount = 0;
   const finished = new Set();
+  // Local day number -> seconds played on that day inside this period. Used
+  // for the longest run of days in a row that have real play time.
+  const playByDay = new Map();
 
   for (const session of cache) {
     if (session.start >= endMs || session.end <= startMs) continue;
@@ -365,6 +369,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
       if (!bucket) continue;
       bucket.seconds += chunk.seconds;
       totalSeconds += chunk.seconds;
+      playByDay.set(chunk.day, (playByDay.get(chunk.day) || 0) + chunk.seconds);
       if (!sessionGame) {
         let game = byGame.get(session.gameKey);
         if (!game) {
@@ -385,6 +390,7 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
       sessionGame.seconds += chunk.seconds;
     }
     if (!sessionGame) continue;
+    sessionCount += 1;
 
     const gameKey = session.gameKey || sessionGame.name;
     if (session.rating !== null) {
@@ -405,6 +411,22 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
     }
   }
 
+  // Longest run of consecutive local days with play time in this period.
+  let longestStreak = 0;
+  let streakStart = '';
+  let streakEnd = '';
+  let run = 0;
+  let previousDay = null;
+  for (const day of [...playByDay.keys()].sort((a, b) => a - b)) {
+    run = previousDay !== null && day === previousDay + 1 ? run + 1 : 1;
+    if (run > longestStreak) {
+      longestStreak = run;
+      streakStart = dateText(day - run + 1);
+      streakEnd = dateText(day);
+    }
+    previousDay = day;
+  }
+
   const prevBounds = periodBounds(kind, shiftPeriod(kind, bounds.anchor, -1));
   const previousSeconds = totalInRange(cache, prevBounds.start, prevBounds.end, tz);
   const changePercent = previousSeconds > 0
@@ -422,6 +444,10 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
     previousLabel: previousLabel(kind, start),
     totalSeconds,
     gamesPlayed: gameList.length,
+    sessionCount,
+    longestStreak,
+    streakStart,
+    streakEnd,
     finished: finished.size,
     averageRating: avg,
     ratedCount,

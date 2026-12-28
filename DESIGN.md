@@ -21,7 +21,10 @@ The site and the dashboard/leaderboard are two surfaces of the same product:
 
 Relevant pages are `web/index.html`, `web/about.html`, `web/contact.html`,
 `web/privacy.html`, `web/changelog.html`, `web/leaderboard.html`,
-`web/login.html`, `web/dashboard.html` and `web/404.html`. Theme scripts are
+`web/login.html`, `web/dashboard.html`, `web/wrapped.html` and `web/404.html`.
+The 2026 wrapped film on the home page and on `/wrapped` is drawn on a canvas
+that keeps its fixed cream paper look in both themes; the page around it uses
+the site tokens. Theme scripts are
 `web/js/dashboard.js` and
 `web/js/leaderboard.js`. Screenshot evidence lives in `ui-check-shots/`.
 
@@ -70,6 +73,7 @@ Declared in `:root` in `web/css/site.css`; dark values are in the
 | Role | Token | Light | Dark | Why it stays |
 | --- | --- | --- | --- | --- |
 | Page surface | `--paper` | `#f4f1e8` | `#12150e` | Warm paper is the public-site canvas; it is also the text color on ink surfaces (`--band-ink`, toast, skip link). |
+| Fixed film paper | `--wrapped-film-paper` | `#f4f1e8` | `#f4f1e8` | The 2026 wrapped film keeps its cream paper look in both themes. It is declared once in `:root` and used for the film stage. |
 | Card, field surface | `--panel` | `#eae7da` | `#191d13` | Existing quiet panel tone for cards, menu panels and fields. |
 | Primary text | `--ink` | `#1c2215` | `#f0efe4` | Olive-black in light, warm off-white in dark; also the focus-ring source and the inverted toast background. |
 | Muted text | `--muted` | `#535b46` | `#a9af98` | Secondary copy, breadcrumb separators, labels and footer links. |

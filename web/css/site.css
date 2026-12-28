@@ -33,6 +33,8 @@
   --line-control: #7e846f;
   --panel: #eae7da;
   --accent: #c6ee4a;
+  /* Fixed cream paper of the 2026 wrapped film in both themes. */
+  --wrapped-film-paper: #f4f1e8;
   --accent-ink: #161a0f;
   --band-bg: #1c2215;
   --band-ink: #f4f1e8;
@@ -1010,6 +1012,109 @@ textarea {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+/* 2026 wrapped section: copy and call to action beside a vertical preview. */
+
+.wrapped-home {
+  display: grid;
+  gap: var(--space-6);
+  align-items: center;
+  padding-bottom: clamp(4.5rem, 9vw, 8rem);
+}
+.wrapped-home__copy {
+  min-width: 0;
+  max-width: 36rem;
+}
+.wrapped-home__eyebrow {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.wrapped-home h2 {
+  margin-top: var(--space-2);
+  font-size: clamp(2rem, 1.3rem + 3.2vw, 3.5rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.wrapped-home__text {
+  margin-top: var(--space-4);
+  color: var(--muted);
+}
+.wrapped-home__state {
+  margin-top: var(--space-3);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.wrapped-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.wrapped-home__preview {
+  justify-self: center;
+  width: min(100%, 19rem);
+  min-width: 0;
+  margin: 0;
+}
+.wrapped-home__frame {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+  background: var(--wrapped-film-paper);
+}
+.wrapped-home__frame canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  background: var(--wrapped-film-paper);
+}
+.wrapped-home__cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+.wrapped-home__tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.wrapped-home__play {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font-size: var(--text-sm);
+}
+.wrapped-home__note {
+  flex-basis: 100%;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+@media (min-width: 56rem) {
+  .wrapped-home {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    column-gap: clamp(2rem, 6vw, 5rem);
+  }
 }
 
 /* Reveal on scroll, only when motion is allowed (site.js adds .reveal) */
