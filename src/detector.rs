@@ -185,12 +185,10 @@ fn game_is_focused(
         !fg_exe.is_empty() && fg_exe.starts_with(&game.prefix())
     } else if let Some(game) = auto_games.iter().find(|game| game.key == key) {
         if game.exe_path.starts_with("<protected>") {
-            Path::new(&game.exe_path)
-                .file_name()
-                .map(|name| {
-                    name.to_string_lossy()
-                        .eq_ignore_ascii_case(&foreground.name)
-                })
+            game.exe_path
+                .rsplit(['\\', '/'])
+                .next()
+                .map(|name| name.eq_ignore_ascii_case(&foreground.name))
                 .unwrap_or(false)
         } else {
             !fg_exe.is_empty() && crate::steam::normalize_match_path(&game.exe_path) == fg_exe
@@ -517,10 +515,12 @@ impl DetectionEngine {
         }
         let mut auto_names = HashSet::new();
         for game in auto_games {
-            let file_name = Path::new(&game.exe_path)
-                .file_name()
-                .map(|name| name.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
+            let file_name = game
+                .exe_path
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or_default()
+                .to_lowercase();
             let path = crate::steam::normalize_match_path(&game.exe_path);
             let running_now = if game.exe_path.starts_with("<protected>") {
                 // Elevated/protected processes expose no exe path. The detector

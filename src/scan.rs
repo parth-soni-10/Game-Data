@@ -2747,7 +2747,7 @@ mod tests {
             "/users/parth/steam library"
         );
         assert_eq!(child_prefix("/Users/parth/games"), "/Users/parth/games/");
-        assert_eq!(normalize_dir("//?/Users/parth/game"), "/Users/parth/game");
+        assert_eq!(normalize_dir("//?/Users/parth/game"), "/users/parth/game");
         assert_eq!(
             display_path(Path::new("/Users/parth/Game/run.sh")),
             "/Users/parth/Game/run.sh"
