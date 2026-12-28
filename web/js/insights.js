@@ -1,5 +1,9 @@
+import { renderOwnReviews } from './reviews-ui.js';
+import { openYearReport, yearReportData, yearReportHtml, yearReportFileName } from './year-report.js';
+
 const KEY = 'gamehours.key';
 const HOUR = 3600;
+let latestSummary = null;
 function num(value) {
 const n = Number(value);
 return Number.isFinite(n) && n > 0 ? n : 0;
@@ -382,6 +386,49 @@ tiersRoot.append(line);
 }
 root.hidden = false;
 }
+export function deviceKindLabel(device) {
+if (!device || typeof device !== 'object') return 'Desktop PC';
+if (device.kind === 'web' || String(device.name || '').trim() === 'Game Hours Web') return 'Web or phone';
+return 'Desktop PC';
+}
+export function deviceWhenText(iso) {
+const ms = Date.parse(String(iso || ''));
+if (!Number.isFinite(ms)) return '';
+try {
+return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+} catch (_) {
+return new Date(ms).toISOString();
+}
+}
+function renderDevices(devices) {
+const list = document.getElementById('devices-list');
+const empty = document.getElementById('devices-empty');
+if (!list) return;
+list.textContent = '';
+const rows = Array.isArray(devices) ? devices : [];
+if (empty) empty.hidden = rows.length > 0;
+for (const device of rows) {
+if (!device || typeof device !== 'object') continue;
+const name = String(device.name || '').trim() || 'PC';
+const when = deviceWhenText(device.lastSeen);
+const li = document.createElement('li');
+li.className = 'device-item';
+const info = document.createElement('div');
+info.className = 'device-item__info';
+const title = document.createElement('strong');
+title.className = 'device-item__name';
+title.textContent = name;
+const meta = document.createElement('span');
+meta.className = 'device-item__meta';
+meta.textContent = when ? `Last synced ${when}` : 'Sync time not recorded';
+info.append(title, meta);
+const kind = document.createElement('span');
+kind.className = 'device-item__kind';
+kind.textContent = deviceKindLabel(device);
+li.append(info, kind);
+list.append(li);
+}
+}
 async function loadInsights() {
 if (typeof document === 'undefined') return;
 const root = document.getElementById('insights-extra');
@@ -402,6 +449,19 @@ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
 });
 if (!res.ok) return;
 const summary = await res.json();
+latestSummary = summary;
+setYearReportReady(summary);
+renderDevices(summary.devices);
+const gameOptions = document.getElementById('review-game-list');
+if (gameOptions && Array.isArray(summary.games)) {
+gameOptions.textContent = '';
+for (const game of summary.games) {
+if (!game || typeof game.name !== 'string' || !game.name.trim()) continue;
+const option = document.createElement('option');
+option.value = game.name.trim();
+gameOptions.appendChild(option);
+}
+}
 renderArchetype(document.getElementById('archetype-panel'), summary);
 renderChallenges(document.getElementById('challenge-panel'), summary);
 renderActive(document.getElementById('active-panel'), summary);
@@ -760,4 +820,174 @@ refreshManualSessions();
 if (typeof document !== 'undefined') {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireManualSessions);
 else wireManualSessions();
+}
+
+function reviewEl(id) {
+return document.getElementById(id);
+}
+function reviewNote(text, ok) {
+const node = reviewEl('review-note');
+if (!node) return;
+node.textContent = text || '';
+node.hidden = !text;
+if (node.classList) {
+node.classList.toggle('is-error', ok === false);
+node.classList.toggle('is-good', ok === true);
+}
+}
+async function postReview(payload) {
+const key = getKey();
+if (!key) return { res: { ok: false, status: 401 }, body: { error: 'invalid_key' } };
+const res = await fetch('/api/review', {
+method: 'POST',
+headers: { 'content-type': 'application/json', accept: 'application/json' },
+body: JSON.stringify({ key, ...payload }),
+});
+let body = null;
+try { body = await res.json(); } catch (_) { body = null; }
+return { res, body };
+}
+let reviewEditing = null;
+function setReviewEditing(review) {
+reviewEditing = review ? { game: review.game } : null;
+const save = reviewEl('review-save');
+const cancel = reviewEl('review-cancel');
+if (save) save.textContent = review ? 'Save changes' : 'Save shared review';
+if (cancel) cancel.hidden = !review;
+if (review) {
+if (reviewEl('review-game')) reviewEl('review-game').value = review.game || '';
+if (reviewEl('review-stars')) reviewEl('review-stars').value = String(Number(review.halfStars) || 0);
+if (reviewEl('review-verdict')) reviewEl('review-verdict').value = review.verdict || '';
+if (reviewEl('review-notes')) reviewEl('review-notes').value = review.notes || '';
+if (reviewEl('review-spoiler')) reviewEl('review-spoiler').checked = review.spoiler === true;
+} else {
+if (reviewEl('review-game')) reviewEl('review-game').value = '';
+if (reviewEl('review-stars')) reviewEl('review-stars').value = '0';
+if (reviewEl('review-verdict')) reviewEl('review-verdict').value = '';
+if (reviewEl('review-notes')) reviewEl('review-notes').value = '';
+if (reviewEl('review-spoiler')) reviewEl('review-spoiler').checked = false;
+}
+}
+function resetReviewForm() {
+setReviewEditing(null);
+}
+function renderOwnReviewList(reviews) {
+renderOwnReviews(document, reviewEl('review-list'), reviewEl('review-empty'), reviews, {
+onEdit(review) {
+setReviewEditing(review);
+reviewNote(`Editing ${review.game}. Save or cancel.`, null);
+},
+async onDelete(review) {
+const { res, body } = await postReview({ action: 'delete', game: review.game });
+if (res.ok && body && body.ok) {
+if (reviewEditing && reviewEditing.game === review.game) resetReviewForm();
+reviewNote('Shared review deleted.', true);
+await refreshReviews();
+} else {
+reviewNote((body && body.note) || 'Could not delete that review.', false);
+}
+},
+});
+}
+async function refreshReviews() {
+const form = reviewEl('review-form');
+const { res, body } = await postReview({ action: 'list' });
+if (!res.ok || !body || !body.ok) {
+if (form) form.hidden = true;
+reviewNote('Could not load shared reviews right now.', false);
+return;
+}
+if (body.available === false) {
+if (form) form.hidden = true;
+if (reviewEl('review-empty')) reviewEl('review-empty').hidden = true;
+renderOwnReviewList([]);
+reviewNote(body.note || 'Shared reviews need web/supabase/reviews.sql on this server.', false);
+return;
+}
+if (form) form.hidden = false;
+renderOwnReviewList(body.reviews);
+}
+function wireReviews() {
+const root = reviewEl('shared-reviews');
+if (!root || root.dataset.wired === '1') return;
+root.dataset.wired = '1';
+const form = reviewEl('review-form');
+if (form) form.addEventListener('submit', async (event) => {
+event.preventDefault();
+const game = reviewEl('review-game') ? reviewEl('review-game').value.trim() : '';
+if (!game) {
+reviewNote('Enter the game name.', false);
+return;
+}
+const halfStars = Number(reviewEl('review-stars') ? reviewEl('review-stars').value : 0);
+const verdict = reviewEl('review-verdict') ? reviewEl('review-verdict').value.trim() : '';
+const notes = reviewEl('review-notes') ? reviewEl('review-notes').value.trim() : '';
+if (!(halfStars > 0) && !verdict && !notes) {
+reviewNote('Add a rating, a verdict or notes before saving.', false);
+return;
+}
+const spoiler = Boolean(reviewEl('review-spoiler') && reviewEl('review-spoiler').checked);
+const { res, body } = await postReview({
+action: 'save',
+review: { game, halfStars, verdict, notes, spoiler },
+});
+if (res.ok && body && body.ok) {
+resetReviewForm();
+reviewNote('Shared review saved. It appears on your public profile when your profile is public and library visibility is on.', true);
+await refreshReviews();
+} else {
+const messages = {
+invalid_key: 'Sign in again to save shared reviews.',
+game_required: 'Enter the game name.',
+bad_request: 'Add a game and at least a rating, verdict or note.',
+};
+reviewNote((body && body.note) || messages[body && body.error] || 'Could not save that review.', false);
+}
+});
+const cancel = reviewEl('review-cancel');
+if (cancel) cancel.addEventListener('click', () => {
+resetReviewForm();
+reviewNote('Edit cancelled.', null);
+});
+refreshReviews();
+}
+function setYearReportReady(summary) {
+const button = document.getElementById('export-year-report');
+if (!button) return;
+const ready = Boolean(yearReportData(summary));
+button.disabled = !ready;
+button.title = ready ? 'Open the printable year report' : 'No play time recorded this year yet';
+}
+function wireYearReport() {
+const button = document.getElementById('export-year-report');
+if (!button || button.dataset.wired === '1') return;
+button.dataset.wired = '1';
+button.addEventListener('click', () => {
+const data = yearReportData(latestSummary);
+if (!data) return;
+let win = null;
+try {
+win = window.open('', '_blank');
+} catch (_) {
+win = null;
+}
+if (win && openYearReport(latestSummary, win)) return;
+const blob = new Blob([yearReportHtml(data)], { type: 'text/html;charset=utf-8' });
+const url = URL.createObjectURL(blob);
+const link = document.createElement('a');
+link.href = url;
+link.download = yearReportFileName(data);
+document.body.appendChild(link);
+link.click();
+link.remove();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+}
+if (typeof document !== 'undefined') {
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireYearReport);
+else wireYearReport();
+}
+if (typeof document !== 'undefined') {
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireReviews);
+else wireReviews();
 }

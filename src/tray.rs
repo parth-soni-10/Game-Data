@@ -19,9 +19,6 @@ pub const PAUSE_HOUR_MENU_ID: &str = "pause_hour";
 pub const PAUSE_TOGGLE_MENU_ID: &str = "pause_toggle";
 pub const LAST_NOT_GAME_MENU_ID: &str = "last_not_game";
 pub const START_PLAYING_MENU_ID: &str = "start_playing";
-/// Tray item that opens the small quick-add window without the dashboard.
-pub const ADD_SESSION_MENU_ID: &str = "add_session";
-pub const ADD_SESSION_LABEL: &str = "Add a session…";
 pub const PAUSE_HOUR_LABEL: &str = "Pause tracking for 1 hour";
 pub const PAUSE_LABEL: &str = "Pause tracking";
 pub const RESUME_LABEL: &str = "Resume tracking";
@@ -166,12 +163,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
                 repaint.request_repaint();
                 let _ = menu_tx.send(event);
             }
-            // Quick-add opens its own small viewport, not the dashboard. A
-            // repaint wakes the update loop so it can draw that viewport.
-            ADD_SESSION_MENU_ID => {
-                let _ = menu_tx.send(event);
-                repaint.request_repaint();
-            }
             PAUSE_HOUR_MENU_ID => {
                 menu_shared.pause_tracking_for_minutes(crate::shared::PAUSE_MINUTES);
                 repaint.request_repaint();
@@ -226,7 +217,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open dashboard", true, None);
     let track = MenuItem::with_id("track", "Add a game…", true, None);
-    let add_session = MenuItem::with_id(ADD_SESSION_MENU_ID, ADD_SESSION_LABEL, true, None);
     let sync = MenuItem::with_id("sync", "Sync now", shared.config().sync_enabled(), None);
     let status = MenuItem::with_id("status", "Not configured", false, None);
     let data = MenuItem::with_id("data", "Open data folder", true, None);
@@ -261,7 +251,6 @@ pub fn create(shared: &Arc<Shared>, ctx: egui::Context) -> Option<TrayState> {
     let sep2 = PredefinedMenuItem::separator();
     let _ = menu.append(&open);
     let _ = menu.append(&track);
-    let _ = menu.append(&add_session);
     let _ = menu.append(&start_playing);
     let _ = menu.append(&sep1);
     let _ = menu.append(&pause_hour);
@@ -354,7 +343,7 @@ impl TrayState {
             tray_tooltip_text(&snapshot.live, total_today, now),
             snapshot.paused,
         );
-        let limit_note = crate::alerts::limit_status(&shared.config(), total_today);
+        let limit_note = crate::alerts::limit_status(&shared.config(), total_today, today);
         let base = crate::alerts::with_limit_status(base, limit_note.as_deref());
         let version = shared.update_info().map(|info| info.version);
         let title = tray_tooltip_with_update(base, version.as_deref());
@@ -538,8 +527,6 @@ mod tests {
         assert_eq!(PAUSE_LABEL, "Pause tracking");
         assert_eq!(RESUME_LABEL, "Resume tracking");
         assert_eq!(START_PLAYING_LABEL, "Start playing a game…");
-        assert_eq!(ADD_SESSION_MENU_ID, "add_session");
-        assert_eq!(ADD_SESSION_LABEL, "Add a session…");
         assert_eq!(
             last_not_game_label(Some("BatteryHub")),
             "Not a game: BatteryHub"

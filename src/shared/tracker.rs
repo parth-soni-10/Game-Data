@@ -220,6 +220,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         for game in &mut auto_games {
             game.name = config.display_title(&game.name);
         }
+        crate::notify::set_do_not_disturb(crate::notify::fullscreen_dnd(&auto_games));
         let confirm_plan =
             crate::confirm::screen_auto_games(&config, &mut auto_games, &manual, &steam_cache);
         // `auto_games` keeps recently closed games for 15 minutes. This list
@@ -501,7 +502,9 @@ fn finish_session_inner(shared: &Shared, session: Session, ask_review: bool) {
                     });
                 }
             }
+            let _ = crate::trustlog::record(&shared.paths.root, &saved);
             shared.note_long_session(&saved.game, duration);
+            shared.note_long_session_prompt(&saved);
             shared.bump();
             shared.sync.request_push();
             shared.upload.request_session(&saved.id);

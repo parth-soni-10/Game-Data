@@ -252,6 +252,34 @@ test("manual sessions stay scoped to the authenticated profile", async () => {
   }
 });
 
+test("a second web manual session refreshes the web device last_seen without adding a device row", async () => {
+  resetManualLimits();
+  const { env, db, realFetch } = await makeEnv();
+  try {
+    await post(env, { key: KEY, action: "set_enabled", enabled: true });
+    const first = await post(env, {
+      key: KEY,
+      action: "add",
+      session: { game: "Hades II", startedAt: "2025-12-27T10:00:00Z", endedAt: "2025-12-27T11:00:00Z" },
+    });
+    assert.equal(first.status, 200);
+    assert.equal(db.devices.length, 1);
+    const before = db.devices[0].last_seen;
+    await new Promise((resolve) => setTimeout(resolve, 8));
+    const second = await post(env, {
+      key: KEY,
+      action: "add",
+      session: { game: "Celeste", startedAt: "2025-12-26T10:00:00Z", endedAt: "2025-12-26T11:00:00Z" },
+    });
+    assert.equal(second.status, 200);
+    assert.equal(db.devices.length, 1, "no duplicate web device row");
+    assert.equal(db.devices[0].name, "Game Hours Web");
+    assert.ok(Date.parse(db.devices[0].last_seen) > Date.parse(before), "last_seen moves forward on later web sync");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("phone-friendly form, privacy copy and conflict handling are present", () => {
   const html = read("web/dashboard.html");
   assert.match(html, /id="manual-sessions"/);

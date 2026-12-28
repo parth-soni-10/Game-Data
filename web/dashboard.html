@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <script src="/js/hashed/dashboard-guard.4a4296abaaf2.js"></script>
+  <script src="/js/hashed/dashboard-guard.791b0993b34e.js"></script>
   <title>Your Game Hours recap: play time, games and rhythm</title>
   <meta name="description" content="Your private Game Hours recap: weekly, monthly and yearly play time, daily bars, top games, ratings, finished marks, poster wall, leaderboard and friends.">
   <meta name="robots" content="noindex, follow">
@@ -29,6 +29,28 @@
 </head>
 <body class="recap-page recap-loading">
   <template id="dashboard-shell">
+    <style>
+      .recap-heatmap { padding: var(--recap-pad-card); border: 1px solid var(--recap-line); border-radius: var(--recap-radius-card); background: var(--recap-panel); box-shadow: var(--recap-shadow-raised); }
+      .recap-heatmap .recap-section__head { align-items: flex-start; gap: 0.75rem; }
+      .heat-legend { display: flex; flex: none; align-items: center; gap: 0.25rem; color: var(--recap-muted); font-family: var(--mono); font-size: 0.65rem; }
+      .heat-legend i { width: 0.72rem; height: 0.72rem; border: 1px solid var(--recap-line); border-radius: 3px; background: var(--recap-panel-2); }
+      .heat-legend i.is-level-1, .week-heatmap__cell.is-level-1 { background: color-mix(in srgb, var(--recap-accent) 22%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-2, .week-heatmap__cell.is-level-2 { background: color-mix(in srgb, var(--recap-accent) 45%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-3, .week-heatmap__cell.is-level-3 { background: color-mix(in srgb, var(--recap-accent) 70%, var(--recap-panel-2)); }
+      .heat-legend i.is-level-4, .week-heatmap__cell.is-level-4 { background: var(--recap-accent); }
+      .week-heatmap__scroll { margin-top: 0.85rem; overflow-x: auto; padding-bottom: 0.2rem; }
+      .week-heatmap { display: grid; grid-template-columns: 2.2rem repeat(24, minmax(0.72rem, 1fr)); gap: 3px; min-width: 31rem; }
+      .week-heatmap__row { display: contents; }
+      .week-heatmap__day, .week-heatmap__hour { display: flex; align-items: center; color: var(--recap-muted); font-family: var(--mono); font-size: 0.64rem; line-height: 1; }
+      .week-heatmap__day { height: 0.95rem; }
+      .week-heatmap__hour { height: 0.8rem; justify-content: center; font-size: 0.6rem; }
+      .week-heatmap__cell { width: 100%; min-width: 0; height: 0.95rem; padding: 0; border: 1px solid var(--recap-line); border-radius: 3px; background: var(--recap-panel-2); font: inherit; cursor: default; -webkit-appearance: none; appearance: none; }
+      .week-heatmap__cell:focus-visible { outline: 2px solid var(--recap-accent); outline-offset: 2px; }
+      .week-heatmap__empty { margin-top: 0.75rem; }
+      .poster-tile__meta, .poster-tile__review, .poster-tile__notes, .game__meta, .game__review, .game__notes { margin: 0.18rem 0 0; color: var(--recap-muted); font-size: 0.72rem; line-height: 1.35; overflow-wrap: anywhere; }
+      .poster-tile__review, .game__review { color: var(--recap-text); }
+      .poster-tile__notes { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+    </style>
   <a class="skip" href="#main">Skip to content</a>
 
   <div class="recap-canvas">
@@ -240,6 +262,10 @@
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#arrow-up-01"></use></svg>
                 <span class="btn__text">Share</span>
               </button>
+              <button class="recap-button recap-export-btn" type="button" id="export-year-report" aria-label="Year report: print or save PDF" title="Open the printable year report" disabled>
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
+                <span class="btn__text">Year report</span>
+              </button>
               <button class="recap-button recap-button--primary recap-export-btn" type="button" id="export-week" aria-label="Export this week" title="Export this week">
                 <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#download-04"></use></svg>
                 <span class="btn__text">Export</span>
@@ -444,6 +470,25 @@
                 </section>
               </div>
 
+              <!-- Weekday by hour play rhythm heatmap from real sessions -->
+              <section class="recap-section recap-heatmap" id="play-rhythm" data-page-section="recap rhythm" aria-labelledby="play-heatmap-title">
+                <div class="recap-section__head">
+                  <div>
+                    <h2 id="play-heatmap-title" tabindex="-1">Weekday and hour heatmap</h2>
+                    <p class="recap-note" id="play-heatmap-note">All play time by weekday and local hour. Darker cells mean more time.</p>
+                  </div>
+                  <div class="heat-legend" aria-hidden="true">
+                    <span>Less</span>
+                    <i class="is-level-0"></i><i class="is-level-1"></i><i class="is-level-2"></i><i class="is-level-3"></i><i class="is-level-4"></i>
+                    <span>More</span>
+                  </div>
+                </div>
+                <div class="week-heatmap__scroll">
+                  <div class="week-heatmap" id="play-heatmap" role="grid" aria-label="Play time by weekday and local hour"></div>
+                </div>
+                <p class="recap-note week-heatmap__empty" id="play-heatmap-empty" role="status" hidden>No play time recorded yet to build the weekday by hour heatmap.</p>
+              </section>
+
               <!-- Games poster wall -->
               <section class="recap-section recap-games" id="library" data-page-section="recap games" data-period-section aria-labelledby="games-title">
                 <div class="recap-section__head">
@@ -525,6 +570,14 @@
                   <ul class="manual-list" id="manual-list" role="list"></ul>
                   <p class="leaderboard-empty" id="manual-empty" hidden>No web manual sessions yet.</p>
                 </div>
+                <div class="devices-panel" id="devices-panel" aria-labelledby="devices-title">
+                  <div class="devices-panel__head">
+                    <h3 id="devices-title">Synced devices</h3>
+                    <p class="recap-note">Every PC and the web or phone browser that synced with your key, newest first, with its last upload time.</p>
+                  </div>
+                  <ul class="devices-list" id="devices-list" role="list"></ul>
+                  <p class="leaderboard-empty" id="devices-empty" hidden>No synced devices yet. The desktop app adds this PC on its first upload, and manual sessions from the website add a web or phone row.</p>
+                </div>
                 <div class="recap-export">
                   <p class="recap-note">One small JSON file with this week’s sessions. Use <strong>Export</strong> at the top of the page.</p>
                 </div>
@@ -600,6 +653,44 @@
                     <button class="recap-button recap-button--primary" type="button" id="save-privacy">Save privacy</button>
                   </div>
                   <p class="leaderboard-note" id="privacy-note" role="status" aria-live="polite" hidden></p>
+                </div>
+                <div class="leaderboard-privacy" id="shared-reviews" aria-labelledby="reviews-title">
+                  <h3 id="reviews-title">Shared reviews</h3>
+                  <p class="leaderboard-note">Write a review or note for a game in your library. Shared reviews appear on your public profile when your profile is public and library visibility is on. Mark notes as a spoiler to blur them on the public profile until the reader chooses to reveal them.</p>
+                  <form class="reviews-form" id="review-form" novalidate>
+                    <label class="leaderboard-label" for="review-game">Game</label>
+                    <input class="leaderboard-input" id="review-game" name="game" type="text" maxlength="200" list="review-game-list" autocomplete="off" placeholder="Game name from your library" required>
+                    <datalist id="review-game-list"></datalist>
+                    <label class="leaderboard-label" for="review-stars">Rating</label>
+                    <select class="leaderboard-input" id="review-stars" name="halfStars">
+                      <option value="0">Unrated</option>
+                      <option value="1">0.5 / 5 stars</option>
+                      <option value="2">1.0 / 5 stars</option>
+                      <option value="3">1.5 / 5 stars</option>
+                      <option value="4">2.0 / 5 stars</option>
+                      <option value="5">2.5 / 5 stars</option>
+                      <option value="6">3.0 / 5 stars</option>
+                      <option value="7">3.5 / 5 stars</option>
+                      <option value="8">4.0 / 5 stars</option>
+                      <option value="9">4.5 / 5 stars</option>
+                      <option value="10">5.0 / 5 stars</option>
+                    </select>
+                    <label class="leaderboard-label" for="review-verdict">One-line verdict</label>
+                    <input class="leaderboard-input" id="review-verdict" name="verdict" type="text" maxlength="120" autocomplete="off" placeholder="One line, no spoilers">
+                    <label class="leaderboard-label" for="review-notes">Notes</label>
+                    <textarea class="leaderboard-input review-form__notes" id="review-notes" name="notes" maxlength="2000" rows="4" placeholder="Notes or full review"></textarea>
+                    <label class="review-spoiler-option" for="review-spoiler">
+                      <input type="checkbox" id="review-spoiler" name="spoiler">
+                      <span>Blur notes as a spoiler on the public profile</span>
+                    </label>
+                    <div class="leaderboard-form__row">
+                      <button class="recap-button recap-button--primary" type="submit" id="review-save">Save shared review</button>
+                      <button class="recap-button" type="button" id="review-cancel" hidden>Cancel edit</button>
+                    </div>
+                  </form>
+                  <p class="leaderboard-note" id="review-note" role="status" aria-live="polite" hidden></p>
+                  <ul class="review-list" id="review-list" role="list"></ul>
+                  <p class="leaderboard-empty" id="review-empty" hidden>No shared reviews yet.</p>
                 </div>
               </article>
               <div class="leaderboard-lists">
@@ -687,6 +778,7 @@
               <a href="/">Home</a>
               <a href="/about">About</a>
               <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/help">Help centre</a>
               <a href="/compare">Compare</a>
               <a href="/contact">Contact</a>
               <a href="/changelog">Changelog</a>

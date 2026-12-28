@@ -2,7 +2,7 @@
 // Run with: node --test tests/summary-api.test.mjs
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSummary, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
+import { buildSummary, cleanDeviceList, fetchAll, onRequest, resetSummaryLimits } from '../web/functions/api/summary.js';
 import { resetPosterCache } from '../web/functions/api/posters.js';
 
 beforeEach(() => {
@@ -210,6 +210,126 @@ test('an ignored app rule hides the game and its sessions from every total', () 
   assert.equal(summary.weekSessions.length, 1);
   assert.equal(summary.weekSessions[0].game, 'Test Game');
 });
+
+test('game statuses, dates and half-star reviews reach the games and period recap cards', () => {
+    const games = [
+      {
+        id: 'g1',
+        name: 'Hades II',
+        source: 'Steam',
+        status: 'completed',
+        started_on: '2026-12-01',
+        finished_on: '2026-12-20',
+        half_stars: 9,
+        verdict: 'Great bosses',
+        notes: 'Finish the epilogue',
+      },
+      { id: 'g2', name: 'Odd Game', source: 'Other', status: 'nonsense', started_on: 'bad', half_stars: 99 },
+    ];
+    const sessions = [
+      { game_id: 'g1', started_at: '2026-12-16T09:00:00Z', ended_at: '2026-12-16T10:00:00Z', seconds: 3600 },
+    ];
+    const summary = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW);
+    const hades = summary.games.find((game) => game.id === 'g1');
+    assert.equal(hades.status, 'completed');
+    assert.equal(hades.startedOn, '2026-12-01');
+    assert.equal(hades.finishedOn, '2026-12-20');
+    assert.equal(hades.halfStars, 9);
+    assert.equal(hades.verdict, 'Great bosses');
+    assert.equal(hades.notes, 'Finish the epilogue');
+    const odds = summary.games.find((game) => game.id === 'g2');
+    assert.equal(odds.status, '', 'unknown status is discarded');
+    assert.equal(odds.startedOn, '', 'bad date is discarded');
+    assert.equal(odds.halfStars, 10, 'score clamps to ten half-stars');
+    const card = summary.recap.month.games.find((game) => game.name === 'Hades II');
+    assert.equal(card.status, 'completed');
+    assert.equal(card.finishedOn, '2026-12-20');
+    assert.equal(card.halfStars, 9);
+    assert.equal(card.verdict, 'Great bosses');
+    assert.equal(card.notes, 'Finish the epilogue');
+  });
+
+  test('the weekday by hour heatmap uses real sessions, local timezone and ignores hidden apps', () => {
+    const games = [
+      { id: 'g1', name: 'Shown Game', source: 'Other' },
+      { id: 'g2', name: 'Hidden App', source: 'Other' },
+    ];
+    const sessions = [
+      { game_id: 'g1', started_at: '2026-12-14T09:30:00Z', ended_at: '2026-12-14T10:30:00Z', seconds: 3600 },
+      { game_id: 'g1', started_at: '2026-12-15T23:00:00Z', ended_at: '2026-12-16T01:00:00Z', seconds: 7200 },
+      { game_id: 'g2', started_at: '2026-12-14T12:00:00Z', ended_at: '2026-12-14T13:00:00Z', seconds: 3600 },
+    ];
+    const rule = { name: 'Hidden App', deleted: false, updated: 1 };
+    const summary = buildSummary({ name: 'Parth' }, games, sessions, 0, NOW, [rule]);
+    assert.equal(summary.heatmap.length, 7);
+    assert.equal(summary.heatmap.every((row) => row.length === 24), true);
+    assert.equal(summary.heatmap[0][9], 1800);
+    assert.equal(summary.heatmap[0][10], 1800);
+    assert.equal(summary.heatmap[1][23], 3600);
+    assert.equal(summary.heatmap[2][0], 3600);
+    assert.equal(summary.heatmap[0][12], 0, 'ignored app time stays out of the heatmap');
+    const zoned = buildSummary(
+      { name: 'Parth' },
+      [GAME],
+      [{ game_id: 'g1', started_at: '2026-12-14T14:00:00Z', ended_at: '2026-12-14T15:00:00Z', seconds: 3600 }],
+      300,
+      NOW,
+      [],
+      'America/New_York',
+    );
+    assert.equal(zoned.heatmap[0][9], 3600, 'New York EST puts 14:00 UTC at Monday 09:00');
+  });
+
+  test('the summary response merges game_details and still loads when that table is missing', async () => {
+    const originalFetch = globalThis.fetch;
+    const request = () => new Request('https://example.test/api/summary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+    });
+    const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+    const base = async (url) => {
+      const target = String(url);
+      const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status });
+      if (target.includes('/profiles?')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.includes('/games?')) return reply([{ id: 'g1', name: 'Hades II', source: 'Steam' }]);
+      if (target.includes('/sessions?')) {
+        return reply([{ game_id: 'g1', started_at: '2026-12-16T09:00:00Z', ended_at: '2026-12-16T10:00:00Z', seconds: 3600 }]);
+      }
+      return reply([]);
+    };
+    try {
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes('/game_details?')) {
+          return new Response(JSON.stringify([{
+            game_id: 'g1', status: 'finished', started_on: '2026-12-01', finished_on: '2026-12-16',
+            half_stars: 8, verdict: 'Lovely', notes: 'One more run',
+          }]), { status: 200 });
+        }
+        return base(url, init);
+      };
+      const first = await onRequest({ request: request(), env });
+      assert.equal(first.status, 200);
+      const body = await first.json();
+      assert.equal(body.games[0].status, 'finished');
+      assert.equal(body.games[0].halfStars, 8);
+      assert.equal(body.games[0].verdict, 'Lovely');
+      assert.equal(body.recap.month.games[0].halfStars, 8);
+      assert.equal(body.heatmap[2][9], 3600);
+
+      globalThis.fetch = async (url, init) => {
+        if (String(url).includes('/game_details?')) return new Response('no table', { status: 404 });
+        return base(url, init);
+      };
+      const second = await onRequest({ request: request(), env });
+      assert.equal(second.status, 200);
+      const without = await second.json();
+      assert.equal(without.games[0].status ?? '', '');
+      assert.equal(without.games[0].verdict ?? '', '');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 
 test('fetchAll returns a truncated flag when there are more than 40,000 rows', async () => {
   const originalFetch = globalThis.fetch;
@@ -436,6 +556,83 @@ test('the summary exposes the latest device upload time and ignores bad values',
     buildSummary({ name: 'Parth' }, [GAME], [], 0, NOW, [], '', undefined, 'not-a-date').lastUpdated,
     null,
   );
+});
+
+test('cleanDeviceList keeps real PCs and the web or phone device newest first and drops bad rows', () => {
+  assert.deepEqual(cleanDeviceList(null), []);
+  const list = cleanDeviceList([
+    { id: 'secret-pc', name: 'Parth-PC', last_seen: '2026-12-16T10:00:00Z' },
+    { id: 'secret-web', name: 'Game Hours Web', last_seen: '2026-12-16T11:00:00+00:00', key_hash: 'leak' },
+    { name: 'Bad date', last_seen: 'not-a-date' },
+    { name: '', last_seen: '2026-12-15T09:00:00Z' },
+    null,
+  ]);
+  assert.deepEqual(list, [
+    { name: 'Game Hours Web', kind: 'web', lastSeen: '2026-12-16T11:00:00.000Z' },
+    { name: 'Parth-PC', kind: 'pc', lastSeen: '2026-12-16T10:00:00.000Z' },
+    { name: 'PC', kind: 'pc', lastSeen: '2026-12-15T09:00:00.000Z' },
+  ]);
+  const many = Array.from({ length: 70 }, (_, index) => ({
+    name: `PC ${index}`,
+    last_seen: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+  }));
+  const capped = cleanDeviceList(many);
+  assert.equal(capped.length, 50);
+  assert.equal(capped[0].name, 'PC 69');
+  assert.equal(JSON.stringify(list).includes('secret'), false);
+  assert.equal(JSON.stringify(list).includes('leak'), false);
+});
+
+test('the summary response lists each synced PC and the web or phone device with its last sync time', async () => {
+  const originalFetch = globalThis.fetch;
+  const request = () => new Request('https://example.test/api/summary', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+  });
+  const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
+  try {
+    let deviceQuery = '';
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status });
+      if (target.includes('/profiles?')) return reply([{ id: 'p1', name: 'Parth' }]);
+      if (target.includes('/devices?')) {
+        deviceQuery = target;
+        return reply([
+          { id: 'device-secret', name: 'Parth-PC', last_seen: '2026-12-16T10:15:00+00:00' },
+          { id: 'web-secret', name: 'Game Hours Web', last_seen: '2026-12-16T11:30:00+00:00' },
+          { id: 'bad', name: 'Broken', last_seen: null },
+        ]);
+      }
+      return reply([]);
+    };
+    const res = await onRequest({ request: request(), env });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.lastUpdated, '2026-12-16T11:30:00.000Z');
+    assert.deepEqual(body.devices, [
+      { name: 'Game Hours Web', kind: 'web', lastSeen: '2026-12-16T11:30:00.000Z' },
+      { name: 'Parth-PC', kind: 'pc', lastSeen: '2026-12-16T10:15:00.000Z' },
+    ]);
+    assert.match(deviceQuery, /devices\?select=id,name,last_seen/);
+    const text = JSON.stringify(body);
+    assert.doesNotMatch(text, /device-secret|web-secret|id":"web-secret/);
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes('/profiles?')) return new Response(JSON.stringify([{ id: 'p1', name: 'Parth' }]), { status: 200 });
+      if (target.includes('/devices?')) return new Response('{}', { status: 500 });
+      return new Response('[]', { status: 200 });
+    };
+    const failed = await onRequest({ request: request(), env });
+    const failedBody = await failed.json();
+    assert.equal(failed.status, 200);
+    assert.equal(failedBody.lastUpdated, null);
+    assert.deepEqual(failedBody.devices, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('the summary response reads devices.last_seen and still loads when devices fail', async () => {

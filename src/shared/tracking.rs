@@ -255,52 +255,6 @@ impl Shared {
     /// Add a finished manual session directly from the tray quick-add window.
     /// Unlike Stop on the Track screen, this does not open the dashboard or
     /// queue a review prompt; the session is saved and synced quietly.
-    pub fn add_manual_session(
-        &self,
-        game: &str,
-        start: chrono::DateTime<chrono::Utc>,
-        end: chrono::DateTime<chrono::Utc>,
-    ) -> Result<Session, String> {
-        let game = game.trim();
-        if game.is_empty() {
-            return Err("Type the game name.".into());
-        }
-        let now = utcnow();
-        let tolerance = chrono::Duration::seconds(60);
-        if start > now + tolerance {
-            return Err("The start time cannot be in the future.".into());
-        }
-        if end > now + tolerance {
-            return Err("The end time cannot be in the future. Use “I am playing now” for a current session.".into());
-        }
-        let end = end.min(now);
-        if end <= start {
-            return Err("The end time must be after the start time.".into());
-        }
-        let mut extra = serde_json::Map::new();
-        extra.insert("store".into(), serde_json::Value::String("Manual".into()));
-        extra.insert("manual".into(), serde_json::Value::Bool(true));
-        let session = Session {
-            id: uuid::Uuid::new_v4().simple().to_string(),
-            game: game.to_string(),
-            start: format_iso(start),
-            end: format_iso(end),
-            duration: (end - start).num_seconds().max(0),
-            deleted: false,
-            extra,
-        };
-        let saved = self
-            .sessions
-            .add_session(session)
-            .ok_or_else(|| "Could not save the session.".to_string())?;
-        self.bump();
-        self.note_tracked_app_visible(&saved);
-        self.record_last_tracked(&saved);
-        self.sync.request_push();
-        self.upload.request_session(&saved.id);
-        Ok(saved)
-    }
-
     pub fn stop_manual(&self) -> Option<Session> {
         let manual = self.manual.lock().ok().and_then(|mut guard| guard.take())?;
         remove_manual_file(&self.paths.root);

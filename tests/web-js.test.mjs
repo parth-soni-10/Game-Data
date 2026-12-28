@@ -33,7 +33,7 @@ test('every web script parses as JavaScript', () => {
 });
 
 test('every local file linked by a web page or stylesheet exists', () => {
-  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/help/why-is-my-playtime-wrong.html', 'web/contact.html', 'web/changelog.html', 'web/404.html', 'web/compare.html', 'web/open-source.html', 'web/how-detection-works.html', 'web/burn-rate-calculator.html'];
+  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/help/why-is-my-playtime-wrong.html', 'web/help/what-leaves-my-pc.html', 'web/contact.html', 'web/changelog.html', 'web/releases.html', 'web/profile.html', 'web/status.html', 'web/demo.html', 'web/press.html', 'web/404.html', 'web/compare.html', 'web/open-source.html', 'web/how-detection-works.html', 'web/burn-rate-calculator.html'];
   for (const page of pages) {
     const html = readFileSync(repoUrl(page), 'utf8');
     const refs = [...html.matchAll(/\b(?:src|href)="(\/[^"#?]*)(?:[?#][^"]*)?"/g)].map(
@@ -57,8 +57,19 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/privacy': 'web/privacy.html',
         '/about': 'web/about.html',
         '/help/why-is-my-playtime-wrong': 'web/help/why-is-my-playtime-wrong.html',
+        '/help': 'web/help.html',
+        '/help/what-leaves-my-pc': 'web/help/what-leaves-my-pc.html',
+        '/help/export': 'web/help/export.html',
+        '/help/web-dashboard': 'web/help/web-dashboard.html',
+        '/help/pairing': 'web/help/pairing.html',
+        '/help/updates': 'web/help/updates.html',
         '/contact': 'web/contact.html',
         '/changelog': 'web/changelog.html',
+        '/releases': 'web/releases.html',
+        '/profile': 'web/profile.html',
+        '/status': 'web/status.html',
+        '/demo': 'web/demo.html',
+        '/press': 'web/press.html',
         '/compare': 'web/compare.html',
         '/open-source': 'web/open-source.html',
         '/burn-rate-calculator': 'web/burn-rate-calculator.html',
@@ -66,6 +77,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/guides': 'web/guides.html',
         '/guides/how-to-track-playtime-on-windows': 'web/guides/how-to-track-playtime-on-windows.html',
         '/guides/steam-playtime-is-wrong': 'web/guides/steam-playtime-is-wrong.html',
+        '/guides/game-hours-vs-steam-hours': 'web/guides/game-hours-vs-steam-hours.html',
         '/how-detection-works': 'web/how-detection-works.html',
         '/wrapped': 'web/wrapped.html',
       }[ref];

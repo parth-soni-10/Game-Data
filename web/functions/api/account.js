@@ -356,6 +356,11 @@ async function deleteAccountData(env, profile) {
   } catch (_) {
     // Older databases may not have the friendships table.
   }
+  try {
+    await deleteRows(env, `shared_reviews?profile_id=eq.${pid}`);
+  } catch (_) {
+    // Shared reviews are optional (reviews.sql).
+  }
   const patch = { username: null, username_locked_until: null, leaderboard_opt_in: false };
   const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${encodeURIComponent(String(profile.key_hash))}`, {
     method: 'PATCH',

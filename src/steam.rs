@@ -5,20 +5,8 @@ use std::path::{Path, PathBuf};
 const SKIP_APPIDS: [&str; 6] = [
     "228980", "1070560", "1391110", "1628350", "1493710", "2180100",
 ];
-const SKIP_NAME_PREFIXES: [&str; 4] = [
-    "proton",
-    "steam linux runtime",
-    "steamworks common redistributables",
-    "steamvr",
-];
-const SKIP_INSTALL_DIRS: [&str; 6] = [
-    "steamworks shared",
-    "steam controller configs",
-    "steamvr",
-    "steam linux runtime",
-    "steam linux runtime - soldier",
-    "steam linux runtime - sniper",
-];
+const SKIP_NAME_PREFIXES: [&str; 3] = ["proton", "steamworks common redistributables", "steamvr"];
+const SKIP_INSTALL_DIRS: [&str; 3] = ["steamworks shared", "steam controller configs", "steamvr"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SteamGame {
@@ -55,20 +43,6 @@ impl SteamGame {
     pub fn prefix(&self) -> String {
         prefix_for(&self.install_dir)
     }
-}
-
-/// Linux Steam roots, including Steam Deck native, Flatpak and Snap installs.
-/// Kept as a pure helper so the list is tested on every platform.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn linux_steam_roots(home: &Path) -> Vec<PathBuf> {
-    vec![
-        home.join(".steam/steam"),
-        home.join(".local/share/Steam"),
-        home.join(".steam/root"),
-        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-        home.join(".var/app/com.valvesoftware.Steam/.steam/steam"),
-        home.join("snap/steam/common/.local/share/Steam"),
-    ]
 }
 
 pub fn steam_root() -> Option<PathBuf> {
@@ -118,37 +92,7 @@ pub fn steam_root() -> Option<PathBuf> {
             .map(|base| format!("{base}\\Steam"))
             .unwrap_or_default(),
     ];
-    #[cfg(target_os = "linux")]
-    let guesses: Vec<String> = {
-        let mut paths = Vec::new();
-        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
-            paths.push(PathBuf::from(custom));
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            paths.extend(linux_steam_roots(&home));
-        }
-        paths
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
-    };
-    #[cfg(target_os = "macos")]
-    let guesses: Vec<String> = {
-        let mut paths = Vec::new();
-        if let Some(custom) = std::env::var_os("STEAM_ROOT") {
-            paths.push(PathBuf::from(custom));
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            paths.push(home.join("Library/Application Support/Steam"));
-        }
-        paths
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
-    };
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(windows))]
     let guesses: [&str; 0] = [];
     for guess in guesses {
         let path = PathBuf::from(guess);
@@ -255,11 +199,6 @@ fn contains_executable(folder: &Path, depth: usize) -> bool {
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
         let name_lower = entry.file_name().to_string_lossy().to_lowercase();
-        // Shared libraries can carry the executable bit on Linux/macOS. They
-        // are runtime files, not the game launcher.
-        if name_lower.ends_with(".so") || name_lower.contains(".so.") {
-            continue;
-        }
         let is_exe = {
             #[cfg(windows)]
             {
@@ -696,6 +635,68 @@ pub fn shortcuts_in(root: &Path) -> Vec<SteamShortcut> {
     entries
 }
 
+fn shortcut_files_in(root: &Path) -> Vec<PathBuf> {
+    let userdata = root.join("userdata");
+    let Ok(accounts) = fs::read_dir(&userdata) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for account in accounts.flatten() {
+        let path = account.path().join("config").join("shortcuts.vdf");
+        if path.is_file() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Import real Steam shortcut entries from one Steam root into tracked games.
+pub fn import_shortcuts_from_root(
+    shared: &crate::shared::Shared,
+    root: &Path,
+) -> Result<(usize, String), String> {
+    if shortcut_files_in(root).is_empty() {
+        return Err("No Steam userdata shortcuts.vdf was found on this PC.".into());
+    }
+    let entries = shortcuts_in(root);
+    if entries.is_empty() {
+        return Err("No non-Steam shortcuts with a real name and executable were found.".into());
+    }
+    let total = entries.len();
+    let mut added = 0usize;
+    for shortcut in entries {
+        let name = shortcut.name.trim();
+        let exe = shortcut_path(&shortcut.exe);
+        if name.is_empty() || exe.is_empty() {
+            continue;
+        }
+        let dir = Path::new(&exe)
+            .parent()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let before = shared.config().active_allowed_apps().len();
+        shared.allow_exe_as_game(name, &exe, &dir);
+        if shared.config().active_allowed_apps().len() > before {
+            added += 1;
+        }
+    }
+    Ok((
+        added,
+        format!("Read {total} Steam shortcut(s); {added} added as tracked games."),
+    ))
+}
+
+impl crate::shared::Shared {
+    /// Import Steam non-Steam shortcuts from real local shortcuts.vdf files.
+    pub fn import_steam_shortcuts(&self) -> Result<(usize, String), String> {
+        let Some(root) = steam_root() else {
+            return Err("Steam was not found on this PC.".into());
+        };
+        import_shortcuts_from_root(self, &root)
+    }
+}
+
 pub fn games(root: Option<&Path>) -> Vec<SteamGame> {
     let root = match root.map(Path::to_path_buf).or_else(steam_root) {
         Some(root) => root,
@@ -823,23 +824,7 @@ mod tests {
     }
 
     #[test]
-    fn linux_steam_roots_cover_deck_flatpak_and_native() {
-        let home = Path::new("/home/deck");
-        let roots = linux_steam_roots(home);
-        for expected in [
-            home.join(".steam/steam"),
-            home.join(".local/share/Steam"),
-            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-            home.join("snap/steam/common/.local/share/Steam"),
-        ] {
-            assert!(
-                roots.contains(&expected),
-                "missing {expected:?} in {roots:?}"
-            );
-        }
-    }
 
-    #[test]
     fn a_windows_steam_prefix_matches_the_process_path() {
         let game = SteamGame {
             appid: "730".into(),
@@ -861,19 +846,19 @@ mod tests {
             "verbatim path {verbatim} must match {}",
             game.prefix()
         );
-        let linux = SteamGame {
+        let unix = SteamGame {
             appid: "dir:Fixture Quest".into(),
             name: "Fixture Quest".into(),
-            install_dir: PathBuf::from("/tmp/SteamLibrary/steamapps/common/Fixture Quest"),
+            install_dir: PathBuf::from("/Users/parth/SteamLibrary/steamapps/common/Fixture Quest"),
             store: "Steam".into(),
         };
         assert!(
             normalize_match_path(
-                "/tmp/SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe"
+                "/Users/parth/SteamLibrary/steamapps/common/Fixture Quest/FixtureQuest.exe"
             )
-            .starts_with(&linux.prefix()),
-            "linux prefix {} must match",
-            linux.prefix()
+            .starts_with(&unix.prefix()),
+            "unix prefix {} must match",
+            unix.prefix()
         );
     }
 
@@ -1104,6 +1089,48 @@ mod tests {
         assert!(parse_shortcuts(&[0x00, 0x01, 0x02, 0xff, 0xff])
             .entries
             .is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn import_shortcuts_adds_real_games_from_shortcuts_vdf_and_rejects_missing_files() {
+        let root = std::env::temp_dir().join(format!("gh-steam-import-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let config_dir = steam.join("userdata").join("123").join("config");
+        fs::create_dir_all(&config_dir).expect("userdata config");
+        let data = shortcuts_file(&[
+            shortcut_entry(
+                0,
+                111,
+                "Fixture Quest",
+                "\"D:\\\\Games\\\\Fixture Quest\\\\FixtureQuest.exe\"",
+                "\"D:\\\\Games\\\\Fixture Quest\"",
+            ),
+            shortcut_entry(
+                1,
+                222,
+                "Second Game",
+                "E:\\\\Games\\\\Second.exe",
+                "E:\\\\Games",
+            ),
+        ]);
+        fs::write(config_dir.join("shortcuts.vdf"), data).expect("shortcuts file");
+        let home = root.join("home");
+        fs::create_dir_all(&home).expect("home");
+        let shared = crate::shared::Shared::new(
+            crate::config::AppPaths { root: home.clone() },
+            crate::config::Config::default(),
+            crate::config::GameList::load(home.join("games.json")),
+            crate::store::SessionStore::load(home.join("sessions.json")),
+        );
+        let (added, message) = import_shortcuts_from_root(&shared, &steam).expect("import");
+        assert_eq!(added, 2, "{message}");
+        assert!(message.contains("Read 2 Steam shortcut(s); 2 added"));
+        let rules = shared.config().active_allowed_apps();
+        assert!(rules.iter().any(|rule| rule.exe == "fixturequest.exe"));
+        assert!(rules.iter().any(|rule| rule.exe == "second.exe"));
+        let missing = import_shortcuts_from_root(&shared, &root.join("missing")).unwrap_err();
+        assert!(missing.contains("shortcuts.vdf"));
         let _ = fs::remove_dir_all(root);
     }
 

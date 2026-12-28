@@ -8,6 +8,7 @@ import { weekExportName, weekExportText } from './week-export.js';
 import { clampSeconds, formatDuration, formatFull } from './duration.js';
 import { recapImageData, recapImageName, drawRecapImage } from './recap-image.js';
 import { gameStoreUrl } from './store-links.js';
+import { appendGameMeta, renderPlayHeatmap } from './dashboard-meta.js';
 
 (() => {
   'use strict';
@@ -82,6 +83,9 @@ import { gameStoreUrl } from './store-links.js';
     bars: document.getElementById('recap-bars'),
     barsNote: document.getElementById('bars-note'),
     busiest: document.getElementById('busiest-label'),
+    playHeatmap: document.getElementById('play-heatmap'),
+    heatmapNote: document.getElementById('play-heatmap-note'),
+    heatmapEmpty: document.getElementById('play-heatmap-empty'),
     gameCount: document.getElementById('game-count'),
     gameCountWord: document.getElementById('game-count-word'),
     posterGrid: document.getElementById('recap-games'),
@@ -1563,6 +1567,7 @@ import { gameStoreUrl } from './store-links.js';
           source.textContent = String(game.source);
           li.appendChild(source);
         }
+        appendGameMeta(li, game, 'poster-tile', document);
         const tileLink = storeLink('poster-tile__link', game, name);
         if (tileLink) li.appendChild(tileLink);
         els.posterGrid.appendChild(li);
@@ -1600,6 +1605,8 @@ import { gameStoreUrl } from './store-links.js';
       signature = JSON.stringify(games.map((game) => [
         game && game.name, game && game.source, game && game.seconds, game && game.days,
         game && game.posterUrl, game && game.iconUrl, game && game.exe, game && game.pathPattern,
+        game && game.status, game && game.startedOn, game && game.finishedOn,
+        game && game.halfStars, game && game.verdict, game && game.notes,
       ]));
     } catch (_) {
       signature = null;
@@ -1638,6 +1645,7 @@ import { gameStoreUrl } from './store-links.js';
         sourceEl.textContent = source;
         text.appendChild(sourceEl);
       }
+      appendGameMeta(text, game, 'game', document);
       main.append(avatar, text);
       li.appendChild(main);
 
@@ -1974,6 +1982,14 @@ import { gameStoreUrl } from './store-links.js';
       els.shareRecap.hidden = !(kind === 'year' && recapImageData(data));
     }
     renderRanked(period);
+    renderPlayHeatmap({
+      root: els.playHeatmap,
+      note: els.heatmapNote,
+      empty: els.heatmapEmpty,
+      data,
+      formatDuration,
+      doc: document,
+    });
     if (els.truncatedNote) els.truncatedNote.hidden = !data.truncated;
     renderManageGames(Array.isArray(data.games) ? data.games : []);
     els.content.hidden = !period.hasSessions && currentPage !== 'manage';

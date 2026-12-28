@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Hours status: site, dashboard and download</title>
+  <meta name="description" content="Live availability of the Game Hours website, web dashboard and Windows download, with the real last release publish time straight from GitHub.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://gamehours.pages.dev/status">
+  <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12150e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Game Hours">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Game Hours status: site, dashboard and download">
+  <meta property="og:description" content="Live availability of the Game Hours website, web dashboard and Windows download, with the real last release publish time straight from GitHub.">
+  <meta property="og:url" content="https://gamehours.pages.dev/status">
+  <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Game Hours status: site, dashboard and download">
+  <meta name="twitter:description" content="Live availability of the Game Hours website, web dashboard and Windows download, with the real last release publish time straight from GitHub.">
+  <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
+  <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
+  <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
+  <style>
+    .status-page { max-width: 62rem; padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
+    .status-page__head { max-width: 54rem; }
+    .status-page h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2rem, 1.3rem + 3.4vw, 3.4rem); font-weight: 500; line-height: 1; letter-spacing: -0.04em; }
+    .status-page h2 { margin: 1.8rem 0 0.6rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .status-page p, .status-page li { overflow-wrap: anywhere; }
+    .status-page a { text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    .status-page__lead { margin-bottom: 0; font-size: var(--text-body); }
+    .status-summary { margin-top: 1rem; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-weight: 600; }
+    .status-summary.is-ok { border-color: var(--ink); }
+    .status-summary.is-bad { border-color: var(--error); color: var(--error); }
+    .status-loading { margin-top: 1rem; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .status-error { margin-top: 1rem; padding: 0.85rem 1rem; border: 1px solid var(--error); border-radius: 12px; background: var(--panel); }
+    .status-error p { margin-top: 0; }
+    .status-list { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+    .status-item { padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .status-item.is-ok { border-left: 4px solid var(--ink); }
+    .status-item.is-bad { border-left: 4px solid var(--error); }
+    .status-item__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 0.75rem; }
+    .status-item__name { font-weight: 600; font-size: var(--text-lg); }
+    .status-item__badge { font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.04em; text-transform: uppercase; padding: 0.2rem 0.55rem; border: 1px solid var(--line-strong); border-radius: 999px; }
+    .status-item.is-ok .status-item__badge { background: var(--band-bg); color: var(--band-ink); border-color: var(--band-bg); }
+    .status-item.is-bad .status-item__badge { color: var(--error); border-color: var(--error); }
+    .status-item__detail { margin: 0.45rem 0 0; color: var(--muted); font-size: var(--text-sm); }
+    .status-item__link { display: inline-block; margin-top: 0.5rem; font-size: var(--text-sm); }
+    .status-release { margin-top: 0.75rem; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .status-release p { margin: 0; }
+    .status-release a { display: inline-block; margin-top: 0.45rem; font-size: var(--text-sm); }
+    .status-meta { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
+    .status-button { min-height: 44px; padding: 0.55rem 0.9rem; border: 1px solid var(--ink); border-radius: 999px; background: var(--ink); color: var(--paper); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+  </style>
+  <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
+  <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
+  <script type="module" src="/js/hashed/status.470d15383f45.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://gamehours.pages.dev/status#webpage",
+        "url": "https://gamehours.pages.dev/status",
+        "name": "Game Hours status: site, dashboard and download",
+        "description": "Live availability of the Game Hours website, web dashboard and Windows download, with the real last release publish time straight from GitHub.",
+        "inLanguage": "en",
+        "dateModified": "2026-12-28",
+        "isPartOf": {"@type": "WebSite", "@id": "https://gamehours.pages.dev/#website", "name": "Game Hours", "url": "https://gamehours.pages.dev/"},
+        "breadcrumb": {"@id": "https://gamehours.pages.dev/status#breadcrumb"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://gamehours.pages.dev/status#breadcrumb",
+        "itemListElement": [
+          {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://gamehours.pages.dev/"},
+          {"@type": "ListItem", "position": 2, "name": "Status", "item": "https://gamehours.pages.dev/status"}
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><div class="wrap site-header__row">
+      <a class="brand" href="/"><img class="brand__mark" src="/assets/icon.svg" width="32" height="32" alt="" loading="lazy" decoding="async"><span>Game Hours</span></a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/compare">Compare</a>
+        <a href="/help">Help</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/login">Sign in</a>
+      </nav>
+  </div></header>
+  <main id="main" class="wrap" tabindex="-1">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Status</li></ol></nav>
+    <article class="status-page">
+      <header class="status-page__head">
+        <h1>Game Hours status</h1>
+        <p class="status-page__lead">Live availability of the public website, the web dashboard and the latest Windows download, with the last release publish time from GitHub. Every check runs when you open this page; no uptime is cached or invented.</p>
+      </header>
+      <p class="status-loading" id="status-loading" role="status" aria-live="polite">Checking the site, dashboard and download...</p>
+      <div class="status-error" id="status-error" role="alert" hidden>
+        <p id="status-error-text">Could not load the live status check right now. Check your connection and try again.</p>
+        <button class="status-button" type="button" id="status-retry">Try again</button>
+      </div>
+      <div id="status-content" hidden>
+        <p class="status-summary" id="status-summary" role="status" aria-live="polite"></p>
+        <h2>Checked now</h2>
+        <ul class="status-list" id="status-list" role="list" aria-label="Service availability"></ul>
+        <h2>Last release</h2>
+        <div class="status-release">
+          <p id="status-release-text">Last release publish time is not available right now.</p>
+          <a id="status-release-link" hidden>Read the release notes</a>
+        </div>
+        <p class="status-meta" id="status-checked"></p>
+      </div>
+      <p class="status-meta">The website and dashboard checks request the public routes and the read-only summary endpoint. The download check asks GitHub for the latest release and its <code>gamehours-windows-x64.exe</code> asset. A failed check says so instead of showing a stale green state. Read the <a href="/releases">releases archive</a> or the <a href="/changelog">changelog</a> for every version.</p>
+    </article>
+  </main>
+  <footer class="site-footer site-footer--slim">
+    <div class="wrap site-footer__row">
+      <p class="site-footer__brand">Game Hours</p>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/help">Help centre</a>
+        <a href="/guides">Guides</a>
+        <a href="/compare">Compare</a>
+        <a href="/alternatives">Alternatives</a>
+        <a href="/open-source">Open source</a>
+        <a href="/contact">Contact</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/releases">Releases</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/login">Sign in</a>
+        <a href="https://github.com/parth-soni-10/Game-Data">GitHub</a>
+      </nav>
+      <p class="site-footer__note">Made by Parth and Aaradhya</p>
+    </div>
+  </footer>
+</body>
+</html>

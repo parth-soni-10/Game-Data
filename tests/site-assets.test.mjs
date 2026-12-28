@@ -22,7 +22,7 @@ test('every image under web/assets/img is referenced by a page, stylesheet or sc
   const files = walk(imgDir);
   assert.ok(files.length > 0, 'no images found');
   const sources = [
-    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'].map(readWeb),
+    ...['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html'].map(readWeb),
     readWeb('/css/site.css'),
     ...readdirSync(webUrl('/js')).filter((name) => name.endsWith('.js')).map((name) => readWeb(`/js/${name}`)),
   ].join('\n');
@@ -195,7 +195,7 @@ test('the film section keeps the open-file link and shows no music credit', () =
 });
 
 test('every page shows the footer credit', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
     assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
   }
 });

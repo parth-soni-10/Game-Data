@@ -104,6 +104,98 @@ pub(super) fn sort_library<'a>(
     games
 }
 
+/// One merged card per game title: keep the first row but list every store
+/// that owns a copy of the same title, so two store copies show both badges.
+pub(super) fn merged_store_badges(
+    games: &[&crate::scan::ScannedGame],
+) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for game in games {
+        let key = game.name.trim().to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        let stores = out.entry(key).or_default();
+        let store = if game.store.trim().is_empty() {
+            "Other".to_string()
+        } else {
+            game.store.trim().to_string()
+        };
+        if !stores.iter().any(|item| item.eq_ignore_ascii_case(&store)) {
+            stores.push(store);
+        }
+    }
+    for stores in out.values_mut() {
+        stores.sort_by_key(|store| store.to_lowercase());
+    }
+    out
+}
+
+/// One game row filter for the Library: empty fields match everything.
+pub(super) fn library_matches_filter(
+    game: &crate::scan::ScannedGame,
+    extras: &crate::extras::Extras,
+    details: Option<&crate::details::GameDetails>,
+    filter: &crate::extras::LibraryView,
+) -> bool {
+    let name_key = game.name.trim().to_lowercase();
+    if !filter.store.trim().is_empty() && !game.store.eq_ignore_ascii_case(filter.store.trim()) {
+        return false;
+    }
+    if !filter.genre.trim().is_empty() {
+        let wanted = filter.genre.trim().to_lowercase();
+        let matches = details.is_some_and(|item| {
+            item.genres
+                .iter()
+                .any(|genre| genre.to_lowercase().contains(&wanted))
+        });
+        if !matches {
+            return false;
+        }
+    }
+    if !filter.year.trim().is_empty() {
+        let wanted = filter.year.trim();
+        let release = details.map(|item| item.release_label()).unwrap_or_default();
+        if !release.starts_with(wanted) {
+            return false;
+        }
+    }
+    if !filter.length.trim().is_empty() {
+        let wanted = filter.length.trim().to_lowercase();
+        let expected = extras
+            .backlog
+            .get(&name_key)
+            .map(|plan| plan.expected_hours)
+            .unwrap_or(0.0);
+        let matches = match wanted.as_str() {
+            "known" => expected > 0.0,
+            "unknown" => expected <= 0.0,
+            "short" => expected > 0.0 && expected <= 10.0,
+            "medium" => expected > 10.0 && expected <= 30.0,
+            "long" => expected > 30.0,
+            other => other
+                .parse::<f64>()
+                .ok()
+                .is_some_and(|max| expected > 0.0 && expected <= max),
+        };
+        if !matches {
+            return false;
+        }
+    }
+    if !filter.status.trim().is_empty() {
+        let wanted = filter.status.trim().to_lowercase();
+        let status = extras
+            .backlog
+            .get(&name_key)
+            .map(|plan| plan.status.as_str())
+            .unwrap_or("not in backlog");
+        if status != wanted {
+            return false;
+        }
+    }
+    true
+}
+
 /// Stable key for one Library row in bulk selection.
 pub(super) fn library_game_key(game: &crate::scan::ScannedGame) -> String {
     format!(
@@ -124,6 +216,10 @@ pub(super) struct LibraryUiState {
     pub tier_game: String,
     pub tier_target: String,
     pub launch_pick: String,
+    pub filter: crate::extras::LibraryView,
+    pub view_name: String,
+    pub bulk_tag: String,
+    pub bulk_shelf: String,
 }
 
 pub(super) const LIBRARY_UI_ID: &str = "gamehours-library-ui";
@@ -195,6 +291,7 @@ pub(super) struct LibraryRowOptions {
     pub imported_before_label: String,
     /// Platform tags recorded for this game.
     pub platforms: Vec<String>,
+    pub stores: Vec<String>,
 }
 
 pub(super) fn library_row(
@@ -211,6 +308,7 @@ pub(super) fn library_row(
         selected,
         imported_before_label,
         platforms,
+        stores,
     } = opts;
     let game = entry.game;
     let mut action = LibraryAction::None;
@@ -284,7 +382,14 @@ pub(super) fn library_row(
             .max_rect(metrics.badge)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    badge(&mut badge_ui, &game.store);
+    let shown_stores = if stores.is_empty() {
+        vec![game.store.clone()]
+    } else {
+        stores.clone()
+    };
+    for store in shown_stores.iter().take(3) {
+        badge(&mut badge_ui, store);
+    }
     let note = if running {
         format!("RUNNING NOW · {} · {}", game.source, game.install_dir)
     } else {
@@ -560,6 +665,7 @@ impl GameHoursApp {
         let running_games = snapshot.detected_running;
         let needle = self.scan_search.trim().to_lowercase();
         let stats = library_stats(&self.cache.all);
+        let extras_for_filter = self.shared.extras_snapshot();
         let library_id = ui.make_persistent_id(LIBRARY_UI_ID);
         let mut lib_state = ui
             .data(|data| data.get_temp::<LibraryUiState>(library_id))
@@ -569,14 +675,23 @@ impl GameHoursApp {
             .iter()
             .copied()
             .filter(|game| {
-                needle.is_empty()
+                let details = self.shared.game_details(&game.name);
+                library_matches_filter(
+                    game,
+                    &extras_for_filter,
+                    details.as_ref(),
+                    &lib_state.filter,
+                ) && (needle.is_empty()
                     || game.name.to_lowercase().contains(&needle)
                     || game.store.to_lowercase().contains(&needle)
                     || game.source.to_lowercase().contains(&needle)
-                    || game.install_dir.to_lowercase().contains(&needle)
+                    || game.install_dir.to_lowercase().contains(&needle))
             })
             .collect::<Vec<_>>();
         filtered = sort_library(filtered, &stats, lib_state.sort);
+        let merged_badges = merged_store_badges(&filtered);
+        let mut seen_titles = std::collections::BTreeSet::new();
+        filtered.retain(|game| seen_titles.insert(game.name.trim().to_lowercase()));
         let all_visible_keys: Vec<String> =
             filtered.iter().map(|game| library_game_key(game)).collect();
         let selected_games = |state: &LibraryUiState| -> Vec<crate::scan::ScannedGame> {
@@ -603,6 +718,8 @@ impl GameHoursApp {
         let mut bulk_delete_confirm = false;
         let mut bulk_delete_now = false;
         let mut bulk_cancel_delete = false;
+        let mut bulk_tag_now = false;
+        let mut bulk_shelf_now = false;
         let mut chosen_library_sort: Option<LibrarySort> = None;
         egui::ScrollArea::vertical()
             .id_salt("library-scroll")
@@ -696,8 +813,76 @@ impl GameHoursApp {
                             {
                                 bulk_delete_confirm = true;
                             }
+                            if count > 0 {
+                                text_field(ui, "lib-bulk-tag", &mut lib_state.bulk_tag, "Tag / platform", 110.0, 28.0);
+                                if secondary_button(ui, "Tag selected").clicked() {
+                                    bulk_tag_now = true;
+                                }
+                                text_field(ui, "lib-bulk-shelf", &mut lib_state.bulk_shelf, "Shelf name", 110.0, 28.0);
+                                if secondary_button(ui, "Move to shelf").clicked() {
+                                    bulk_shelf_now = true;
+                                }
+                            }
                         }
                     });
+                    ui.add_space(GAP_XS);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_SM);
+                        if secondary_button(ui, "Refresh metadata").clicked() {
+                            let names: Vec<String> = visible.iter().map(|game| game.name.clone()).collect();
+                            self.shared.start_metadata_refresh(names);
+                        }
+                        if let Some((done, total, message)) = self.shared.metadata_refresh_status() {
+                            ui.label(mono_label(format!("{done}/{total} · {message}"), 8.0));
+                        }
+                    });
+                    ui.add_space(GAP_XS);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_XS, GAP_XS);
+                        ui.label(mono_label("FILTERS", 8.0));
+                        text_field(ui, "lib-filter-store", &mut lib_state.filter.store, "Store", 90.0, 28.0);
+                        text_field(ui, "lib-filter-genre", &mut lib_state.filter.genre, "Genre", 90.0, 28.0);
+                        text_field(ui, "lib-filter-year", &mut lib_state.filter.year, "Year", 60.0, 28.0);
+                        text_field(ui, "lib-filter-length", &mut lib_state.filter.length, "Length h/short", 95.0, 28.0);
+                        text_field(ui, "lib-filter-status", &mut lib_state.filter.status, "Status", 85.0, 28.0);
+                        text_field(ui, "lib-view-name", &mut lib_state.view_name, "View name", 110.0, 28.0);
+                        if secondary_button(ui, "Save view").clicked() {
+                            let mut view = lib_state.filter.clone();
+                            view.name = lib_state.view_name.clone();
+                            let mut saved = false;
+                            self.shared.update_extras(|extras| {
+                                saved = extras.save_library_view(view);
+                            });
+                            if saved {
+                                lib_state.view_name.clear();
+                            }
+                        }
+                    });
+                    let saved_views = self.shared.extras_snapshot().library_views;
+                    if !saved_views.is_empty() {
+                        let mut apply_view: Option<crate::extras::LibraryView> = None;
+                        let mut remove_view: Option<String> = None;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(GAP_XS, GAP_XS);
+                            ui.label(mono_label("SAVED VIEWS", 8.0));
+                            for view in saved_views.iter().take(8) {
+                                if secondary_button(ui, &view.name).clicked() {
+                                    apply_view = Some(view.clone());
+                                }
+                                if secondary_icon_button(ui, "trash", &format!("Remove view {}", view.name)).clicked() {
+                                    remove_view = Some(view.name.clone());
+                                }
+                            }
+                        });
+                        if let Some(view) = apply_view {
+                            lib_state.filter = view;
+                        }
+                        if let Some(name) = remove_view {
+                            self.shared.update_extras(|extras| {
+                                extras.remove_library_view(&name);
+                            });
+                        }
+                    }
                     if lib_state.bulk && lib_state.confirm_bulk_delete {
                         let count = selected_games(&lib_state).len();
                         ui.add_space(GAP_SM);
@@ -796,6 +981,10 @@ impl GameHoursApp {
                                         .before_game_label(&scan_game.name)
                                         .unwrap_or_default(),
                                     platforms: extras.platforms_for(&scan_game.name),
+                                    stores: merged_badges
+                                        .get(&scan_game.name.trim().to_lowercase())
+                                        .cloned()
+                                        .unwrap_or_default(),
                                 },
                             ) {
                                 LibraryAction::Toggle(on) => {
@@ -865,6 +1054,60 @@ impl GameHoursApp {
             lib_state.selected.clear();
             lib_state.bulk = false;
             lib_state.confirm_bulk_delete = false;
+        }
+        if bulk_tag_now {
+            let picked = selected_games(&lib_state);
+            let tag = lib_state.bulk_tag.trim().to_string();
+            let platform = crate::extras::PLATFORMS
+                .iter()
+                .find(|item| item.eq_ignore_ascii_case(&tag))
+                .map(|item| (*item).to_string())
+                .unwrap_or_else(|| "Other".to_string());
+            if !tag.is_empty() {
+                for game in &picked {
+                    let name = game.name.clone();
+                    let value = platform.clone();
+                    self.shared.update_extras(|extras| {
+                        extras.set_tag(&name, &value);
+                    });
+                }
+                self.notice = Some(format!("Tagged {} selected game(s).", picked.len()));
+            } else {
+                self.notice = Some(
+                    "Type a platform tag first (Steam, Epic, GOG, Console, Emulator or Other)."
+                        .into(),
+                );
+            }
+        }
+        if bulk_shelf_now {
+            let picked = selected_games(&lib_state);
+            let shelf_name = lib_state.bulk_shelf.trim().to_string();
+            let shelf_id = self
+                .shared
+                .extras_snapshot()
+                .shelves
+                .iter()
+                .find(|shelf| shelf.name.eq_ignore_ascii_case(&shelf_name))
+                .map(|shelf| shelf.id.clone());
+            if let Some(id) = shelf_id {
+                let mut moved = 0usize;
+                for game in &picked {
+                    let name = game.name.clone();
+                    let mut ok = false;
+                    self.shared.update_extras(|extras| {
+                        ok = extras.add_to_shelf(&id, &name).is_ok();
+                    });
+                    if ok {
+                        moved += 1;
+                    }
+                }
+                self.notice = Some(format!("Moved {moved} selected game(s) to {shelf_name}."));
+            } else {
+                self.notice = Some(
+                    "No shelf has that exact name. Create it under Shelves & tier list first."
+                        .into(),
+                );
+            }
         }
         if bulk_delete_now {
             let picked = selected_games(&lib_state);
@@ -1814,5 +2057,92 @@ mod tests {
             library_game_key(&one),
             library_game_key(&scan_game("  batteryhub ", r"c:\a\batteryhub.exe"))
         );
+    }
+    #[test]
+    fn filters_match_store_genre_year_length_and_status() {
+        let mut game = scan_game("Hades II", r"C:\Games\Hades II\hades2.exe");
+        game.store = "Steam".into();
+        let mut extras = crate::extras::Extras::default();
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        extras.add_backlog("Hades II", 18.0, day);
+        extras.set_backlog_status("Hades II", "playing", day);
+        let details = crate::details::GameDetails {
+            name: "Hades II".into(),
+            year: Some(2024),
+            genres: vec!["Role-playing (RPG)".into()],
+            first_release_date: None,
+            ..Default::default()
+        };
+        let filter = |store: &str, genre: &str, year: &str, length: &str, status: &str| {
+            crate::extras::LibraryView {
+                name: "v".into(),
+                store: store.into(),
+                genre: genre.into(),
+                year: year.into(),
+                length: length.into(),
+                status: status.into(),
+            }
+        };
+        assert!(library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("steam", "rpg", "2024", "medium", "playing")
+        ));
+        assert!(library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "", "", "medium", "")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "", "", "short", "")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("epic", "", "", "", "")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "shooter", "", "", "")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "", "2020", "", "")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "", "", "", "finished")
+        ));
+        assert!(!library_matches_filter(
+            &game,
+            &extras,
+            Some(&details),
+            &filter("", "", "", "long", "")
+        ));
+        let empty = crate::extras::LibraryView::default();
+        assert!(library_matches_filter(&game, &extras, None, &empty));
+    }
+
+    #[test]
+    fn two_store_copies_share_one_card_with_both_store_badges() {
+        let steam = scan_game("Hades II", r"C:\Steam\Hades II\hades2.exe");
+        let mut epic = scan_game("hades ii", r"D:\Epic\Hades II\hades2.exe");
+        epic.store = "Epic".into();
+        let rows = [&steam, &epic];
+        let badges = merged_store_badges(&rows);
+        let stores = badges.get("hades ii").expect("merged");
+        assert_eq!(stores, &vec!["Epic".to_string(), "Steam".to_string()]);
     }
 }

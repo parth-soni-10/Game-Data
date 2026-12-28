@@ -13,11 +13,11 @@ use crate::aggregate::{
 use crate::config::Setting;
 use crate::detector::LiveSession;
 use crate::dialogs::{
-    AddGameDialog, ConfirmDialog, Dialog, ImportResultDialog, KeyQrDialog, KeyResetDialog,
-    LibraryRenameDialog, PendingDelete, ReconcileDialog, RemoveGames, RenameGameDialog,
-    RestoreBackupDialog, ReviewDialog, SessionEditor, SiblingDialog, SoftwareDialog,
-    StartPlayingDialog, SuggestDialog, TrackProcess, TrackedAppsDialog, UpdateConfirmDialog,
-    WhatsNewDialog,
+    AddGameDialog, ConfirmDialog, Dialog, FullImportDialog, ImportResultDialog, KeyQrDialog,
+    KeyResetDialog, LibraryRenameDialog, PendingDelete, PlayniteImportDialog, ProfilesDialog,
+    ReconcileDialog, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog,
+    SessionEditor, SiblingDialog, SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess,
+    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -411,6 +411,7 @@ pub struct GameHoursApp {
     quit: bool,
     notice: Option<String>,
     break_note: Option<String>,
+    long_session_prompt: Option<crate::shared::LongSessionPrompt>,
     key_hidden: bool,
     first_frame: bool,
     theme_mode: String,
@@ -433,7 +434,6 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
-    steam_account_input: String,
     hotkey_pause_input: String,
     hotkey_screenshot_input: String,
     length_query: String,
@@ -461,8 +461,6 @@ pub struct GameHoursApp {
     geometry_enabled: bool,
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
-    overlay_shown: bool,
-    tray_quick_add: Option<crate::quickadd::QuickAddState>,
 }
 
 impl GameHoursApp {
@@ -475,11 +473,13 @@ impl GameHoursApp {
         let theme_mode = shared.config().theme_mode;
         let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
-        let cached_steam = shared.import_cache().steam_account;
         let pause_hotkey =
             crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Pause);
         let screenshot_hotkey =
             crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Screenshot);
+        crate::ui_theme::set_high_contrast(shared.config().high_contrast);
+        crate::ui_theme::set_reduce_motion(shared.config().reduce_motion);
+        crate::ui_theme::set_colorblind_charts(shared.config().colorblind_charts);
         crate::ui_theme::apply_theme(
             &cc.egui_ctx,
             &theme_mode,
@@ -515,8 +515,9 @@ impl GameHoursApp {
             dialog: None,
             tray,
             quit: false,
-            notice: None,
+            notice: crate::compat::compatibility_notice(),
             break_note: None,
+            long_session_prompt: None,
             key_hidden: true,
             first_frame: false,
             theme_mode,
@@ -539,7 +540,6 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
-            steam_account_input: cached_steam,
             hotkey_pause_input: pause_hotkey,
             hotkey_screenshot_input: screenshot_hotkey,
             length_query: String::new(),
@@ -567,8 +567,6 @@ impl GameHoursApp {
             geometry_enabled,
             monitor_max: None,
             window_dirty_at: None,
-            overlay_shown: false,
-            tray_quick_add: None,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -979,12 +977,6 @@ impl GameHoursApp {
                 self.dialog = Some(Dialog::StartPlaying(StartPlayingDialog::new()));
                 self.show_window_from_tray(ctx);
             }
-            "add_session" => {
-                // Its own viewport draws over the tray; the dashboard stays hidden.
-                self.tray_quick_add = Some(crate::quickadd::QuickAddState::new(
-                    crate::timeutil::utcnow(),
-                ));
-            }
             "startup" => {
                 let _ = self.shared.toggle_startup();
             }
@@ -1015,6 +1007,7 @@ impl GameHoursApp {
             live_counter_bar(self, ui);
             self.notice_card(ui);
             self.break_note_card(ui);
+            self.long_session_card(ui);
             self.first_run_tip_card(ui);
             self.key_notice_card(ui);
             match self.screen {
@@ -1061,6 +1054,61 @@ impl GameHoursApp {
         ui.add_space(GAP_MD);
         if dismiss {
             self.notice = None;
+        }
+    }
+
+    /// One-click check after a long session with no input: count all, trim
+    /// the idle part, or discard it.
+    fn long_session_card(&mut self, ui: &mut Ui) {
+        let Some(prompt) = self.long_session_prompt.clone() else {
+            return;
+        };
+        let mut choice = None;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_icon(ui, "clock-01", "Long session check");
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{} ran for {} with {} of measured input. Count all, trim the idle part, or discard it?",
+                        prompt.game,
+                        fmt_duration(prompt.duration, false),
+                        fmt_duration(prompt.active_seconds, false)
+                    ))
+                    .font(FontId::proportional(11.5))
+                    .color(text_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            ui.horizontal_wrapped(|ui| {
+                if primary_button(ui, "Count all").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::CountAll);
+                }
+                if secondary_button(ui, "Trim idle part").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::TrimIdle);
+                }
+                if quiet_button(ui, "Discard").clicked() {
+                    choice = Some(crate::shared::LongSessionChoice::Discard);
+                }
+            });
+        });
+        ui.add_space(GAP_MD);
+        if let Some(choice) = choice {
+            let ok = self.shared.resolve_long_session(&prompt, choice);
+            let label = match choice {
+                crate::shared::LongSessionChoice::CountAll => "Kept the full session.",
+                crate::shared::LongSessionChoice::TrimIdle => "Trimmed the idle part.",
+                crate::shared::LongSessionChoice::Discard => "Discarded the session.",
+            };
+            self.notice = Some(if ok {
+                label.into()
+            } else {
+                "The session was already gone.".into()
+            });
+            self.long_session_prompt = None;
+            self.reload_data();
         }
     }
 
@@ -1346,9 +1394,11 @@ impl GameHoursApp {
         };
         let tracked_apps = self.shared.tracked_apps().len().to_string();
         let week_buckets = self.cache.week.buckets.clone();
+        let profile_name = crate::profiles::current_name_for_root(&self.shared.paths.root);
         let rail = SidebarRail {
             compact,
             screen: self.screen,
+            profile_name: &profile_name,
             session_count: &session_count,
             library_count: &library_count,
             tracked_apps: &tracked_apps,
@@ -1382,6 +1432,11 @@ impl GameHoursApp {
         }
         if rail_out.open_tracked {
             self.dialog = Some(Dialog::TrackedApps(TrackedAppsDialog::new()));
+        }
+        if rail_out.open_profiles {
+            self.dialog = Some(Dialog::Profiles(ProfilesDialog::new(
+                crate::profiles::current_name_for_root(&self.shared.paths.root),
+            )));
         }
         if let Some(screen) = rail_out.next_screen {
             self.screen = screen;
@@ -2029,7 +2084,13 @@ impl eframe::App for GameHoursApp {
         if theme_mode != self.theme_mode
             || crate::ui_theme::resolve_light(&theme_mode) != crate::ui_theme::is_light()
             || winter != crate::ui_theme::is_winter()
+            || app_config.high_contrast != crate::ui_theme::high_contrast()
+            || app_config.reduce_motion != crate::ui_theme::reduce_motion()
+            || app_config.colorblind_charts != crate::ui_theme::colorblind_charts()
         {
+            crate::ui_theme::set_high_contrast(app_config.high_contrast);
+            crate::ui_theme::set_reduce_motion(app_config.reduce_motion);
+            crate::ui_theme::set_colorblind_charts(app_config.colorblind_charts);
             crate::ui_theme::apply_theme(ctx, &theme_mode, winter);
             self.theme_mode = theme_mode;
         }
@@ -2039,6 +2100,9 @@ impl eframe::App for GameHoursApp {
         }
         if let Some(note) = self.shared.take_break_note() {
             self.break_note = Some(note);
+        }
+        if let Some(prompt) = self.shared.take_long_session_prompt() {
+            self.long_session_prompt = Some(prompt);
         }
         let scale = app_config.ui_scale.clamp(0.8, 1.5);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
@@ -2157,12 +2221,10 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
-        sync_overlay(self, ctx);
-        let interval = if self.tray.is_some() && !self.window_visible {
-            Duration::from_secs(2)
-        } else {
-            Duration::from_millis(500)
-        };
+        let interval = home::hidden_repaint_interval(
+            self.tray.is_some() && !self.window_visible,
+            self.shared.config().low_memory_tray,
+        );
         ctx.request_repaint_after(interval);
     }
 
@@ -2171,8 +2233,14 @@ impl eframe::App for GameHoursApp {
             return;
         }
         let ctx = ui.ctx().clone();
+        if !self.window_visible
+            && self.tray.is_some()
+            && self.dialog.is_none()
+            && self.shared.config().low_memory_tray
+        {
+            return;
+        }
         self.shell(ui);
-        tray_quick_add_window(self, &ctx);
         self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();
         // A closed unknown app asks whether detection was right. The question
@@ -2262,6 +2330,47 @@ impl eframe::App for GameHoursApp {
     }
 }
 
+/// Heading, detail line and whether a game is running for the top live counter bar.
+fn live_counter_view(
+    live: &[LiveSession],
+    saved_today: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (String, String, bool) {
+    let today = local_date(now);
+    let live_today = live
+        .iter()
+        .map(|session| crate::tray::live_seconds_today(&session.start, today, now))
+        .sum::<i64>();
+    let today_total = saved_today.max(0) + live_today;
+    match live.first() {
+        Some(first) => {
+            let elapsed = live_session_elapsed(&first.start, now);
+            let heading = if live.len() > 1 {
+                format!("{} +{}", first.game, live.len() - 1)
+            } else {
+                first.game.clone()
+            };
+            let detail = format!(
+                "{} this session · {} today",
+                fmt_duration(elapsed, true),
+                fmt_duration(today_total, false)
+            );
+            (heading, detail, true)
+        }
+        None => (
+            "No game running".into(),
+            format!("{} today", fmt_duration(today_total, false)),
+            false,
+        ),
+    }
+}
+
+fn live_session_elapsed(start: &str, now: chrono::DateTime<chrono::Utc>) -> i64 {
+    parse_iso(start)
+        .map(|started| (now - started).num_seconds().max(0))
+        .unwrap_or(0)
+}
+
 /// In-play counters at the top of every screen while a game runs, from the
 /// real live snapshot. The tray tooltip carries the same numbers.
 fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
@@ -2272,7 +2381,7 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
     let now = utcnow();
     let today = local_date(now);
     let saved = app.shared.today_playtime_seconds(today);
-    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
+    let (heading, detail, running) = live_counter_view(&live, saved, now);
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
@@ -2293,76 +2402,11 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
     ui.add_space(GAP_MD);
 }
 
-/// Draw the tray quick-add form in its own viewport. Closing it leaves the
-/// dashboard hidden; the session is saved through the shared ledger.
-fn tray_quick_add_window(app: &mut GameHoursApp, ctx: &egui::Context) {
-    let Some(mut state) = app.tray_quick_add.take() else {
-        return;
-    };
-    let saved = crate::quickadd::show(ctx, &mut state, &app.shared);
-    if saved || state.close_requested {
-        let id = egui::ViewportId::from_hash_of("gamehours-quick-add");
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
-        return;
-    }
-    app.tray_quick_add = Some(state);
-}
-
-/// The optional always-on-top in-play overlay window. It draws over windowed
-/// and borderless games. Exclusive full-screen games need DLL injection or
-/// admin hooks, which the app does not use.
-fn sync_overlay(app: &mut GameHoursApp, ctx: &egui::Context) {
-    let id = egui::ViewportId::from_hash_of("gamehours-overlay");
-    if !app.shared.config().overlay_enabled {
-        if app.overlay_shown {
-            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
-            app.overlay_shown = false;
-        }
-        return;
-    }
-    app.overlay_shown = true;
-    let live = app.shared.snapshot().live;
-    let now = utcnow();
-    let today = local_date(now);
-    let saved = app.shared.today_playtime_seconds(today);
-    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
-    let builder = egui::ViewportBuilder::default()
-        .with_title("Game Hours Overlay")
-        .with_inner_size([270.0, 86.0])
-        .with_decorations(false)
-        .with_always_on_top()
-        .with_resizable(false);
-    ctx.show_viewport_immediate(id, builder, |ctx, _class| {
-        let heading = heading.clone();
-        let detail = detail.clone();
-        egui::CentralPanel::default()
-            .frame(
-                Frame::NONE
-                    .fill(with_alpha(panel(), 238))
-                    .stroke(Stroke::new(1.0_f32, line()))
-                    .corner_radius(RADIUS)
-                    .inner_margin(Margin::symmetric(14, 10)),
-            )
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(if running { "NOW PLAYING" } else { "GAME HOURS" })
-                        .font(mono_medium(7.5))
-                        .color(if running { accent() } else { faint_color() }),
-                );
-                ui.label(
-                    RichText::new(heading)
-                        .font(display_font(16.0))
-                        .color(text_color()),
-                );
-                ui.label(RichText::new(detail).font(mono(9.0)).color(muted_color()));
-            });
-    });
-}
-
 /// What the sidebar rail shows at a glance.
 struct SidebarRail<'a> {
     compact: bool,
     screen: Screen,
+    profile_name: &'a str,
     session_count: &'a str,
     library_count: &'a str,
     tracked_apps: &'a str,
@@ -2386,6 +2430,12 @@ struct SidebarRailOut {
     open_search: bool,
     next_screen: Option<Screen>,
     open_tracked: bool,
+    open_profiles: bool,
+}
+
+/// Label under the brand: the active shared PC profile and the quick switcher.
+fn profile_switcher_label(name: &str) -> String {
+    format!("{} · Switch profile", name.trim())
 }
 
 /// Draws the scrolling part of the sidebar rail: brand, search pill, nav lists
@@ -2403,7 +2453,8 @@ fn sidebar_rail(
     let mut open_search = false;
     let mut next_screen = None;
     let mut open_tracked = false;
-    ui.horizontal(|ui| {
+    let mut open_profiles = false;
+    let brand = ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
         let icon = posters::app_icon_texture(ui.ctx(), app_icon);
         if let Some(texture) = icon {
@@ -2431,13 +2482,40 @@ fn sidebar_rail(
                     .font(display_font(15.0))
                     .color(text_color()),
             );
-            ui.label(
-                RichText::new("Play recap")
-                    .font(FontId::proportional(10.0))
-                    .color(muted_color()),
+            ui.add(
+                egui::Label::new(
+                    RichText::new(profile_switcher_label(rail.profile_name))
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .truncate(),
             );
         });
     });
+    let brand_response = ui.interact(
+        brand.response.rect,
+        ui.scope_id().with("profile-switcher"),
+        Sense::click(),
+    );
+    brand_response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("Switch profile. Current profile {}", rail.profile_name),
+        )
+    });
+    let brand_response = brand_response.on_hover_text("Switch PC profile");
+    if brand_response.clicked() || crate::ui_theme::activated(ui, &brand_response) {
+        open_profiles = true;
+    }
+    if brand_response.has_focus() {
+        ui.painter().rect_stroke(
+            brand.response.rect.expand(4.0),
+            10.0,
+            Stroke::new(1.4_f32, accent()),
+            StrokeKind::Inside,
+        );
+    }
     ui.add_space(if compact { GAP_SM } else { GAP_LG });
 
     let (rect, response) =
@@ -2635,9 +2713,12 @@ fn sidebar_rail(
         open_search,
         next_screen,
         open_tracked,
+        open_profiles,
     }
 }
 
+/// Draws the left sidebar rail and the hairline between the rail and the
+/// main canvas. There is no bottom panel.
 /// Draws the left sidebar rail and the hairline between the rail and the
 /// main canvas. There is no bottom panel.
 fn sidebar_panel(ui: &mut Ui, sidebar: impl FnOnce(&mut Ui)) {

@@ -65,6 +65,84 @@ the installed exe.
 > overflow), which made the tray icon unresponsive. The patch still delivers the
 > click and falls back to the cursor position.
 
+## Embeddable player card
+
+An opted-in public profile has a small SVG card at
+`https://gamehours.pages.dev/api/card?name=<username>`. It shows the public
+display name, total play time and top game, follows the light and dark system
+theme, and links back to `gamehours.pages.dev/profile?name=<username>`.
+Private profiles and unknown names get a neutral card with no stats. The
+same endpoint with `&kind=week` returns a small "Played this week" card from
+the real last seven UTC days in `playDays`; `weekSeconds` is also included
+in the read-only public JSON at `GET https://gamehours.pages.dev/api/profile?name=<username>`.
+The JSON is public only when the profile is opted in, and privacy flags hide
+hours, library and wrapped sections before the response is built.
+
+```md
+[![Game Hours player card](https://gamehours.pages.dev/api/card?name=USERNAME)](https://gamehours.pages.dev/profile?name=USERNAME)
+```
+
+The card reads only the same public profile data as `/api/profile`; it never
+exposes private profiles or changes the downloads counter.
+The profile page also shows shared notes and reviews written from the signed-in
+dashboard. A review can mark its notes as a spoiler; the public page blurs them
+until the reader presses **Reveal spoiler**. Reviews are saved with the account
+key through `POST /api/review` (`list`, `save`, `delete`) into the optional
+`gamehours.shared_reviews` table from `web/supabase/reviews.sql`. They are
+hidden when the profile is private or library visibility is off, and the
+endpoint says honestly when the migration has not been run instead of faking
+reviews.
+The Manage games page shows a synced device list from the real `devices` rows
+(name, desktop PC or web/phone, and last sync time). A desktop upload refreshes
+its row's `last_seen`; adding a manual web session refreshes the single
+`Game Hours Web` row instead of creating a new device each time.
+The dashboard **Year report** button opens a clean printable A4 report from
+the loaded year recap (real total, sessions, finished count, streak, rating,
+months and top games) and calls the browser print dialog so it can be saved as
+a PDF. `web/js/year-report.js` holds the pure data builder, HTML and print
+opener with no network calls or invented rows.
+
+Two more card kinds use the same opt-in public profile and its real library:
+
+```md
+<!-- Beat-it card for one finished game -->
+[![Game Hours beat-it card](https://gamehours.pages.dev/api/card?name=USERNAME&kind=beat&game=GAME%20NAME)](https://gamehours.pages.dev/profile?name=USERNAME)
+
+<!-- Top 10 games grid card -->
+[![Game Hours top 10 grid card](https://gamehours.pages.dev/api/card?name=USERNAME&kind=top10)](https://gamehours.pages.dev/profile?name=USERNAME)
+```
+
+`&kind=beat&game=<name>` shows the real finished date, play time, half-star
+rating and one-line verdict when the game is marked beaten or completed in the
+public profile's game details. `&kind=top10` lays out up to ten real games by
+play time. `GET https://gamehours.pages.dev/api/profile?name=<username>&include=library`
+adds those up to ten `topGames` and `finishedGames` to the read-only JSON.
+Private profiles, unknown names, games that are not finished, and libraries
+hidden by privacy settings get a neutral card with no stats, and a missing
+`game_details` table never invents a finished game.
+
+## Performance budget
+
+Idle CPU and memory are measured from the real release executable with
+`pwsh -File scripts/benchmark-idle.ps1`. The raw result lives in
+`web/data/performance.json` and is published on the
+[open-source page](https://gamehours.pages.dev/open-source) and in the app
+under Settings -> Performance.
+
+Measured 2026-12-28 on Windows 11 Home Insider Preview (10.0.26320),
+AMD Ryzen 5 5600H, 12 logical cores, 21.9 GB RAM. The sample is 30 seconds
+after a 10 second warmup, hidden in the tray on a fresh local-only profile
+with no game running. Budget: at most 10% of one logical core and 250 MB
+working set. Both profiles were within budget.
+
+| Idle profile | CPU (one logical core) | CPU (all 12 threads) | Working set |
+|---|---|---|---|
+| Hidden in the tray | 8.12% | 0.677% | 203.2 MB |
+| Low-memory tray mode | 1.30% | 0.109% | 174.7 MB |
+
+These are real measurements from one PC; other Windows versions and hardware
+are not checked and may differ.
+
 ## Security
 
 `cargo audit` runs in the `check` job on every pull request and on `main`. The
@@ -176,11 +254,11 @@ with a store manifest or `steam_appid.txt` is recognized as a store game.
   stores are not tracked and are omitted from charts and from the web dashboard.
 - **Sessions:** 1-second polling (`poll_seconds` is clamped to 1 second),
   60-second grace for relaunches, and end time taken from the last sighting.
-  Automatic active sessions stay in memory while the app runs; nothing is
-  written to the data folder on the timer. Sessions save when they end and on a
-  normal exit, and manual sessions still recover through `active_manual.json`.
-  Leftover `active_sessions.json.*` temp files from older versions are removed
-  at startup. Focus-only and idle-pause modes stop counting while a game is in
+  Automatic active sessions write their start and a heartbeat to
+  `session_journal.json` while they run, and recover on the next start up to the
+  last heartbeat if the game, app or PC crashes; a clean stop removes the
+  journal. Manual sessions recover through `active_manual.json`. Leftover
+  `active_sessions.json.*` temp files from older versions are removed at startup. Focus-only and idle-pause modes stop counting while a game is in
   the background or the machine is idle.
 - **Daily goal:** an optional daily playtime goal shows today's progress in the
   sidebar and on the web dashboard. It is off by default.
@@ -304,9 +382,12 @@ force a folder. Debug builds use `data/` in the project folder.
 | File | Purpose |
 |---|---|
 | `config.json` | local settings (tokens DPAPI-encrypted) |
+| `profiles.json` | shared PC profile names and the active profile; existing data stays in the default profile folder |
+| `profiles/<id>/` | separate data folder for each extra shared PC profile (config, sessions, goals, extras, caches and sign-in files) |
 | `games.json` | manual process name → display name |
 | `sessions.db` | session ledger (SQLite, primary store) |
 | `sessions.json` | JSON snapshot of the ledger (backups/exports/tools) |
+| `session_journal.json` | crash-safe start and heartbeat of open automatic sessions; removed on clean stop |
 | `active_sessions.json` | legacy open-session recovery file; read once at startup, then removed |
 | `active_manual.json` | open manual session for recovery after a restart |
 | `identity.json` | local device identity for uploads |

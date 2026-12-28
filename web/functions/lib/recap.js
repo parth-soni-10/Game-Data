@@ -177,6 +177,25 @@ export function gameStoreInfo(row, posterUrl, iconUrl) {
   return { steamAppId, storeUrl };
 }
 
+const GAME_STATUSES = new Set(['backlog', 'playing', 'on_hold', 'finished', 'completed', 'dropped']);
+
+function gameMeta(row) {
+  const status = String((row && row.status) || '').trim().toLowerCase();
+  const date = (value) => {
+    const text = String(value || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+  };
+  const rawHalf = Number(row && (row.half_stars ?? row.halfStars));
+  return {
+    status: GAME_STATUSES.has(status) ? status : '',
+    startedOn: date(row && (row.started_on ?? row.startedOn)),
+    finishedOn: date(row && (row.finished_on ?? row.finishedOn)),
+    halfStars: Number.isFinite(rawHalf) ? Math.max(0, Math.min(10, Math.round(rawHalf))) : 0,
+    verdict: String((row && row.verdict) || '').trim().slice(0, 120),
+    notes: String((row && row.notes) || '').trim().slice(0, 2000),
+  };
+}
+
 function gameFromRow(row) {
   const posterUrl = safeImageUrl(row.poster_url ?? row.posterUrl, true);
   const iconUrl = safeImageUrl(row.icon_url ?? row.iconUrl, true) || steamIconFromPoster(posterUrl);
@@ -191,6 +210,7 @@ function gameFromRow(row) {
     igdbId: Number.isFinite(Number(row.igdb_id ?? row.igdbId)) ? Number(row.igdb_id ?? row.igdbId) : null,
     storeUrl: store.storeUrl,
     steamAppId: store.steamAppId,
+    ...gameMeta(row),
   };
 }
 
@@ -381,6 +401,12 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
             artworkUrl: '',
             iconUrl: '',
             igdbId: null,
+            status: '',
+            startedOn: '',
+            finishedOn: '',
+            halfStars: 0,
+            verdict: '',
+            notes: '',
             seconds: 0,
           };
           byGame.set(session.gameKey, game);
@@ -465,6 +491,12 @@ export function buildRecapPeriod(games, sessions, kind, anchor, tzOffset, nowMs,
       igdbId: game.igdbId,
       storeUrl: game.storeUrl,
       steamAppId: game.steamAppId,
+      status: game.status || '',
+      startedOn: game.startedOn || '',
+      finishedOn: game.finishedOn || '',
+      halfStars: game.halfStars || 0,
+      verdict: game.verdict || '',
+      notes: game.notes || '',
     })),
     heroArtUrl: top ? top.artworkUrl || top.posterUrl : '',
     heroPosterUrl: top ? top.posterUrl || top.artworkUrl : '',

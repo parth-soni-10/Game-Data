@@ -22,7 +22,8 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    pub fn default() -> Self {
+    /// Base data folder before choosing a shared PC profile.
+    pub fn base() -> Self {
         if let Some(root) = env::var_os("GAMEHOURS_HOME").map(PathBuf::from) {
             let _ = fs::create_dir_all(&root);
             return Self { root };
@@ -40,6 +41,15 @@ impl AppPaths {
         } else {
             appdata_dir().unwrap_or(preferred)
         };
+        let _ = fs::create_dir_all(&root);
+        Self { root }
+    }
+
+    /// Active shared PC profile folder. The default profile keeps the legacy
+    /// data root, so existing single-profile data needs no migration.
+    pub fn default() -> Self {
+        let base = Self::base();
+        let root = crate::profiles::active_root(&base.root);
         let _ = fs::create_dir_all(&root);
         Self { root }
     }
@@ -105,30 +115,6 @@ fn appdata_dir() -> Option<PathBuf> {
         let path = PathBuf::from(base).join("GameHours");
         if is_writable(&path) {
             return Some(path);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    if let Some(home) = env::var_os("HOME") {
-        let path = PathBuf::from(home)
-            .join("Library/Application Support")
-            .join("GameHours");
-        if is_writable(&path) {
-            return Some(path);
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(base) = env::var_os("XDG_DATA_HOME") {
-            let path = PathBuf::from(base).join("GameHours");
-            if is_writable(&path) {
-                return Some(path);
-            }
-        }
-        if let Some(home) = env::var_os("HOME") {
-            let path = PathBuf::from(home).join(".local/share/GameHours");
-            if is_writable(&path) {
-                return Some(path);
-            }
         }
     }
     None
@@ -343,13 +329,12 @@ pub enum Setting {
     ScanAllDisks,
     GlobalShortcut,
     LongSessionNote,
-    ShowCostPerHour,
     AutoUpdate,
     ScreenshotCapture,
 }
 
 impl Setting {
-    const ALL: [Setting; 12] = [
+    const ALL: [Setting; 11] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -359,7 +344,6 @@ impl Setting {
         Setting::ScanAllDisks,
         Setting::GlobalShortcut,
         Setting::LongSessionNote,
-        Setting::ShowCostPerHour,
         Setting::AutoUpdate,
         Setting::ScreenshotCapture,
     ];
@@ -376,7 +360,6 @@ impl Setting {
             Setting::ScanAllDisks => "scan_all_disks",
             Setting::GlobalShortcut => "global_shortcut",
             Setting::LongSessionNote => "long_session_note",
-            Setting::ShowCostPerHour => "show_cost_per_hour",
             Setting::AutoUpdate => "auto_update",
             Setting::ScreenshotCapture => "screenshot_capture",
         }
@@ -388,7 +371,6 @@ impl Setting {
             Setting::CountOnlyFocused
                 | Setting::GlobalShortcut
                 | Setting::LongSessionNote
-                | Setting::ShowCostPerHour
                 | Setting::ScreenshotCapture
         )
     }
@@ -476,6 +458,10 @@ pub struct Config {
     pub sync_folder: String,
     #[serde(deserialize_with = "deserialize_settings")]
     pub settings: BTreeSet<Setting>,
+    /// Configurable global pause/resume shortcut. Supported presets are listed
+    /// in `hotkey::PAUSE_HOTKEY_PRESETS`; default is Ctrl+Alt+P.
+    #[serde(default = "default_pause_hotkey")]
+    pub pause_hotkey: String,
     pub poll_seconds: u64,
     pub grace_seconds: u64,
     pub idle_pause_seconds: u64,
@@ -484,9 +470,14 @@ pub struct Config {
     pub weekly_goal_minutes: u64,
     /// Optional per-day play limit in minutes. 0 means off (default).
     pub daily_limit_minutes: u64,
-    /// Optional break reminder after this many minutes of continuous play.
-    /// 0 means off (default).
-    pub break_reminder_minutes: u64,
+    /// Per-weekday play limits in minutes, keyed mon..sun. A present key wins
+    /// over `daily_limit_minutes`; 0 means no limit that weekday.
+    #[serde(default)]
+    pub daily_limits: BTreeMap<String, u64>,
+    /// Low-memory tray mode: start hidden in the tray, skip painting while
+    /// hidden and wake the hidden window far less often.
+    #[serde(default)]
+    pub low_memory_tray: bool,
     /// The Monday (YYYY-MM-DD) of the last week the weekly-goal notice was
     /// shown, so the quiet notice shows once per week.
     #[serde(default)]
@@ -500,6 +491,15 @@ pub struct Config {
     pub graph_color: String,
     /// UI zoom factor (1.0 is the normal size).
     pub ui_scale: f32,
+    /// High-contrast palette and stronger borders.
+    #[serde(default)]
+    pub high_contrast: bool,
+    /// Stop drifting snow and other motion in the app.
+    #[serde(default)]
+    pub reduce_motion: bool,
+    /// Colour-blind-safe chart palette plus pattern fills beyond colour.
+    #[serde(default)]
+    pub colorblind_charts: bool,
     /// Chosen UI language. Only checked catalogues are offered.
     pub language: String,
     /// Local-only mode: send nothing to the Game Hours server. New installs
@@ -509,8 +509,6 @@ pub struct Config {
     pub paused: bool,
     /// End of a timed pause, ISO time. None with paused=true means until resumed.
     pub pause_until: Option<String>,
-    /// Optional price paid per game, keyed by normalised title, for cost per hour.
-    pub game_prices: BTreeMap<String, f64>,
     /// Short note on a game, keyed by normalised title.
     pub game_notes: BTreeMap<String, String>,
     /// Set after the one-time first-run tip was closed.
@@ -553,21 +551,16 @@ pub struct Config {
     /// achievement lookups. Never uploaded.
     pub steam_api_key: String,
     pub steam_id: String,
-    /// Always-on-top compact overlay window for windowed/borderless games.
-    pub overlay_enabled: bool,
-    /// Optional Discord Rich Presence. Off by default and needs a Discord
-    /// application client id supplied by the user.
-    pub discord_rpc_enabled: bool,
-    pub discord_client_id: String,
-    /// Optional external goal alerts: desktop notification and https webhook.
-    pub alerts_enabled: bool,
-    pub alert_webhook_url: String,
     /// Global shortcuts chosen in Settings, such as "Ctrl+Alt+F9". Empty uses
     /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
     pub hotkey_pause: String,
     pub hotkey_screenshot: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+pub fn default_pause_hotkey() -> String {
+    "Ctrl+Alt+P".into()
 }
 
 impl Default for Config {
@@ -578,23 +571,27 @@ impl Default for Config {
             cloud: CloudConfig::default(),
             sync_folder: String::new(),
             settings: Setting::defaults(),
+            pause_hotkey: default_pause_hotkey(),
             poll_seconds: 1,
             grace_seconds: 60,
             idle_pause_seconds: 300,
             daily_goal_minutes: 0,
             weekly_goal_minutes: 0,
             daily_limit_minutes: 0,
-            break_reminder_minutes: 0,
+            daily_limits: BTreeMap::new(),
+            low_memory_tray: false,
             goal_notice_week: None,
             theme_mode: "system".into(),
             winter_theme: true,
             graph_color: String::new(),
             ui_scale: 1.0,
+            high_contrast: false,
+            reduce_motion: false,
+            colorblind_charts: false,
             language: "en".into(),
             local_only: false,
             paused: false,
             pause_until: None,
-            game_prices: BTreeMap::new(),
             game_notes: BTreeMap::new(),
             first_run_tip_seen: false,
             disabled_stores: Vec::new(),
@@ -616,11 +613,6 @@ impl Default for Config {
             leaderboard_opt_in: false,
             steam_api_key: String::new(),
             steam_id: String::new(),
-            overlay_enabled: false,
-            discord_rpc_enabled: false,
-            discord_client_id: String::new(),
-            alerts_enabled: false,
-            alert_webhook_url: String::new(),
             hotkey_pause: String::new(),
             hotkey_screenshot: String::new(),
             extra: Map::new(),
@@ -679,7 +671,6 @@ impl Config {
                     Ok(mut config) => {
                         config.github.token = unprotect(&config.github.token);
                         config.cloud.token = unprotect(&config.cloud.token);
-                        config.alert_webhook_url = unprotect(&config.alert_webhook_url);
                         config
                     }
                     Err(err) => Self::recover_corrupt(path, err),
@@ -710,8 +701,6 @@ impl Config {
         let mut copy = self.clone();
         copy.github.token = protect_token(&self.github.token).map_err(std::io::Error::other)?;
         copy.cloud.token = protect_token(&self.cloud.token).map_err(std::io::Error::other)?;
-        copy.alert_webhook_url =
-            protect_token(&self.alert_webhook_url).map_err(std::io::Error::other)?;
         write_json(path, &copy)
     }
 
@@ -844,7 +833,14 @@ impl Config {
         rule
     }
 
-    /// True when an app was deleted from the library for good.
+    pub fn active_allowed_apps(&self) -> Vec<crate::apprules::AppRule> {
+        self.allowed_apps
+            .iter()
+            .filter(|rule| !rule.deleted && !rule.exe.is_empty())
+            .cloned()
+            .collect()
+    }
+
     pub fn is_app_removed(&self, name: &str, exe_path: &str, install_dir: &str) -> bool {
         crate::apprules::app_is_ignored(&self.removed_apps, name, exe_path, install_dir)
     }
@@ -995,30 +991,6 @@ impl Config {
             self.game_notes.insert(key, trimmed.to_string());
         }
         before != trimmed
-    }
-
-    /// Price paid for a game, if the user entered one.
-    #[allow(dead_code)]
-    pub fn game_price(&self, game: &str) -> Option<f64> {
-        let key = game_name_key(game);
-        self.game_prices
-            .get(&key)
-            .copied()
-            .filter(|price| *price > 0.0)
-    }
-
-    /// Save or clear the price paid for a game.
-    #[allow(dead_code)]
-    pub fn set_game_price(&mut self, game: &str, price: Option<f64>) {
-        let key = game_name_key(game);
-        match price.filter(|value| *value > 0.0) {
-            Some(value) => {
-                self.game_prices.insert(key, value);
-            }
-            None => {
-                self.game_prices.remove(&key);
-            }
-        }
     }
 
     pub fn sync_enabled(&self) -> bool {

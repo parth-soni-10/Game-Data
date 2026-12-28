@@ -86,14 +86,7 @@ fn recap_change_note(recap: &crate::recap::RecapSummary) -> (String, Color32) {
 
 /// Share bar colours: top game in full accent, lower shares fade to the panel.
 fn share_color(index: usize) -> Color32 {
-    let accent = crate::ui_theme::graph_color();
-    match index {
-        0 => accent,
-        1 => crate::ui_theme::blend(accent, panel(), 0.30),
-        2 => crate::ui_theme::blend(accent, panel(), 0.52),
-        3 => crate::ui_theme::blend(accent, panel(), 0.70),
-        _ => crate::ui_theme::blend(line(), text_color(), 0.18),
-    }
+    crate::ui_theme::chart_series_style(index).0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -250,22 +243,6 @@ pub(super) fn year_summary(records: &[Session], year: i32) -> YearSummary {
     }
 }
 
-/// Cost per hour from a price paid and real play time. None when there is no
-/// price or no play time.
-pub(super) fn cost_per_hour(price: Option<f64>, seconds: i64) -> Option<(f64, f64)> {
-    let price = price?;
-    if !price.is_finite() || price < 0.0 || seconds <= 0 {
-        return None;
-    }
-    let hours = seconds as f64 / 3600.0;
-    Some((price, price / hours))
-}
-
-pub(super) fn cost_note(price: Option<f64>, seconds: i64) -> Option<String> {
-    let (total, per_hour) = cost_per_hour(price, seconds)?;
-    Some(format!("Price {total:.2} · {per_hour:.2}/hour"))
-}
-
 /// Real Steam store page for a game whose real Steam app id is known. No id,
 /// or a non-numeric id, gives None so the tile stays plain and not clickable.
 pub(super) fn game_store_url(appid: Option<&str>) -> Option<String> {
@@ -349,6 +326,43 @@ impl Default for PastSessionForm {
     }
 }
 
+/// Background redraw interval for the tray window. Low-memory tray mode wakes
+/// the hidden window far less often and skips painting while hidden.
+pub(super) fn hidden_repaint_interval(hidden: bool, low_memory: bool) -> Duration {
+    if !hidden {
+        Duration::from_millis(500)
+    } else if low_memory {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(2)
+    }
+}
+
+/// Low-memory tray mode redraw interval test lives with the UI helpers.
+#[cfg(test)]
+mod low_memory_tray_tests {
+    use super::hidden_repaint_interval;
+
+    #[test]
+    fn low_memory_tray_uses_a_slower_hidden_interval() {
+        assert_eq!(
+            hidden_repaint_interval(true, false).as_secs(),
+            2,
+            "normal hidden tray interval"
+        );
+        assert_eq!(
+            hidden_repaint_interval(true, true).as_secs(),
+            30,
+            "low-memory hidden tray interval"
+        );
+        assert_eq!(
+            hidden_repaint_interval(false, true).as_millis(),
+            500,
+            "visible window keeps its normal redraw"
+        );
+    }
+}
+
 impl GameHoursApp {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
@@ -373,14 +387,18 @@ impl GameHoursApp {
                 if !self.cache.recap.has_sessions {
                     self.recap_hero(ui, content_w, compact);
                     ui.add_space(GAP_LG);
+                    self.daily_limit_card(ui, content_w);
                     self.weekly_goal_card(ui, content_w);
+                    self.weekly_digest_card(ui, content_w);
                     self.past_session_card(ui, content_w);
                     self.recap_empty(ui);
                     return;
                 }
                 self.recap_top(ui, content_w, compact);
                 ui.add_space(if compact { GAP_SM } else { GAP_LG });
+                self.daily_limit_card(ui, content_w);
                 self.weekly_goal_card(ui, content_w);
+                self.weekly_digest_card(ui, content_w);
                 self.recap_stats(ui, content_w, compact);
                 ui.add_space(if compact { GAP_SM } else { GAP_LG });
                 self.recap_charts(ui, content_w, compact);
@@ -615,10 +633,12 @@ impl GameHoursApp {
             let mut x = track.left();
             for (index, part) in parts.iter().enumerate() {
                 let w = widths[index];
-                painter.rect_filled(
+                crate::ui_theme::paint_chart_fill(
+                    &painter,
                     Rect::from_min_size(egui::pos2(x, bar_top), Vec2::new(w, bar_h)),
                     bar_h * 0.5,
                     share_color(part.2),
+                    part.2,
                 );
                 x += w + gap;
             }
@@ -1279,21 +1299,13 @@ impl GameHoursApp {
                 .map(|(_, seconds)| *seconds)
                 .unwrap_or(1)
                 .max(1) as f32;
-            let config = self.shared.config();
-            let show_cost = config.enabled(Setting::ShowCostPerHour);
             for (index, (name, seconds)) in games.iter().take(6).enumerate() {
                 if index > 0 {
                     ui.add_space(GAP_SM);
                 }
                 let share = (*seconds as f32 / top).clamp(0.0, 1.0);
                 let percent = ((*seconds as f32 / total) * 100.0).round() as i64;
-                let mut meta = format!("{percent}% of play time");
-                if show_cost {
-                    if let Some(note) = cost_note(config.game_price(name), *seconds) {
-                        meta.push_str(" · ");
-                        meta.push_str(&note);
-                    }
-                }
+                let meta = format!("{percent}% of play time");
                 ranked_row(
                     ui,
                     name,
@@ -1364,12 +1376,6 @@ impl GameHoursApp {
         let poster_h = (width * 4.0 / 3.0).round();
         let total_h = poster_h + GAP_SM + TILE_NAME_H;
         let store_url = self.home_store_url(game);
-        let show_cost = self.shared.config().enabled(Setting::ShowCostPerHour);
-        let price = if show_cost {
-            self.shared.config().game_price(game)
-        } else {
-            None
-        };
         ui.allocate_ui_with_layout(
             Vec2::new(width, total_h),
             Layout::top_down(Align::Min),
@@ -1471,18 +1477,7 @@ impl GameHoursApp {
                     egui::Label::new(RichText::new(game).font(title_font).color(text_color()))
                         .truncate(),
                 );
-                if show_cost {
-                    if let Some(note) = cost_note(price, seconds) {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(note)
-                                    .font(FontId::proportional(9.5))
-                                    .color(faint_color()),
-                            )
-                            .truncate(),
-                        );
-                    }
-                }
+
                 if let Some(url) = store_url {
                     let clicked = response.clicked() || activated(ui, &response);
                     let response = response
@@ -1721,7 +1716,134 @@ impl GameHoursApp {
         });
     }
 
+    /// Daily summary of today's play limit with the live countdown and an
+    /// optional reason when the user goes past the limit.
+    fn daily_limit_card(&mut self, ui: &mut Ui, width: f32) {
+        let today = local_date(utcnow());
+        let config = self.shared.config();
+        let played = self.shared.today_playtime_seconds(today);
+        let reason = crate::alerts::limit_reason(&self.shared, today);
+        let Some(summary) = crate::alerts::limit_summary(&config, today, played, &reason) else {
+            return;
+        };
+        let input_id = ui.make_persistent_id("daily-limit-reason-input");
+        let mut input = ui.data(|data| data.get_temp::<String>(input_id).unwrap_or_default());
+        let mut save_reason = false;
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = GAP_XS;
+                section_icon(ui, "timer-02", "Daily summary · play limit");
+                let status = if summary.reached {
+                    format!(
+                        "Daily play limit reached: {} of {} today.",
+                        fmt_duration(summary.played_seconds, false),
+                        fmt_duration(summary.limit_seconds, false)
+                    )
+                } else {
+                    format!(
+                        "{} of {} today - {} left. {} limit: {}.",
+                        fmt_duration(summary.played_seconds, false),
+                        fmt_duration(summary.limit_seconds, false),
+                        fmt_duration(summary.remaining_seconds, false),
+                        crate::alerts::weekday_name(today),
+                        fmt_duration(summary.limit_seconds, false)
+                    )
+                };
+                ui.add(
+                    egui::Label::new(RichText::new(status).font(FontId::proportional(11.5)).color(text_color()))
+                        .wrap(),
+                );
+                if summary.reached && summary.reason.is_empty() {
+                    ui.label(
+                        RichText::new("Going past the limit? Add an optional reason for today; it stays on this PC.")
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                    ui.horizontal(|ui| {
+                        text_field(
+                            ui,
+                            "daily-limit-reason",
+                            &mut input,
+                            "Optional reason for extra time",
+                            260.0,
+                            CONTROL_H,
+                        );
+                        if secondary_button(ui, "Save reason").clicked() {
+                            save_reason = true;
+                        }
+                    });
+                } else if !summary.reason.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Reason for extra time: {}", summary.reason))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    );
+                }
+            });
+        });
+        if save_reason {
+            let saved = input.trim().to_string();
+            crate::alerts::set_limit_reason(&self.shared, today, &saved);
+            input.clear();
+        }
+        ui.data_mut(|data| data.insert_temp(input_id, input));
+        ui.add_space(GAP_LG);
+    }
+
     /// Small form to add a past session by hand: date, game name and length.
+    fn weekly_digest_card(&mut self, ui: &mut Ui, width: f32) {
+        let today = local_date(utcnow());
+        let digest = crate::digest::weekly_digest(&self.cache.all, today);
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = GAP_XS;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                    ui.label(
+                        RichText::new("This week's digest")
+                            .font(display_font(13.0))
+                            .color(text_color()),
+                    );
+                    ui.label(
+                        RichText::new(format!("{} to {}", digest.start, digest.end))
+                            .font(mono(8.5))
+                            .color(faint_color()),
+                    );
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} across {} session{} on {} day{}; top game: {}; streak: {} day{}",
+                            fmt_duration(digest.seconds, true),
+                            digest.sessions,
+                            if digest.sessions == 1 { "" } else { "s" },
+                            digest.days_played,
+                            if digest.days_played == 1 { "" } else { "s" },
+                            digest
+                                .top_game
+                                .as_ref()
+                                .map(|(game, _)| game.as_str())
+                                .unwrap_or("-"),
+                            digest.streak_days,
+                            if digest.streak_days == 1 { "" } else { "s" },
+                        ))
+                        .font(FontId::proportional(11.0))
+                        .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.label(
+                    RichText::new(&digest.insight)
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                );
+            });
+        });
+        ui.add_space(GAP_LG);
+    }
+
     fn past_session_card(&mut self, ui: &mut Ui, width: f32) {
         let id = egui::Id::unique("home-past-session-form");
         let mut form = ui
@@ -1916,7 +2038,7 @@ fn day_bar_chart(ui: &mut Ui, bars: &[DayBar], label_each: bool) {
             } else {
                 crate::ui_theme::graph_color()
             };
-            ui.painter().rect_filled(fill, 2.0, color);
+            crate::ui_theme::paint_chart_fill(ui.painter(), fill, 2.0, color, 0);
         }
         if label_each || index == 0 || index + 1 == count || index % 5 == 4 {
             let label = if count > 14 {
@@ -2172,17 +2294,6 @@ mod home_tests {
         let empty = year_summary(&records, 2024);
         assert_eq!(empty.total_seconds, 0);
         assert!(empty.top_games.is_empty());
-    }
-
-    #[test]
-    fn cost_per_hour_uses_real_price_and_playtime_only() {
-        let (price, per_hour) = cost_per_hour(Some(20.0), 7200).expect("cost");
-        assert_eq!(price, 20.0);
-        assert!((per_hour - 10.0).abs() < 0.001);
-        assert!(cost_per_hour(None, 7200).is_none());
-        assert!(cost_per_hour(Some(20.0), 0).is_none());
-        assert!(cost_per_hour(Some(-1.0), 7200).is_none());
-        assert!(cost_note(Some(20.0), 7200).unwrap().contains("10.00/hour"));
     }
 
     #[test]

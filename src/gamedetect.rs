@@ -2149,38 +2149,8 @@ fn launcher_suppressed_children(
 }
 
 fn process_cmdline(pid: u32) -> Option<String> {
-    #[cfg(target_os = "linux")]
-    {
-        let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-        let parts = raw
-            .split(|byte| *byte == 0)
-            .filter(|part| !part.is_empty())
-            .map(|part| String::from_utf8_lossy(part).to_string())
-            .collect::<Vec<_>>();
-        if parts.is_empty() {
-            None
-        } else {
-            Some(parts.join(" "))
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let output = std::process::Command::new("ps")
-            .args(["-p", &pid.to_string(), "-o", "command="])
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = pid;
-        None
-    }
+    let _ = pid;
+    None
 }
 
 pub fn clean_name(text: &str) -> String {

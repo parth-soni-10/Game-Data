@@ -33,6 +33,27 @@ function isReleaseUrl(value) {
   }
 }
 
+function normalizeAssets(value) {
+  if (!Array.isArray(value)) return [];
+  const base = 'https://github.com/parth-soni-10/Game-Data/releases/download/';
+  const out = [];
+  for (const raw of value.slice(0, 40)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 160) : '';
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    if (!name || !url.startsWith(base) || /\s/.test(url)) continue;
+    const size = Number(raw.size);
+    const sha = typeof raw.sha256 === 'string' ? raw.sha256.trim().toLowerCase() : '';
+    out.push({
+      name,
+      url,
+      size: Number.isFinite(size) && size >= 0 ? Math.round(size) : 0,
+      sha256: /^[0-9a-f]{64}$/.test(sha) ? sha : '',
+    });
+  }
+  return out;
+}
+
 export function normalizeRelease(raw) {
   if (!raw || typeof raw !== 'object' || raw.draft === true) return null;
   const tag = typeof raw.tag === 'string' ? raw.tag.trim() : '';
@@ -47,6 +68,7 @@ export function normalizeRelease(raw) {
     published_at: new Date(time).toISOString(),
     body: typeof raw.body === 'string' ? raw.body : '',
     prerelease: raw.prerelease === true,
+    assets: normalizeAssets(raw.assets),
   };
 }
 
@@ -239,6 +261,76 @@ export function renderRelease(release) {
   ].join('\n');
 }
 
+function assetSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+export function renderArchiveAssets(release) {
+  const assets = normalizeAssets(release && release.assets);
+  if (!assets.length) return '<p class="releases-archive__empty">No downloadable assets are published for this release.</p>';
+  const rows = assets.map((asset) => {
+    const sha = asset.sha256
+      ? `SHA-256 <code>${escapeHtml(asset.sha256)}</code>`
+      : 'SHA-256 not published';
+    return `<li><a href="${escapeHtml(asset.url)}" rel="noopener noreferrer">${escapeHtml(asset.name)}</a> <span class="releases-archive__size">${escapeHtml(assetSize(asset.size))}</span> <span class="releases-archive__sha">${sha}</span></li>`;
+  }).join('');
+  return `<ul class="releases-archive__assets">${rows}</ul>`;
+}
+
+export function renderReleaseArchive(release) {
+  const clean = normalizeRelease(release);
+  if (!clean) return '';
+  const id = releaseAnchorId(clean.tag);
+  const date = formatReleaseDate(clean.published_at);
+  const notes = renderMarkdownToHtml(clean.body) || '<p class="changelog-release__empty">This release has no release notes.</p>';
+  return [
+    `<li class="changelog-release" id="${id}">`,
+    `  <article class="changelog-release__item" aria-labelledby="${id}-title">`,
+    '    <header class="changelog-release__head">',
+    `      <h2 class="changelog-release__version" id="${id}-title"><a href="${escapeHtml(clean.url)}">${escapeHtml(clean.tag)}</a></h2>`,
+    `      <p class="changelog-release__date"><time datetime="${escapeHtml(clean.published_at)}">${escapeHtml(date)}</time></p>`,
+    '    </header>',
+    `    <div class="changelog-release__notes">${notes}</div>`,
+    `    <div class="releases-archive__downloads"><h3>Downloads</h3>${renderArchiveAssets(clean)}</div>`,
+    '  </article>',
+    '</li>',
+  ].join('\n');
+}
+
+export function renderReleasesArchive(releases) {
+  return normalizeReleases(releases).map(renderReleaseArchive).join('\n');
+}
+
+export async function initReleasesArchive(doc = document, fetchImpl = globalThis.fetch) {
+  const list = doc && typeof doc.getElementById === 'function' ? doc.getElementById('releases-list') : null;
+  const status = doc && typeof doc.getElementById === 'function' ? doc.getElementById('releases-status') : null;
+  if (!list) return { ok: false, releases: 0 };
+  if (typeof fetchImpl !== 'function') {
+    if (status) { status.hidden = false; status.innerHTML = `Could not load releases from GitHub. <a href="${RELEASES_URL}">Read them on GitHub.</a>`; }
+    return { ok: false, releases: 0 };
+  }
+  try {
+    const response = await fetchImpl('/api/releases', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!response || !response.ok) throw new Error('releases request failed');
+    const data = await response.json();
+    if (!data || data.ok !== true || !Array.isArray(data.releases)) throw new Error('bad releases answer');
+    const releases = normalizeReleases(data.releases);
+    if (!releases.length) throw new Error('no releases');
+    list.innerHTML = renderReleasesArchive(releases);
+    if (status) { status.hidden = true; status.textContent = ''; }
+    return { ok: true, releases: releases.length };
+  } catch (_) {
+    if (status) {
+      status.hidden = false;
+      status.innerHTML = `Could not load the releases archive from GitHub right now. <a href="${RELEASES_URL}">Read the releases on GitHub.</a>`;
+    }
+    return { ok: false, releases: 0 };
+  }
+}
+
 export function renderReleaseList(releases) {
   return normalizeReleases(releases).map(renderRelease).join('\n');
 }
@@ -290,7 +382,8 @@ export async function initChangelog(doc = document, fetchImpl = globalThis.fetch
 if (typeof document !== 'undefined') {
   const start = () => {
     const fetcher = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined;
-    initChangelog(document, fetcher);
+    if (document.getElementById('releases-list')) initReleasesArchive(document, fetcher);
+    else initChangelog(document, fetcher);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();

@@ -5,6 +5,7 @@ mod aggregate;
 mod alerts;
 mod apprules;
 mod autostart;
+mod compat;
 mod config;
 mod confirm;
 mod covers;
@@ -12,9 +13,13 @@ mod details;
 mod detector;
 mod detlog;
 mod dialogs;
+mod digest;
+mod discoveries;
 mod extras;
 mod format;
+mod fullbackup;
 mod gamedetect;
+mod heatmap;
 mod hotkey;
 mod icons;
 mod imports;
@@ -24,20 +29,20 @@ mod leaderboard;
 mod lengths;
 mod nongames;
 mod notify;
-mod overlay;
 mod pairing;
+mod perf;
 mod picker;
+mod playnite;
 mod playorder;
 mod posters;
 mod power;
 mod presence;
 mod procs;
+mod profiles;
 mod qr;
-mod quickadd;
 mod recap;
 mod reconcile;
 mod roms;
-mod savecal;
 mod scan;
 mod screenshots;
 mod shared;
@@ -50,15 +55,20 @@ mod stores;
 mod suggest;
 mod sync;
 mod timeutil;
+mod transparency;
 mod tray;
+mod trustlog;
 mod ui;
 mod ui_icons;
 mod ui_theme;
+mod unplayed;
 mod updater;
 mod upload;
 mod userrules;
+mod watchlist;
 mod whats_new;
 mod window_state;
+mod wipe;
 
 use std::fs;
 use std::path::Path;
@@ -95,6 +105,11 @@ fn main() {
         return;
     }
     let probe = args.iter().any(|arg| arg == "--probe");
+    // Internal benchmark hook used by scripts/benchmark-idle.ps1. It lets the
+    // real release binary run beside an installed copy with an isolated home,
+    // and avoids autostart, shortcut, update and scan side effects while the
+    // idle CPU and memory sample is taken.
+    let benchmark = std::env::var_os("GAMEHOURS_BENCHMARK").is_some();
     let paths = AppPaths::default();
     if let Err(err) = fs::create_dir_all(&paths.root) {
         eprintln!("could not create {}: {err}", paths.root.display());
@@ -103,7 +118,7 @@ fn main() {
     // Debug-only hook: GAMEHOURS_MULTI=1 lets an isolated test copy run
     // beside the installed app. Release builds keep single-instance.
     let multi = cfg!(debug_assertions) && std::env::var_os("GAMEHOURS_MULTI").is_some();
-    if !probe && !multi && already_running(&paths.root) {
+    if !probe && !multi && !benchmark && already_running(&paths.root) {
         // Ask the running instance to open its dashboard and re-read local data.
         let _ = fs::write(paths.root.join("show.request"), b"1");
         focus_running_instance();
@@ -121,10 +136,12 @@ fn main() {
         info!("removed {cleaned_temp} leftover active session temp file(s)");
     }
     let config = Config::load(&paths.config_file());
-    if autostart::is_enabled() {
+    if !benchmark && autostart::is_enabled() {
         let _ = autostart::ensure_current_exe();
     }
-    shortcut::ensure_ready();
+    if !benchmark {
+        shortcut::ensure_ready();
+    }
     backup_sessions(&paths);
     let games = GameList::load(paths.games_file());
     let sessions = SessionStore::load(paths.sessions_file());
@@ -177,12 +194,14 @@ fn main() {
             );
         }
     }
-    shared.check_updates();
-    let _ = shared.spawn_update_watcher();
-    shared.refresh_leaderboard();
-    // Scan this PC at startup so the sidebar Library count and the Library
-    // page show the same number from the first frame.
-    shared.start_scan();
+    if !benchmark {
+        shared.check_updates();
+        let _ = shared.spawn_update_watcher();
+        shared.refresh_leaderboard();
+        // Scan this PC at startup so the sidebar Library count and the Library
+        // page show the same number from the first frame.
+        shared.start_scan();
+    }
     let tracker = shared.spawn_tracker();
     hotkey::start(shared.clone());
     presence::start(shared.clone());
@@ -193,7 +212,7 @@ fn main() {
     // or an update restart opens the dashboard window.
     let start_minimized = autostart::starts_minimized(
         &args,
-        shared.config().enabled(Setting::StartMinimized),
+        shared.config().enabled(Setting::StartMinimized) || shared.config().low_memory_tray,
         show_key,
     );
     info!("start_minimized={start_minimized}");
@@ -236,7 +255,7 @@ fn main() {
             } else {
                 log::warn!("tray icon could not be created; dashboard still works");
             }
-            if start_minimized && tray.is_some() {
+            if start_minimized && tray.is_some() && !benchmark {
                 crate::notify::notify(
                     "Game Hours",
                     "Running in the tray — click the icon to open the dashboard.",

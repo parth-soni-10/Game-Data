@@ -119,6 +119,7 @@
         <a href="/compare">Compare</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/changelog">Changelog</a>
+        <a href="/help">Help</a>
         <a href="/login">Sign in</a>
       </nav>
     </div>
@@ -186,6 +187,28 @@
         </ol>
         <p class="oss__note">Local-only mode keeps everything on this PC. Turning sync off or leaving the local-only switch on stops uploads to the web dashboard. Read the <a href="/privacy">privacy note</a> for the exact upload rules, or the <a href="/help/why-is-my-playtime-wrong">playtime help page</a> for how detection works.</p>
       </section>
+
+      <section aria-labelledby="oss-performance-title">
+        <h2 id="oss-performance-title">Measured performance budget</h2>
+        <p>These numbers are measured from the real release build with <code>scripts/benchmark-idle.ps1</code>, not estimated. The raw result is <a href="/data/performance.json"><code>/data/performance.json</code></a>, and the same measurement appears in the app under <strong>Settings &rarr; Performance</strong>.</p>
+        <div class="oss__facts">
+          <dl class="oss__fact"><dt>Measured</dt><dd><time datetime="2026-12-28">28 December 2026</time> &middot; 30 s sample after 10 s warmup</dd></dl>
+          <dl class="oss__fact"><dt>Test machine</dt><dd>Windows 11 Home Insider Preview (10.0.26320), AMD Ryzen 5 5600H, 12 logical cores, 21.9 GB RAM</dd></dl>
+          <dl class="oss__fact"><dt>Budget</dt><dd>At most 10% of one logical core and 250 MB working set</dd></dl>
+          <dl class="oss__fact"><dt>Result</dt><dd>Within budget for both idle profiles</dd></dl>
+        </div>
+        <div class="oss__table-wrap">
+          <table class="oss__table">
+            <caption class="sr-only">Published idle CPU and memory benchmark</caption>
+            <thead><tr><th scope="col">Idle profile</th><th scope="col">CPU (one core)</th><th scope="col">CPU (all 12 threads)</th><th scope="col">Working set</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Hidden in the tray</th><td>8.12%</td><td>0.677%</td><td>203.2 MB</td></tr>
+              <tr><th scope="row">Low-memory tray mode</th><td>1.30%</td><td>0.109%</td><td>174.7 MB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Both profiles start hidden in the tray on a fresh local-only profile with no game running. CPU is shown as a share of one logical core and as a share of all 12 logical cores on this PC. Working set is the process working set reported by Windows. The benchmark runs the release <code>gamehours.exe</code> with an isolated <code>GAMEHOURS_HOME</code>, skips update, scan and shortcut work, and writes the result with <code>pwsh -File scripts/benchmark-idle.ps1</code>. These are real measurements from one machine; other PCs and Windows versions are not checked and may differ.</p>
+      </section>
     </article>
   </main>
 
@@ -196,6 +219,7 @@
         <a href="/">Home</a>
         <a href="/about">About</a>
         <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/help">Help centre</a>
         <a href="/compare">Compare</a>
         <a href="/open-source">Open source</a>
         <a href="/contact">Contact</a>
@@ -210,3 +234,4 @@
   </footer>
 </body>
 </html>
+

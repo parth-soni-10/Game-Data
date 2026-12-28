@@ -51,6 +51,8 @@ const MAX_GAMES = 2000;
 const MAX_SESSIONS = 20000;
 const MAX_DELETES = 5000;
 const MAX_RULES = 500;
+const MAX_GAME_DETAILS = 5000;
+const GAME_STATUSES = new Set(['backlog', 'playing', 'on_hold', 'finished', 'completed', 'dropped']);
 const PROFILE_NAME = 'Player';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_POSTER_URL = 2000000;
@@ -727,6 +729,83 @@ async function saveLayout(env, profileId, shelves, tiers) {
   }
 }
 
+function cleanGameStatus(value) {
+  const status = cleanText(value, 40).toLowerCase();
+  return GAME_STATUSES.has(status) ? status : '';
+}
+
+function cleanGameDate(value) {
+  const text = cleanText(value, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parsed = Date.parse(text + 'T00:00:00Z');
+  if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== text) return null;
+  return text;
+}
+
+function cleanHalfStars(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  const whole = Math.round(n);
+  return whole >= 1 && whole <= 10 ? whole : 0;
+}
+
+// Optional game status, dates and review table (game-details.sql). A missing
+// table never fails the upload; an empty list clears the profile's rows.
+async function saveGameDetails(env, profileId, rawDetails, gamesByName) {
+  const rows = [];
+  const seen = new Set();
+  const byLower = new Map();
+  for (const [name, id] of gamesByName) byLower.set(String(name).toLowerCase(), id);
+  for (const item of (Array.isArray(rawDetails) ? rawDetails : []).slice(0, MAX_GAME_DETAILS)) {
+    if (!item || typeof item !== 'object') continue;
+    const name = cleanText(item.name, 200);
+    if (!name || seen.has(name)) continue;
+    const gameId = gamesByName.get(name) || byLower.get(name.toLowerCase());
+    if (!gameId) continue;
+    const status = cleanGameStatus(item.status);
+    const startedOn = cleanGameDate(item.startedOn ?? item.started_on);
+    const finishedOn = cleanGameDate(item.finishedOn ?? item.finished_on);
+    const halfStars = cleanHalfStars(item.halfStars ?? item.half_stars);
+    const verdict = cleanText(item.verdict, 120);
+    const notes = cleanText(item.notes, 2000);
+    if (!status && !startedOn && !finishedOn && !halfStars && !verdict && !notes) continue;
+    seen.add(name);
+    rows.push({
+      profile_id: profileId,
+      game_id: gameId,
+      status,
+      started_on: startedOn,
+      finished_on: finishedOn,
+      half_stars: halfStars,
+      verdict,
+      notes,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  const pid = encodeURIComponent(profileId);
+  try {
+    for (let index = 0; index < rows.length; index += 200) {
+      const chunk = rows.slice(index, index + 200);
+      const res = await rest(env, 'game_details?on_conflict=profile_id,game_id', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(chunk),
+      });
+      if (!res.ok) return;
+    }
+    const ids = rows.map((row) => row.game_id).filter(Boolean);
+    const path = ids.length
+      ? `game_details?profile_id=eq.${pid}&game_id=not.in.(${ids.map(encodeURIComponent).join(',')})`
+      : `game_details?profile_id=eq.${pid}`;
+    await rest(env, path, { method: 'DELETE', headers: { prefer: 'return=minimal' } });
+  } catch (_) {
+    // Optional table: the rest of the upload still succeeds.
+  }
+}
+
 async function pushSessions(env, profileId, deviceId, sessions, gamesByName) {
   const activeRows = new Map();
   const byId = new Map();
@@ -967,6 +1046,10 @@ export async function onRequest(context) {
   const rawGames = Array.isArray(body.games) ? body.games.slice(0, MAX_GAMES) : [];
   const rawDeletedGames = Array.isArray(body.deletedGames) ? body.deletedGames.slice(0, MAX_DELETES) : [];
   const rawIgnored = Array.isArray(body.ignoredApps) ? body.ignoredApps.slice(0, MAX_RULES) : [];
+  const hasGameDetails = Object.prototype.hasOwnProperty.call(body, 'gameDetails');
+  const rawGameDetails = hasGameDetails && Array.isArray(body.gameDetails)
+    ? body.gameDetails.slice(0, MAX_GAME_DETAILS)
+    : [];
   const hasShelves = Object.prototype.hasOwnProperty.call(body, 'shelves');
   const hasTiers = Object.prototype.hasOwnProperty.call(body, 'tiers');
   const rawGoal = Object.prototype.hasOwnProperty.call(body, 'dailyGoalMinutes')
@@ -1006,6 +1089,14 @@ export async function onRequest(context) {
     const fields = posterFields(item);
     for (const [key, value] of Object.entries(fields)) {
       if (!(key in current) || current[key] === null) current[key] = value;
+    }
+  }
+  if (hasGameDetails) {
+    for (const item of rawGameDetails) {
+      if (!item || typeof item !== 'object') continue;
+      const name = cleanText(item.name, 200);
+      if (!name || gameMap.has(name) || gameMap.size >= MAX_GAMES) continue;
+      gameMap.set(name, { name, source: '', exe: '', pathPattern: '', ...posterFields(item) });
     }
   }
   const games = [...gameMap.values()].slice(0, MAX_GAMES);
@@ -1060,6 +1151,9 @@ export async function onRequest(context) {
     const profileId = String(profile.id);
     const deviceId = await ensureDevice(env, profileId, rawDevice);
     const gamesByName = await ensureGames(env, profileId, games);
+    if (hasGameDetails) {
+      await saveGameDetails(env, profileId, rawGameDetails, gamesByName);
+    }
     if (hasShelves || hasTiers) {
       await saveLayout(
         env,

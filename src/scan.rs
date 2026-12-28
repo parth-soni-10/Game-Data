@@ -227,11 +227,6 @@ pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            // Shared libraries often carry the executable bit on Linux; they
-            // are not the game entry point.
-            if name.ends_with(".so") || name.contains(".so.") {
-                continue;
-            }
             let is_regular = entry
                 .file_type()
                 .map(|kind| kind.is_file())
@@ -272,16 +267,12 @@ fn is_electron(dir: &Path) -> bool {
 fn has_game_marker(dir: &Path) -> bool {
     const MARKERS: &[&str] = &[
         "unityplayer.dll",
-        "unityplayer.so",
         "gameassembly.dll",
         "steam_api.dll",
         "steam_api64.dll",
-        "libsteam_api.so",
         "goggalaxy.dll",
         "galaxy64.dll",
-        "libgalaxy.so",
         "fmod.dll",
-        "libfmod.so",
         "fmodstudio.dll",
         "bink2w64.dll",
         "binkw64.dll",
@@ -301,8 +292,6 @@ fn has_game_marker(dir: &Path) -> bool {
         dir.to_path_buf(),
         dir.join("Binaries").join("Win64"),
         dir.join("Binaries").join("Win32"),
-        dir.join("Binaries").join("Linux"),
-        dir.join("Binaries").join("Linux64"),
         dir.join("bin"),
         dir.join("bin").join("x64"),
         dir.join("bin").join("win_x64"),
@@ -856,13 +845,6 @@ fn heroic_config_roots() -> Vec<PathBuf> {
             let home = PathBuf::from(home);
             roots.push(home.join(".config/heroic"));
             roots.push(home.join(".config/legendary"));
-            roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"));
-            roots.push(home.join(".var/app/com.heroicgameslauncher.hgl/config/legendary"));
-            #[cfg(target_os = "macos")]
-            {
-                roots.push(home.join("Library/Application Support/heroic"));
-                roots.push(home.join("Library/Application Support/legendary"));
-            }
         }
     }
     roots.sort();
@@ -2761,14 +2743,14 @@ mod tests {
     #[test]
     fn unix_paths_keep_their_real_separators() {
         assert_eq!(
-            normalize_dir("/home/deck/Steam Library/"),
-            "/home/deck/steam library"
+            normalize_dir("/Users/parth/Steam Library/"),
+            "/users/parth/steam library"
         );
-        assert_eq!(child_prefix("/home/deck/games"), "/home/deck/games/");
-        assert_eq!(normalize_dir("//?/home/deck/game"), "/home/deck/game");
+        assert_eq!(child_prefix("/Users/parth/games"), "/Users/parth/games/");
+        assert_eq!(normalize_dir("//?/Users/parth/game"), "/users/parth/game");
         assert_eq!(
-            display_path(Path::new("/home/deck/Game/run.sh")),
-            "/home/deck/Game/run.sh"
+            display_path(Path::new("/Users/parth/Game/run.sh")),
+            "/Users/parth/Game/run.sh"
         );
     }
 
@@ -2778,7 +2760,7 @@ mod tests {
             "QuestApp": {
                 "app_name": "QuestApp",
                 "title": "Fixture Quest",
-                "install_path": "/home/deck/Games/Fixture Quest",
+                "install_path": "/Users/parth/Games/Fixture Quest",
                 "executable": "FixtureQuest.exe"
             }
         }"#;
@@ -2786,12 +2768,12 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].name, "Fixture Quest");
         assert_eq!(parsed[0].appid.as_deref(), Some("QuestApp"));
-        assert_eq!(parsed[0].install_dir, "/home/deck/Games/Fixture Quest");
+        assert_eq!(parsed[0].install_dir, "/Users/parth/Games/Fixture Quest");
         assert_eq!(parsed[0].exe, "FixtureQuest.exe");
 
         let gog = r#"{
             "1234567890": {
-                "install_path": "/home/deck/Games/Old RPG",
+                "install_path": "/Users/parth/Games/Old RPG",
                 "title": "Old RPG",
                 "platform": "windows"
             }

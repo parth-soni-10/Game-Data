@@ -114,6 +114,7 @@ test('a public profile returns that player real metrics and leaks nothing extra'
     topGames: [{ name: 'Hades II', seconds: 7200 }],
     recentActivity: [{ game: 'Hades II', startedAt: '2026-12-20T10:00:00Z', seconds: 600 }],
     playDays: [{ date: '2026-12-20', seconds: 600 }],
+    weekSeconds: 0,
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'POST');

@@ -811,6 +811,15 @@ fn sidebar_search_pill_has_even_padding_even_gaps_and_a_roomy_keycap() {
 }
 
 #[test]
+fn sidebar_profile_switcher_label_names_current_profile() {
+    assert_eq!(super::profile_switcher_label("Sam"), "Sam · Switch profile");
+    assert_eq!(
+        super::profile_switcher_label("  Parth  "),
+        "Parth · Switch profile"
+    );
+}
+
+#[test]
 fn sidebar_search_pill_clears_snow_and_uses_computed_keycap_markup() {
     let source = include_str!("../ui.rs");
     let start = source
@@ -1546,6 +1555,7 @@ fn sidebar_shows_settings_and_the_whole_week_card_at_800_and_900() {
                     let rail = SidebarRail {
                         compact,
                         screen: Screen::Library,
+                        profile_name: "Player 1",
                         session_count: "29",
                         library_count: "3",
                         tracked_apps: "4",
@@ -2166,4 +2176,71 @@ fn session_pages_reach_every_row_with_load_more() {
     assert!(limit >= total);
     assert_eq!(pages, 10);
     assert_eq!(total.min(limit), total);
+}
+
+#[test]
+fn live_counter_shows_todays_real_total_when_idle() {
+    let now = crate::timeutil::local_to_utc(
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap(),
+    )
+    .expect("local noon");
+    let (heading, detail, running) = live_counter_view(&[], 5400, now);
+    assert_eq!(heading, "No game running");
+    assert!(!running);
+    assert_eq!(detail, "1h 30m today");
+}
+
+#[test]
+fn live_counter_shows_session_elapsed_and_today_total() {
+    let now = crate::timeutil::local_to_utc(
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap(),
+    )
+    .expect("local noon");
+    let start = now - chrono::Duration::minutes(15);
+    let live = vec![LiveSession {
+        game: "Hades II".into(),
+        start: crate::timeutil::format_iso(start),
+        session_id: String::new(),
+        exe: String::new(),
+        exe_path: String::new(),
+    }];
+    let (heading, detail, running) = live_counter_view(&live, 3600, now);
+    assert_eq!(heading, "Hades II");
+    assert!(running);
+    assert_eq!(detail, "15m 00s this session · 1h 15m today");
+    assert_eq!(
+        live_session_elapsed(&crate::timeutil::format_iso(start), now),
+        900
+    );
+    assert_eq!(live_session_elapsed("bad", now), 0);
+}
+
+#[test]
+fn live_counter_counts_multiple_live_sessions_together() {
+    let now = crate::timeutil::local_to_utc(
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 27)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap(),
+    )
+    .expect("local noon");
+    let session = |game: &str, minutes: i64| LiveSession {
+        game: game.into(),
+        start: crate::timeutil::format_iso(now - chrono::Duration::minutes(minutes)),
+        session_id: String::new(),
+        exe: String::new(),
+        exe_path: String::new(),
+    };
+    let both = vec![session("Game A", 10), session("Game B", 5)];
+    let (heading, detail, _) = live_counter_view(&both, 0, now);
+    assert_eq!(heading, "Game A +1");
+    assert!(detail.contains("15m") && detail.contains("this session"));
+    let (_, only_one, _) = live_counter_view(&[session("Game A", 10)], 0, now);
+    assert!(only_one.contains("10m") && only_one.contains("this session"));
 }

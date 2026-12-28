@@ -1777,7 +1777,7 @@ fn break_note_only_for_long_sessions_and_only_when_enabled() {
 }
 
 #[test]
-fn game_note_price_and_session_note_round_trip() {
+fn game_note_and_session_note_round_trip() {
     let root = std::env::temp_dir().join(format!("gh-notes-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
     shared.sessions.add_session(app_session(
@@ -1789,16 +1789,12 @@ fn game_note_price_and_session_note_round_trip() {
     assert_eq!(shared.config().game_note("Elden Ring"), None);
     shared.update_config(|config| {
         assert!(config.set_game_note("Elden Ring", "  Finish the DLC  "));
-        config.set_game_price("Elden Ring", Some(39.99));
     });
     let config = Config::load(&root.join("config.json"));
     assert_eq!(
         config.game_note("Elden Ring").as_deref(),
         Some("Finish the DLC")
     );
-    assert_eq!(config.game_price("Elden Ring"), Some(39.99));
-    shared.update_config(|config| config.set_game_price("Elden Ring", None));
-    assert_eq!(shared.config().game_price("Elden Ring"), None);
     // Session note saves and reloads from disk.
     assert!(shared.set_session_note("n1", "  Great boss fight  "));
     assert_eq!(
@@ -1817,6 +1813,41 @@ fn game_note_price_and_session_note_round_trip() {
     );
     assert!(shared.set_session_note("n1", ""));
     assert_eq!(shared.session_note("n1"), None);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn session_tags_round_trip_and_keep_extra_sync_shape() {
+    let root = std::env::temp_dir().join(format!("gh-tags-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "t1",
+        "Hades II",
+        r"D:\Games\Hades II\Hades2.exe",
+        3600,
+    ));
+    let cleaned = Shared::clean_session_tags(&[
+        " first run ".into(),
+        "With Sam".into(),
+        "FIRST RUN".into(),
+        "".into(),
+        "x".repeat(50),
+    ]);
+    assert_eq!(cleaned[0], "first run");
+    assert_eq!(cleaned[1], "With Sam");
+    assert_eq!(cleaned.len(), 3, "duplicate, blank and capped");
+    assert_eq!(cleaned[2].chars().count(), 32);
+    assert!(shared.set_session_tags("t1", &cleaned));
+    assert_eq!(shared.session_tags("t1"), cleaned);
+    let saved = SessionStore::load(root.join("sessions.json"));
+    let record = saved
+        .records()
+        .into_iter()
+        .find(|record| record.id == "t1")
+        .expect("record");
+    assert_eq!(record.tags(), cleaned, "tags persist in session extra");
+    assert!(shared.set_session_tags("t1", &[]));
+    assert!(shared.session_tags("t1").is_empty());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1928,42 +1959,106 @@ fn local_only_blocks_web_account_key_and_leaderboard_requests() {
 }
 
 #[test]
-fn tray_quick_add_saves_a_past_manual_session_and_rejects_bad_ranges() {
-    let root = std::env::temp_dir().join(format!("gh-quick-add-{}", uuid::Uuid::new_v4()));
+fn long_idle_session_prompt_counts_trims_and_discards_with_real_values() {
+    let root = std::env::temp_dir().join(format!("gh-long-prompt-{}", uuid::Uuid::new_v4()));
     let shared = test_shared(root.clone());
-    let now = crate::timeutil::utcnow();
-    let start = now - chrono::Duration::hours(2);
-    let end = start + chrono::Duration::minutes(90);
-    let saved = shared
-        .add_manual_session("Indie Quest", start, end)
-        .expect("save past manual session");
-    assert_eq!(saved.game, "Indie Quest");
-    assert_eq!(saved.duration, 5400);
-    assert_eq!(
-        saved.extra.get("store").and_then(|value| value.as_str()),
-        Some("Manual")
+    shared.update_config(|config| {
+        config.set_enabled(Setting::Notifications, false);
+        config.set_enabled(Setting::LongSessionNote, false);
+    });
+    // A long session with plenty of measured input does not trigger the prompt.
+    let mut active = app_session(
+        "lp-active",
+        "Active Game",
+        r"D:\Games\Active\active.exe",
+        9000,
     );
-    assert_eq!(
-        saved.extra.get("manual").and_then(|value| value.as_bool()),
-        Some(true)
-    );
-    let saved_sessions = shared.included_sessions();
-    assert_eq!(saved_sessions.len(), 1);
-    assert_eq!(saved_sessions[0].id, saved.id);
+    active
+        .extra
+        .insert("activeSeconds".into(), serde_json::json!(6000));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), active);
+    assert!(shared.take_long_session_prompt().is_none());
 
+    // Long with mostly idle time triggers one prompt and saves the session.
+    let mut idle = app_session("lp-idle", "Idle Game", r"D:\Games\Idle\idle.exe", 9000);
+    idle.extra
+        .insert("activeSeconds".into(), serde_json::json!(1800));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), idle);
+    let prompt = shared.take_long_session_prompt().expect("prompt");
+    assert_eq!(prompt.session_id, "lp-idle");
+    assert_eq!(prompt.duration, 9000);
+    assert_eq!(prompt.active_seconds, 1800);
+    assert!(shared.resolve_long_session(&prompt, super::LongSessionChoice::CountAll));
+    assert_eq!(
+        shared
+            .sessions
+            .records()
+            .iter()
+            .find(|row| row.id == "lp-idle")
+            .unwrap()
+            .duration,
+        9000
+    );
+    assert!(shared.resolve_long_session(&prompt, super::LongSessionChoice::TrimIdle));
+    let trimmed = shared
+        .sessions
+        .records()
+        .into_iter()
+        .find(|row| row.id == "lp-idle")
+        .unwrap();
+    assert_eq!(trimmed.duration, 1800);
+    let start = crate::timeutil::parse_iso(&trimmed.start).unwrap();
+    let end = crate::timeutil::parse_iso(&trimmed.end).unwrap();
+    assert_eq!((end - start).num_seconds(), 1800);
+
+    let mut discard = app_session("lp-drop", "Drop Game", r"D:\Games\Drop\drop.exe", 7200);
+    discard
+        .extra
+        .insert("activeSeconds".into(), serde_json::json!(0));
+    super::tracker::finish_or_ask(&shared, &HashSet::new(), discard);
+    let drop_prompt = shared.take_long_session_prompt().expect("drop prompt");
+    assert!(shared.resolve_long_session(&drop_prompt, super::LongSessionChoice::TrimIdle));
     assert!(shared
-        .add_manual_session("  ", start, end)
-        .unwrap_err()
-        .contains("game name"));
-    assert!(shared
-        .add_manual_session("Indie Quest", end, start)
-        .unwrap_err()
-        .contains("after the start"));
-    let future = now + chrono::Duration::hours(2);
-    assert!(shared
-        .add_manual_session("Indie Quest", start, future)
-        .unwrap_err()
-        .contains("future"));
-    assert_eq!(shared.included_sessions().len(), 1);
+        .sessions
+        .records()
+        .into_iter()
+        .find(|row| row.id == "lp-drop")
+        .is_some_and(|row| row.deleted));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn metadata_refresh_refuses_local_only_and_exposes_plain_progress() {
+    let root = std::env::temp_dir().join(format!("gh-meta-refresh-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.update_config(|config| config.local_only = true);
+    assert!(!shared.start_metadata_refresh(vec!["Hades II".into()]));
+    let (done, total, message) = shared.metadata_refresh_status().expect("status");
+    assert_eq!(done, 0);
+    assert_eq!(total, 1);
+    assert!(message.contains("local-only mode"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn data_health_report_reads_the_real_snapshot_and_sqlite_ledger() {
+    let root = std::env::temp_dir().join(format!("gh-health-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared.sessions.add_session(app_session(
+        "h1",
+        "Hades II",
+        r"D:\Games\Hades II\hades2.exe",
+        3600,
+    ));
+    let report = shared.data_health_report();
+    assert!(
+        report.contains("JSON snapshot readable (1 sessions)"),
+        "{report}"
+    );
+    assert!(report.contains("SQLite ledger healthy"), "{report}");
+    assert!(report.contains("local backup(s)"), "{report}");
+    std::fs::write(root.join("sessions.json"), "not json").unwrap();
+    let damaged = shared.data_health_report();
+    assert!(damaged.contains("JSON snapshot damaged"), "{damaged}");
     let _ = std::fs::remove_dir_all(root);
 }

@@ -10,6 +10,8 @@ use eframe::egui::{
 };
 
 use crate::format::fmt_duration;
+use crate::fullbackup::FullImportPreview;
+use crate::playnite::PlaynitePreview;
 use crate::shared::{BackupEntry, Shared, SiblingSuggestion, TrackedApp, UnknownAppQuestion};
 use crate::store::{ImportResult, Session};
 use crate::timeutil::{format_iso, local_naive, local_to_utc, parse_iso, utcnow};
@@ -61,11 +63,14 @@ pub enum Dialog {
     RenameLibrary(LibraryRenameDialog),
     Update(UpdateConfirmDialog),
     ImportResult(ImportResultDialog),
+    FullImport(FullImportDialog),
+    PlayniteImport(PlayniteImportDialog),
     Reconcile(ReconcileDialog),
     Software(SoftwareDialog),
     GameDetails(GameDetailsDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
+    Profiles(ProfilesDialog),
 }
 
 #[derive(Clone, Default)]
@@ -136,11 +141,14 @@ impl Dialog {
                 Self::RenameLibrary(dialog) => dialog.open = false,
                 Self::Update(dialog) => dialog.open = false,
                 Self::ImportResult(dialog) => dialog.open = false,
+                Self::FullImport(dialog) => dialog.open = false,
+                Self::PlayniteImport(dialog) => dialog.open = false,
                 Self::Reconcile(dialog) => dialog.open = false,
                 Self::Software(dialog) => dialog.open = false,
                 Self::GameDetails(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
+                Self::Profiles(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
             return false;
@@ -162,11 +170,14 @@ impl Dialog {
             Self::RenameLibrary(dialog) => dialog.show(ctx, shared),
             Self::Update(dialog) => dialog.show(ctx, shared),
             Self::ImportResult(dialog) => dialog.show(ctx),
+            Self::FullImport(dialog) => dialog.show(ctx, shared),
+            Self::PlayniteImport(dialog) => dialog.show(ctx, shared),
             Self::Reconcile(dialog) => dialog.show(ctx, shared),
             Self::Software(dialog) => dialog.show(ctx),
             Self::GameDetails(dialog) => dialog.show(ctx, shared),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
+            Self::Profiles(dialog) => dialog.show(ctx, shared),
         };
         if !keep {
             finish_dialog(ctx);
@@ -907,7 +918,13 @@ impl TrackProcess {
                         }
                         visible += 1;
                         let selected = self.selected.as_deref() == Some(entry.path.as_str());
-                        if choice_row(ui, selected, &entry.name, &entry.path, 42.0).changed() {
+                        let subtitle = match entry.store.as_deref() {
+                            Some(store) if !store.is_empty() && store != "Other" => {
+                                format!("{} — {}", entry.path, store)
+                            }
+                            _ => entry.path.clone(),
+                        };
+                        if choice_row(ui, selected, &entry.name, &subtitle, 42.0).changed() {
                             self.selected = Some(entry.path.clone());
                             if self.display.trim().is_empty() {
                                 let name = entry.name.trim();
@@ -960,8 +977,8 @@ impl TrackProcess {
             });
         });
         if choose_folder {
-            // rfd shows the native folder dialog. It must run on the thread that
-            // owns the window (macOS requires this), so it is called here, after
+            // rfd shows the native folder dialog. It runs on the thread that owns
+            // the window, so it is called here, after
             // the window is painted, and not on a worker thread. The call blocks
             // the paint loop while the dialog is open; that is the normal way to
             // show a modal dialog in eframe. Cancel returns None, so the typed
@@ -3984,6 +4001,201 @@ impl WhatsNewDialog {
     }
 }
 
+// ------------------------------------------------------------------- profiles
+/// Quick switcher and setup for shared PC profiles. It shows the real
+/// profiles.json list, lets the current profile be renamed, adds an empty
+/// profile, and restarts the app into the selected profile.
+pub struct ProfilesDialog {
+    rename_name: String,
+    new_name: String,
+    error: String,
+    notice: String,
+    pub open: bool,
+}
+
+impl ProfilesDialog {
+    pub fn new(current_name: impl Into<String>) -> Self {
+        Self {
+            rename_name: current_name.into(),
+            new_name: String::new(),
+            error: String::new(),
+            notice: String::new(),
+            open: true,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        let base = crate::profiles::base_dir(&shared.paths.root);
+        let store = crate::profiles::load_store(&base);
+        let mut keep = self.open;
+        let mut switch_to: Option<String> = None;
+        let mut rename_now = false;
+        let mut create_now = false;
+        modal("Switch profile", 520.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "user-circle",
+                "Profiles",
+                "Shared PC profiles",
+                "Each profile keeps its own playtime, sessions, goals, settings and sign-in on this PC.",
+                &mut keep,
+            );
+            ScrollArea::vertical()
+                .id_salt("gh-profiles-list")
+                .max_height((ctx.content_rect().height() - 260.0).max(140.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for profile in &store.profiles {
+                        let current = profile.id == store.active;
+                        soft_frame().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&profile.name)
+                                                .font(display_font(12.5))
+                                                .color(text_color()),
+                                        )
+                                        .truncate(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(if current {
+                                                "Current profile".to_string()
+                                            } else if profile.id == crate::profiles::DEFAULT_ID {
+                                                "Keeps the original data folder".to_string()
+                                            } else {
+                                                format!("Folder: profiles/{}", profile.id)
+                                            })
+                                            .font(mono(8.5))
+                                            .color(faint_color()),
+                                        )
+                                        .truncate(),
+                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if current {
+                                        ui.label(
+                                            RichText::new("CURRENT")
+                                                .font(mono(8.5))
+                                                .color(accent()),
+                                        );
+                                    } else if secondary_button(ui, "Switch").clicked() {
+                                        switch_to = Some(profile.id.clone());
+                                    }
+                                });
+                            });
+                        });
+                        ui.add_space(GAP_XS);
+                    }
+                });
+            ui.add_space(GAP_MD);
+            field(
+                ui,
+                "profile-rename",
+                "Current profile name",
+                &mut self.rename_name,
+                "Profile name",
+            );
+            ui.add_space(GAP_XS);
+            if secondary_button(ui, "Rename profile").clicked() {
+                rename_now = true;
+            }
+            ui.add_space(GAP_MD);
+            section_divider(ui);
+            field(
+                ui,
+                "profile-new",
+                "Add a profile",
+                &mut self.new_name,
+                "Profile name",
+            );
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new("The new profile starts empty and opens after Game Hours restarts. Existing data is not copied between profiles.")
+                        .font(FontId::proportional(10.5))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
+            if primary_icon_button(ui, "add-01", "Add profile and switch").clicked() {
+                create_now = true;
+            }
+            if !self.error.is_empty() {
+                ui.add_space(GAP_MD);
+                error_note(ui, &self.error);
+            }
+            if !self.notice.is_empty() {
+                ui.add_space(GAP_MD);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&self.notice)
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+
+        if rename_now {
+            match crate::profiles::rename_active(&base, &self.rename_name) {
+                Ok(profile) => {
+                    self.rename_name = profile.name;
+                    self.error.clear();
+                    self.notice = "Profile renamed.".into();
+                }
+                Err(err) => {
+                    self.error = err;
+                    self.notice.clear();
+                }
+            }
+        }
+        if create_now {
+            match crate::profiles::create_profile(&base, &self.new_name) {
+                Ok(profile) => {
+                    self.new_name.clear();
+                    self.error.clear();
+                    self.notice.clear();
+                    switch_to = Some(profile.id);
+                }
+                Err(err) => {
+                    self.error = err;
+                    self.notice.clear();
+                }
+            }
+        }
+        if let Some(id) = switch_to {
+            if id == store.active {
+                keep = false;
+            } else if !shared.tracking_idle_for_close() {
+                self.error = "A game is being tracked. Stop it before switching profiles.".into();
+                self.notice.clear();
+            } else {
+                match crate::profiles::switch_and_restart(&base, &id) {
+                    Ok(()) => {
+                        shared
+                            .update_quit
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                        self.error.clear();
+                        self.notice.clear();
+                        keep = false;
+                    }
+                    Err(err) => {
+                        self.error = err;
+                        self.notice.clear();
+                    }
+                }
+            }
+        }
+        self.open = keep;
+        keep
+    }
+}
+
 // -------------------------------------------------------------------- suggest
 /// The Suggest box keeps about five lines of height and scrolls inside once
 /// the note is longer, so typing never stretches the dialog.
@@ -4269,6 +4481,222 @@ impl ImportResultDialog {
     }
 }
 
+// --------------------------------------------------------------- full import
+pub struct FullImportDialog {
+    preview: FullImportPreview,
+    pub open: bool,
+    done: Option<String>,
+    error: Option<String>,
+}
+
+impl FullImportDialog {
+    pub fn new(preview: FullImportPreview) -> Self {
+        Self {
+            preview,
+            open: true,
+            done: None,
+            error: None,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Import complete", 460.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Data & maintenance",
+                    "Import complete",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
+        let mut keep = self.open;
+        let mut confirm = false;
+        modal("Import everything", 500.0).show(ctx, |ui| {
+            modal_header(ui, "upload-01", "Data & maintenance", "Replace local data?", "", &mut keep);
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("File: {} (exported {})", self.preview.file_name, self.preview.exported_at))
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.preview.summary())
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Importing replaces all local sessions, games, extras and settings. Sign-in tokens and API keys already on this PC stay. A full safety copy is written to backups/ first.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                if let Some(err) = &self.error {
+                    ui.add_space(GAP_XS);
+                    ui.label(RichText::new(err).font(FontId::proportional(11.5)).color(accent()));
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "upload-01", "Replace local data").clicked() {
+                    confirm = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if confirm {
+            match shared.apply_full_import(&self.preview) {
+                Ok(message) => self.done = Some(message),
+                Err(err) => self.error = Some(format!("Import failed: {err}")),
+            }
+            self.open = true;
+            return true;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
+// ----------------------------------------------------------- playnite import
+pub struct PlayniteImportDialog {
+    preview: PlaynitePreview,
+    pub open: bool,
+    done: Option<String>,
+    error: Option<String>,
+}
+
+impl PlayniteImportDialog {
+    pub fn new(preview: PlaynitePreview) -> Self {
+        Self {
+            preview,
+            open: true,
+            done: None,
+            error: None,
+        }
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Playnite import complete", 480.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Data & maintenance",
+                    "Playnite import complete",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_icon_button(ui, "checkmark-circle-02", "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
+        let mut keep = self.open;
+        let mut confirm = false;
+        modal("Import from Playnite", 520.0).show(ctx, |ui| {
+            modal_header(ui, "upload-01", "Data & maintenance", "Import from Playnite?", "", &mut keep);
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("File: {}", self.preview.file_name))
+                            .font(FontId::proportional(11.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(self.preview.summary())
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Playnite stores a lifetime Playtime total per game, not separate session timestamps, so each total becomes a before-Game-Hours row with the real LastActivity date when present. Names, platforms, stores and completion statuses are added as metadata. Existing Game Hours sessions stay untouched.")
+                            .font(FontId::proportional(11.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+                if let Some(err) = &self.error {
+                    ui.add_space(GAP_XS);
+                    ui.label(RichText::new(err).font(FontId::proportional(11.5)).color(accent()));
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_icon_button(ui, "upload-01", "Import Playnite library").clicked() {
+                    confirm = true;
+                }
+                if secondary_button(ui, "Cancel").clicked() {
+                    keep = false;
+                }
+            });
+        });
+        if confirm {
+            match shared.apply_playnite_import(&self.preview.games, &self.preview.file_name) {
+                Ok(message) => self.done = Some(message),
+                Err(err) => self.error = Some(format!("Import failed: {err}")),
+            }
+            self.open = true;
+            return true;
+        }
+        self.open = keep;
+        keep
+    }
+}
+
 // ------------------------------------------------------------------- confirm
 pub enum PendingDelete {
     Session(String),
@@ -4277,12 +4705,14 @@ pub enum PendingDelete {
         exe_path: String,
         install_dir: String,
     },
+    Everything,
 }
 
 pub struct ConfirmDialog {
     pub message: String,
     pub pending: PendingDelete,
     pub open: bool,
+    done: Option<String>,
 }
 
 impl ConfirmDialog {
@@ -4291,18 +4721,53 @@ impl ConfirmDialog {
             message: message.into(),
             pending,
             open: true,
+            done: None,
         }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, shared: &Arc<Shared>) -> bool {
+        if let Some(done) = &self.done {
+            let mut keep = self.open;
+            modal("Done", 440.0).show(ctx, |ui| {
+                modal_header(
+                    ui,
+                    "checkmark-circle-02",
+                    "Done",
+                    "Everything deleted",
+                    "",
+                    &mut keep,
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(done)
+                            .font(FontId::proportional(12.5))
+                            .color(text_color()),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(GAP_LG);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary_button(ui, "Done").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            self.open = keep;
+            return keep;
+        }
         let mut keep = self.open;
         let mut confirm = false;
+        let everything = matches!(self.pending, PendingDelete::Everything);
         modal("Confirm", 440.0).show(ctx, |ui| {
             modal_header(
                 ui,
                 "alert-circle",
                 "Please confirm",
-                "Delete this item?",
+                if everything {
+                    "Delete everything?"
+                } else {
+                    "Delete this item?"
+                },
                 "",
                 &mut keep,
             );
@@ -4316,7 +4781,17 @@ impl ConfirmDialog {
             );
             ui.add_space(GAP_LG);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if danger_icon_button(ui, "trash", "Delete").clicked() {
+                if danger_icon_button(
+                    ui,
+                    "trash",
+                    if everything {
+                        "Delete everything"
+                    } else {
+                        "Delete"
+                    },
+                )
+                .clicked()
+                {
                     confirm = true;
                 }
                 if secondary_button(ui, "Cancel").clicked() {
@@ -4335,6 +4810,14 @@ impl ConfirmDialog {
                     install_dir,
                 } => {
                     shared.delete_app(name, exe_path, install_dir);
+                }
+                PendingDelete::Everything => {
+                    match shared.delete_all_data() {
+                        Ok(message) => self.done = Some(message),
+                        Err(err) => self.done = Some(format!("Could not delete everything: {err}")),
+                    }
+                    self.open = true;
+                    return true;
                 }
             }
             keep = false;

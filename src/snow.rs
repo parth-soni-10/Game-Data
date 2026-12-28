@@ -142,6 +142,9 @@ fn take_keep_clear(ctx: &egui::Context) -> Vec<Rect> {
 /// stay on the flat edge, away from the rounded corners, and stay put while the
 /// page scrolls because the seed ignores the card's screen position.
 pub fn paint_cap(painter: &egui::Painter, card: Rect, card_id: u64) {
+    if crate::ui_theme::reduce_motion() {
+        return;
+    }
     if !crate::ui_theme::is_winter() {
         return;
     }
@@ -223,6 +226,12 @@ impl Flake {
     }
 }
 
+/// Drifting snow only runs when the winter theme is on and the user has not
+/// asked for reduced motion.
+pub fn snow_active(winter: bool, reduce_motion: bool) -> bool {
+    winter && !reduce_motion
+}
+
 #[derive(Default)]
 pub struct Snow {
     flakes: Vec<Flake>,
@@ -235,7 +244,7 @@ impl Snow {
     /// hidden or a theme that is off costs nothing.
     pub fn paint(&mut self, ctx: &egui::Context, enabled: bool) {
         let keep_clear = take_keep_clear(ctx);
-        if !enabled {
+        if !snow_active(enabled, crate::ui_theme::reduce_motion()) {
             if !self.flakes.is_empty() {
                 self.flakes.clear();
             }
@@ -298,6 +307,13 @@ mod tests {
 
     fn window() -> Rect {
         Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))
+    }
+
+    #[test]
+    fn reduced_motion_stops_the_drifting_snow() {
+        assert!(snow_active(true, false));
+        assert!(!snow_active(true, true));
+        assert!(!snow_active(false, false));
     }
 
     #[test]

@@ -15,6 +15,7 @@ const footerPages = [
   'web/index.html',
   'web/about.html',
   pagePath,
+  'web/help/what-leaves-my-pc.html',
   'web/contact.html',
   'web/privacy.html',
   'web/compare.html',
@@ -99,4 +100,16 @@ test('the help page is in the sitemap, llms.txt and sitemap stamper', () => {
     'sitemap stamper lists the real page file',
   );
   assert.match(read('web/llms.txt'), new RegExp(`\\[Why is my playtime wrong\\?\\]\\(${loc}\\)`));
+});
+
+
+test('the crash section matches the real session journal and recovery path', () => {
+  const html = read(pagePath);
+  const start = html.indexOf('<h3>A crash or PC shutdown</h3>');
+  assert.notEqual(start, -1, 'missing crash section');
+  const section = html.slice(start, html.indexOf('<h3>', start + 10));
+  assert.match(section, /session_journal\.json/);
+  assert.match(section, /last heartbeat/);
+  assert.match(section, /never counted twice/);
+  assert.doesNotMatch(section, /lives in memory|loses only that open automatic session/);
 });

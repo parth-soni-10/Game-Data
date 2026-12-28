@@ -54,6 +54,7 @@ test('cleanRelease keeps real published fields and rejects drafts or missing dat
     published_at: '2026-12-26T13:36:39.000Z',
     body: '- **Copied sessions no longer land on a new account.** New text.',
     prerelease: false,
+    assets: [],
   });
   assert.equal(cleanRelease(githubRelease({ draft: true })), null);
   assert.equal(cleanRelease(githubRelease({ tag_name: '   ' })), null);

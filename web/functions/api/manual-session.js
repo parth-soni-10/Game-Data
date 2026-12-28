@@ -173,7 +173,18 @@ async function ensureWebDevice(env, profileId) {
   const found = await rest(env, `devices?select=id&id=eq.${id}&profile_id=eq.${encodeURIComponent(profileId)}&limit=1`);
   if (found.ok) {
     const rows = await found.json();
-    if (Array.isArray(rows) && rows.length > 0) return id;
+    if (Array.isArray(rows) && rows.length > 0) {
+      try {
+        await rest(env, `devices?id=eq.${id}&profile_id=eq.${encodeURIComponent(profileId)}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+          body: JSON.stringify({ name: 'Game Hours Web', last_seen: now }),
+        });
+      } catch (_) {
+        // The session write can still go ahead if refreshing last_seen fails.
+      }
+      return id;
+    }
   }
   const created = await rest(env, 'devices?select=id&on_conflict=id', {
     method: 'POST',

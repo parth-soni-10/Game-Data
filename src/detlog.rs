@@ -255,7 +255,7 @@ mod tests {
         assert!(!redacted.contains("Parth"));
         assert!(!redacted.contains("C:"));
         assert_eq!(
-            redact_path("/home/parth/private/game.exe"),
+            redact_path("/Users/parth/private/game.exe"),
             "<redacted-path>\\game.exe"
         );
         assert_eq!(redact_path("steam:620"), "steam:620");

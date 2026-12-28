@@ -7,6 +7,25 @@ use crate::timeutil::parse_iso;
 /// A session longer than this (2 hours) can show the gentle break note when
 /// the setting is on.
 pub const LONG_SESSION_SECONDS: i64 = 7200;
+/// Idle time (no keyboard or mouse input) that triggers the long-session check.
+pub const LONG_IDLE_SECONDS: i64 = 3600;
+
+/// A long session with no input waiting for count-all / trim-idle / discard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LongSessionPrompt {
+    pub session_id: String,
+    pub game: String,
+    pub duration: i64,
+    pub active_seconds: i64,
+}
+
+/// What the one-click long-session check does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LongSessionChoice {
+    CountAll,
+    TrimIdle,
+    Discard,
+}
 /// A gap at least this long (15 minutes) is an idle gap a session can be split at.
 pub const SPLIT_GAP_SECONDS: i64 = 900;
 /// A timed pause from the tray lasts one hour.
@@ -298,6 +317,73 @@ impl Shared {
         }
     }
 
+    /// Queue the one-click long-session check when a session ran long with no
+    /// input. Count-all keeps it, trim-idle keeps only the measured active
+    /// input time, and discard removes it.
+    pub(super) fn note_long_session_prompt(&self, session: &Session) {
+        if session.duration < LONG_SESSION_SECONDS {
+            return;
+        }
+        let active = session.active_seconds().unwrap_or(0).max(0);
+        let idle = session.duration.saturating_sub(active);
+        if idle < LONG_IDLE_SECONDS {
+            return;
+        }
+        if let Ok(mut slot) = self.pending_long_session.lock() {
+            *slot = Some(LongSessionPrompt {
+                session_id: session.id.clone(),
+                game: session.game.clone(),
+                duration: session.duration,
+                active_seconds: active,
+            });
+        }
+    }
+
+    pub fn take_long_session_prompt(&self) -> Option<LongSessionPrompt> {
+        self.pending_long_session
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+    }
+
+    /// Apply the chosen long-session action to the real saved session.
+    pub fn resolve_long_session(
+        &self,
+        prompt: &LongSessionPrompt,
+        choice: LongSessionChoice,
+    ) -> bool {
+        let Some(session) = self
+            .sessions
+            .records()
+            .into_iter()
+            .find(|row| row.id == prompt.session_id)
+        else {
+            return false;
+        };
+        match choice {
+            LongSessionChoice::CountAll => true,
+            LongSessionChoice::Discard => self.delete_session(&prompt.session_id),
+            LongSessionChoice::TrimIdle => {
+                let keep = session
+                    .active_seconds()
+                    .unwrap_or(0)
+                    .min(session.duration.max(0));
+                if keep <= 0 {
+                    return self.delete_session(&prompt.session_id);
+                }
+                let Some(start) = crate::timeutil::parse_iso(&session.start) else {
+                    return false;
+                };
+                let end = crate::timeutil::format_iso(start + Duration::seconds(keep));
+                let trimmed = self.edit_session(&session.id, &session.game, &session.start, &end);
+                if trimmed {
+                    self.bump();
+                }
+                trimmed
+            }
+        }
+    }
+
     /// Short note saved on one session, if any.
     pub fn session_note(&self, id: &str) -> Option<String> {
         self.sessions
@@ -340,6 +426,78 @@ impl Shared {
             record
                 .extra
                 .insert("note".into(), serde_json::Value::String(note.to_string()));
+        }
+        record.extra.insert(
+            "updated".into(),
+            serde_json::Value::from(crate::apprules::now_millis()),
+        );
+        if self.sessions.add_session(record).is_none() {
+            return false;
+        }
+        self.bump();
+        self.sync.request_push();
+        self.upload.request_session(id);
+        true
+    }
+
+    /// Clean a comma-separated tag list: trim, drop empty, cap at 32 characters
+    /// and keep up to eight unique tags in order.
+    pub fn clean_session_tags(tags: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for raw in tags {
+            let tag: String = raw.trim().chars().take(32).collect();
+            if tag.is_empty() {
+                continue;
+            }
+            if out
+                .iter()
+                .any(|old: &String| old.eq_ignore_ascii_case(&tag))
+            {
+                continue;
+            }
+            out.push(tag);
+            if out.len() >= 8 {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Short tags saved on one session.
+    pub fn session_tags(&self, id: &str) -> Vec<String> {
+        self.sessions
+            .records()
+            .into_iter()
+            .find(|record| record.id == id)
+            .map(|record| record.tags())
+            .unwrap_or_default()
+    }
+
+    /// Save or clear the tags on one session. Returns true when it changed.
+    pub fn set_session_tags(&self, id: &str, tags: &[String]) -> bool {
+        let tags = Self::clean_session_tags(tags);
+        let Some(mut record) = self
+            .sessions
+            .records()
+            .into_iter()
+            .find(|record| record.id == id)
+        else {
+            return false;
+        };
+        if record.tags() == tags {
+            return false;
+        }
+        if tags.is_empty() {
+            record.extra.remove("tags");
+        } else {
+            record.extra.insert(
+                "tags".into(),
+                serde_json::Value::Array(
+                    tags.iter()
+                        .map(|tag| serde_json::Value::String(tag.clone()))
+                        .collect(),
+                ),
+            );
         }
         record.extra.insert(
             "updated".into(),

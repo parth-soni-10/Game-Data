@@ -38,7 +38,7 @@ pub use tracking::ManualSession;
 mod updates;
 pub use updates::UpdateState;
 mod extras;
-pub use extras::PAUSE_MINUTES;
+pub use extras::{LongSessionChoice, LongSessionPrompt, PAUSE_MINUTES};
 
 /// The last save that failed and was not shown yet. Saves run on the tracker
 /// threads too, so they leave the reason here for the window to pick up.
@@ -226,6 +226,8 @@ pub struct Shared {
     pub last_tracked_app: Arc<Mutex<Option<LastTrackedApp>>>,
     /// A gentle break note waiting for a long session that just ended.
     pub pending_break_note: Arc<Mutex<Option<String>>>,
+    pub pending_long_session: Arc<Mutex<Option<LongSessionPrompt>>>,
+    pub metadata_refresh: Arc<Mutex<Option<(usize, usize, String)>>>,
     /// Sleep/hibernate/lid events queued by the Windows power window for the
     /// tracker thread to trim active sessions.
     pub power_events: Arc<Mutex<Vec<crate::power::PowerEvent>>>,
@@ -544,6 +546,8 @@ impl Shared {
             leaderboard_busy: AtomicBool::new(false),
             last_tracked_app: Arc::new(Mutex::new(None)),
             pending_break_note: Arc::new(Mutex::new(None)),
+            pending_long_session: Arc::new(Mutex::new(None)),
+            metadata_refresh: Arc::new(Mutex::new(None)),
             power_events: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
@@ -696,6 +700,44 @@ impl Shared {
         removed
     }
 
+    /// Plain health check of the local data files used at start. The store
+    /// already repairs a damaged JSON snapshot from SQLite or the last good
+    /// copy; this reports plainly what is on disk right now.
+    pub fn data_health_report(&self) -> String {
+        let json = self.paths.sessions_file();
+        let db = json.with_extension("db");
+        let json_state = match std::fs::read_to_string(&json) {
+            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(value) => {
+                    let count = value
+                        .get("sessions")
+                        .and_then(|sessions| sessions.as_array())
+                        .or_else(|| value.as_array())
+                        .map(|rows| rows.len())
+                        .unwrap_or(0);
+                    format!("JSON snapshot readable ({count} sessions)")
+                }
+                Err(_) => "JSON snapshot damaged; SQLite or last good copy is used".into(),
+            },
+            Err(_) => "JSON snapshot not created yet".into(),
+        };
+        let db_state = if db.exists() {
+            match rusqlite::Connection::open(&db).and_then(|conn| {
+                conn.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            }) {
+                Ok(result) if result.eq_ignore_ascii_case("ok") => {
+                    "SQLite ledger healthy".to_string()
+                }
+                Ok(result) => format!("SQLite ledger reported: {result}"),
+                Err(err) => format!("SQLite ledger unreadable: {err}"),
+            }
+        } else {
+            "SQLite ledger not created yet".into()
+        };
+        let backups = self.list_backups().len();
+        format!("{json_state}; {db_state}; {backups} local backup(s) available.")
+    }
+
     pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {
         self.power_events
             .lock()
@@ -721,6 +763,75 @@ impl Shared {
         }
         self.bump();
         found
+    }
+
+    /// Visible progress for a whole-library metadata refresh.
+    pub fn metadata_refresh_status(&self) -> Option<(usize, usize, String)> {
+        self.metadata_refresh
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Refresh real metadata for the given game names in the background, one
+    /// at a time, reporting real progress. Local-only mode refuses to send.
+    pub fn start_metadata_refresh(self: &Arc<Self>, names: Vec<String>) -> bool {
+        if self.config().local_only {
+            if let Ok(mut slot) = self.metadata_refresh.lock() {
+                *slot = Some((
+                    0,
+                    names.len(),
+                    "Metadata refresh is off in local-only mode because it sends your key hash."
+                        .into(),
+                ));
+            }
+            return false;
+        }
+        if let Ok(slot) = self.metadata_refresh.lock() {
+            if slot.as_ref().is_some_and(|(done, total, _)| done < total) {
+                return false;
+            }
+        }
+        let shared = self.clone();
+        let total = names.len();
+        if let Ok(mut slot) = self.metadata_refresh.lock() {
+            *slot = Some((0, total, format!("Refreshing metadata 0 of {total}...")));
+        }
+        let _ = std::thread::Builder::new()
+            .name("metadata-refresh".into())
+            .spawn(move || {
+                let mut done = 0usize;
+                let mut failed = 0usize;
+                for name in names {
+                    if shared.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                        break;
+                    }
+                    if shared.refresh_game_details(&name).is_err() {
+                        failed += 1;
+                    }
+                    done += 1;
+                    if let Ok(mut slot) = shared.metadata_refresh.lock() {
+                        *slot = Some((
+                            done,
+                            total,
+                            format!("Refreshing metadata {done} of {total}..."),
+                        ));
+                    }
+                    shared.bump();
+                }
+                if let Ok(mut slot) = shared.metadata_refresh.lock() {
+                    *slot = Some((
+                        total,
+                        total,
+                        format!(
+                            "Metadata refresh finished: {} refreshed, {failed} not found.",
+                            total - failed
+                        ),
+                    ));
+                }
+                shared.bump();
+            });
+        true
     }
 
     pub fn extras_snapshot(&self) -> crate::extras::Extras {

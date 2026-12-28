@@ -185,26 +185,133 @@ async function fetchLayout(env, pid) {
   }
 }
 
+const GAME_STATUSES = new Set(['backlog', 'playing', 'on_hold', 'finished', 'completed', 'dropped']);
+
+function gameMeta(row) {
+  const status = String((row && row.status) || '').trim().toLowerCase();
+  const date = (value) => {
+    const text = String(value || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+  };
+  const rawHalf = Number(row && (row.half_stars ?? row.halfStars));
+  const halfStars = Number.isFinite(rawHalf) ? Math.max(0, Math.min(10, Math.round(rawHalf))) : 0;
+  return {
+    status: GAME_STATUSES.has(status) ? status : '',
+    startedOn: date(row && (row.started_on ?? row.startedOn)),
+    finishedOn: date(row && (row.finished_on ?? row.finishedOn)),
+    halfStars,
+    verdict: String((row && row.verdict) || '').trim().slice(0, 120),
+    notes: String((row && row.notes) || '').trim().slice(0, 2000),
+  };
+}
+
+// Optional game_details table (game-details.sql): status, dates and review
+// per game. A missing table returns an empty map so the summary still loads.
+async function fetchGameDetails(env, pid) {
+  try {
+    const rows = await fetchAll(
+      env,
+      `game_details?select=game_id,status,started_on,finished_on,half_stars,verdict,notes&profile_id=eq.${encodeURIComponent(pid)}&order=game_id.asc`,
+    );
+    const map = new Map();
+    for (const row of rows.rows) {
+      const id = String((row && row.game_id) || '');
+      if (id) map.set(id, row);
+    }
+    return { map, truncated: rows.truncated };
+  } catch {
+    return { map: new Map(), truncated: false };
+  }
+}
+
+function localWeekdayHour(ms, tz) {
+  if (tz.timeZone) {
+    const p = zonedParts(ms, tz.timeZone);
+    const jsDay = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+    return { day: (jsDay + 6) % 7, hour: p.hour };
+  }
+  const local = new Date(ms - tz.tzOffset * 60000);
+  return { day: (local.getUTCDay() + 6) % 7, hour: local.getUTCHours() };
+}
+
+function nextLocalHourMs(ms, tz) {
+  if (tz.timeZone) {
+    const offset = zoneOffset(ms, tz.timeZone);
+    const localWall = ms - offset * 60000;
+    const nextWall = (Math.floor(localWall / 3600000) + 1) * 3600000;
+    let boundary = nextWall + offset * 60000;
+    const refined = zoneOffset(boundary, tz.timeZone);
+    if (refined !== offset) boundary = nextWall + refined * 60000;
+    return boundary > ms ? boundary : ms + 3600000;
+  }
+  const local = ms - tz.tzOffset * 60000;
+  return (Math.floor(local / 3600000) + 1) * 3600000 + tz.tzOffset * 60000;
+}
+
+// Seven Monday-first weekday rows by 24 local-hour cells, in seconds. Uses
+// every real session for the profile and respects the visitor's time zone.
+export function buildHeatmap(sessions, tz, ignoredIds = new Set()) {
+  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const s of Array.isArray(sessions) ? sessions : []) {
+    const gameId = s && s.game_id !== null && s.game_id !== undefined ? String(s.game_id) : '';
+    if (ignoredIds.has(gameId)) continue;
+    const start = Date.parse(s && s.started_at);
+    const secs = sessionSeconds(s || {});
+    if (!Number.isFinite(start) || secs <= 0) continue;
+    let cursor = Math.floor(start / 1000) * 1000;
+    let remaining = secs * 1000;
+    for (let guard = 0; remaining > 0 && guard < 20000; guard++) {
+      const boundary = nextLocalHourMs(cursor, tz);
+      const take = Math.min(remaining, Math.max(1000, boundary - cursor));
+      const slot = localWeekdayHour(cursor, tz);
+      grid[slot.day][slot.hour] += take / 1000;
+      cursor += take;
+      remaining -= take;
+    }
+  }
+  return grid.map((row) => row.map((value) => Math.round(value)));
+}
+
 function isoOrNull(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// `devices.last_seen` is refreshed by every upload. Older databases may not
-// have the table or column, so a missing value never breaks the dashboard.
-async function fetchLastUpdated(env, pid) {
+// `devices.last_seen` is refreshed by every upload and by web manual sessions.
+// Older databases may not have the table or name column, so a missing value
+// never breaks the dashboard. Any row created by the website is named
+// "Game Hours Web" by ensureWebDevice; all other rows are desktop PCs.
+export function cleanDeviceList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const row of value.slice(0, 100)) {
+    if (!row || typeof row !== 'object') continue;
+    const name = String(row.name || '').trim().slice(0, 80) || 'PC';
+    const lastSeen = isoOrNull(row.lastSeen ?? row.last_seen);
+    if (!lastSeen) continue;
+    out.push({
+      name,
+      kind: name === 'Game Hours Web' ? 'web' : 'pc',
+      lastSeen,
+    });
+  }
+  out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.name.localeCompare(b.name));
+  return out.slice(0, 50);
+}
+
+async function fetchDevices(env, pid) {
   try {
     const res = await rest(
       env,
-      `devices?select=last_seen&profile_id=eq.${encodeURIComponent(pid)}&last_seen=not.is.null&order=last_seen.desc&limit=1`,
+      `devices?select=id,name,last_seen&profile_id=eq.${encodeURIComponent(pid)}&last_seen=not.is.null&order=last_seen.desc&limit=100`,
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    return isoOrNull(rows[0] && rows[0].last_seen);
+    if (!Array.isArray(rows)) return [];
+    return cleanDeviceList(rows);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -434,11 +541,24 @@ export function buildSummary(
   layout = null,
 ) {
   const tz = { tzOffset, timeZone: normalizeTimeZone(timeZone) };
+  const gamesWithMeta = (Array.isArray(games) ? games : []).map((game) => {
+    if (!game || typeof game !== 'object') return game;
+    const meta = gameMeta(game);
+    return {
+      ...game,
+      status: meta.status,
+      started_on: meta.startedOn,
+      finished_on: meta.finishedOn,
+      half_stars: meta.halfStars,
+      verdict: meta.verdict,
+      notes: meta.notes,
+    };
+  });
   const todayNum = localDayNumber(nowMs, tz);
   const todayLocal = new Date(todayNum * DAY_MS);
   const activeRules = ignoredRuleList(ignoredApps);
   const ignoredIds = new Set();
-  for (const g of games) {
+  for (const g of gamesWithMeta) {
     if (activeRules.some((rule) => ruleMatches(rule, g.name, g.exe, g.path_pattern))) {
       const id = g.id === null || g.id === undefined ? '' : String(g.id);
       if (id) ignoredIds.add(id);
@@ -465,12 +585,13 @@ export function buildSummary(
   const weekSessions = [];
 
   const byGame = new Map();
-  for (const g of games) {
+  for (const g of gamesWithMeta) {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
     if (ignoredIds.has(id)) continue;
     const posterUrl = safeUrl(g.poster_url ?? g.posterUrl, true);
     const iconUrl = safeUrl(g.icon_url ?? g.iconUrl, true) || steamIconFromPoster(posterUrl);
     const store = gameStoreInfo(g, posterUrl, iconUrl);
+    const meta = gameMeta(g);
     byGame.set(id, {
       id: g.id ?? null,
       name: String(g.name || 'Unnamed game'),
@@ -481,6 +602,12 @@ export function buildSummary(
       igdbId: numberOrNull(g.igdb_id ?? g.igdbId),
       storeUrl: store.storeUrl,
       steamAppId: store.steamAppId,
+      status: meta.status,
+      startedOn: meta.startedOn,
+      finishedOn: meta.finishedOn,
+      halfStars: meta.halfStars,
+      verdict: meta.verdict,
+      notes: meta.notes,
       seconds: 0,
       days: [0, 0, 0, 0, 0, 0, 0],
     });
@@ -513,6 +640,12 @@ export function buildSummary(
         igdbId: null,
         storeUrl: '',
         steamAppId: null,
+        status: '',
+        startedOn: '',
+        finishedOn: '',
+        halfStars: 0,
+        verdict: '',
+        notes: '',
         seconds: 0,
         days: [0, 0, 0, 0, 0, 0, 0],
       };
@@ -561,7 +694,7 @@ export function buildSummary(
   const gameList = [...byGame.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
   weekSessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.game.localeCompare(b.game));
 
-  const recapGames = games.filter((g) => {
+  const recapGames = gamesWithMeta.filter((g) => {
     const id = g.id === null || g.id === undefined ? '' : String(g.id);
     return !ignoredIds.has(id);
   });
@@ -570,6 +703,7 @@ export function buildSummary(
     return !ignoredIds.has(id);
   });
   const recap = buildRecap(recapGames, recapSessions, tzOffset, nowMs, anchorDate, tz.timeZone);
+  const heatmap = buildHeatmap(recapSessions, tz, ignoredIds);
   const goalNumber = Number(profile && profile.daily_goal_minutes);
   const dailyGoalMinutes = Number.isFinite(goalNumber)
     ? Math.max(0, Math.min(1440, Math.round(goalNumber)))
@@ -590,6 +724,7 @@ export function buildSummary(
     games: gameList,
     weekSessions,
     recap,
+    heatmap,
     shelves: layout && Array.isArray(layout.shelves) ? layout.shelves : [],
     tiers: layout && layout.tiers ? layout.tiers : defaultTiers(),
     lastUpdated: isoOrNull(lastUpdated),
@@ -637,14 +772,21 @@ export async function onRequest(context) {
     const profile = profiles[0];
 
     const pid = encodeURIComponent(String(profile.id));
-    const [games, sessions, ignoredApps, lastUpdated, active, layout] = await Promise.all([
+    const [games, sessions, ignoredApps, deviceRows, active, layout, gameDetails] = await Promise.all([
       fetchGames(env, pid),
       fetchAll(env, `sessions?select=*&profile_id=eq.${pid}&order=id.asc`),
       fetchIgnoredApps(env, pid),
-      fetchLastUpdated(env, pid),
+      fetchDevices(env, pid),
       fetchActive(env, pid),
       fetchLayout(env, pid),
+      fetchGameDetails(env, pid),
     ]);
+    const devices = cleanDeviceList(deviceRows);
+    const lastUpdated = devices.length > 0 ? devices[0].lastSeen : null;
+    for (const game of games.rows) {
+      const detail = gameDetails.map.get(String(game.id));
+      if (detail) Object.assign(game, detail);
+    }
     await enrichCovers(env, profile.id, games.rows);
     const summary = buildSummary(
       profile,
@@ -659,7 +801,8 @@ export async function onRequest(context) {
       active.map,
       layout,
     );
-    summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated;
+    summary.devices = devices;
+    summary.truncated = sessions.truncated || games.truncated || ignoredApps.truncated || gameDetails.truncated;
     return json(summary);
   } catch {
     return json({ error: 'unavailable' }, 502);

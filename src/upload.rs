@@ -967,6 +967,63 @@ impl Worker {
         for row in &mut tiers.rows {
             row.games.retain(|game| !private(game));
         }
+        let mut titles_by_key = BTreeMap::new();
+        for name in games.keys() {
+            titles_by_key.insert(name.trim().to_lowercase(), name.clone());
+        }
+        let detail_keys: std::collections::BTreeSet<String> = extras
+            .backlog
+            .keys()
+            .chain(extras.game_reviews.keys())
+            .cloned()
+            .collect();
+        let mut game_details = Vec::new();
+        for key in detail_keys {
+            let name = titles_by_key
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| key.clone());
+            if private(&name) || private(&key) {
+                continue;
+            }
+            let mut row = Map::new();
+            row.insert("name".into(), json!(name));
+            if let Some(plan) = extras.backlog.get(&key) {
+                if !plan.status.trim().is_empty() {
+                    row.insert("status".into(), json!(plan.status));
+                }
+                if let Some(date) = plan
+                    .started_on
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|date| !date.is_empty())
+                {
+                    row.insert("startedOn".into(), json!(date));
+                }
+                if let Some(date) = plan
+                    .finished_on
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|date| !date.is_empty())
+                {
+                    row.insert("finishedOn".into(), json!(date));
+                }
+            }
+            if let Some(review) = extras.game_reviews.get(&key) {
+                if review.half_stars > 0 {
+                    row.insert("halfStars".into(), json!(review.half_stars.min(10)));
+                }
+                if !review.verdict.trim().is_empty() {
+                    row.insert("verdict".into(), json!(review.verdict.trim()));
+                }
+                if !review.notes.trim().is_empty() {
+                    row.insert("notes".into(), json!(review.notes.trim()));
+                }
+            }
+            if row.len() > 1 {
+                game_details.push(Value::Object(row));
+            }
+        }
         let mut out = json!({
             "keyHash": hash_key(&identity.key),
             "device": {
@@ -981,6 +1038,7 @@ impl Worker {
             "ignoredApps": rule_rows,
             "shelves": shelves,
             "tiers": tiers,
+            "gameDetails": game_details,
         });
         if let (Some(ids), Some(map)) = (keep_session_ids, out.as_object_mut()) {
             map.insert("fullSync".into(), json!(true));
@@ -1313,6 +1371,33 @@ mod tests {
     }
 
     #[test]
+    fn payload_carries_game_details_and_skips_private_titles() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        sessions.add_session(record("s1", "Hades II"));
+        let mut extras = crate::extras::Extras::default();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        extras.set_backlog_status("Hades II", "playing", today);
+        extras.set_game_review("Hades II", 7, "Worth it", "Great finish");
+        extras.set_backlog_status("Secret Game", "completed", today);
+        extras.set_game_review("Secret Game", 10, "Perfect", "Hidden");
+        extras.save(&dir.join("extras.json")).expect("save extras");
+        let mut config = sync_config();
+        config.private_games.push("Secret Game".into());
+        let w = worker(&dir, sessions, "http://127.0.0.1:1/api/upload".into());
+        *w.config.lock().unwrap() = config;
+        let payload = w.payload(&w.sessions.records(), &[], &[], None);
+        let details = payload["gameDetails"].as_array().unwrap();
+        assert_eq!(details.len(), 1, "private game details are never uploaded");
+        assert_eq!(details[0]["name"], "Hades II");
+        assert_eq!(details[0]["status"], "playing");
+        assert_eq!(details[0]["startedOn"], "2026-12-20");
+        assert_eq!(details[0]["halfStars"], 7);
+        assert!(!payload.to_string().contains("Secret Game"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn payload_carries_shelves_and_tiers_from_extras() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
@@ -1327,6 +1412,91 @@ mod tests {
         assert_eq!(payload["shelves"][0]["games"][0], "Hades II");
         assert_eq!(payload["tiers"]["rows"][0]["label"], "S");
         assert_eq!(payload["tiers"]["rows"][0]["games"][0], "Celeste");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn payload_fields_match_the_upload_transparency_panel() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut saved = record("s1", "Hades II");
+        saved.extra.insert("rating".into(), json!(4));
+        saved.extra.insert("finished".into(), json!(true));
+        saved.extra.insert("activeSeconds".into(), json!(1200));
+        saved
+            .extra
+            .insert("notes".into(), json!("private local note"));
+        sessions.add_session(saved);
+        let mut config = sync_config();
+        config.ignored_apps.push(crate::apprules::AppRule::new(
+            "Chat App",
+            r"C:\Users\Parth\Chat\chat.exe",
+            "",
+        ));
+        let mut extras = crate::extras::Extras::default();
+        extras.set_backlog_status(
+            "Hades II",
+            "completed",
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+        );
+        extras.set_game_review("Hades II", 9, "Great bosses", "Finish the epilogue");
+        extras.save(&dir.join("extras.json")).expect("save extras");
+        let w = worker(&dir, sessions, "http://127.0.0.1:1/api/upload".into());
+        *w.config.lock().unwrap() = config;
+        let payload = w.payload(
+            &w.sessions.records(),
+            &["gone".into()],
+            &["Old Game".into()],
+            Some(&["s1".into()]),
+        );
+        let top: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        for key in &top {
+            assert!(
+                crate::transparency::TOP_LEVEL_FIELDS.contains(key),
+                "undocumented upload field {key}"
+            );
+        }
+        for key in crate::transparency::TOP_LEVEL_FIELDS {
+            assert!(top.contains(key), "documented upload field {key} missing");
+        }
+        let device = payload["device"].as_object().unwrap();
+        assert!(device
+            .keys()
+            .all(|key| crate::transparency::DEVICE_FIELDS.contains(&key.as_str())));
+        let session = payload["sessions"][0].as_object().unwrap();
+        assert!(session
+            .keys()
+            .all(|key| crate::transparency::SESSION_FIELDS.contains(&key.as_str())));
+        let game = payload["games"][0].as_object().unwrap();
+        assert!(game
+            .keys()
+            .all(|key| crate::transparency::GAME_FIELDS.contains(&key.as_str())));
+        let rule = payload["ignoredApps"][0].as_object().unwrap();
+        assert!(rule
+            .keys()
+            .all(|key| crate::transparency::RULE_FIELDS.contains(&key.as_str())));
+        let detail = payload["gameDetails"][0].as_object().unwrap();
+        assert!(detail
+            .keys()
+            .all(|key| crate::transparency::GAME_DETAIL_FIELDS.contains(&key.as_str())));
+        assert_eq!(detail["name"], "Hades II");
+        assert_eq!(detail["status"], "completed");
+        assert_eq!(detail["startedOn"], "2026-12-20");
+        assert_eq!(detail["finishedOn"], "2026-12-20");
+        assert_eq!(detail["halfStars"], 9);
+        assert_eq!(detail["verdict"], "Great bosses");
+        assert_eq!(detail["notes"], "Finish the epilogue");
+        let text = payload.to_string();
+        assert!(
+            !text.contains("private local note"),
+            "session notes must stay local"
+        );
+        assert!(text.contains("keyHash") && !text.contains("secret"));
         let _ = fs::remove_dir_all(dir);
     }
 

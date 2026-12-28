@@ -42,6 +42,32 @@ pub(super) fn pick_import_file() -> Option<std::path::PathBuf> {
     }
 }
 
+pub(super) fn pick_playnite_file() -> Option<std::path::PathBuf> {
+    let open = || {
+        rfd::FileDialog::new()
+            .set_title("Import Playnite CSV export")
+            .add_filter("Playnite CSV", &["csv"])
+            .pick_file()
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("playnite-picker".into())
+            .spawn(move || {
+                let _ = tx.send(open());
+            });
+        if spawned.is_err() {
+            return None;
+        }
+        rx.recv().ok().flatten()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open()
+    }
+}
+
 /// The real key handlers in `ui.rs`: dashboard, settings, sessions search,
 /// library, reload local data and quit.
 pub(super) const SHORTCUTS: [(&str, &str); 6] = [
@@ -284,21 +310,6 @@ pub(super) fn last_played_label(last_played: Option<&str>) -> String {
     }
 }
 
-/// Round a price to cents and drop a zero value (which means no price).
-pub(super) fn parse_price_value(price: f64) -> Option<f64> {
-    if !price.is_finite() || price <= 0.0 {
-        return None;
-    }
-    Some((price.min(100_000.0) * 100.0).round() / 100.0)
-}
-
-pub(super) fn format_cost(value: f64) -> String {
-    if !value.is_finite() || value < 0.0 {
-        return "$0.00".into();
-    }
-    format!("${value:.2}")
-}
-
 /// Settings uses two columns on a normal window and one column on a narrow
 /// window so cards never clip. The threshold is the page width inside the
 /// sidebar and page padding.
@@ -444,25 +455,23 @@ impl GameHoursApp {
                     Self::tracked_apps_card,
                     Self::ignored_apps_card,
                     Self::left_out_card,
-                    Self::overlay_card,
-                    Self::limits_card,
-                    Self::private_card,
-                    Self::alerts_card,
-                    Self::titles_card,
                 ];
                 let right = [
                     Self::local_only_card as fn(&mut Self, &mut Ui, &SettingsSearch, &mut bool),
+                    Self::transparency_card,
                     Self::devices_card,
                     Self::stores_card,
                     Self::imports_card,
                     Self::emulators_card,
                     Self::reconcile_card,
                     Self::software_card,
-                    Self::calibration_card,
+                    Self::limits_card,
+                    Self::private_card,
                     Self::detection_log_card,
-                    Self::cost_card,
+                    Self::titles_card,
                     Self::updates_card,
                     Self::data_card,
+                    Self::performance_card,
                     Self::privacy_card,
                     Self::account_card,
                     Self::conflicts_card,
@@ -546,6 +555,19 @@ impl GameHoursApp {
                 "Cool blue colours and snow in December. It turns off by itself after New Year's.",
             ],
         );
+        let show_high_contrast =
+            search.row(&section, &["High contrast", "Accessibility", "contrast"]);
+        let show_reduce_motion =
+            search.row(&section, &["Reduce motion", "Accessibility", "motion"]);
+        let show_colorblind = search.row(
+            &section,
+            &[
+                "Colour-blind-safe charts",
+                "Color blind",
+                "chart patterns",
+                "Accessibility",
+            ],
+        );
         let show_graph = search.row(&section, &["Graph colour"]);
         let show_text_size = search.row(
             &section,
@@ -559,7 +581,15 @@ impl GameHoursApp {
                 "Only English is checked so far. More languages join when their strings are checked.",
             ],
         );
-        if !(show_theme || show_winter || show_graph || show_text_size || show_language) {
+        if !(show_theme
+            || show_winter
+            || show_high_contrast
+            || show_reduce_motion
+            || show_colorblind
+            || show_graph
+            || show_text_size
+            || show_language)
+        {
             return;
         }
         if *drawn {
@@ -600,6 +630,57 @@ impl GameHoursApp {
                 ) {
                     self.shared
                         .update_config(|config| config.winter_theme = winter);
+                }
+            }
+            if show_colorblind {
+                gaps.gap(ui, GAP_MD);
+                let mut charts = self.shared.config().colorblind_charts;
+                if setting_toggle(
+                    ui,
+                    "Colour-blind-safe charts",
+                    "Use a colour-blind-safe series palette and stripe, dot or line pattern fills, so chart series are never told apart by colour alone.",
+                    &mut charts,
+                ) {
+                    self.shared
+                        .update_config(|config| config.colorblind_charts = charts);
+                    crate::ui_theme::set_colorblind_charts(charts);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
+                }
+            }
+            if show_high_contrast {
+                gaps.gap(ui, GAP_MD);
+                let mut high = self.shared.config().high_contrast;
+                if setting_toggle(
+                    ui,
+                    "High contrast",
+                    "Use black/white surfaces, brighter borders and stronger text contrast in both themes.",
+                    &mut high,
+                ) {
+                    self.shared
+                        .update_config(|config| config.high_contrast = high);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::set_high_contrast(high);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
+                }
+            }
+            if show_reduce_motion {
+                gaps.gap(ui, GAP_MD);
+                let mut motion = self.shared.config().reduce_motion;
+                if setting_toggle(
+                    ui,
+                    "Reduce motion",
+                    "Hide the drifting snow and stop app motion while keeping the same screens and data.",
+                    &mut motion,
+                ) {
+                    self.shared
+                        .update_config(|config| config.reduce_motion = motion);
+                    let mode = self.shared.config().theme_mode;
+                    let winter = crate::ui_theme::winter_now(self.shared.config().winter_theme);
+                    crate::ui_theme::set_reduce_motion(motion);
+                    crate::ui_theme::apply_theme(ui.ctx(), &mode, winter);
                 }
             }
             if show_graph {
@@ -680,6 +761,13 @@ impl GameHoursApp {
                 "Open in the tray at Windows sign-in. A normal launch still opens the dashboard.",
             ],
         );
+        let show_low_memory = search.row(
+            &section,
+            &[
+                "Low-memory tray mode",
+                "Start hidden in the tray, stop painting while hidden and wake the hidden window every 30 seconds instead of every 2 seconds.",
+            ],
+        );
         let show_notifications = search.row(
             &section,
             &[
@@ -733,6 +821,17 @@ impl GameHoursApp {
                             "Start with Windows is on — move the exe to a permanent folder".into(),
                         );
                     }
+                }
+            }
+            if show_low_memory {
+                let mut low_memory = config.low_memory_tray;
+                if setting_toggle(
+                    ui,
+                    "Low-memory tray mode",
+                    "Start hidden in the tray, stop painting while hidden and wake the hidden window every 30 seconds instead of every 2 seconds. Open the dashboard from the tray when needed; tracking keeps running.",
+                    &mut low_memory,
+                ) {
+                    self.shared.update_config(|config| config.low_memory_tray = low_memory);
                 }
             }
             if show_minimized {
@@ -1735,8 +1834,6 @@ impl GameHoursApp {
         }
     }
 
-    /// Optional cost per hour. Off by default. Enter the price you paid for a
-    /// game and the dashboard can show what each hour cost.
     /// Encrypted device pairing and the paired device list with one-click
     /// revoke. Invite links carry no access key or pairing code.
     fn devices_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
@@ -1866,8 +1963,8 @@ impl GameHoursApp {
         }
     }
 
-    /// Read-only store imports from public data. No sign-in, no passwords and
-    /// no writes to any store.
+    /// Read-only game-length and achievement lookups from public data. No
+    /// sign-in, no passwords and no writes to any store.
     fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
         if *drawn {
             ui.add_space(GAP_MD);
@@ -1875,116 +1972,18 @@ impl GameHoursApp {
         *drawn = true;
         let mut refresh_achievements = false;
         let mut lookup_length = false;
+        let mut chosen_length_style: Option<(String, String)> = None;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "download-01", "Store imports", Some("Read-only"));
+            card_heading(ui, "download-01", "Game lengths & achievements", Some("Lookup + style"));
             ui.add(
                 egui::Label::new(
-                    RichText::new("Read owned games and play time from a public Steam profile. Only public data is read; there is no password prompt and nothing is written to a store.")
+                    RichText::new("Cache real HowLongToBeat lengths and poll counts and Steam achievement progress without a password or any store write. Pick one length style per game; the choice is saved in extras.json.")
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
-            ui.add_space(GAP_SM);
-            let mut run_import = false;
-            let mut run_wishlist = false;
-            ui.horizontal_wrapped(|ui| {
-                text_field(
-                    ui,
-                    "steam-account",
-                    &mut self.steam_account_input,
-                    "Steam profile name or SteamID64",
-                    200.0,
-                    32.0,
-                );
-                if primary_button(ui, "Import Steam").clicked() {
-                    run_import = true;
-                }
-                if secondary_button(ui, "Import wishlist").clicked() {
-                    run_wishlist = true;
-                }
-            });
-            if run_import {
-                let account = self.steam_account_input.trim().to_string();
-                let message = match self.shared.import_steam_games(&account) {
-                    Ok(message) => message,
-                    Err(err) => err,
-                };
-                self.notice = Some(message);
-            }
-            if run_wishlist {
-                let account = self.steam_account_input.trim().to_string();
-                let message = match self.shared.import_steam_wishlist(&account) {
-                    Ok(message) => message,
-                    Err(err) => err,
-                };
-                self.notice = Some(message);
-            }
-            let cache = self.shared.import_cache();
-            ui.add_space(GAP_SM);
-            if cache.games.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("No import yet. Enter a public Steam profile to read its owned games and recorded play time.")
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    )
-                    .wrap(),
-                );
-            } else {
-                ui.label(mono_label(
-                    format!(
-                        "{} GAMES · FETCHED {}",
-                        cache.games.len(),
-                        cache.games_fetched
-                    ),
-                    8.0,
-                ));
-                for game in cache.games.iter().take(4) {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(&game.name)
-                                .font(FontId::proportional(10.5))
-                                .color(text_color()),
-                        );
-                        let note = match game.hours {
-                            Some(hours) => format!("{hours:.1} h on Steam"),
-                            None => "play time private".into(),
-                        };
-                        ui.label(RichText::new(note).font(mono(8.5)).color(faint_color()));
-                    });
-                }
-                if cache.games.len() > 4 {
-                    ui.label(mono_label(
-                        format!("+ {} MORE", cache.games.len() - 4),
-                        8.0,
-                    ));
-                }
-            }
-            ui.add_space(GAP_SM);
-            for source in crate::imports::IMPORT_SOURCES {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new(source.label)
-                            .font(mono_medium(8.5))
-                            .color(if source.available {
-                                text_color()
-                            } else {
-                                faint_color()
-                            }),
-                    );
-                    ui.label(
-                        RichText::new(source.note)
-                            .font(FontId::proportional(10.0))
-                            .color(if source.available {
-                                muted_color()
-                            } else {
-                                faint_color()
-                            }),
-                    );
-                });
-            }
             ui.add_space(GAP_SM);
             ui.label(mono_label("GAME LENGTHS", 8.0));
             ui.horizontal_wrapped(|ui| {
@@ -2011,10 +2010,11 @@ impl GameHoursApp {
                 );
             }
             let length_cache = self.shared.length_cache();
+            let length_styles = self.shared.extras_snapshot();
             if length_cache.is_empty() {
                 ui.add(
                     egui::Label::new(
-                        RichText::new("No length data yet. Look up a game title to read HowLongToBeat's main story, main + extras and completionist times. Each result is cached with its source and date.")
+                        RichText::new("No length data yet. Look up a game title to read real HowLongToBeat times and poll counts. A failed lookup says why and adds nothing; missing poll counts say not checked.")
                             .font(FontId::proportional(10.0))
                             .color(faint_color()),
                     )
@@ -2022,14 +2022,26 @@ impl GameHoursApp {
                 );
             } else {
                 for length in length_cache.values().take(5) {
+                    let selected = length_styles.length_style(&length.game);
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
                         ui.label(
                             RichText::new(&length.game)
                                 .font(FontId::proportional(10.5))
                                 .color(text_color()),
-                        );
+                        )
+                        .on_hover_text(length.summary());
+                        for style in crate::lengths::LengthStyle::ALL {
+                            if ui
+                                .selectable_label(selected == style, style.label())
+                                .clicked()
+                            {
+                                chosen_length_style =
+                                    Some((length.game.clone(), style.key().to_string()));
+                            }
+                        }
                         ui.label(
-                            RichText::new(length.summary())
+                            RichText::new(length.style_summary(selected))
                                 .font(mono(8.5))
                                 .color(muted_color()),
                         );
@@ -2039,62 +2051,6 @@ impl GameHoursApp {
                                 .color(faint_color()),
                         );
                     });
-                }
-            }
-            ui.add_space(GAP_SM);
-            ui.label(mono_label("CONSOLE SYNC", 8.0));
-            for source in crate::imports::CONSOLE_SOURCES {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new(source.label)
-                            .font(mono_medium(8.5))
-                            .color(faint_color()),
-                    );
-                    ui.label(
-                        RichText::new(source.note)
-                            .font(FontId::proportional(10.0))
-                            .color(faint_color()),
-                    );
-                });
-            }
-            if cache.wishlist.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("Wishlist: no import yet. Use Import wishlist with a public Steam profile.")
-                            .font(FontId::proportional(10.0))
-                            .color(faint_color()),
-                    )
-                    .wrap(),
-                );
-            } else {
-                ui.label(mono_label(
-                    format!(
-                        "WISHLIST · {} GAMES · FETCHED {}",
-                        cache.wishlist.len(),
-                        cache.wishlist_fetched
-                    ),
-                    8.0,
-                ));
-                let names = cache
-                    .wishlist
-                    .iter()
-                    .take(6)
-                    .map(|item| item.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(names)
-                            .font(FontId::proportional(10.5))
-                            .color(text_color()),
-                    )
-                    .wrap(),
-                );
-                if cache.wishlist.len() > 6 {
-                    ui.label(mono_label(
-                        format!("+ {} MORE", cache.wishlist.len() - 6),
-                        8.0,
-                    ));
                 }
             }
             ui.add_space(GAP_SM);
@@ -2136,14 +2092,13 @@ impl GameHoursApp {
                 refresh_achievements = true;
             }
             ui.add_space(GAP_XS);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(crate::imports::steam_import_unverified_note())
-                        .font(FontId::proportional(9.5))
-                        .color(faint_color()),
-                )
-                .wrap(),
-            );
+            if secondary_button(ui, "Import Steam shortcuts").clicked() {
+                self.notice = Some(match self.shared.import_steam_shortcuts() {
+                    Ok((_, message)) => message,
+                    Err(err) => err,
+                });
+            }
+            ui.add_space(GAP_XS);
         });
         if refresh_achievements {
             let games = self.shared.import_cache().games;
@@ -2172,10 +2127,21 @@ impl GameHoursApp {
             let query = self.length_query.trim().to_string();
             match self.shared.lookup_game_length(&query) {
                 Ok(length) => {
-                    self.length_note = format!("{} — {}", length.game, length.summary());
+                    let style = self.shared.extras_snapshot().length_style(&length.game);
+                    self.length_note = format!("{} - {}", length.game, length.style_summary(style));
                 }
                 Err(err) => self.length_note = err,
             }
+        }
+        if let Some((game, style)) = chosen_length_style {
+            let label = crate::lengths::LengthStyle::from_key(&style)
+                .map(|value| value.label())
+                .unwrap_or("Length style");
+            self.shared.update_extras(|extras| {
+                extras.set_length_style(&game, &style);
+            });
+            self.length_note =
+                format!("{game}: {label} selected for HowLongToBeat length and poll count.");
         }
     }
 
@@ -2314,27 +2280,6 @@ impl GameHoursApp {
         }
     }
 
-    fn overlay_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        let mut enabled = self.shared.config().overlay_enabled;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            card_heading(ui, "timer-02", "In-play overlay", Some("Windowed"));
-            if setting_toggle(
-                ui,
-                "Show a small overlay while tracking",
-                "An always-on-top window shows the current session time and today's total. It works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.",
-                &mut enabled,
-            ) {
-                self.shared
-                    .update_config(|config| config.overlay_enabled = enabled);
-            }
-        });
-    }
-
     fn software_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
         if *drawn {
             ui.add_space(GAP_MD);
@@ -2343,17 +2288,17 @@ impl GameHoursApp {
         let mut open = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "list-view", "Software tracking", Some("Reasons"));
+            card_heading(ui, "list-view", "Test detection", Some("Reasons"));
             ui.add(
                 egui::Label::new(
-                    RichText::new("See tracked and ignored apps with the real reason from the built-in non-game rules and your own answers.")
+                    RichText::new("See what is running now and, for each app, why it is counted or ignored from the built-in non-game rules and your own answers.")
                         .font(FontId::proportional(10.5))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
             ui.add_space(GAP_SM);
-            if secondary_button(ui, "Open software list").clicked() {
+            if secondary_button(ui, "Test detection").clicked() {
                 open = true;
             }
         });
@@ -2367,10 +2312,9 @@ impl GameHoursApp {
     fn limits_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let config = self.shared.config();
         let show = search.row(
-            &["Daily play limit", "Break reminder", "Limits", "Warnings"],
+            &["Daily play limit", "Limits", "Warnings", "Weekday limits"],
             &[
-                "Optional per-day play limit. A tray notification warns once when you are close and once when the limit is hit. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
-                "Optional break reminder after continuous play. A gentle tray reminder suggests a short break. Off by default.",
+                "Optional per-day-of-week play limit. A tray notification warns once when you are close and once when the limit is hit, and the tray shows a live countdown. Off by default, no shaming language, easy to turn off. Tracking never stops by itself.",
             ],
         );
         if !show {
@@ -2380,110 +2324,96 @@ impl GameHoursApp {
             ui.add_space(GAP_MD);
         }
         *drawn = true;
-        let mut limit_on = config.daily_limit_minutes > 0;
-        let mut limit_minutes = if config.daily_limit_minutes == 0 {
-            90
-        } else {
+        let mut limit_on =
+            config.daily_limit_minutes > 0 || config.daily_limits.values().any(|value| *value > 0);
+        let fallback = if config.daily_limit_minutes > 0 {
             config.daily_limit_minutes
-        };
-        let mut break_on = config.break_reminder_minutes > 0;
-        let mut break_minutes = if config.break_reminder_minutes == 0 {
-            45
         } else {
-            config.break_reminder_minutes
+            90
         };
+        let mut days: Vec<u64> = crate::alerts::WEEKDAY_KEYS
+            .iter()
+            .map(|key| config.daily_limits.get(*key).copied().unwrap_or(fallback))
+            .collect();
         let mut changed = false;
+        let mut toggled = false;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(
                 ui,
                 "timer-02",
-                "Daily limits & break reminder",
-                Some(if limit_on || break_on { "On" } else { "Off" }),
+                "Daily play limit",
+                Some(if limit_on { "On" } else { "Off" }),
             );
             if setting_toggle_wrapped(
                 ui,
                 "Daily play limit",
-                "Off by default. When on, the tray shows a short neutral warning near the limit and once more when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
+                "Off by default. Set a minutes-per-day limit for each weekday; 0 turns that weekday off. The tray shows a live countdown, warns once near the limit and once when it is reached. Nothing is shamed and tracking keeps running until you pause or close the game.",
                 &mut limit_on,
             ) {
-                changed = true;
+                toggled = true;
             }
             if limit_on {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Limit (minutes per day)")
-                            .font(FontId::proportional(11.0))
-                            .color(text_color()),
-                    );
-                    if ui
-                        .add(egui::DragValue::new(&mut limit_minutes).range(15..=1440).speed(5))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
-            }
-            ui.add_space(GAP_SM);
-            if setting_toggle_wrapped(
-                ui,
-                "Break reminder",
-                "Off by default. While a game is running, the tray suggests a short break after this many minutes of continuous play and again after each further interval. Easy to change or turn off.",
-                &mut break_on,
-            ) {
-                changed = true;
-            }
-            if break_on {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Remind every (minutes)")
-                            .font(FontId::proportional(11.0))
-                            .color(text_color()),
-                    );
-                    if ui
-                        .add(egui::DragValue::new(&mut break_minutes).range(15..=240).speed(5))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
+                if toggled && days.iter().all(|value| *value == 0) {
+                    days = vec![90; 7];
+                }
+                ui.add_space(GAP_XS);
+                for (index, key) in crate::alerts::WEEKDAY_KEYS.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(crate::alerts::WEEKDAY_NAMES[index])
+                                .font(FontId::proportional(11.0))
+                                .color(text_color()),
+                        );
+                        let response = ui.add(
+                            egui::DragValue::new(&mut days[index])
+                                .range(0..=1440)
+                                .speed(5)
+                                .suffix(" min"),
+                        );
+                        if response.changed() {
+                            changed = true;
+                        }
+                        if *key == "mon" {
+                            ui.label(
+                                RichText::new("0 = no limit that day")
+                                    .font(FontId::proportional(9.5))
+                                    .color(faint_color()),
+                            );
+                        }
+                    });
+                }
             }
             ui.add(
                 egui::Label::new(
-                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server.")
+                    RichText::new("Warnings are gentle tray notifications. They work with local-only mode and send nothing to a server. An optional reason can be added on the daily summary when you go past the limit.")
                         .font(FontId::proportional(10.0))
                         .color(muted_color()),
                 )
                 .wrap(),
             );
         });
-        if changed {
-            let limit = if limit_on { limit_minutes } else { 0 };
-            let brk = if break_on { break_minutes } else { 0 };
-            self.shared.update_config(|config| {
-                config.daily_limit_minutes = limit;
-                config.break_reminder_minutes = brk;
-            });
-            // Changing or turning off a limit lets the next check use the new
-            // values cleanly instead of keeping an old day's warning flags.
-            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
-            self.notice = Some(if limit == 0 && brk == 0 {
-                "Daily limits and break reminders are off.".into()
+        if toggled || changed {
+            if limit_on {
+                let map: std::collections::BTreeMap<String, u64> = crate::alerts::WEEKDAY_KEYS
+                    .iter()
+                    .enumerate()
+                    .map(|(index, key)| ((*key).to_string(), days[index]))
+                    .collect();
+                self.shared.update_config(|config| {
+                    config.daily_limit_minutes = 0;
+                    config.daily_limits = map;
+                });
+                let active = days.iter().filter(|value| **value > 0).count();
+                self.notice = Some(format!("Saved: daily limit set for {active} weekday(s)."));
             } else {
-                format!(
-                    "Saved: {} and {}.",
-                    if limit > 0 {
-                        format!("daily limit {limit} minutes")
-                    } else {
-                        "daily limit off".into()
-                    },
-                    if brk > 0 {
-                        format!("break reminder every {brk} minutes")
-                    } else {
-                        "break reminder off".into()
-                    }
-                )
-            });
+                self.shared.update_config(|config| {
+                    config.daily_limit_minutes = 0;
+                    config.daily_limits.clear();
+                });
+                self.notice = Some("Daily play limit is off.".into());
+            }
+            let _ = std::fs::remove_file(self.shared.paths.root.join("alerts.json"));
         }
     }
 
@@ -2591,106 +2521,6 @@ impl GameHoursApp {
         }
     }
 
-    /// Save-file calibration: compare a real save file's play time with the
-    /// tracked total for games with a readable format, and say "not checked"
-    /// honestly for everything else.
-    fn calibration_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
-        let show = search.row(
-            &["Save-file calibration", "Save file", "Playtime calibration"],
-            &[
-                "Read real play time from a game's save file where a readable format exists: Minecraft Java world stats JSON and Stardew Valley SaveGameInfo XML. Other games show not checked with the reason.",
-                "Save-file calibration",
-            ],
-        );
-        if !show {
-            return;
-        }
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        let results_id = egui::Id::unique("gh-savecal-results");
-        let results =
-            ui.data(|data| data.get_temp::<Vec<crate::savecal::CalibrationOutcome>>(results_id));
-        let mut check = false;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            card_heading(ui, "search-01", "Save-file calibration", Some("Local files"));
-            ui.add(
-                egui::Label::new(
-                    RichText::new("Reads real play time from Minecraft Java world stats JSON (play_time in ticks / 20) and Stardew Valley SaveGameInfo XML (millisecondsPlayed). Every other game is marked not checked — no unknown binary save is guessed and nothing leaves this PC.")
-                        .font(FontId::proportional(10.5))
-                        .color(muted_color()),
-                )
-                .wrap(),
-            );
-            ui.add_space(GAP_SM);
-            if secondary_button(ui, "Check save files").clicked() {
-                check = true;
-            }
-            if let Some(rows) = &results {
-                ui.add_space(GAP_SM);
-                if rows.is_empty() {
-                    ui.label(
-                        RichText::new("No tracked games to check yet.")
-                            .font(FontId::proportional(10.5))
-                            .color(muted_color()),
-                    );
-                }
-                for row in rows.iter().take(16) {
-                    ui.label(
-                        RichText::new(row.summary())
-                            .font(FontId::proportional(10.5))
-                            .color(text_color()),
-                    );
-                    if let crate::savecal::CalibrationOutcome::Read { source, .. } = row {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(source)
-                                    .font(mono(8.0))
-                                    .color(faint_color()),
-                            )
-                            .truncate(),
-                        );
-                    }
-                }
-            }
-        });
-        if check {
-            let mut games = self
-                .cache
-                .all
-                .iter()
-                .map(|session| session.game.clone())
-                .collect::<Vec<_>>();
-            games.extend(
-                self.shared
-                    .scan_snapshot()
-                    .results
-                    .into_iter()
-                    .map(|game| game.name),
-            );
-            games.retain(|game| !crate::nongames::is_non_game_title(game));
-            games.sort_by_key(|game| game.to_lowercase());
-            games.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-            games.truncate(24);
-            let rows = games
-                .iter()
-                .map(|game| {
-                    let tracked = self
-                        .cache
-                        .all
-                        .iter()
-                        .filter(|session| session.game.eq_ignore_ascii_case(game))
-                        .map(|session| session.duration.max(0))
-                        .sum::<i64>();
-                    crate::savecal::calibrate(game, tracked)
-                })
-                .collect::<Vec<_>>();
-            ui.data_mut(|data| data.insert_temp(results_id, rows));
-        }
-    }
-
     /// Copyable, redacted detection log for bug reports. Shows what was seen
     /// and why an app was counted or ignored; separate from the app log.
     fn detection_log_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
@@ -2772,228 +2602,6 @@ impl GameHoursApp {
                 Err(err) => self.notice = Some(err),
             }
         }
-    }
-
-    fn alerts_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
-        let config = self.shared.config();
-        let show = search.row(
-            &["Discord presence", "External alerts", "Webhook", "Notifications"],
-            &[
-                "Optional Discord Rich Presence shows the current game and session time. Off by default and needs your own Discord application client ID.",
-                "External alerts show a desktop notification and can call an https webhook when your daily play goal is hit. Nothing is sent unless you turn it on; local-only mode stops both.",
-            ],
-        );
-        if !show {
-            return;
-        }
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        let mut rpc = config.discord_rpc_enabled;
-        let mut client_id = config.discord_client_id.clone();
-        let mut alerts = config.alerts_enabled;
-        let mut webhook = config.alert_webhook_url.clone();
-        let mut save = false;
-        let mut change_rpc = false;
-        let mut change_alerts = false;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            card_heading(ui, "notification-01", "Discord presence & alerts", Some("Off by default"));
-            if setting_toggle_wrapped(
-                ui,
-                "Discord Rich Presence",
-                "Shares the current game name and session start time with the Discord app running on this PC over its local pipe. Off by default. Needs a Discord application client ID you create; no client ID is invented.",
-                &mut rpc,
-            ) {
-                change_rpc = true;
-            }
-            if rpc {
-                ui.add_space(GAP_XS);
-                let id_field = text_field(
-                    ui,
-                    "discord-client-id",
-                    &mut client_id,
-                    "Discord application client ID",
-                    240.0,
-                    32.0,
-                );
-                if id_field.lost_focus() {
-                    save = true;
-                }
-            }
-            ui.add_space(GAP_SM);
-            if setting_toggle_wrapped(
-                ui,
-                "Goal alerts",
-                "Shows a desktop notification when your daily play goal is reached and, if you add one, posts the same real numbers to an https webhook. Nothing is sent unless this is on.",
-                &mut alerts,
-            ) {
-                change_alerts = true;
-            }
-            if alerts {
-                ui.add_space(GAP_XS);
-                let url_field = text_field(
-                    ui,
-                    "alert-webhook",
-                    &mut webhook,
-                    "Optional https webhook URL",
-                    260.0,
-                    32.0,
-                );
-                if url_field.lost_focus() {
-                    save = true;
-                }
-                if !webhook.trim().is_empty() && !webhook.trim().starts_with("https://") {
-                    ui.label(
-                        RichText::new("Only an https:// webhook URL is called. Leave it empty for desktop notifications only.")
-                            .font(FontId::proportional(10.0))
-                            .color(crate::ui_theme::bad()),
-                    );
-                }
-            }
-            ui.add_space(GAP_XS);
-            if secondary_button(ui, "Save alerts").clicked() {
-                save = true;
-            }
-            ui.label(
-                RichText::new("Local-only mode stops Discord presence and webhook calls. The webhook URL is stored encrypted on Windows.")
-                    .font(FontId::proportional(10.0))
-                    .color(muted_color()),
-            );
-        });
-        if save || change_rpc || change_alerts {
-            self.shared.update_config(|config| {
-                config.discord_rpc_enabled = rpc;
-                config.discord_client_id = client_id.trim().to_string();
-                config.alerts_enabled = alerts;
-                config.alert_webhook_url = webhook.trim().to_string();
-            });
-            self.notice = Some("Discord presence and alert settings saved.".into());
-        }
-    }
-
-    fn cost_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
-        let config = self.shared.config();
-        let enabled = config.enabled(Setting::ShowCostPerHour);
-        let mut totals: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
-        for session in &self.cache.all {
-            if session.deleted {
-                continue;
-            }
-            *totals.entry(session.game.clone()).or_default() += session.duration.max(0);
-        }
-        let mut games: Vec<(String, i64)> = totals.into_iter().collect();
-        games.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
-        });
-        games.truncate(8);
-        let section = ["Cost per hour", "Optional", "Cost"];
-        let show_toggle = search.row(
-            &section,
-            &[
-                "Show cost per hour",
-                "Off by default. Enter a price for a game to see its cost per hour.",
-                "price",
-            ],
-        );
-        let game_visible: Vec<bool> = if enabled {
-            games
-                .iter()
-                .map(|(name, _)| {
-                    search.row(
-                        &section,
-                        &[name.as_str(), "Price paid", "per hour", "price"],
-                    )
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if !show_toggle && !game_visible.iter().any(|show| *show) {
-            return;
-        }
-        if *drawn {
-            ui.add_space(GAP_MD);
-        }
-        *drawn = true;
-        tight_card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = GAP_XS;
-            card_heading(ui, "coins-01", "Cost per hour", Some("Optional"));
-            if show_toggle {
-                let mut on = enabled;
-                if setting_toggle(
-                    ui,
-                    "Show cost per hour",
-                    "Off by default. Enter a price for a game to see its cost per hour.",
-                    &mut on,
-                ) {
-                    self.shared
-                        .update_config(|config| config.set_enabled(Setting::ShowCostPerHour, on));
-                }
-            }
-            if !enabled {
-                return;
-            }
-            if games.is_empty() {
-                ui.label(mono_label("NO GAMES TO PRICE YET", 10.0));
-                return;
-            }
-            for ((name, seconds), show) in games.iter().zip(game_visible.iter()) {
-                if !*show {
-                    continue;
-                }
-                ui.horizontal(|ui| {
-                    let text_w = (ui.available_width() - 130.0).max(100.0);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(text_w, 28.0),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            ui.set_width(text_w);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(truncate(name, 40))
-                                        .font(FontId::proportional(11.0))
-                                        .color(text_color()),
-                                )
-                                .truncate(),
-                            );
-                            if let Some(price) =
-                                (*seconds > 0).then(|| config.game_price(name)).flatten()
-                            {
-                                let per_hour = price * 3600.0 / (*seconds as f64);
-                                ui.label(
-                                    RichText::new(format!("{} per hour", format_cost(per_hour)))
-                                        .font(mono(9.5))
-                                        .color(faint_color()),
-                                );
-                            }
-                        },
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut price = config.game_price(name).unwrap_or(0.0);
-                        let label = format!("Price paid for {name}");
-                        let response = ui.add(
-                            egui::DragValue::new(&mut price)
-                                .range(0.0..=9999.0)
-                                .speed(1.0)
-                                .prefix("$")
-                                .suffix(" paid"),
-                        );
-                        response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), &label)
-                        });
-                        if response.changed() {
-                            let value = parse_price_value(price);
-                            self.shared
-                                .update_config(|config| config.set_game_price(name, value));
-                        }
-                    });
-                });
-            }
-        });
     }
 
     fn stores_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
@@ -3410,11 +3018,53 @@ impl GameHoursApp {
         let show_export_csv = search.row(&section, &["Export CSV"]);
         let show_restore = search.row(&section, &["Restore backup", "Restore backup…"]);
         let show_import = search.row(&section, &["Import JSON", "Import JSON…"]);
+        let show_full_export = search.row(
+            &section,
+            &[
+                "Export everything",
+                "Full export",
+                "Export all data",
+                "single file",
+            ],
+        );
+        let show_full_import = search.row(
+            &section,
+            &[
+                "Import everything",
+                "Full import",
+                "Import full export",
+                "another PC",
+            ],
+        );
         let show_use_import = search.row(&section, &["Use import.json", "import.json"]);
+        let show_playnite_library = search.row(
+            &section,
+            &[
+                "Import from Playnite",
+                "Playnite library",
+                "installed Playnite",
+            ],
+        );
+        let show_playnite_csv = search.row(
+            &section,
+            &["Import Playnite CSV", "Playnite export", "Playnite file"],
+        );
+        let show_delete_all = search.row(
+            &section,
+            &["Delete everything", "Delete all data", "Reset app", "Wipe"],
+        );
         let show_files = search.row(&section, &["sessions.json", "games.json", "config.json"]);
         let show_first_buttons = show_scan || show_remove || show_add;
-        let show_second_buttons =
-            show_export_json || show_export_csv || show_restore || show_import || show_use_import;
+        let show_second_buttons = show_export_json
+            || show_export_csv
+            || show_restore
+            || show_import
+            || show_use_import
+            || show_full_export
+            || show_full_import
+            || show_playnite_library
+            || show_playnite_csv
+            || show_delete_all;
         if !(show_storage || show_first_buttons || show_second_buttons || show_files) {
             return;
         }
@@ -3425,6 +3075,24 @@ impl GameHoursApp {
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             card_heading(ui, "database", "Data & maintenance", Some("Local ledger"));
+            ui.add_space(GAP_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(self.shared.data_health_report())
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::trustlog::verify(&self.shared.paths.root).label)
+                        .font(FontId::proportional(10.0))
+                        .color(muted_color()),
+                )
+                .wrap(),
+            );
+            ui.add_space(GAP_SM);
             let mut gaps = RowGaps::default();
             if show_storage {
                 gaps.gap(ui, 0.0);
@@ -3567,6 +3235,82 @@ impl GameHoursApp {
                             }
                         }
                     }
+                    if show_full_export
+                        && secondary_icon_button(ui, "download-01", "Export everything").clicked()
+                    {
+                        let path = root.join(format!("gamehours-export-{stamp}.json"));
+                        match crate::fullbackup::write_full_export(&self.shared, &path) {
+                            Ok(export) => {
+                                self.notice = Some(format!(
+                                    "Exported {} session(s), games, extras and settings to {}",
+                                    export.sessions.len(),
+                                    path.display()
+                                ));
+                            }
+                            Err(err) => self.notice = Some(format!("Export failed: {err}")),
+                        }
+                    }
+                    if show_full_import
+                        && secondary_icon_button(ui, "upload-01", "Import everything").clicked()
+                    {
+                        if let Some(path) = pick_import_file() {
+                            match crate::fullbackup::preview_full_import(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::FullImport(FullImportDialog::new(preview)));
+                                }
+                                Err(err) => {
+                                    let name = path
+                                        .file_name()
+                                        .and_then(|part| part.to_str())
+                                        .unwrap_or("file");
+                                    self.notice = Some(format!("Import failed ({name}): {err}"));
+                                }
+                            }
+                        }
+                    }
+                    if show_playnite_library
+                        && secondary_icon_button(ui, "upload-01", "Import from Playnite").clicked()
+                    {
+                        match crate::playnite::installed_library_path() {
+                            Some(path) => match crate::playnite::preview_from_path(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::PlayniteImport(PlayniteImportDialog::new(preview)));
+                                }
+                                Err(err) => self.notice = Some(format!("Playnite import failed: {err}")),
+                            },
+                            None => {
+                                self.notice = Some(
+                                    "Playnite was not found at %APPDATA%\\Playnite\\library\\games.db. Export your Playnite library to CSV and use Import Playnite CSV.".into(),
+                                );
+                            }
+                        }
+                    }
+                    if show_playnite_csv
+                        && secondary_icon_button(ui, "upload-01", "Import Playnite CSV").clicked()
+                    {
+                        if let Some(path) = pick_playnite_file() {
+                            match crate::playnite::preview_from_path(&path) {
+                                Ok(preview) => {
+                                    self.dialog = Some(Dialog::PlayniteImport(PlayniteImportDialog::new(preview)));
+                                }
+                                Err(err) => {
+                                    let name = path
+                                        .file_name()
+                                        .and_then(|part| part.to_str())
+                                        .unwrap_or("file");
+                                    self.notice = Some(format!("Playnite import failed ({name}): {err}"));
+                                }
+                            }
+                        }
+                    }
+                    if show_delete_all
+                        && secondary_icon_button(ui, "trash", "Delete everything").clicked()
+                    {
+                        self.dialog = Some(Dialog::Confirm(ConfirmDialog::new(
+                            "Delete everything in Game Hours on this PC? This removes all sessions, settings, added games, imported hours, extras, caches, screenshots, covers, backups and logs. It cannot be undone. Nothing is sent to the server and local-only mode stays as it is.",
+                            PendingDelete::Everything,
+                        )));
+                    }
                 });
             }
             if show_files {
@@ -3688,6 +3432,140 @@ impl GameHoursApp {
                 "Local-only mode is off. Game Hours may sync to the web dashboard again.".into()
             });
         }
+    }
+
+    /// Field-by-field list built from the real upload payload code.
+    fn transparency_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let config = self.shared.config();
+        let section = [
+            "Upload transparency",
+            "What leaves this PC",
+            "Upload fields",
+            "Transparency",
+        ];
+        let show = search.row(
+            &section,
+            &[
+                "Upload transparency",
+                "field by field",
+                "what leaves this PC",
+                "local-only mode",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut open_help = false;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(
+                ui,
+                "upload-01",
+                "Upload transparency",
+                Some("Field by field"),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(crate::transparency::status_line(config.local_only))
+                        .font(FontId::proportional(10.5))
+                        .color(text_color()),
+                )
+                .wrap(),
+            );
+            let mut last_group = "";
+            for row in crate::transparency::SENT_FIELDS {
+                if row.group != last_group {
+                    last_group = row.group;
+                    ui.add_space(GAP_XS);
+                    ui.label(mono_label(row.group.to_uppercase(), 8.0));
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{} - {}", row.field, row.detail))
+                            .font(mono(9.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            ui.label(mono_label("STAYS ON THIS PC", 8.0));
+            for (title, detail) in crate::transparency::STAYS_LOCAL {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{title} - {detail}"))
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(GAP_SM);
+            if secondary_button(ui, "Open upload help page").clicked() {
+                open_help = true;
+            }
+        });
+        if open_help {
+            if let Err(err) = open::that("https://gamehours.pages.dev/help/what-leaves-my-pc") {
+                self.notice = Some(format!("Could not open the upload help page: {err}"));
+            }
+        }
+    }
+
+    /// Published idle CPU and memory measurement from the real release build.
+    fn performance_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let section = ["Performance", "Benchmark", "Performance budget"];
+        let show = search.row(
+            &section,
+            &[
+                "Performance budget",
+                "Idle CPU",
+                "memory use",
+                "benchmark",
+                "measured",
+            ],
+        );
+        if !show {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "chart-02", "Performance", Some("Measured"));
+            match crate::perf::published() {
+                Ok(snapshot) => {
+                    for line in crate::perf::summary_lines(&snapshot) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(line)
+                                    .font(FontId::proportional(10.5))
+                                    .color(muted_color()),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+                Err(_) => {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("The published performance result could not be read.")
+                                .font(FontId::proportional(10.5))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+        });
     }
 
     fn privacy_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
@@ -4009,6 +3887,8 @@ impl GameHoursApp {
         let mut check_now = false;
         let mut update_now = false;
         let mut notes = false;
+        let mut rollback_now = false;
+        let rollback_ready = crate::updater::rollback_available();
         let mut auto_update = self.shared.config().enabled(Setting::AutoUpdate);
         let mut toggle_auto = false;
         let section = ["Updates", "GitHub", "Update"];
@@ -4035,7 +3915,12 @@ impl GameHoursApp {
         let show_check = search.row(&section, &["Check now", "Checking…"]);
         let show_update = info.is_some() && search.row(&section, &["Update now"]);
         let show_notes = info.is_some() && search.row(&section, &["Release notes"]);
-        let show_buttons = show_check || show_update || show_notes;
+        let show_rollback = rollback_ready
+            && search.row(
+                &section,
+                &["Go back to last version", "Rollback", "Previous version"],
+            );
+        let show_buttons = show_check || show_update || show_notes || show_rollback;
         if !(show_auto || show_status || show_info || show_buttons) {
             return;
         }
@@ -4102,7 +3987,20 @@ impl GameHoursApp {
                     if show_notes && quiet_button(ui, "Release notes").clicked() {
                         notes = true;
                     }
+                    if show_rollback
+                        && secondary_icon_button(ui, "refresh-01", "Go back to last version").clicked()
+                    {
+                        rollback_now = true;
+                    }
                 });
+                if show_rollback {
+                    ui.add_space(GAP_XS);
+                    ui.label(
+                        RichText::new("Rollback restores the previous copy saved by the last update. Game Hours uses one stable channel only - no beta or preview builds.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                }
             }
         });
         if toggle_auto {
@@ -4119,6 +4017,11 @@ impl GameHoursApp {
         }
         if notes {
             if let Err(err) = self.shared.open_release_notes() {
+                self.notice = Some(err);
+            }
+        }
+        if rollback_now {
+            if let Err(err) = self.shared.rollback_update() {
                 self.notice = Some(err);
             }
         }
@@ -4173,17 +4076,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn prices_round_to_cents_and_zero_means_no_price() {
-        assert_eq!(parse_price_value(0.0), None);
-        assert_eq!(parse_price_value(-5.0), None);
-        assert_eq!(parse_price_value(f64::INFINITY), None);
-        assert_eq!(parse_price_value(19.999), Some(20.0));
-        assert_eq!(parse_price_value(12.345), Some(12.35));
-        assert_eq!(format_cost(2.5), "$2.50");
-        assert_eq!(format_cost(f64::NAN), "$0.00");
-    }
-
     fn card_visible(search: &SettingsSearch, section: &[&str], rows: &[&[&str]]) -> bool {
         rows.iter().any(|terms| search.row(section, terms))
     }
@@ -4222,7 +4114,6 @@ mod tests {
             (&["Left out", "programs"], &["Left out"]),
             (&["Local-only mode", "local-only"], &["Local-only mode"]),
             (&["Stores", "Charts"], &["Steam"]),
-            (&["Cost per hour", "Optional"], &["Show cost per hour"]),
             (&["Titles", "Hide / show"], &["Titles"]),
             (&["Updates", "GitHub"], &["Automatic updates"]),
             (&["Updates", "GitHub"], &["Check now"]),
@@ -4236,6 +4127,10 @@ mod tests {
             (
                 &["Data & maintenance", "Local ledger"],
                 &["Use import.json"],
+            ),
+            (
+                &["Performance", "Benchmark"],
+                &["Performance budget", "Idle CPU"],
             ),
             (&["Privacy", "On this PC"], &["Open privacy page"]),
             (&["Web sign-in", "Phone"], &["Copy key"]),
@@ -4265,6 +4160,23 @@ mod tests {
         ] {
             assert!(!production.contains(gone), "{gone} is still in Settings");
         }
+    }
+
+    #[test]
+    fn performance_card_search_finds_the_measured_budget() {
+        let search = SettingsSearch::new("cpu");
+        let section = ["Performance", "Benchmark", "Performance budget"];
+        assert!(search.row(
+            &section,
+            &[
+                "Performance budget",
+                "Idle CPU",
+                "memory use",
+                "benchmark",
+                "measured",
+            ],
+        ));
+        assert!(!search.row(&["Updates", "GitHub"], &["Check now"]));
     }
 
     #[test]

@@ -14,7 +14,19 @@ use serde::{Deserialize, Serialize};
 use crate::store::Session;
 
 pub const PLATFORMS: [&str; 6] = ["Steam", "Epic", "GOG", "Console", "Emulator", "Other"];
-pub const BACKLOG_STATUSES: [&str; 4] = ["backlog", "playing", "finished", "dropped"];
+pub const BACKLOG_STATUSES: [&str; 6] = [
+    "backlog",
+    "playing",
+    "on_hold",
+    "finished",
+    "completed",
+    "dropped",
+];
+
+/// True for a status that counts as finished/beaten.
+pub fn is_finished_status(status: &str) -> bool {
+    matches!(status, "finished" | "completed" | "beaten")
+}
 
 fn game_key(name: &str) -> String {
     name.trim().to_lowercase()
@@ -27,6 +39,47 @@ fn clean_platform(value: &str) -> String {
         .find(|item| item.eq_ignore_ascii_case(trimmed))
         .map(|item| (*item).to_string())
         .unwrap_or_else(|| "Other".to_string())
+}
+
+/// One manual game entry for retro, demo, Japanese or itch releases.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ManualGame {
+    pub name: String,
+    pub platform: String,
+    pub cover: String,
+    pub added_on: String,
+}
+
+/// One saved Library filter view.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct LibraryView {
+    pub name: String,
+    pub store: String,
+    pub genre: String,
+    pub year: String,
+    pub length: String,
+    pub status: String,
+}
+
+/// Split a pasted list of game names on lines, commas or semicolons.
+/// Blank names are dropped and duplicates (ignoring case) are kept once.
+pub fn batch_game_names(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in input.split(['\n', '\r', ',', ';']) {
+        let name: String = raw.trim().chars().take(120).collect();
+        let key = name.to_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        out.push(name);
+        if out.len() >= 200 {
+            break;
+        }
+    }
+    out
 }
 
 /// One imported or manual past-hours row. It is never a session and never
@@ -86,6 +139,7 @@ impl Baseline {
             "steam" => "Steam local files",
             "gog" => "GOG files",
             "epic" => "Epic files",
+            "playnite" => "Playnite library",
             _ => "Imported",
         }
     }
@@ -119,6 +173,11 @@ pub struct Backlog {
     pub expected_hours: f64,
     /// Local date the game was marked finished, if it was.
     pub finished_on: Option<String>,
+    /// Local date the game was started (playing, on hold or finished), if known.
+    #[serde(default)]
+    pub started_on: Option<String>,
+    /// Local date the game entered the backlog or plan, when known.
+    pub added_on: Option<String>,
 }
 
 impl Default for Backlog {
@@ -127,6 +186,32 @@ impl Default for Backlog {
             status: "backlog".into(),
             expected_hours: 0.0,
             finished_on: None,
+            started_on: None,
+            added_on: None,
+        }
+    }
+}
+
+/// Per-game half-star rating, one-line verdict and notes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GameReview {
+    /// Half-star score: 1 = half a star, 10 = five stars. 0 = unrated.
+    pub half_stars: u8,
+    pub verdict: String,
+    pub notes: String,
+}
+
+impl GameReview {
+    pub fn stars(&self) -> f32 {
+        self.half_stars.min(10) as f32 / 2.0
+    }
+
+    pub fn stars_label(&self) -> String {
+        if self.half_stars == 0 {
+            "Unrated".into()
+        } else {
+            format!("{:.1} / 5 stars", self.stars())
         }
     }
 }
@@ -280,6 +365,18 @@ pub struct Extras {
     pub tiers: TierList,
     /// Favourite games, kept in the user's chosen order.
     pub favourites: Vec<String>,
+    /// Lowercase game key -> half-star score, verdict and notes.
+    pub game_reviews: BTreeMap<String, GameReview>,
+    /// Lowercase game key -> HowLongToBeat length style key ("main",
+    /// "main_plus" or "completionist"). The measurement stays in lengths.json.
+    #[serde(default)]
+    pub length_styles: BTreeMap<String, String>,
+    /// Saved Library filter views.
+    pub library_views: Vec<LibraryView>,
+    /// Manual game entries for retro, demo, Japanese, itch and disc releases.
+    pub manual_games: Vec<ManualGame>,
+    /// Unreleased games watched for a real Steam release date.
+    pub watchlist: Vec<crate::watchlist::WatchEntry>,
 }
 
 impl Extras {
@@ -321,6 +418,9 @@ impl Extras {
         });
         self.backlog.retain(|key, _| !key.trim().is_empty());
         for (key, plan) in &mut self.backlog {
+            if plan.status == "beaten" {
+                plan.status = "finished".into();
+            }
             if !BACKLOG_STATUSES.contains(&plan.status.as_str()) {
                 plan.status = "backlog".into();
             }
@@ -329,6 +429,47 @@ impl Extras {
             }
             let _ = key;
         }
+        for game in &mut self.manual_games {
+            game.name = game.name.trim().chars().take(120).collect();
+            game.platform = clean_platform(&game.platform);
+            game.cover = game.cover.trim().chars().take(500).collect();
+            game.added_on = clean_before_date(&game.added_on);
+        }
+        self.manual_games
+            .retain(|game| !game.name.trim().is_empty() && !game.name.trim().starts_with("--"));
+        self.watchlist.retain(|entry| {
+            !entry.appid.trim().is_empty()
+                && !entry.name.trim().is_empty()
+                && !entry.release_date.trim().is_empty()
+        });
+        for view in &mut self.library_views {
+            view.name = view.name.trim().chars().take(60).collect();
+            view.store = view.store.trim().chars().take(60).collect();
+            view.genre = view.genre.trim().chars().take(60).collect();
+            view.year = view.year.trim().chars().take(20).collect();
+            view.length = view.length.trim().chars().take(20).collect();
+            view.status = view.status.trim().chars().take(20).collect();
+        }
+        self.library_views.retain(|view| !view.name.is_empty());
+        for review in self.game_reviews.values_mut() {
+            review.half_stars = review.half_stars.min(10);
+            review.verdict = review.verdict.trim().chars().take(120).collect();
+            review.notes = review.notes.trim().chars().take(2000).collect();
+        }
+        self.game_reviews.retain(|key, review| {
+            !key.trim().is_empty()
+                && !(review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty())
+        });
+        let cleaned_styles: BTreeMap<String, String> = self
+            .length_styles
+            .iter()
+            .filter_map(|(game, style)| {
+                let key = game_key(game);
+                let style = crate::lengths::LengthStyle::from_key(style)?;
+                (!key.is_empty()).then(|| (key, style.key().to_string()))
+            })
+            .collect();
+        self.length_styles = cleaned_styles;
         for tags in self.tags.values_mut() {
             tags.retain(|tag| !tag.trim().is_empty());
             tags.sort();
@@ -378,6 +519,7 @@ impl Extras {
             "steam" => "steam",
             "gog" => "gog",
             "epic" => "epic",
+            "playnite" => "playnite",
             _ => "manual",
         }
         .into();
@@ -519,18 +661,257 @@ impl Extras {
         set.into_iter().collect()
     }
 
+    /// Save or replace one named Library filter view.
+    pub fn save_library_view(&mut self, view: LibraryView) -> bool {
+        let name: String = view.name.trim().chars().take(60).collect();
+        if name.is_empty() {
+            return false;
+        }
+        let mut view = view;
+        view.name = name;
+        if let Some(slot) = self
+            .library_views
+            .iter_mut()
+            .find(|item| item.name.eq_ignore_ascii_case(&view.name))
+        {
+            *slot = view;
+            return true;
+        }
+        self.library_views.push(view);
+        self.library_views
+            .sort_by_key(|view| view.name.to_lowercase());
+        true
+    }
+
+    pub fn remove_library_view(&mut self, name: &str) -> bool {
+        let before = self.library_views.len();
+        self.library_views
+            .retain(|view| !view.name.eq_ignore_ascii_case(name.trim()));
+        self.library_views.len() != before
+    }
+
+    /// True when the game is already in the backlog plan.
+    pub fn has_backlog(&self, game: &str) -> bool {
+        self.backlog.contains_key(&game_key(game))
+    }
+
+    /// Add every pasted name to the backlog once. Duplicate or blank names are
+    /// skipped and returned as already-present names.
+    pub fn add_batch_backlog(&mut self, input: &str, today: NaiveDate) -> (usize, Vec<String>) {
+        let mut added = 0usize;
+        let mut already = Vec::new();
+        for name in batch_game_names(input) {
+            if self.has_backlog(&name) {
+                already.push(name);
+                continue;
+            }
+            if self.add_backlog(&name, 0.0, today) {
+                added += 1;
+            }
+        }
+        (added, already)
+    }
+
+    /// Add or replace one manual game entry with its platform and cover path.
+    pub fn add_manual_game(
+        &mut self,
+        name: &str,
+        platform: &str,
+        cover: &str,
+        today: NaiveDate,
+    ) -> Result<(), String> {
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() {
+            return Err("Enter a game name for the manual entry.".into());
+        }
+        let platform = clean_platform(platform);
+        let cover: String = cover.trim().chars().take(500).collect();
+        let added_on = today.format("%Y-%m-%d").to_string();
+        if let Some(slot) = self
+            .manual_games
+            .iter_mut()
+            .find(|item| item.name.eq_ignore_ascii_case(&name))
+        {
+            slot.platform = platform;
+            slot.cover = cover;
+            return Ok(());
+        }
+        self.manual_games.push(ManualGame {
+            name,
+            platform,
+            cover,
+            added_on,
+        });
+        self.manual_games
+            .sort_by_key(|game| game.name.to_lowercase());
+        Ok(())
+    }
+
+    pub fn remove_manual_game(&mut self, name: &str) -> bool {
+        let before = self.manual_games.len();
+        self.manual_games
+            .retain(|game| !game.name.eq_ignore_ascii_case(name.trim()));
+        self.manual_games.len() != before
+    }
+
+    pub fn add_watch_entry(&mut self, entry: crate::watchlist::WatchEntry) -> bool {
+        if entry.appid.trim().is_empty()
+            || entry.name.trim().is_empty()
+            || entry.release_date.trim().is_empty()
+        {
+            return false;
+        }
+        if let Some(slot) = self
+            .watchlist
+            .iter_mut()
+            .find(|item| item.appid == entry.appid)
+        {
+            *slot = entry;
+            return true;
+        }
+        self.watchlist.push(entry);
+        self.watchlist.sort_by(|a, b| {
+            a.release_date
+                .cmp(&b.release_date)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        true
+    }
+
+    pub fn remove_watch_entry(&mut self, appid: &str) -> bool {
+        let before = self.watchlist.len();
+        self.watchlist.retain(|entry| entry.appid != appid.trim());
+        self.watchlist.len() != before
+    }
+
+    /// Honest per-game source lines: Game Hours tracked time plus every
+    /// imported or manual baseline with its source, platform and date.
+    pub fn source_rows(&self, game: &str, tracked_seconds: i64) -> Vec<String> {
+        let key = game_key(game);
+        let mut rows = vec![format!(
+            "Game Hours tracked: {}",
+            crate::format::fmt_duration(tracked_seconds.max(0), false)
+        )];
+        for row in self
+            .baselines
+            .iter()
+            .filter(|row| game_key(&row.game) == key)
+        {
+            rows.push(format!(
+                "{}: {} ({}, {})",
+                row.source_label(),
+                crate::format::fmt_duration(row.seconds.max(0), false),
+                row.platform,
+                row.before_game_date()
+            ));
+        }
+        rows
+    }
+
+    pub fn game_review(&self, game: &str) -> Option<&GameReview> {
+        self.game_reviews.get(&game_key(game))
+    }
+
+    pub fn set_game_review(
+        &mut self,
+        game: &str,
+        half_stars: u8,
+        verdict: &str,
+        notes: &str,
+    ) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let review = GameReview {
+            half_stars: half_stars.min(10),
+            verdict: verdict.trim().chars().take(120).collect(),
+            notes: notes.trim().chars().take(2000).collect(),
+        };
+        if review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty() {
+            return self.game_reviews.remove(&key).is_some();
+        }
+        self.game_reviews.insert(key, review);
+        true
+    }
+
+    pub fn remove_game_review(&mut self, game: &str) -> bool {
+        self.game_reviews.remove(&game_key(game)).is_some()
+    }
+
+    /// Stored length style for a game, or `None` when the user has not chosen
+    /// one yet. Plan and Tonight default to the main story without saving it.
+    pub fn stored_length_style(&self, game: &str) -> Option<crate::lengths::LengthStyle> {
+        self.length_styles
+            .get(&game_key(game))
+            .and_then(|style| crate::lengths::LengthStyle::from_key(style))
+    }
+
+    /// Effective length style for a game (main story by default).
+    pub fn length_style(&self, game: &str) -> crate::lengths::LengthStyle {
+        self.stored_length_style(game)
+            .unwrap_or(crate::lengths::LengthStyle::Main)
+    }
+
+    /// Save the chosen HowLongToBeat length style for one game.
+    pub fn set_length_style(&mut self, game: &str, style: &str) -> bool {
+        let key = game_key(game);
+        let Some(style) = crate::lengths::LengthStyle::from_key(style) else {
+            return false;
+        };
+        if key.is_empty() {
+            return false;
+        }
+        self.length_styles.insert(key, style.key().to_string());
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_length_style(&mut self, game: &str) -> bool {
+        self.length_styles.remove(&game_key(game)).is_some()
+    }
+
     pub fn set_backlog_status(&mut self, game: &str, status: &str, today: NaiveDate) -> bool {
         let key = game_key(game);
         if key.is_empty() || !BACKLOG_STATUSES.contains(&status) {
             return false;
         }
         let entry = self.backlog.entry(key).or_default();
+        if entry.added_on.is_none() {
+            entry.added_on = Some(today.format("%Y-%m-%d").to_string());
+        }
         entry.status = status.to_string();
-        entry.finished_on = if status == "finished" {
-            Some(today.format("%Y-%m-%d").to_string())
+        let date = today.format("%Y-%m-%d").to_string();
+        if matches!(status, "playing" | "on_hold" | "finished" | "completed")
+            && entry.started_on.is_none()
+        {
+            entry.started_on = Some(date.clone());
+        }
+        entry.finished_on = if is_finished_status(status) {
+            Some(date)
         } else {
             None
         };
+        true
+    }
+
+    /// Add a game to the backlog with an optional expected length and today's
+    /// added date. Existing row values are kept when the game is already there.
+    pub fn add_backlog(&mut self, game: &str, expected_hours: f64, today: NaiveDate) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let entry = self.backlog.entry(key).or_default();
+        if entry.added_on.is_none() {
+            entry.added_on = Some(today.format("%Y-%m-%d").to_string());
+        }
+        if entry.status.trim().is_empty() {
+            entry.status = "backlog".into();
+        }
+        if expected_hours.is_finite() && expected_hours > 0.0 {
+            entry.expected_hours = expected_hours.min(10_000.0);
+        }
         true
     }
 
@@ -939,6 +1320,244 @@ pub fn estimate_finish(
     Some(today + Duration::days(days.max(1)))
 }
 
+/// One backlog suggestion for a fixed amount of time tonight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TonightPick {
+    pub game: String,
+    pub status: String,
+    pub length_hours: f64,
+    pub remaining_hours: f64,
+    pub length_source: String,
+    /// True when the remaining length is known and fits the time available.
+    pub fits: bool,
+    pub known: bool,
+}
+
+/// Pick backlog games that fit the time available. Known lengths come from
+/// the Plan expected hours or the real cached HowLongToBeat entry; unknown
+/// lengths are listed honestly and never given a made-up length.
+pub fn what_to_play_tonight(
+    extras: &Extras,
+    sessions: &[Session],
+    lengths: &BTreeMap<String, crate::lengths::GameLength>,
+    available_minutes: u32,
+    include_playing: bool,
+) -> Vec<TonightPick> {
+    let available_hours = available_minutes.max(1) as f64 / 60.0;
+    let open_ended = available_minutes >= 180;
+    let mut picks = Vec::new();
+    for (key, entry) in &extras.backlog {
+        if entry.status != "backlog" && !(include_playing && entry.status == "playing") {
+            continue;
+        }
+        let tracked: f64 = sessions
+            .iter()
+            .filter(|session| {
+                !session.deleted && session.duration > 0 && game_key(&session.game) == *key
+            })
+            .map(|session| session.duration as f64)
+            .sum::<f64>()
+            / 3600.0;
+        let (length_hours, length_source) = if entry.expected_hours > 0.0 {
+            (entry.expected_hours, "Plan expected hours".to_string())
+        } else if let Some(length) = crate::lengths::lookup_length(lengths, key) {
+            let style = extras.length_style(key);
+            match style.seconds(length) {
+                Some(seconds) => (
+                    seconds as f64 / 3600.0,
+                    format!("HowLongToBeat {}", style.label()),
+                ),
+                None => (0.0, format!("HowLongToBeat has no {} time", style.label())),
+            }
+        } else {
+            (0.0, "Length not checked".to_string())
+        };
+        let known = length_hours > 0.0;
+        let remaining = if known {
+            (length_hours - tracked).max(0.0)
+        } else {
+            0.0
+        };
+        let fits = if known {
+            open_ended || remaining <= available_hours
+        } else {
+            false
+        };
+        if known && !fits {
+            continue;
+        }
+        picks.push(TonightPick {
+            game: key.clone(),
+            status: entry.status.clone(),
+            length_hours,
+            remaining_hours: remaining,
+            length_source,
+            fits,
+            known,
+        });
+    }
+    picks.sort_by(|a, b| {
+        b.fits
+            .cmp(&a.fits)
+            .then_with(|| {
+                b.remaining_hours
+                    .partial_cmp(&a.remaining_hours)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.game.cmp(&b.game))
+    });
+    picks
+}
+
+/// One month of the real backlog burn-rate history.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BurnMonth {
+    pub month: String,
+    pub finished_hours: f64,
+    pub added_hours: f64,
+}
+
+/// Backlog burn rate from dated backlog rows and real tracked time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BacklogBurnRate {
+    pub months: Vec<BurnMonth>,
+    pub finished_hours: f64,
+    pub added_hours: f64,
+    pub net_hours_per_month: f64,
+    pub remaining_hours: f64,
+    pub clear_on: Option<NaiveDate>,
+    pub line: String,
+    pub dated: bool,
+}
+
+fn parse_backlog_date(text: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()
+}
+
+fn month_back(today: NaiveDate, back: u32) -> (i32, u32) {
+    let index = today.year() * 12 + today.month0() as i32 - back as i32;
+    (index.div_euclid(12), (index.rem_euclid(12) + 1) as u32)
+}
+
+fn month_text(year: i32, month: u32) -> String {
+    format!("{year:04}-{month:02}")
+}
+
+/// Hours beaten against hours added each month, with a plain answer to
+/// whether the pile will ever clear. Only dated rows and expected lengths
+/// are used; missing history is reported instead of invented.
+pub fn backlog_burn_rate(
+    extras: &Extras,
+    sessions: &[Session],
+    today: NaiveDate,
+) -> BacklogBurnRate {
+    const WINDOW_MONTHS: u32 = 6;
+    let keys: Vec<String> = (0..WINDOW_MONTHS)
+        .rev()
+        .map(|back| {
+            let (year, month) = month_back(today, back);
+            month_text(year, month)
+        })
+        .collect();
+    let mut rows: Vec<BurnMonth> = keys
+        .iter()
+        .map(|month| BurnMonth {
+            month: month.clone(),
+            ..BurnMonth::default()
+        })
+        .collect();
+    let tracked_by_game = |key: &str| -> f64 {
+        sessions
+            .iter()
+            .filter(|session| {
+                !session.deleted && session.duration > 0 && game_key(&session.game) == key
+            })
+            .map(|session| session.duration as f64)
+            .sum::<f64>()
+            / 3600.0
+    };
+    let mut dated = false;
+    let mut remaining_hours = 0.0;
+    for (key, entry) in &extras.backlog {
+        if (entry.status == "backlog" || entry.status == "playing") && entry.expected_hours > 0.0 {
+            remaining_hours += entry.expected_hours;
+        }
+        if let Some(month) = entry
+            .added_on
+            .as_deref()
+            .and_then(parse_backlog_date)
+            .map(|date| month_text(date.year(), date.month()))
+        {
+            if let Some(row) = rows.iter_mut().find(|row| row.month == month) {
+                dated = true;
+                if entry.expected_hours > 0.0 {
+                    row.added_hours += entry.expected_hours;
+                }
+            }
+        }
+        if let Some(month) = entry
+            .finished_on
+            .as_deref()
+            .and_then(parse_backlog_date)
+            .map(|date| month_text(date.year(), date.month()))
+        {
+            if let Some(row) = rows.iter_mut().find(|row| row.month == month) {
+                dated = true;
+                let hours = if entry.expected_hours > 0.0 {
+                    entry.expected_hours
+                } else {
+                    tracked_by_game(key)
+                };
+                row.finished_hours += hours;
+            }
+        }
+    }
+    let finished_hours: f64 = rows.iter().map(|row| row.finished_hours).sum();
+    let added_hours: f64 = rows.iter().map(|row| row.added_hours).sum();
+    let finished_per_month = finished_hours / WINDOW_MONTHS as f64;
+    let added_per_month = added_hours / WINDOW_MONTHS as f64;
+    let net = finished_per_month - added_per_month;
+    let clear_on = if remaining_hours <= 0.0 || net <= 0.0 || !dated {
+        None
+    } else {
+        let days = (remaining_hours / net * 30.44).ceil() as i64;
+        Some(today + Duration::days(days.max(1)))
+    };
+    let line = if remaining_hours <= 0.0 {
+        "Will you ever finish this pile? It is already clear: no backlog hours with a known length remain.".to_string()
+    } else if !dated {
+        "Will you ever finish this pile? Not enough dated backlog history yet. Add expected hours and keep statuses dated, and the real rate appears here.".to_string()
+    } else if let Some(date) = clear_on {
+        format!(
+            "Will you ever finish this pile? At about {:.1} h finished a month against {:.1} h added, the remaining {:.1} h clears around {}.",
+            finished_per_month,
+            added_per_month,
+            remaining_hours,
+            date.format("%d %b %Y")
+        )
+    } else if net <= 0.0 && added_hours > 0.0 {
+        format!(
+            "Will you ever finish this pile? Not at this pace: {:.1} h finished a month against {:.1} h added, so the pile is not shrinking.",
+            finished_per_month, added_per_month
+        )
+    } else {
+        format!(
+            "Will you ever finish this pile? No dated finish yet; {:.1} h added a month and {:.1} h left with a known length.",
+            added_per_month, remaining_hours
+        )
+    };
+    BacklogBurnRate {
+        months: rows,
+        finished_hours,
+        added_hours,
+        net_hours_per_month: net,
+        remaining_hours,
+        clear_on,
+        line,
+        dated,
+    }
+}
+
 /// Distinct games marked finished in backlog or in sessions during `year`.
 pub fn finished_games_in_year(
     extras: &Extras,
@@ -947,7 +1566,7 @@ pub fn finished_games_in_year(
 ) -> BTreeSet<String> {
     let mut finished = BTreeSet::new();
     for (key, plan) in &extras.backlog {
-        if plan.status == "finished"
+        if is_finished_status(&plan.status)
             && plan
                 .finished_on
                 .as_deref()
@@ -1287,6 +1906,131 @@ mod tests {
     }
 
     #[test]
+    fn backlog_burn_rate_uses_dated_rows_and_real_tracked_fallback() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).expect("date");
+        let mut extras = Extras::default();
+        // Added 3 months ago, finished 1 month ago: 12 h expected.
+        extras.backlog.insert(
+            "hades ii".into(),
+            Backlog {
+                status: "finished".into(),
+                expected_hours: 12.0,
+                finished_on: Some("2026-11-10".into()),
+                started_on: None,
+                added_on: Some("2026-09-05".into()),
+            },
+        );
+        // Still in the backlog today: 8 h expected, added today.
+        extras.backlog.insert(
+            "celeste".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 8.0,
+                finished_on: None,
+                started_on: None,
+                added_on: None,
+            },
+        );
+        // Finished without expected hours falls back to real tracked time.
+        extras.backlog.insert(
+            "outer wilds".into(),
+            Backlog {
+                status: "finished".into(),
+                expected_hours: 0.0,
+                finished_on: Some("2026-12-12".into()),
+                started_on: None,
+                added_on: Some("2026-10-01".into()),
+            },
+        );
+        let session = session("Outer Wilds", "2026-12-01T10:00:00Z", 7200);
+        let report = backlog_burn_rate(&extras, &[session], today);
+        assert_eq!(report.months.len(), 6);
+        assert!(report.dated);
+        let added: f64 = report.months.iter().map(|row| row.added_hours).sum();
+        let finished: f64 = report.months.iter().map(|row| row.finished_hours).sum();
+        assert_eq!(
+            added, 12.0,
+            "12 h added in the window; the older row has no date"
+        );
+        assert_eq!(finished, 14.0, "12 h expected + 2 h tracked fallback");
+        assert_eq!(report.remaining_hours, 8.0);
+        assert!(report.line.contains("Will you ever finish this pile?"));
+        assert!(report.line.contains("clears around"), "{}", report.line);
+        let clear = report.clear_on.expect("clear date");
+        assert!(clear > today);
+    }
+
+    #[test]
+    fn backlog_burn_rate_says_when_the_pile_is_growing_or_has_no_history() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).expect("date");
+        let mut extras = Extras::default();
+        extras.backlog.insert(
+            "big rpg".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 100.0,
+                finished_on: None,
+                started_on: None,
+                added_on: Some("2026-12-01".into()),
+            },
+        );
+        let growing = backlog_burn_rate(&extras, &[], today);
+        assert!(growing.clear_on.is_none());
+        assert!(
+            growing.line.contains("Not at this pace"),
+            "{}",
+            growing.line
+        );
+        let mut old = Extras::default();
+        old.backlog.insert(
+            "old game".into(),
+            Backlog {
+                status: "backlog".into(),
+                expected_hours: 10.0,
+                finished_on: None,
+                started_on: None,
+                added_on: None,
+            },
+        );
+        let empty = backlog_burn_rate(&old, &[], today);
+        assert!(!empty.dated);
+        assert!(
+            empty.line.contains("Not enough dated backlog history"),
+            "{}",
+            empty.line
+        );
+        assert!(empty.clear_on.is_none());
+    }
+
+    #[test]
+    fn adding_a_backlog_game_dates_it_once_and_finishes_dated() {
+        let day1 = NaiveDate::from_ymd_opt(2026, 12, 1).expect("date");
+        let day2 = NaiveDate::from_ymd_opt(2026, 12, 10).expect("date");
+        let mut extras = Extras::default();
+        assert!(extras.add_backlog("Hades II", 15.0, day1));
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01")
+        );
+        assert!(extras.add_backlog("Hades II", 20.0, day2));
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01"),
+            "adding again keeps the real first date"
+        );
+        assert_eq!(extras.backlog["hades ii"].expected_hours, 20.0);
+        assert!(extras.set_backlog_status("Hades II", "finished", day2));
+        assert_eq!(
+            extras.backlog["hades ii"].finished_on.as_deref(),
+            Some("2026-12-10")
+        );
+        assert_eq!(
+            extras.backlog["hades ii"].added_on.as_deref(),
+            Some("2026-12-01")
+        );
+    }
+
+    #[test]
     fn yearly_goal_counts_distinct_finished_games_once() {
         let mut extras = Extras {
             yearly_goal: 12,
@@ -1513,5 +2257,177 @@ mod tests {
             vec!["Console".to_string()]
         );
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod status_date_tests {
+    use super::*;
+    #[test]
+    fn statuses_keep_started_and_finished_dates_for_the_full_list() {
+        let mut extras = Extras::default();
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        assert!(extras.set_backlog_status("Hades II", "playing", d1));
+        let plan = &extras.backlog["hades ii"];
+        assert_eq!(plan.started_on.as_deref(), Some("2026-12-20"));
+        assert_eq!(plan.finished_on, None);
+        assert!(extras.set_backlog_status("Hades II", "on_hold", d2));
+        assert_eq!(
+            extras.backlog["hades ii"].started_on.as_deref(),
+            Some("2026-12-20")
+        );
+        assert!(extras.set_backlog_status("Hades II", "completed", d2));
+        assert_eq!(
+            extras.backlog["hades ii"].finished_on.as_deref(),
+            Some("2026-12-22")
+        );
+        assert!(extras.set_backlog_status("Hades II", "backlog", d2));
+        assert_eq!(extras.backlog["hades ii"].finished_on, None);
+        assert!(extras.set_backlog_status("Hades II", "finished", d2));
+        assert_eq!(extras.backlog["hades ii"].status, "finished");
+        assert!(is_finished_status("finished"));
+        assert!(is_finished_status("completed"));
+        assert_eq!(BACKLOG_STATUSES.len(), 6);
+    }
+}
+
+#[cfg(test)]
+mod game_review_tests {
+    use super::*;
+    #[test]
+    fn half_star_rating_verdict_and_notes_round_trip_and_clean_up() {
+        let mut extras = Extras::default();
+        assert!(extras.set_game_review("Hades II", 9, "  Great bosses  ", " Finish the epilogue "));
+        let review = extras.game_review("hades ii").expect("review");
+        assert_eq!(review.half_stars, 9);
+        assert_eq!(review.stars(), 4.5);
+        assert_eq!(review.stars_label(), "4.5 / 5 stars");
+        assert_eq!(review.verdict, "Great bosses");
+        assert_eq!(review.notes, "Finish the epilogue");
+        assert!(extras.set_game_review("Hades II", 11, "", ""));
+        assert_eq!(extras.game_review("Hades II").unwrap().half_stars, 10);
+        let json = serde_json::to_string(&extras).unwrap();
+        let loaded: Extras = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.game_review("Hades II").unwrap().half_stars, 10);
+        assert!(extras.set_game_review("Hades II", 0, "  ", " "));
+        assert!(extras.game_review("Hades II").is_none());
+        assert!(!extras.set_game_review("  ", 5, "x", "y"));
+    }
+}
+
+#[cfg(test)]
+mod library_view_batch_tests {
+    use super::*;
+
+    #[test]
+    fn saved_views_round_trip_and_remove_by_name() {
+        let mut extras = Extras::default();
+        assert!(!extras.save_library_view(LibraryView::default()));
+        assert!(extras.save_library_view(LibraryView {
+            name: "  Steam short  ".into(),
+            store: " Steam ".into(),
+            genre: "RPG".into(),
+            year: "2024".into(),
+            length: "20".into(),
+            status: "backlog".into(),
+        }));
+        assert_eq!(extras.library_views.len(), 1);
+        assert_eq!(extras.library_views[0].name, "Steam short");
+        assert!(extras.save_library_view(LibraryView {
+            name: "steam short".into(),
+            store: "Epic".into(),
+            ..LibraryView::default()
+        }));
+        assert_eq!(extras.library_views.len(), 1);
+        assert_eq!(extras.library_views[0].store, "Epic");
+        assert!(extras.remove_library_view("STEAM SHORT"));
+        assert!(extras.library_views.is_empty());
+    }
+
+    #[test]
+    fn batch_names_split_dedupe_and_skip_existing_backlog_without_double_add() {
+        assert_eq!(
+            batch_game_names("Hades II, Celeste\n hAdeS ii ;  ; Portal 2"),
+            vec!["Hades II", "Celeste", "Portal 2"]
+        );
+        let mut extras = Extras::default();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        extras.add_backlog("Celeste", 12.0, day);
+        let (added, already) = extras.add_batch_backlog("Hades II, Celeste\nPortal 2\n,", day);
+        assert_eq!(added, 2);
+        assert_eq!(already, vec!["Celeste".to_string()]);
+        assert!(extras.has_backlog("Hades II"));
+        assert_eq!(extras.backlog.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod manual_watch_tests {
+    use super::*;
+    #[test]
+    fn manual_entries_keep_cover_and_platform_and_watchlist_round_trips() {
+        let mut extras = Extras::default();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        assert!(extras.add_manual_game("  ", "Console", "", day).is_err());
+        extras
+            .add_manual_game(
+                "Mother 3 (fan patch)",
+                "Console",
+                r"C:\covers\mother3.png",
+                day,
+            )
+            .unwrap();
+        extras
+            .add_manual_game("Mother 3 (fan patch)", "Emulator", "", day)
+            .unwrap();
+        assert_eq!(extras.manual_games.len(), 1);
+        assert_eq!(extras.manual_games[0].platform, "Emulator");
+        assert!(extras.remove_manual_game("mother 3 (fan patch)"));
+        assert!(extras.manual_games.is_empty());
+        let entry = crate::watchlist::WatchEntry {
+            appid: "1145360".into(),
+            name: "Hades II".into(),
+            release_date: "2027-02-12".into(),
+            coming_soon: true,
+            fetched_at: "2026-12-27".into(),
+        };
+        assert!(extras.add_watch_entry(entry));
+        assert_eq!(extras.watchlist.len(), 1);
+        assert!(extras.remove_watch_entry("1145360"));
+        assert!(extras.watchlist.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod source_row_tests {
+    use super::*;
+    #[test]
+    fn source_rows_show_tracked_and_each_real_baseline_source() {
+        let mut extras = Extras::default();
+        let mut row = Baseline {
+            game: "Hades II".into(),
+            platform: "Console".into(),
+            seconds: 7200,
+            source: "manual".into(),
+            played_on: "2019-06-01".into(),
+            ..Baseline::default()
+        };
+        extras.baselines.push(row.clone());
+        row.id = "two".into();
+        row.source = "steam".into();
+        row.platform = "Steam".into();
+        row.seconds = 3600;
+        extras.baselines.push(row);
+        let rows = extras.source_rows("hades ii", 5400);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].contains("Game Hours tracked: 1h 30m"));
+        assert!(rows
+            .iter()
+            .any(|line| line.contains("Added by hand: 2h") && line.contains("2019-06-01")));
+        assert!(rows
+            .iter()
+            .any(|line| line.contains("Steam local files: 1h")));
+        assert_eq!(extras.source_rows("Unknown", 0).len(), 1);
     }
 }
