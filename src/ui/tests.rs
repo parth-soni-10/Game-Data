@@ -13,6 +13,67 @@ use crate::timeutil::{format_iso, local_midnight};
 use crate::ui_theme::equal_button_width;
 
 #[test]
+fn settings_wheel_speeds_up_notches_and_keeps_touchpad_scroll_natural() {
+    use egui::MouseWheelUnit::{Line, Point};
+    // One mouse wheel notch is one line: 2.5 times the egui default step.
+    assert_eq!(
+        scale_settings_wheel(Line, Vec2::new(0.0, -1.0)),
+        Vec2::new(0.0, -2.5)
+    );
+    assert_eq!(
+        scale_settings_wheel(Line, Vec2::new(0.0, 3.0)),
+        Vec2::new(0.0, 7.5)
+    );
+    // A precision touchpad sends fractions of a notch: keep them at 1:1.
+    assert_eq!(
+        scale_settings_wheel(Line, Vec2::new(0.0, -0.2)),
+        Vec2::new(0.0, -0.2)
+    );
+    // A trackpad that sends pixel deltas: keep it at 1:1.
+    assert_eq!(
+        scale_settings_wheel(Point, Vec2::new(0.0, 40.0)),
+        Vec2::new(0.0, 40.0)
+    );
+}
+
+#[test]
+fn settings_wheel_hook_changes_only_wheel_events() {
+    let wheel = |unit, y| egui::Event::MouseWheel {
+        unit,
+        delta: Vec2::new(0.0, y),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut input = egui::RawInput {
+        events: vec![
+            wheel(egui::MouseWheelUnit::Line, -1.0),
+            wheel(egui::MouseWheelUnit::Line, -0.25),
+            wheel(egui::MouseWheelUnit::Point, 40.0),
+            egui::Event::PointerMoved(egui::pos2(10.0, 20.0)),
+        ],
+        ..Default::default()
+    };
+    scale_settings_wheel_events(&mut input);
+    let deltas: Vec<Vec2> = input
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            egui::Event::MouseWheel { delta, .. } => Some(*delta),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        deltas,
+        vec![
+            Vec2::new(0.0, -2.5),
+            Vec2::new(0.0, -0.25),
+            Vec2::new(0.0, 40.0)
+        ]
+    );
+}
+
+#[test]
 fn tray_open_commands_maximize_even_when_the_saved_window_is_normal() {
     let saved = crate::window_state::WindowState {
         width: 900.0,

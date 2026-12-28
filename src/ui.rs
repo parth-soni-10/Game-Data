@@ -242,6 +242,40 @@ enum Screen {
     Settings,
 }
 
+/// Mouse wheel notches in Settings move this many times the egui default
+/// (40 points per notch), so the long list takes fewer notches. Fractions of
+/// a notch (precision touchpad) and pixel deltas (trackpad) stay at 1:1.
+const SETTINGS_WHEEL_MULTIPLIER: f32 = 2.5;
+
+/// Speeds up whole-notch mouse wheel steps; other scroll input passes as-is.
+pub(super) fn scale_settings_wheel(unit: egui::MouseWheelUnit, delta: Vec2) -> Vec2 {
+    if !matches!(unit, egui::MouseWheelUnit::Line) {
+        return delta;
+    }
+    let whole_notch = |v: f32| v.abs() >= 1.0 && (v - v.round()).abs() < 0.01;
+    Vec2::new(
+        if whole_notch(delta.x) {
+            delta.x * SETTINGS_WHEEL_MULTIPLIER
+        } else {
+            delta.x
+        },
+        if whole_notch(delta.y) {
+            delta.y * SETTINGS_WHEEL_MULTIPLIER
+        } else {
+            delta.y
+        },
+    )
+}
+
+/// Applies the Settings wheel step to the raw wheel events of one frame.
+pub(super) fn scale_settings_wheel_events(raw_input: &mut egui::RawInput) {
+    for event in &mut raw_input.events {
+        if let egui::Event::MouseWheel { unit, delta, .. } = event {
+            *delta = scale_settings_wheel(*unit, *delta);
+        }
+    }
+}
+
 /// Sidebar rows in display order. Leaderboard sits right below Recap.
 const RECAP_NAV: [(Screen, &str, &str); 4] = [
     (Screen::Home, "Recap", "dashboard-square-02"),
@@ -2164,6 +2198,12 @@ impl eframe::App for GameHoursApp {
             Duration::from_millis(500)
         };
         ctx.request_repaint_after(interval);
+    }
+
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.screen == Screen::Settings && self.dialog.is_none() {
+            scale_settings_wheel_events(raw_input);
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
