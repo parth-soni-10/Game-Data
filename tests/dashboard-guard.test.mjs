@@ -53,7 +53,7 @@ function runGuard({ key = null, readyState = 'loading', search = '' } = {}) {
   return { calls, fireDomReady: () => calls.listener && calls.listener.fn() };
 }
 
-test('dashboard.html loads only the guard script before its shell markup', () => {
+test('dashboard.html loads the guard script before its shell markup and the GA4 tag last in its head', () => {
   const html = read('dashboard.html');
   const guardTag = html.match(/<script src="\/js\/hashed\/dashboard-guard\.[0-9a-f]{12}\.js"><\/script>/);
   assert.ok(guardTag, 'dashboard loads the hashed guard script');
@@ -62,7 +62,7 @@ test('dashboard.html loads only the guard script before its shell markup', () =>
   const scripts = [...head.matchAll(/<script[^>]+src="([^"]+)"/g)].map((match) => match[1]);
   const styles = [...head.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)];
   const icons = [...head.matchAll(/<link[^>]+rel="(?:icon|preload)"[^>]*>/g)];
-  assert.deepEqual(scripts, [guardTag[0].match(/src="([^"]+)"/)[1]]);
+  assert.deepEqual(scripts, [guardTag[0].match(/src="([^"]+)"/)[1], 'https://www.googletagmanager.com/gtag/js?id=G-8WM7BRH1TZ']);
   assert.equal(styles.length, 0, 'dashboard styles are added by the guard');
   assert.equal(icons.length, 0, 'dashboard icons and preloads are added by the guard');
   assert.match(html, /<template id="dashboard-shell">[\s\S]*id="export-week"[\s\S]*<\/template>/);

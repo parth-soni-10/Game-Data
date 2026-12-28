@@ -60,9 +60,12 @@ test('every page that loads a script or stylesheet uses the hashed paths', () =>
   for (const page of pages) {
     const html = read(page);
     const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
+    const external = scripts.filter((url) => /^https:\/\//.test(url));
+    assert.deepEqual(external, ['https://www.googletagmanager.com/gtag/js?id=G-8WM7BRH1TZ'], `${page} external scripts`);
+    const localScripts = scripts.filter((url) => !/^https:\/\//.test(url));
     const styles = [...html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((match) => match[1]);
-    assert.ok(scripts.length > 0 || styles.length > 0, `${page} has a CSS or JS reference`);
-    for (const url of [...scripts, ...styles]) {
+    assert.ok(localScripts.length > 0 || styles.length > 0, `${page} has a CSS or JS reference`);
+    for (const url of [...localScripts, ...styles]) {
       assert.match(url, /^\/(?:css|js)\/hashed\/[A-Za-z0-9_-]+\.[0-9a-f]{12}\.(?:css|js)$/, `${page} hashed reference ${url}`);
       assert.ok(existsSync(join(webDir, url)), `${page} missing ${url}`);
     }

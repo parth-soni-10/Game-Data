@@ -451,7 +451,7 @@ test('every page links to About, About links to the public pages, and every publ
   }
 });
 
-test('the Contact page has a working GitHub issue form, real labels and no third-party script', () => {
+test('the Contact page has a working GitHub issue form, real labels and no third-party script other than the shared Google Analytics tag', () => {
   const html = readWeb('/contact.html');
   assert.match(html, /<form class="contact-form" action="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues\/new" method="get" target="_blank" rel="noopener">/);
   assert.match(html, /<label class="field__label" for="contact-title">Title<\/label>/);
@@ -462,9 +462,11 @@ test('the Contact page has a working GitHub issue form, real labels and no third
   assert.match(html, /href="https:\/\/github\.com\/parth-soni-10\/Game-Data\/issues"/);
   assert.match(html, /href="\/privacy"/);
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-  assert.equal(scripts.length, 2);
+  const localScripts = scripts.filter((url) => url.startsWith('/'));
+  assert.deepEqual(scripts, [...localScripts, 'https://www.googletagmanager.com/gtag/js?id=G-8WM7BRH1TZ']);
+  assert.equal(localScripts.length, 2);
   for (const [index, name] of ['suggest', 'tooltip'].entries()) {
-    assert.match(scripts[index], new RegExp(`^/js/hashed/${name}\\.[0-9a-f]{12}\\.js$`));
+    assert.match(localScripts[index], new RegExp(`^/js/hashed/${name}\\.[0-9a-f]{12}\\.js$`));
   }
   assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
   assert.match(html, /<nav class="crumbs" aria-label="Breadcrumb">/);
