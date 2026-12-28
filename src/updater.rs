@@ -95,11 +95,15 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-pub fn check() -> Result<Option<UpdateInfo>, String> {
-    let url = format!(
+fn latest_release_url() -> String {
+    format!(
         "https://api.github.com/repos/{}/releases/latest",
         repo_slug()
-    );
+    )
+}
+
+pub fn check() -> Result<Option<UpdateInfo>, String> {
+    let url = latest_release_url();
     let response = match agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
@@ -199,15 +203,22 @@ fn verify_checksum(bytes: &[u8], text: &str) -> Result<(), String> {
 const UPDATE_DIR_NAME: &str = "gamehours-update";
 const UPDATE_PAYLOAD_NAME: &str = "gamehours.exe";
 const UPDATE_SCRIPT_NAME: &str = "gamehours-update.cmd";
+const ROLLBACK_SCRIPT_NAME: &str = "gamehours-rollback.cmd";
+const PREVIOUS_EXE_NAME: &str = "gamehours.previous.exe";
 
 /// Files the updater itself writes inside its temp folder. Cleanup removes
 /// only these names. Anything else in that folder stays.
-const UPDATE_TEMP_FILES: [&str; 2] = [UPDATE_PAYLOAD_NAME, UPDATE_SCRIPT_NAME];
+const UPDATE_TEMP_FILES: [&str; 3] = [
+    UPDATE_PAYLOAD_NAME,
+    UPDATE_SCRIPT_NAME,
+    ROLLBACK_SCRIPT_NAME,
+];
 
 /// The app folder holds the running program and user data. Cleanup never
 /// removes these names, even if the temp folder points at the app folder.
-const KEEP_IN_APP_FOLDER: [&str; 19] = [
+const KEEP_IN_APP_FOLDER: [&str; 20] = [
     "gamehours.exe",
+    "gamehours.previous.exe",
     "config.json",
     "config.json.bak",
     "identity.json",
@@ -334,11 +345,63 @@ fn restart_script(downloaded: &Path, current: &Path) -> String {
     // `del "%~f0"` deletes the file cmd is reading, and cmd then reports
     // "The batch file cannot be found." before it exits.
     format!(
-        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\nstart \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\"\r\n",
+        "@echo off\r\ncopy /Y \"{}\" \"{}\" >nul 2>&1\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\nmove /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:moved\r\nstart \"\" \"{}\"\r\nstart \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\"\r\n",
+        current.display(),
+        previous_exe_for(current).display(),
         downloaded.display(),
         current.display(),
         current.display()
     )
+}
+
+/// Path of the saved copy of the version before the most recent update.
+pub fn previous_exe_for(current: &Path) -> PathBuf {
+    current.with_file_name(PREVIOUS_EXE_NAME)
+}
+
+/// True when the last update saved the previous version and it is not empty.
+pub fn rollback_available_for(current: &Path) -> bool {
+    let backup = previous_exe_for(current);
+    std::fs::metadata(&backup)
+        .map(|meta| meta.is_file() && meta.len() > 0)
+        .unwrap_or(false)
+}
+
+/// True when this install has a real saved previous version to restore.
+pub fn rollback_available() -> bool {
+    std::env::current_exe()
+        .map(|current| rollback_available_for(&current))
+        .unwrap_or(false)
+}
+
+fn rollback_script(current: &Path, backup: &Path) -> String {
+    format!(
+        "@echo off\r\nset tries=0\r\n:retry\r\nset /a tries+=1\r\n%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul\r\ncopy /Y \"{}\" \"{}\" >nul 2>&1\r\nif not errorlevel 1 goto restored\r\nif %tries% GEQ 30 exit /b 1\r\ngoto retry\r\n:restored\r\nstart \"\" \"{}\"\r\nstart \"\" /b \"%SystemRoot%\\System32\\cmd.exe\" /c del /f /q \"%~f0\"\r\n",
+        backup.display(),
+        current.display(),
+        current.display()
+    )
+}
+
+/// Restore the saved previous executable and restart the app. One click in
+/// Settings uses this; only stable releases exist, with no beta channel.
+pub fn rollback_and_restart() -> Result<(), String> {
+    let current = std::env::current_exe().map_err(|err| err.to_string())?;
+    let backup = previous_exe_for(&current);
+    if !rollback_available_for(&current) {
+        return Err(
+            "No previous version is saved yet. It is saved when an update installs.".into(),
+        );
+    }
+    let dir = update_dir();
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let script = dir.join(ROLLBACK_SCRIPT_NAME);
+    let body = rollback_script(&current, &backup);
+    std::fs::write(&script, body).map_err(|err| err.to_string())?;
+    restart_command(&script)
+        .spawn()
+        .map_err(|err| format!("could not start rollback: {err}"))?;
+    Ok(())
 }
 
 fn restart_command(script: &Path) -> std::process::Command {
@@ -430,6 +493,69 @@ mod tests {
         assert!(verify_checksum(bytes, "").is_err());
         assert!(verify_checksum(bytes, "   \n").is_err());
         assert!(verify_checksum(bytes, &format!("{}  other", "0".repeat(64))).is_err());
+    }
+
+    #[test]
+    fn stable_channel_is_the_only_update_source() {
+        let url = latest_release_url();
+        assert!(url.ends_with("/releases/latest"), "{url}");
+        assert!(!url.contains("beta") && !url.contains("preview") && !url.contains("prerelease"));
+    }
+
+    #[test]
+    fn update_and_rollback_scripts_keep_and_restore_the_previous_exe() {
+        let downloaded = Path::new("C:\\Temp\\new.exe");
+        let current = Path::new("C:\\App\\gamehours.exe");
+        let install = restart_script(downloaded, current);
+        let backup = previous_exe_for(current);
+        assert!(install.contains(&format!(
+            "copy /Y \"{}\" \"{}\"",
+            current.display(),
+            backup.display()
+        )));
+        assert!(install.contains("move /Y \"C:\\Temp\\new.exe\" \"C:\\App\\gamehours.exe\""));
+        let rollback = rollback_script(current, &backup);
+        assert!(rollback.contains(&format!(
+            "copy /Y \"{}\" \"{}\"",
+            backup.display(),
+            current.display()
+        )));
+        assert!(rollback.contains("if %tries% GEQ 30 exit /b 1"));
+        assert!(rollback.contains("start \"\" \"C:\\App\\gamehours.exe\""));
+        assert!(rollback.contains("del /f /q \"%~f0\""));
+        assert!(!rollback_available_for(current));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rollback_script_restores_previous_bytes_and_restarts() {
+        let root = std::env::temp_dir().join(format!("gh rollback test {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("create root");
+        let current = root.join("gamehours.exe");
+        let backup = previous_exe_for(&current);
+        let script = root.join(ROLLBACK_SCRIPT_NAME);
+        let helper = Path::new(r"C:\Windows\System32\where.exe");
+        std::fs::copy(helper, &backup).expect("copy backup");
+        std::fs::write(&current, b"newer exe").expect("write current");
+        assert!(rollback_available_for(&current));
+        std::fs::write(&script, rollback_script(&current, &backup)).expect("write script");
+        let output = std::process::Command::new("cmd.exe")
+            .arg("/C")
+            .arg(&script)
+            .output()
+            .expect("run rollback script");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "stderr: {stderr}");
+        assert_eq!(
+            std::fs::read(&current).expect("read restored"),
+            std::fs::read(helper).expect("helper")
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while script.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!script.exists(), "rollback script should delete itself");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -3622,6 +3622,8 @@ impl GameHoursApp {
         let mut check_now = false;
         let mut update_now = false;
         let mut notes = false;
+        let mut rollback_now = false;
+        let rollback_ready = crate::updater::rollback_available();
         let mut auto_update = self.shared.config().enabled(Setting::AutoUpdate);
         let mut toggle_auto = false;
         let section = ["Updates", "GitHub", "Update"];
@@ -3648,7 +3650,12 @@ impl GameHoursApp {
         let show_check = search.row(&section, &["Check now", "Checking…"]);
         let show_update = info.is_some() && search.row(&section, &["Update now"]);
         let show_notes = info.is_some() && search.row(&section, &["Release notes"]);
-        let show_buttons = show_check || show_update || show_notes;
+        let show_rollback = rollback_ready
+            && search.row(
+                &section,
+                &["Go back to last version", "Rollback", "Previous version"],
+            );
+        let show_buttons = show_check || show_update || show_notes || show_rollback;
         if !(show_auto || show_status || show_info || show_buttons) {
             return;
         }
@@ -3715,7 +3722,20 @@ impl GameHoursApp {
                     if show_notes && quiet_button(ui, "Release notes").clicked() {
                         notes = true;
                     }
+                    if show_rollback
+                        && secondary_icon_button(ui, "refresh-01", "Go back to last version").clicked()
+                    {
+                        rollback_now = true;
+                    }
                 });
+                if show_rollback {
+                    ui.add_space(GAP_XS);
+                    ui.label(
+                        RichText::new("Rollback restores the previous copy saved by the last update. Game Hours uses one stable channel only - no beta or preview builds.")
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                    );
+                }
             }
         });
         if toggle_auto {
@@ -3732,6 +3752,11 @@ impl GameHoursApp {
         }
         if notes {
             if let Err(err) = self.shared.open_release_notes() {
+                self.notice = Some(err);
+            }
+        }
+        if rollback_now {
+            if let Err(err) = self.shared.rollback_update() {
                 self.notice = Some(err);
             }
         }

@@ -408,6 +408,32 @@ impl Shared {
         }
     }
 
+    /// One-click rollback to the copy saved by the last update. It refuses
+    /// while a game is tracked and does not offer beta or preview channels.
+    pub fn rollback_update(&self) -> Result<(), String> {
+        if self.update_installing.swap(true, Ordering::SeqCst) {
+            return Err("An update is already running.".into());
+        }
+        let result = (|| {
+            if !self.tracking_idle_for_close() {
+                return Err(
+                    "A game is being tracked. Try the rollback again when no game is running."
+                        .into(),
+                );
+            }
+            updater::rollback_and_restart()?;
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = "Rolling back to the last version - restarting.".into();
+            }
+            self.update_quit.store(true, Ordering::SeqCst);
+            Ok(())
+        })();
+        if result.is_err() {
+            self.update_installing.store(false, Ordering::SeqCst);
+        }
+        result
+    }
+
     pub fn open_release_notes(&self) -> Result<(), String> {
         let info = self
             .update_info()
