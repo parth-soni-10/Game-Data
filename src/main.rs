@@ -33,6 +33,7 @@ mod power;
 mod presence;
 mod procs;
 mod qr;
+mod quickadd;
 mod recap;
 mod reconcile;
 mod roms;
@@ -55,6 +56,7 @@ mod ui_icons;
 mod ui_theme;
 mod updater;
 mod upload;
+mod userrules;
 mod whats_new;
 mod window_state;
 

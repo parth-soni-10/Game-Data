@@ -462,6 +462,7 @@ pub struct GameHoursApp {
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
     overlay_shown: bool,
+    tray_quick_add: Option<crate::quickadd::QuickAddState>,
 }
 
 impl GameHoursApp {
@@ -567,6 +568,7 @@ impl GameHoursApp {
             monitor_max: None,
             window_dirty_at: None,
             overlay_shown: false,
+            tray_quick_add: None,
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -976,6 +978,12 @@ impl GameHoursApp {
             "start_playing" => {
                 self.dialog = Some(Dialog::StartPlaying(StartPlayingDialog::new()));
                 self.show_window_from_tray(ctx);
+            }
+            "add_session" => {
+                // Its own viewport draws over the tray; the dashboard stays hidden.
+                self.tray_quick_add = Some(crate::quickadd::QuickAddState::new(
+                    crate::timeutil::utcnow(),
+                ));
             }
             "startup" => {
                 let _ = self.shared.toggle_startup();
@@ -2164,6 +2172,7 @@ impl eframe::App for GameHoursApp {
         }
         let ctx = ui.ctx().clone();
         self.shell(ui);
+        tray_quick_add_window(self, &ctx);
         self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();
         // A closed unknown app asks whether detection was right. The question
@@ -2282,6 +2291,21 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
         });
     });
     ui.add_space(GAP_MD);
+}
+
+/// Draw the tray quick-add form in its own viewport. Closing it leaves the
+/// dashboard hidden; the session is saved through the shared ledger.
+fn tray_quick_add_window(app: &mut GameHoursApp, ctx: &egui::Context) {
+    let Some(mut state) = app.tray_quick_add.take() else {
+        return;
+    };
+    let saved = crate::quickadd::show(ctx, &mut state, &app.shared);
+    if saved || state.close_requested {
+        let id = egui::ViewportId::from_hash_of("gamehours-quick-add");
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
+        return;
+    }
+    app.tray_quick_add = Some(state);
 }
 
 /// The optional always-on-top in-play overlay window. It draws over windowed
