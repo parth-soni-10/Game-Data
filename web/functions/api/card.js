@@ -1,11 +1,15 @@
 // GET /api/card?name=<public username or Player-xxxxxx>
 //
-// A small SVG player card for a GitHub README or profile page. It reads only
-// the opted-in public profile from /api/profile's same database function.
-// Private profiles and unknown names get a neutral card with no stats.
-// The card returns an SVG anchor back to the public profile on
-// gamehours.pages.dev; the downloads counter lives on its own endpoint and is
-// untouched.
+// Small SVG cards for a GitHub README or profile page:
+//   default            player card (total play time and top game)
+//   &kind=week         last seven UTC days card
+//   &kind=beat&game=X  beat-it card for one finished public game
+//   &kind=top10        top 10 games grid card
+// They read only the opted-in public profile from /api/profile's same database
+// function, plus the public library for the beat/top 10 cards. Private profiles
+// and unknown names get a neutral card with no stats. Every card links back to
+// the public profile on gamehours.pages.dev; the downloads counter lives on its
+// own endpoint and is untouched.
 
 import { loadPublicProfile } from './profile.js';
 import { clientAddress, createRateLimiter } from '../lib/rate-limit.js';
@@ -28,6 +32,29 @@ export function escapeXml(value) {
     .replace(/'/g, '&apos;');
 }
 
+function fitText(value, maxUnits) {
+  const text = String(value ?? '').trim();
+  const weight = (ch) => {
+    const code = ch.codePointAt(0) || 0;
+    if (code > 0x7f) return 1.3;
+    if (ch === ' ') return 0.45;
+    if ('WM@#%&'.includes(ch)) return 1.7;
+    if (ch >= 'A' && ch <= 'Z') return 0.95;
+    if (ch >= '0' && ch <= '9') return 0.78;
+    if (". ,:;'!|il".includes(ch)) return 0.42;
+    return 0.78;
+  };
+  let used = 0;
+  let out = '';
+  for (const ch of text) {
+    const units = weight(ch);
+    if (used + units > maxUnits) return `${out.trimEnd()}…`;
+    out += ch;
+    used += units;
+  }
+  return text;
+}
+
 export function formatCardTime(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
   if (total < 60) return total > 0 ? '<1m' : '0m';
@@ -45,10 +72,15 @@ function shortDate(iso) {
 }
 
 function svgDocument(body, title) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240" viewBox="0 0 600 240" role="img" aria-label="${escapeXml(title)}">
+  const height = Number.isFinite(Number(body.height)) && Number(body.height) >= 200 && Number(body.height) <= 800
+    ? Math.round(Number(body.height))
+    : 240;
+  const panelHeight = height - 24;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="${height}" viewBox="0 0 600 ${height}" role="img" aria-label="${escapeXml(title)}">
   <style>
     .bg { fill: #f4f1e8; }
     .panel { fill: #fffdf7; stroke: #d8d4c3; }
+    .tile { fill: #fffdf7; stroke: #d8d4c3; }
     .ink { fill: #1c2215; }
     .muted { fill: #535b46; }
     .accent { fill: #55701a; }
@@ -62,18 +94,107 @@ function svgDocument(body, title) {
     @media (prefers-color-scheme: dark) {
       .bg { fill: #12150e; }
       .panel { fill: #1c2215; stroke: #3a4330; }
+      .tile { fill: #1c2215; stroke: #3a4330; }
       .ink { fill: #f4f1e8; }
       .muted { fill: #a9af98; }
       .accent { fill: #c6ee4a; }
       .rule { stroke: #3a4330; }
     }
   </style>
-  <rect class="bg" width="600" height="240" rx="18"/>
-  <rect class="panel" x="12" y="12" width="576" height="216" rx="14"/>
+  <rect class="bg" width="600" height="${height}" rx="18"/>
+  <rect class="panel" x="12" y="12" width="576" height="${panelHeight}" rx="14"/>
   <a href="https://gamehours.pages.dev/profile?name=${encodeURIComponent(body.profileName || '')}" target="_blank" rel="noopener">
     ${body.content}
   </a>
 </svg>`;
+}
+
+export function renderBeatCard(profile, gameName) {
+  if (!profile) return renderPlayerCard(null);
+  const name = String(profile.displayName || 'Player').slice(0, 60);
+  const wanted = String(gameName || '').trim().toLowerCase();
+  const finished = Array.isArray(profile.finishedGames) ? profile.finishedGames : [];
+  const game = wanted
+    ? finished.find((row) => row && String(row.name || '').trim().toLowerCase() === wanted)
+    : null;
+  if (!game) {
+    return svgDocument({
+      profileName: name,
+      content: `
+    <text class="brand accent" x="34" y="44">GAME HOURS · BEAT-IT CARD</text>
+    <text class="name ink" x="34" y="88">No finished game</text>
+    <text class="small muted" x="34" y="124">No finished game with that name is public on this profile.</text>
+    <text class="small muted" x="34" y="148">Only real finished games with a public library show a beat-it card.</text>
+    <text class="small accent" x="34" y="202">gamehours.pages.dev/profile</text>`,
+    }, `Game Hours beat-it card, no finished game found for ${name}`);
+  }
+  const gameTitle = fitText(game.name || 'Finished game', 32);
+  const status = String(game.status || '').toLowerCase() === 'completed' ? 'COMPLETED' : 'BEATEN';
+  const date = shortDate(game.finishedOn) || 'Date not set';
+  const played = Number(game.seconds) > 0 ? formatCardTime(game.seconds) : 'No play time';
+  const half = Math.max(0, Math.min(10, Math.round(Number(game.halfStars) || 0)));
+  const rating = half > 0 ? `${(half / 2).toFixed(1)} / 5` : 'No rating';
+  const verdict = fitText(game.verdict || '', 46);
+  return svgDocument({
+    profileName: name,
+    content: `
+    <text class="brand accent" x="34" y="44">GAME HOURS · ${status} · BEAT-IT CARD</text>
+    <text class="name ink" x="34" y="86">${escapeXml(gameTitle)}</text>
+    <line class="rule" x1="34" y1="102" x2="566" y2="102" stroke-width="1"/>
+    <text class="label muted" x="34" y="128">PLAY TIME</text>
+    <text class="value ink" x="34" y="154">${escapeXml(played)}</text>
+    <text class="label muted" x="190" y="128">FINISHED</text>
+    <text class="value ink" x="190" y="154">${escapeXml(date)}</text>
+    <text class="label muted" x="382" y="128">RATING</text>
+    <text class="value ink" x="382" y="154">${escapeXml(rating)}</text>
+    ${verdict ? `<text class="top ink" x="34" y="184">${escapeXml(`“${verdict}”`)}</text>` : ''}
+    <text class="small muted" x="34" y="210">Beat by ${escapeXml(name.slice(0, 10))} · Played on Game Hours</text>
+    <text class="small accent" x="566" y="210" text-anchor="end">gamehours.pages.dev/profile</text>`,
+  }, `Game Hours beat-it card for ${name}: ${game.name}`);
+}
+
+export function renderTopGridCard(profile) {
+  if (!profile) return renderPlayerCard(null);
+  const name = fitText(profile.displayName || 'Player', 32);
+  const games = (Array.isArray(profile.topGames) ? profile.topGames : [])
+    .filter((game) => game && String(game.name || '').trim() && Number(game.seconds) > 0)
+    .slice(0, 10);
+  if (!games.length) {
+    return svgDocument({
+      profileName: name,
+      content: `
+    <text class="brand accent" x="34" y="44">GAME HOURS · TOP 10</text>
+    <text class="name ink" x="34" y="88">No top games yet</text>
+    <text class="small muted" x="34" y="124">No public play time yet to build a top 10 grid card.</text>
+    <text class="small muted" x="34" y="148">Play time uploaded to an opted-in public profile fills this grid.</text>
+    <text class="small accent" x="34" y="202">gamehours.pages.dev/profile</text>`,
+    }, `Game Hours top 10 grid card, no play time yet for ${name}`);
+  }
+  const rows = Math.ceil(games.length / 2);
+  const height = 106 + rows * 58 + 34;
+  const tiles = games.map((game, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const x = col === 0 ? 28 : 304;
+    const y = 106 + row * 58;
+    const title = fitText(game.name || 'Unnamed game', 22);
+    return `    <rect class="tile" x="${x}" y="${y}" width="268" height="50" rx="9"/>
+    <text class="small accent" x="${x + 14}" y="${y + 32}">${index + 1}</text>
+    <text class="top ink" x="${x + 38}" y="${y + 22}">${escapeXml(title)}</text>
+    <text class="small muted" x="${x + 38}" y="${y + 39}">${escapeXml(formatCardTime(game.seconds))}</text>`;
+  }).join('\n');
+  const count = `${games.length} ${games.length === 1 ? 'game' : 'games'}`;
+  return svgDocument({
+    height,
+    profileName: name,
+    content: `
+    <text class="brand accent" x="34" y="44">GAME HOURS · TOP 10</text>
+    <text class="name ink" x="34" y="80">${escapeXml(name)}</text>
+    <line class="rule" x1="34" y1="94" x2="566" y2="94" stroke-width="1"/>
+${tiles}
+    <text class="small muted" x="34" y="${height - 22}">${escapeXml(count)} by play time · Played on Game Hours</text>
+    <text class="small accent" x="566" y="${height - 22}" text-anchor="end">gamehours.pages.dev/profile</text>`,
+  }, `Game Hours top 10 grid card for ${name}`);
 }
 
 export function renderWeekCard(profile) {
@@ -177,21 +298,39 @@ export async function onRequest(context) {
   }
   let name = '';
   let kind = 'player';
+  let game = '';
   try {
     const params = new URL(request.url).searchParams;
     name = String(params.get('name') || '').trim();
     kind = String(params.get('kind') || 'player').trim().toLowerCase() || 'player';
+    game = String(params.get('game') || '').trim();
   } catch (_) {
     name = '';
     kind = 'player';
+    game = '';
   }
   if (!name || name.length > NAME_MAX) return errorResponse(400, 'bad_request');
-  if (kind !== 'player' && kind !== 'week') return errorResponse(400, 'bad_request');
-  const result = await loadPublicProfile(env, name);
+  if (!['player', 'week', 'beat', 'top10'].includes(kind)) return errorResponse(400, 'bad_request');
+  if (kind === 'beat' && (!game || game.length > 200)) return errorResponse(400, 'bad_request');
+  const result = await loadPublicProfile(env, name, { includeLibrary: kind === 'beat' || kind === 'top10' });
   if (!result) return errorResponse(502, 'unavailable');
   const profile = result.public === true ? result.profile : null;
-  const svg = kind === 'week' ? renderWeekCard(profile) : renderPlayerCard(profile);
-  const response = svgResponse(svg, 200, profile ? 'public, max-age=300' : 'no-store');
+  let svg;
+  let cache = profile ? 'public, max-age=300' : 'no-store';
+  if (kind === 'beat') {
+    svg = renderBeatCard(profile, game);
+    const wanted = game.toLowerCase();
+    const found = Boolean(profile && Array.isArray(profile.finishedGames)
+      && profile.finishedGames.some((row) => row && String(row.name || '').trim().toLowerCase() === wanted));
+    if (!found) cache = 'no-store';
+  } else if (kind === 'top10') {
+    svg = renderTopGridCard(profile);
+  } else if (kind === 'week') {
+    svg = renderWeekCard(profile);
+  } else {
+    svg = renderPlayerCard(profile);
+  }
+  const response = svgResponse(svg, 200, cache);
   if (method === 'HEAD') {
     return new Response(null, { status: response.status, headers: response.headers });
   }

@@ -5,6 +5,10 @@
 // returns no rows and this endpoint returns only { ok, public: false } with no
 // stats. A public profile returns only that player's display name, total
 // seconds, session count, top games and a small recent-activity list.
+// Adding ?include=library also reads up to ten real top games and the
+// finished games (with optional game_details) for the beat-it and top 10
+// cards; library privacy off empties every list, and a missing optional table
+// never invents rows.
 //
 // Response: { ok: true, public: false }
 //        or { ok: true, public: true,
@@ -201,10 +205,139 @@ async function daysFromSessions(env, displayName) {
     .map(([date, secs]) => ({ date, seconds: secs }));
 }
 
+async function fetchPagedRows(env, path, { pageSize = 1000, maxRows = 20000 } = {}) {
+  const out = [];
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const res = await rest(env, `${path}&limit=${pageSize}&offset=${offset}`);
+    if (!res.ok) throw new Error(`supabase ${res.status}`);
+    const page = await res.json();
+    if (!Array.isArray(page)) throw new Error('supabase shape');
+    for (const row of page) out.push(row);
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+
+const PUBLIC_GAME_STATUSES = new Set(['backlog', 'playing', 'on_hold', 'finished', 'completed', 'dropped']);
+
+function gameDate(value) {
+  const text = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
+function halfStarCount(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.min(10, Math.round(n))) : 0;
+}
+
+// Optional extra library for the public profile cards (item 75). Reads only
+// the real games, session totals, optional game_details and privacy flags for
+// this opted-in profile. If library visibility is off, every library list is
+// emptied. A missing game_details table simply yields no finished games.
+async function withPublicLibrary(env, displayName, profile) {
+  const id = await profileIdFor(env, displayName);
+  if (!id) return { ...profile, finishedGames: [] };
+  let showLibrary = true;
+  try {
+    const res = await rest(
+      env,
+      `profile_privacy?select=show_library&profile_id=eq.${encodeURIComponent(id)}&limit=1`,
+    );
+    if (res.ok) {
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows[0] && rows[0].show_library === false) showLibrary = false;
+    }
+  } catch (_) {
+    // Optional social.sql table: keep the safe default visible.
+  }
+  if (!showLibrary) {
+    return { ...profile, topGames: [], recentActivity: [], finishedGames: [] };
+  }
+  let games = [];
+  let sessions = [];
+  try {
+    [games, sessions] = await Promise.all([
+      fetchPagedRows(
+        env,
+        `games?select=id,name&profile_id=eq.${encodeURIComponent(id)}&order=id.asc`,
+        { pageSize: 1000, maxRows: 5000 },
+      ),
+      fetchPagedRows(
+        env,
+        `sessions?select=id,game_id,seconds&profile_id=eq.${encodeURIComponent(id)}&seconds=gt.0&order=id.asc`,
+        { pageSize: 1000, maxRows: 20000 },
+      ),
+    ]);
+  } catch (_) {
+    return { ...profile, finishedGames: [] };
+  }
+  let details = [];
+  try {
+    details = await fetchPagedRows(
+      env,
+      `game_details?select=game_id,status,finished_on,half_stars,verdict&profile_id=eq.${encodeURIComponent(id)}&order=game_id.asc`,
+      { pageSize: 1000, maxRows: 5000 },
+    );
+  } catch (_) {
+    // game-details.sql is optional; without it only the completed statuses
+    // already stored in game_details are absent, so no finished rows show.
+  }
+  const secondsByGame = new Map();
+  for (const row of sessions) {
+    const gid = String((row && row.game_id) || '');
+    if (!gid) continue;
+    secondsByGame.set(gid, (secondsByGame.get(gid) || 0) + seconds(row && row.seconds));
+  }
+  const detailByGame = new Map();
+  for (const row of details) {
+    const gid = String((row && row.game_id) || '');
+    if (gid) detailByGame.set(gid, row);
+  }
+  const list = [];
+  for (const game of games) {
+    const gid = String((game && game.id) || '');
+    const name = String((game && game.name) || '').trim().slice(0, 200);
+    if (!gid || !name) continue;
+    const detail = detailByGame.get(gid) || {};
+    const rawStatus = String(detail.status || '').trim().toLowerCase();
+    const status = PUBLIC_GAME_STATUSES.has(rawStatus) ? rawStatus : '';
+    const finishedOn = gameDate(detail.finished_on);
+    const halfStars = halfStarCount(detail.half_stars);
+    const verdict = String(detail.verdict || '').trim().slice(0, 120);
+    const gameSeconds = secondsByGame.get(gid) || 0;
+    const finished = status === 'finished' || status === 'completed' || (!status && Boolean(finishedOn));
+    list.push({ name, seconds: gameSeconds, status, finishedOn, halfStars, verdict, finished });
+  }
+  const topGames = list
+    .filter((game) => game.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name))
+    .slice(0, 10)
+    .map((game) => ({ name: game.name, seconds: game.seconds }));
+  const finishedGames = list
+    .filter((game) => game.finished)
+    .sort((a, b) => (b.finishedOn || '').localeCompare(a.finishedOn || '')
+      || b.seconds - a.seconds
+      || a.name.localeCompare(b.name))
+    .slice(0, 100)
+    .map((game) => ({
+      name: game.name,
+      seconds: game.seconds,
+      status: game.status,
+      finishedOn: game.finishedOn,
+      halfStars: game.halfStars,
+      verdict: game.verdict,
+    }));
+  return {
+    ...profile,
+    topGames: topGames.length > 0 ? topGames : profile.topGames,
+    finishedGames,
+  };
+}
+
 // Shared by /api/profile and the embeddable SVG cards. Caller validates the
 // request method, environment and name. Returns the real public payload or a
 // plain unavailable marker; private and unknown profiles return public:false.
-export async function loadPublicProfile(env, name) {
+export async function loadPublicProfile(env, name, options = {}) {
   try {
     const rows = await profileFor(env, name);
     const row = rows.length > 0 ? rows[0] : null;
@@ -214,8 +347,15 @@ export async function loadPublicProfile(env, name) {
     const playDays = Array.isArray(row.play_days)
       ? row.play_days
       : await daysFromSessions(env, row.display_name);
-    const profile = cleanProfile(row, playDays);
+    let profile = cleanProfile(row, playDays);
     if (!profile) return { ok: true, public: false };
+    if (options && options.includeLibrary === true) {
+      try {
+        profile = await withPublicLibrary(env, row.display_name, profile);
+      } catch (_) {
+        profile = { ...profile, finishedGames: [] };
+      }
+    }
     return { ok: true, public: true, profile };
   } catch {
     return null;
@@ -231,13 +371,17 @@ export async function onRequest(context) {
     return json({ error: 'unavailable' }, 503);
   }
   let name = '';
+  let include = '';
   try {
-    name = String(new URL(request.url).searchParams.get('name') || '').trim();
+    const params = new URL(request.url).searchParams;
+    name = String(params.get('name') || '').trim();
+    include = String(params.get('include') || '').trim().toLowerCase();
   } catch (_) {
     name = '';
+    include = '';
   }
   if (!name || name.length > NAME_MAX) return json({ error: 'bad_request' }, 400);
-  const result = await loadPublicProfile(env, name);
+  const result = await loadPublicProfile(env, name, { includeLibrary: include === 'library' });
   if (!result) return json({ error: 'unavailable' }, 502);
   return json(result);
 }

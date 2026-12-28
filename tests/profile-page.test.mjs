@@ -27,7 +27,7 @@ class El {
   select() {}
 }
 function runProfile(search, data, fetchImpl) {
-  const ids = ['profile-loading', 'profile-error', 'profile-error-text', 'profile-retry', 'profile-private', 'profile-private-text', 'profile-lookup', 'profile-lookup-input', 'profile-lookup-note', 'profile-view', 'profile-name', 'profile-avatar', 'profile-total', 'profile-sessions', 'profile-week', 'profile-games', 'profile-games-empty', 'profile-recent', 'profile-recent-empty', 'profile-wrapped', 'profile-wrapped-empty', 'profile-card-player', 'profile-card-week', 'profile-card-markdown', 'profile-copy-card', 'profile-copy-note'];
+  const ids = ['profile-loading', 'profile-error', 'profile-error-text', 'profile-retry', 'profile-private', 'profile-private-text', 'profile-lookup', 'profile-lookup-input', 'profile-lookup-note', 'profile-view', 'profile-name', 'profile-avatar', 'profile-total', 'profile-sessions', 'profile-week', 'profile-games', 'profile-games-empty', 'profile-recent', 'profile-recent-empty', 'profile-wrapped', 'profile-wrapped-empty', 'profile-card-player', 'profile-card-week', 'profile-card-top10', 'profile-card-markdown', 'profile-copy-card', 'profile-copy-note', 'profile-top10-markdown', 'profile-copy-top10', 'profile-top10-note', 'profile-beats', 'profile-beats-empty', 'profile-beats-title'];
   const els = Object.fromEntries(ids.map((id) => [id, new El()]));
   for (const id of ids) els[id].id = id;
   els['profile-view'].hidden = true;
@@ -71,7 +71,7 @@ test('a public profile renders real hours, library, activity, wrapped card and c
   const result = await page.promise;
   assert.equal(result.public, true);
   assert.equal(page.calls.length, 1);
-  assert.equal(page.calls[0].url, '/api/profile?name=Parth_7');
+  assert.equal(page.calls[0].url, '/api/profile?name=Parth_7&include=library');
   assert.equal(page.els['profile-view'].hidden, false);
   assert.equal(page.els['profile-name'].textContent, 'Parth<script>');
   assert.equal(page.els['profile-total'].textContent, '2h 30m');
@@ -86,7 +86,38 @@ test('a public profile renders real hours, library, activity, wrapped card and c
   assert.equal(page.els['profile-card-player'].src, '/api/card?name=Parth_7');
   assert.equal(page.els['profile-card-week'].src, '/api/card?name=Parth_7&kind=week');
   assert.match(page.els['profile-card-markdown'].textContent, /api\/card\?name=Parth_7/);
+  assert.match(page.els['profile-card-top10'].src, /^\/api\/card\?name=Parth_7&kind=top10$/);
+  assert.match(page.els['profile-top10-markdown'].textContent, /Game%20Hours%20top%2010|Game Hours top 10 grid card/);
   assert.equal(page.els['profile-games-empty'].hidden, true);
+  assert.equal(page.els['profile-beats-empty'].hidden, false);
+  assert.equal(page.els['profile-beats'].children.length, 0);
+});
+test('finished games on the public profile show beat-it cards with safe Markdown code', async () => {
+  const profile = {
+    displayName: 'Parth_7',
+    totalSeconds: 9000,
+    sessionCount: 12,
+    weekSeconds: 4500,
+    topGames: [{ name: 'Hades II', seconds: 7200 }],
+    recentActivity: [],
+    playDays: [],
+    finishedGames: [
+      { name: 'Hades (II)', seconds: 7200, status: 'finished', finishedOn: '2026-12-20', halfStars: 9, verdict: 'Great bosses' },
+    ],
+  };
+  const page = runProfile('?name=Parth_7', { ok: true, public: true, profile });
+  await page.promise;
+  assert.equal(page.els['profile-beats-empty'].hidden, true);
+  assert.equal(page.els['profile-beats'].children.length, 1);
+  const item = page.els['profile-beats'].children[0];
+  const img = item.children[0];
+  const caption = item.children[1];
+  const code = item.children[2];
+  assert.equal(img.src, '/api/card?name=Parth_7&kind=beat&game=Hades%20%28II%29');
+  assert.equal(img.alt, 'Game Hours beat-it card for Hades (II)');
+  assert.match(caption.textContent, /Hades \(II\) · finished 20 Dec 2026/);
+  assert.match(code.textContent, /kind=beat&game=Hades%20%28II%29/);
+  assert.match(code.textContent, /profile\?name=Parth_7/);
 });
 test('private or unknown profiles show no stats, and lookup and failure states are honest', async () => {
   const privatePage = runProfile('?name=Private_One', { ok: true, public: false });

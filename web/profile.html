@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Public Game Hours profile: hours, games and wrapped</title>
-  <meta name="description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player cards.">
+  <meta name="description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player, beat-it and top 10 cards.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://gamehours.pages.dev/profile">
   <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Game Hours">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Public Game Hours profile: hours, games and wrapped">
-  <meta property="og:description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player cards.">
+  <meta property="og:description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player, beat-it and top 10 cards.">
   <meta property="og:url" content="https://gamehours.pages.dev/profile">
   <meta property="og:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Public Game Hours profile: hours, games and wrapped">
-  <meta name="twitter:description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player cards.">
+  <meta name="twitter:description" content="An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player, beat-it and top 10 cards.">
   <meta name="twitter:image" content="https://gamehours.pages.dev/assets/img/social-card-2026-12.jpg">
   <meta name="twitter:image:alt" content="Game Hours social card showing the Windows app and the phone dashboard.">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -71,12 +71,19 @@
     .profile-cards img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
     .profile-card-code { margin: 0.75rem 0 0; padding: 0.75rem; width: 100%; min-height: 4.5rem; border: 1px solid var(--line-control); border-radius: 10px; background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 0.72rem; line-height: 1.5; resize: vertical; }
     .profile-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
+    .profile-card--wide { grid-column: 1 / -1; max-width: 36rem; }
+    .profile-subhead { margin: 1.3rem 0 0.5rem; font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.01em; }
+    .profile-beats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 0.75rem; }
+    .profile-beat { min-width: 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .profile-beat__img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    .profile-beat__caption { margin: 0.55rem 0 0; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+    .profile-beat__code { display: block; margin-top: 0.45rem; padding: 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font-family: var(--mono); font-size: 0.68rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
     .profile-note { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
-    @media (max-width: 44rem) { .profile-stats, .profile-grid, .profile-cards { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 44rem) { .profile-stats, .profile-grid, .profile-cards, .profile-beats { grid-template-columns: minmax(0, 1fr); } }
   </style>
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
-  <script type="module" src="/js/hashed/profile.4b52abb7f341.js"></script>
+  <script type="module" src="/js/hashed/profile.4f97a1ae3a25.js"></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -86,7 +93,7 @@
         "@id": "https://gamehours.pages.dev/profile#webpage",
         "url": "https://gamehours.pages.dev/profile",
         "name": "Public Game Hours profile: hours, games and wrapped",
-        "description": "An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player cards.",
+        "description": "An opted-in public Game Hours profile with real total hours, top games, recent activity, play-day wrapped card and shareable player, beat-it and top 10 cards.",
         "inLanguage": "en",
         "dateModified": "2026-12-28",
         "isPartOf": {"@type": "WebSite", "@id": "https://gamehours.pages.dev/#website", "name": "Game Hours", "url": "https://gamehours.pages.dev/"},
@@ -157,12 +164,19 @@
           <div class="profile-cards">
             <img id="profile-card-player" alt="Game Hours player card" width="600" height="240" loading="lazy" decoding="async">
             <img id="profile-card-week" alt="Game Hours weekly card" width="600" height="240" loading="lazy" decoding="async">
+            <img class="profile-card--wide" id="profile-card-top10" alt="Game Hours top 10 grid card" width="600" height="430" loading="lazy" decoding="async">
           </div>
-          <textarea class="profile-card-code" id="profile-card-markdown" readonly aria-label="README card Markdown code"></textarea>
-          <div class="profile-copy-row"><button class="profile-button" type="button" id="profile-copy-card">Copy README card</button><span class="profile-empty" id="profile-copy-note" role="status" aria-live="polite"></span></div>
+          <textarea class="profile-card-code" id="profile-card-markdown" readonly aria-label="Player card README Markdown code"></textarea>
+          <div class="profile-copy-row"><button class="profile-button" type="button" id="profile-copy-card">Copy player card code</button><span class="profile-empty" id="profile-copy-note" role="status" aria-live="polite"></span></div>
+          <h3 class="profile-subhead" id="profile-top10-title">Top 10 grid card</h3>
+          <textarea class="profile-card-code" id="profile-top10-markdown" readonly aria-label="Top 10 grid card README Markdown code"></textarea>
+          <div class="profile-copy-row"><button class="profile-button" type="button" id="profile-copy-top10" aria-describedby="profile-top10-title">Copy top 10 grid code</button><span class="profile-empty" id="profile-top10-note" role="status" aria-live="polite"></span></div>
+          <h3 class="profile-subhead" id="profile-beats-title">Beat-it cards</h3>
+          <p class="profile-empty" id="profile-beats-empty" hidden>No finished games are public on this profile yet. A beat-it card appears for each game marked beaten or completed in the app's game details.</p>
+          <div class="profile-beats" id="profile-beats" aria-labelledby="profile-beats-title"></div>
         </section>
       </div>
-      <p class="profile-note">Only opted-in public players appear. The same public data is available as read-only JSON at <code>/api/profile?name=username</code>, and the SVG cards are at <code>/api/card?name=username</code> (add <code>&amp;kind=week</code> for the weekly card). Read the <a href="/privacy">privacy page</a> for what stays private.</p>
+      <p class="profile-note">Only opted-in public players appear. The same public data is available as read-only JSON at <code>/api/profile?name=username</code>, and the SVG cards are at <code>/api/card?name=username</code> (add <code>&amp;kind=week</code> for the weekly card, <code>&amp;kind=top10</code> for the top 10 grid, or <code>&amp;kind=beat&amp;game=Game%20Name</code> for one finished game). Read the <a href="/privacy">privacy page</a> for what stays private.</p>
     </article>
   </main>
   <footer class="site-footer site-footer--slim">

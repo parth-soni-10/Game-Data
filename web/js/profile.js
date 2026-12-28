@@ -64,7 +64,7 @@ export async function initProfilePage(doc = document, fetchImpl = globalThis.fet
     show(loading, false); show(error, true); setText(errorText, 'Could not load this profile. Try again.'); return { ok: false, error: 'offline' };
   }
   try {
-    const res = await fetchImpl('/api/profile?name=' + encodeURIComponent(name), { headers: { accept: 'application/json' }, cache: 'no-store' });
+    const res = await fetchImpl('/api/profile?name=' + encodeURIComponent(name) + '&include=library', { headers: { accept: 'application/json' }, cache: 'no-store' });
     if (!res || !res.ok) throw new Error('status');
     const data = await res.json();
     if (!data || data.ok !== true) throw new Error('bad answer');
@@ -149,6 +149,54 @@ export async function initProfilePage(doc = document, fetchImpl = globalThis.fet
         }
       });
     }
+    const top10Url = '/api/card?name=' + encoded + '&kind=top10';
+    const cardTop10 = get('profile-card-top10');
+    if (cardTop10) { cardTop10.src = top10Url; cardTop10.alt = 'Game Hours top 10 grid card for ' + displayName; }
+    const top10Markdown = '[![Game Hours top 10 grid card](https://gamehours.pages.dev' + top10Url + ')](https://gamehours.pages.dev/profile?name=' + encoded + ')';
+    const top10Link = get('profile-top10-markdown');
+    if (top10Link) top10Link.textContent = top10Markdown;
+    const copyTop10 = get('profile-copy-top10');
+    if (copyTop10) {
+      copyTop10.addEventListener('click', async () => {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(top10Markdown);
+          } else if (top10Link && typeof top10Link.select === 'function' && doc && typeof doc.execCommand === 'function') {
+            top10Link.select();
+            doc.execCommand('copy');
+          }
+          setText(get('profile-top10-note'), 'Copied the top 10 grid card code.');
+        } catch (_) {
+          setText(get('profile-top10-note'), 'Could not copy automatically. Select the code and copy it.');
+        }
+      });
+    }
+    const finished = Array.isArray(profile.finishedGames) ? profile.finishedGames : [];
+    const beatsList = get('profile-beats');
+    if (beatsList) {
+      beatsList.textContent = '';
+      finished.forEach((game) => {
+        const gameName = String(game && game.name || '').trim();
+        if (!gameName) return;
+        const queryName = encodeURIComponent(gameName).replace(/\(/g, '%28').replace(/\)/g, '%29');
+        const beatPath = '/api/card?name=' + encoded + '&kind=beat&game=' + queryName;
+        const item = mk('div', 'profile-beat');
+        const img = mk('img', 'profile-beat__img');
+        img.src = beatPath;
+        img.alt = 'Game Hours beat-it card for ' + gameName;
+        img.setAttribute('width', '600');
+        img.setAttribute('height', '240');
+        img.setAttribute('loading', 'lazy');
+        img.setAttribute('decoding', 'async');
+        item.appendChild(img);
+        const finishedOn = typeof game.finishedOn === 'string' ? dateLabel(game.finishedOn) : '';
+        item.appendChild(mk('p', 'profile-beat__caption', gameName + (finishedOn ? ' · finished ' + finishedOn : '')));
+        const safeLabel = gameName.replace(/[\[\]]/g, '');
+        item.appendChild(mk('code', 'profile-beat__code', '[![Game Hours beat-it card for ' + safeLabel + '](https://gamehours.pages.dev' + beatPath + ')](https://gamehours.pages.dev/profile?name=' + encoded + ')'));
+        beatsList.appendChild(item);
+      });
+    }
+    show(get('profile-beats-empty'), finished.length === 0);
     return { ok: true, public: true, profile };
   } catch (_) {
     show(loading, false);

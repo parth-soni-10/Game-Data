@@ -85,6 +85,25 @@ hours, library and wrapped sections before the response is built.
 The card reads only the same public profile data as `/api/profile`; it never
 exposes private profiles or changes the downloads counter.
 
+Two more card kinds use the same opt-in public profile and its real library:
+
+```md
+<!-- Beat-it card for one finished game -->
+[![Game Hours beat-it card](https://gamehours.pages.dev/api/card?name=USERNAME&kind=beat&game=GAME%20NAME)](https://gamehours.pages.dev/profile?name=USERNAME)
+
+<!-- Top 10 games grid card -->
+[![Game Hours top 10 grid card](https://gamehours.pages.dev/api/card?name=USERNAME&kind=top10)](https://gamehours.pages.dev/profile?name=USERNAME)
+```
+
+`&kind=beat&game=<name>` shows the real finished date, play time, half-star
+rating and one-line verdict when the game is marked beaten or completed in the
+public profile's game details. `&kind=top10` lays out up to ten real games by
+play time. `GET https://gamehours.pages.dev/api/profile?name=<username>&include=library`
+adds those up to ten `topGames` and `finishedGames` to the read-only JSON.
+Private profiles, unknown names, games that are not finished, and libraries
+hidden by privacy settings get a neutral card with no stats, and a missing
+`game_details` table never invents a finished game.
+
 ## Performance budget
 
 Idle CPU and memory are measured from the real release executable with
