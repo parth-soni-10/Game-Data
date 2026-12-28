@@ -1,7 +1,9 @@
 import { renderOwnReviews } from './reviews-ui.js';
+import { openYearReport, yearReportData, yearReportHtml, yearReportFileName } from './year-report.js';
 
 const KEY = 'gamehours.key';
 const HOUR = 3600;
+let latestSummary = null;
 function num(value) {
 const n = Number(value);
 return Number.isFinite(n) && n > 0 ? n : 0;
@@ -447,6 +449,8 @@ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
 });
 if (!res.ok) return;
 const summary = await res.json();
+latestSummary = summary;
+setYearReportReady(summary);
 renderDevices(summary.devices);
 const gameOptions = document.getElementById('review-game-list');
 if (gameOptions && Array.isArray(summary.games)) {
@@ -946,6 +950,42 @@ resetReviewForm();
 reviewNote('Edit cancelled.', null);
 });
 refreshReviews();
+}
+function setYearReportReady(summary) {
+const button = document.getElementById('export-year-report');
+if (!button) return;
+const ready = Boolean(yearReportData(summary));
+button.disabled = !ready;
+button.title = ready ? 'Open the printable year report' : 'No play time recorded this year yet';
+}
+function wireYearReport() {
+const button = document.getElementById('export-year-report');
+if (!button || button.dataset.wired === '1') return;
+button.dataset.wired = '1';
+button.addEventListener('click', () => {
+const data = yearReportData(latestSummary);
+if (!data) return;
+let win = null;
+try {
+win = window.open('', '_blank');
+} catch (_) {
+win = null;
+}
+if (win && openYearReport(latestSummary, win)) return;
+const blob = new Blob([yearReportHtml(data)], { type: 'text/html;charset=utf-8' });
+const url = URL.createObjectURL(blob);
+const link = document.createElement('a');
+link.href = url;
+link.download = yearReportFileName(data);
+document.body.appendChild(link);
+link.click();
+link.remove();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+}
+if (typeof document !== 'undefined') {
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireYearReport);
+else wireYearReport();
 }
 if (typeof document !== 'undefined') {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireReviews);

@@ -96,6 +96,11 @@ The Manage games page shows a synced device list from the real `devices` rows
 (name, desktop PC or web/phone, and last sync time). A desktop upload refreshes
 its row's `last_seen`; adding a manual web session refreshes the single
 `Game Hours Web` row instead of creating a new device each time.
+The dashboard **Year report** button opens a clean printable A4 report from
+the loaded year recap (real total, sessions, finished count, streak, rating,
+months and top games) and calls the browser print dialog so it can be saved as
+a PDF. `web/js/year-report.js` holds the pure data builder, HTML and print
+opener with no network calls or invented rows.
 
 Two more card kinds use the same opt-in public profile and its real library:
 
