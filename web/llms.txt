@@ -2,7 +2,7 @@
 
 > Game Hours is a free Windows tray app that records how long you play each game automatically, with an optional private web dashboard.
 
-Game Hours runs on Windows. It watches running games, stores sessions on your PC, and can show your hours on a private dashboard that you open with a key from the app. There is no account sign-up and no ads. Cloudflare Web Analytics measures page views without cookies.
+Game Hours runs on Windows. It watches running games, stores sessions on your PC, and can show your hours on a private dashboard that you open with a key from the app. There is no account sign-up and no ads. Cloudflare Web Analytics measures page views without cookies. Google Analytics also measures page views and sets cookies in the browser.
 
 ## Pages
 
