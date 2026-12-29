@@ -3609,9 +3609,9 @@ mod tests {
             bytes
         };
         let entry = |index: i32, appid: i32, name: &str, exe: &Path, start: &Path| {
+            // Real Steam layout: 0x00, index, 0x00, then the fields.
             let mut bytes = vec![0x00];
             bytes.extend(key(&index.to_string()));
-            bytes.push(0x00);
             bytes.push(0x02);
             bytes.extend(key("appid"));
             bytes.extend(appid.to_le_bytes());
@@ -3626,7 +3626,6 @@ mod tests {
         };
         let mut vdf = vec![0x00];
         vdf.extend(key("shortcuts"));
-        vdf.push(0x00);
         vdf.extend(entry(0, -99, "Shortcut Quest", &game_exe, &game_dir));
         vdf.extend(entry(1, 5, "Browser", &tool_exe, &tool_dir));
         vdf.push(0x08);

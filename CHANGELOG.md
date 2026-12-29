@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.22.0
+
+- **Steam non-Steam shortcuts now import from real files.** The `shortcuts.vdf` reader now follows Valve's real binary VDF layout and no longer expects extra padding bytes, so real Steam shortcuts give entries instead of none. Malformed, cut-off and missing files keep the existing safe handling.
+
 ## 2.21.0
 
 - **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).
