@@ -5,6 +5,7 @@
   "scripts": {
     "minify": "node scripts/minify-assets.mjs",
     "stamp": "node scripts/stamp-assets.mjs",
+    "check:tokens": "node scripts/check-css-tokens.mjs",
     "test:web": "node --test tests/*.test.mjs"
   },
   "devDependencies": {

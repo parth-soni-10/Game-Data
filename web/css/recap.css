@@ -50,7 +50,7 @@
   --recap-good: #2e7a59;
   --recap-bad: #b14034;
   --recap-on-bad: #ffffff;
-  --recap-warn: #9a6b1f;
+  --recap-warn: #6b4812;
   --recap-glow-a: rgba(139, 148, 244, 0.22);
   --recap-glow-b: rgba(244, 178, 138, 0.22);
   --recap-card-rgb: 255, 255, 255;
@@ -102,7 +102,7 @@
   --recap-good: #b9d38a;
   --recap-bad: #f08a7a;
   --recap-on-bad: #1f0a06;
-  --recap-warn: #e9b25d;
+  --recap-warn: #f5c276;
   --recap-card-rgb: 22, 27, 34;
   --recap-hero-bg:
     radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
@@ -146,7 +146,7 @@
     --recap-good: #b9d38a;
     --recap-bad: #f08a7a;
     --recap-on-bad: #1f0a06;
-    --recap-warn: #e9b25d;
+    --recap-warn: #f5c276;
     --recap-card-rgb: 22, 27, 34;
     --recap-hero-bg:
       radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
@@ -929,6 +929,7 @@
 .recap-icon-button {
   display: grid;
   place-items: center;
+  flex: none;
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;

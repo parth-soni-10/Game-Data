@@ -111,7 +111,7 @@ test('dark-theme greys use GitHub Primer values with the amber accent', () => {
   assert.equal(tokens['recap-muted'], '#8b949e');
   assert.equal(tokens['recap-faint'], '#b1bac4');
   assert.equal(tokens['recap-accent'], '#e9b25d');
-  assert.equal(tokens['recap-warn'], '#e9b25d');
+  assert.equal(tokens['recap-warn'], '#f5c276');
   assert.equal(tokens['recap-good'], '#b9d38a');
   assert.equal(tokens['recap-bad'], '#f08a7a');
   const mediaStart = css.indexOf('@media (prefers-color-scheme: dark)');
