@@ -180,6 +180,35 @@ const SKIP_EXE_PARTS: &[&str] = &[
     "unins",
 ];
 
+/// Helper and developer-tool names that ship beside a real game and can be
+/// larger than it, such as `vconsole2.exe` beside `cs2.exe`.
+const HELPER_EXE_STEMS: &[&str] = &[
+    "console",
+    "devconsole",
+    "vconsole",
+    "vconsole2",
+    "conhost",
+    "editor",
+    "gameoverlayui",
+    "steamerrorreporter",
+    "werfault",
+    "bugreporter",
+    "errorreporter",
+    "helper",
+];
+const HELPER_EXE_SUFFIXES: &[&str] = &["helper", "editor"];
+
+fn is_helper_exe_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    SKIP_EXE_PARTS.iter().any(|part| lower.contains(part))
+        || stem.starts_with("vconsole")
+        || HELPER_EXE_STEMS.contains(&stem)
+        || HELPER_EXE_SUFFIXES
+            .iter()
+            .any(|suffix| stem.len() > suffix.len() && stem.ends_with(suffix))
+}
+
 fn alnum(text: &str) -> String {
     text.chars()
         .filter(|ch| ch.is_ascii_alphanumeric())
@@ -201,12 +230,35 @@ fn is_executable(_entry: &fs::DirEntry) -> bool {
     false
 }
 
-pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
+/// Higher is a stronger name match: the exact game or folder stem, then a
+/// longer stem contained in the game name or folder. Zero is no name match.
+fn exe_name_rank(stem: &str, folder: &str, game_name: &str) -> u8 {
+    if stem.is_empty() {
+        return 0;
+    }
+    let names = [folder, game_name];
+    if names.iter().any(|name| !name.is_empty() && stem == *name) {
+        return 3;
+    }
+    if stem.len() >= 4
+        && names
+            .iter()
+            .any(|name| !name.is_empty() && name.contains(stem))
+    {
+        return 2;
+    }
+    0
+}
+
+/// Find the game's main executable. A game or folder name match wins; known
+/// console, helper and developer-tool names are skipped; size breaks ties.
+pub fn find_main_exe_named(dir: &Path, game_name: &str) -> Option<PathBuf> {
     let folder = dir
         .file_name()
         .map(|name| alnum(&name.to_string_lossy()))
         .unwrap_or_default();
-    let mut candidates: Vec<(bool, u64, PathBuf)> = Vec::new();
+    let title = alnum(game_name);
+    let mut candidates: Vec<(u8, u64, PathBuf)> = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     let mut visited = 0usize;
     while let Some((current, depth)) = stack.pop() {
@@ -234,7 +286,7 @@ pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
             if !is_regular || (!name.ends_with(".exe") && !is_executable(&entry)) {
                 continue;
             }
-            if SKIP_EXE_PARTS.iter().any(|part| name.contains(part)) {
+            if is_helper_exe_name(&name) {
                 continue;
             }
             let stem = alnum(
@@ -243,14 +295,18 @@ pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
                     .map(|stem| stem.to_string_lossy())
                     .unwrap_or_default(),
             );
-            let matches =
-                !folder.is_empty() && (stem == folder || folder.contains(&stem) && stem.len() >= 4);
+            let rank = exe_name_rank(&stem, &folder, &title);
             let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-            candidates.push((matches, size, path));
+            candidates.push((rank, size, path));
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
     candidates.into_iter().next().map(|(_, _, path)| path)
+}
+
+/// Find the game's main executable from its folder name alone.
+pub fn find_main_exe(dir: &Path) -> Option<PathBuf> {
+    find_main_exe_named(dir, "")
 }
 
 /// A Chromium or Electron shell: a desktop app, never a game.
@@ -337,7 +393,7 @@ fn find_main_exe_shallow(dir: &Path) -> Option<PathBuf> {
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if !name.ends_with(".exe") || SKIP_EXE_PARTS.iter().any(|part| name.contains(part)) {
+            if !name.ends_with(".exe") || is_helper_exe_name(&name) {
                 continue;
             }
             let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
@@ -478,7 +534,8 @@ fn steam_games() -> Vec<Found> {
     crate::steam::games(None)
         .into_iter()
         .map(|game| {
-            let exe = find_main_exe(&game.install_dir).map(|path| display_path(&path));
+            let exe =
+                find_main_exe_named(&game.install_dir, &game.name).map(|path| display_path(&path));
             Found {
                 rank: 0,
                 game: ScannedGame {
@@ -680,7 +737,7 @@ fn epic_manifest_games_in(root: &Path) -> Vec<Found> {
             .unwrap_or_default()
             .trim()
             .to_string();
-        let exe = find_main_exe(&dir);
+        let exe = find_main_exe_named(&dir, &display);
         let name = if display.is_empty() {
             title_for(&dir, exe.as_deref())
         } else {
@@ -967,7 +1024,7 @@ fn local_store_games(
                     resolved.is_file().then_some(resolved)
                 }
             }
-            .or_else(|| find_main_exe(&dir));
+            .or_else(|| find_main_exe_named(&dir, &item.name));
             let exe_size = exe
                 .as_deref()
                 .map(|path| fs::metadata(path).map(|meta| meta.len()).unwrap_or(0))
@@ -1024,7 +1081,7 @@ fn gog_registry_game(sub_name: &str, install: &str, game_name: &str) -> Option<F
     if !dir.is_dir() {
         return None;
     }
-    let exe = find_main_exe(&dir);
+    let exe = find_main_exe_named(&dir, game_name);
     let name = if game_name.trim().is_empty() {
         title_for(&dir, exe.as_deref())
     } else {
@@ -1131,7 +1188,6 @@ fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
     if !folder.is_dir() || !has_game_marker(folder) {
         return None;
     }
-    let exe = find_main_exe(folder)?;
     let receipt_title = receipt
         .get("game")
         .and_then(|game| game.get("title"))
@@ -1139,6 +1195,7 @@ fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
         .map(str::trim)
         .unwrap_or_default()
         .to_string();
+    let exe = find_main_exe_named(folder, &receipt_title)?;
     let name = if receipt_title.is_empty() {
         title_for(folder, Some(&exe))
     } else {
@@ -1638,7 +1695,7 @@ fn installed_program(
     if !path_hint && !has_game_marker(&dir) {
         return None;
     }
-    let exe = find_main_exe(&dir)?;
+    let exe = find_main_exe_named(&dir, name)?;
     let label = if crate::gamedetect::meaningful_name(name) {
         crate::gamedetect::clean_name(name)
     } else {
@@ -2799,6 +2856,54 @@ mod tests {
         let exe = find_main_exe(&game_dir).expect("exe");
         assert_eq!(exe.file_name().unwrap().to_string_lossy(), "coolgame.exe");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn main_exe_chooses_cs2_over_a_larger_vconsole2() {
+        let root = std::env::temp_dir().join(format!("gh-scan-cs2-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Counter-Strike Global Offensive");
+        let bin = game_dir.join("game").join("bin").join("win64");
+        fs::create_dir_all(&bin).expect("temp dir");
+        let cs2 = bin.join("cs2.exe");
+        let vconsole = bin.join("vconsole2.exe");
+        fs::write(&cs2, vec![0u8; 2000]).expect("write cs2");
+        fs::write(&vconsole, vec![0u8; 8000]).expect("write vconsole2");
+        fs::write(bin.join("game_helper.exe"), vec![0u8; 9000]).expect("write helper");
+        fs::write(bin.join("leveleditor.exe"), vec![0u8; 9000]).expect("write editor");
+        assert!(fs::metadata(&vconsole).unwrap().len() > fs::metadata(&cs2).unwrap().len());
+        let named = find_main_exe_named(&game_dir, "Counter-Strike 2").expect("named exe");
+        assert_eq!(named.file_name().unwrap().to_string_lossy(), "cs2.exe");
+        let by_folder = find_main_exe(&game_dir).expect("folder exe");
+        assert_eq!(by_folder.file_name().unwrap().to_string_lossy(), "cs2.exe");
+        let game = ScannedGame {
+            name: "Counter-Strike 2".into(),
+            store: "Steam".into(),
+            source: "Steam",
+            install_dir: display_path(&game_dir),
+            exe_path: display_path(&named),
+            appid: Some("730".into()),
+            kind: ScanKind::Steam,
+            running: false,
+        };
+        match crate::launcher::plan_launch(&game).expect("launch plan") {
+            crate::launcher::LaunchAction::Exe { program, .. } => {
+                assert_eq!(program.file_name().unwrap().to_string_lossy(), "cs2.exe");
+            }
+            other => panic!("unexpected launch action: {other:?}"),
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn main_exe_prefers_the_game_name_over_a_larger_unrelated_tool() {
+        let root = std::env::temp_dir().join(format!("gh-scan-name-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Install Folder");
+        fs::create_dir_all(&game_dir).expect("temp dir");
+        fs::write(game_dir.join("starquest.exe"), vec![0u8; 2000]).expect("write game");
+        fs::write(game_dir.join("bigtool.exe"), vec![0u8; 9000]).expect("write tool");
+        let exe = find_main_exe_named(&game_dir, "Star Quest").expect("named exe");
+        assert_eq!(exe.file_name().unwrap().to_string_lossy(), "starquest.exe");
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
