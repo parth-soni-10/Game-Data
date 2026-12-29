@@ -63,6 +63,10 @@
   --surface-page: var(--paper);
   --surface-card: var(--panel);
   --surface-field: var(--panel);
+  --surface-raised: #eae7da;
+  --surface-float: #1c2215;
+  --float-ink: #f4f1e8;
+  --edge-top: #d8d4c3;
   --focus-ring: var(--ink);
 
   /* Elevation and overlays. Values match the existing design. */
@@ -81,11 +85,15 @@
       --line-strong: #5a6150;
       --line-control: #6e7563;
       --panel: #191d13;
-      --accent: #c6ee4a;
+      --accent: #b9df64;
       --accent-ink: #14180c;
       --band-bg: #1b2014;
       --band-ink: #f0efe4;
-      --error: #ff9f88;
+      --error: #e6a394;
+      --surface-raised: #222a1f;
+      --surface-float: #222a1f;
+      --float-ink: #f0efe4;
+      --edge-top: #5e6d55;
     }
 }
 *,
@@ -628,8 +636,8 @@ textarea {
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--surface-float);
+  color: var(--float-ink);
   font-size: var(--text-sm);
   line-height: 1.35;
   box-shadow: var(--shadow-toast);
@@ -686,7 +694,7 @@ textarea {
   padding: var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: var(--panel);
+  background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
 }
@@ -901,8 +909,8 @@ body.suggest-dialog-open {
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--surface-float);
+  color: var(--float-ink);
   font-family: var(--mono);
   font-size: 0.72rem;
   line-height: 1.35;
@@ -935,6 +943,8 @@ body.suggest-dialog-open {
   --recap-panel-2: #f6f6fa;
   --recap-soft: #f1f1f6;
   --recap-field: #ffffff;
+  --recap-overlay: #ffffff;
+  --recap-edge-top: #e8e9f0;
   --recap-text: #1b1d24;
   --recap-muted: #626878;
   --recap-faint: #666c7c;
@@ -999,39 +1009,41 @@ body.suggest-dialog-open {
   line-height: 1.5;
 }
 :root[data-theme="dark"] body.recap-page {
-  /* GitHub Primer dark greys with the Game Hours amber accent. */
-  --recap-canvas: #0d1117;
+  /* Green-tinted dark surfaces with the Game Hours amber accent. */
+  --recap-canvas: #09100d;
   --recap-dots: rgba(255, 255, 255, 0.055);
-  --recap-frame: #0d1117;
-  --recap-side: #0d1117;
-  --recap-bg: #0d1117;
-  --recap-panel: #161b22;
-  --recap-panel-2: #1f242c;
-  --recap-soft: #1f242c;
-  --recap-field: #0d1117;
-  --recap-text: #e6edf3;
-  --recap-muted: #8b949e;
-  --recap-faint: #b1bac4;
-  --recap-line: #30363d;
-  --recap-line-strong: #484f58;
-  --recap-hover: #1f242c;
-  --recap-ink: #e6edf3;
-  --recap-on-ink: #0d1117;
+  --recap-frame: #0b130f;
+  --recap-side: #070c0a;
+  --recap-bg: #0d1511;
+  --recap-panel: #141d18;
+  --recap-panel-2: #19241e;
+  --recap-soft: #1b2821;
+  --recap-field: #0a120e;
+  --recap-overlay: #1e2b24;
+  --recap-edge-top: #466052;
+  --recap-text: #e2eae3;
+  --recap-muted: #9aaba2;
+  --recap-faint: #b6c5bd;
+  --recap-line: #26362e;
+  --recap-line-strong: #3c5245;
+  --recap-hover: #203029;
+  --recap-ink: #e2eae3;
+  --recap-on-ink: #09100d;
   --recap-accent: #e9b25d;
   --recap-accent-soft: rgba(233, 178, 93, 0.13);
   --recap-on-accent: #1b1305;
-  --recap-good: #b9d38a;
-  --recap-bad: #f08a7a;
+  --recap-good: #a8c99a;
+  --recap-bad: #e5a095;
   --recap-on-bad: #1f0a06;
-  --recap-warn: #e9b25d;
-  --recap-card-rgb: 22, 27, 34;
+  --recap-warn: #edc07f;
+  --recap-card-rgb: 20, 29, 24;
   --recap-hero-bg:
-    radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
-    linear-gradient(125deg, #161b22 0%, #1f242c 45%, #0d1117 100%);
+    radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.2) 0%, rgba(233, 178, 93, 0) 60%),
+    linear-gradient(125deg, #141d18 0%, #19241e 45%, #0b130f 100%);
   --recap-chart-bg:
     radial-gradient(80% 120% at 88% 0%, rgba(233, 178, 93, 0.1) 0%, rgba(233, 178, 93, 0) 62%),
-    linear-gradient(150deg, #161b22 0%, #0d1117 60%, #0d1117 100%);
-  --recap-sidecard-bg: linear-gradient(160deg, #1f242c 0%, #161b22 55%, #0d1117 100%);
+    linear-gradient(150deg, #141d18 0%, #0d1511 60%, #09100d 100%);
+  --recap-sidecard-bg: linear-gradient(160deg, #19241e 0%, #141d18 55%, #09100d 100%);
   --recap-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --recap-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4);
   --recap-shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -1043,38 +1055,40 @@ body.suggest-dialog-open {
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) body.recap-page {
-      --recap-canvas: #0d1117;
+      --recap-canvas: #09100d;
       --recap-dots: rgba(255, 255, 255, 0.055);
-      --recap-frame: #0d1117;
-      --recap-side: #0d1117;
-      --recap-bg: #0d1117;
-      --recap-panel: #161b22;
-      --recap-panel-2: #1f242c;
-      --recap-soft: #1f242c;
-      --recap-field: #0d1117;
-      --recap-text: #e6edf3;
-      --recap-muted: #8b949e;
-      --recap-faint: #b1bac4;
-      --recap-line: #30363d;
-      --recap-line-strong: #484f58;
-      --recap-hover: #1f242c;
-      --recap-ink: #e6edf3;
-      --recap-on-ink: #0d1117;
+      --recap-frame: #0b130f;
+      --recap-side: #070c0a;
+      --recap-bg: #0d1511;
+      --recap-panel: #141d18;
+      --recap-panel-2: #19241e;
+      --recap-soft: #1b2821;
+      --recap-field: #0a120e;
+      --recap-overlay: #1e2b24;
+      --recap-edge-top: #466052;
+      --recap-text: #e2eae3;
+      --recap-muted: #9aaba2;
+      --recap-faint: #b6c5bd;
+      --recap-line: #26362e;
+      --recap-line-strong: #3c5245;
+      --recap-hover: #203029;
+      --recap-ink: #e2eae3;
+      --recap-on-ink: #09100d;
       --recap-accent: #e9b25d;
       --recap-accent-soft: rgba(233, 178, 93, 0.13);
       --recap-on-accent: #1b1305;
-      --recap-good: #b9d38a;
-      --recap-bad: #f08a7a;
+      --recap-good: #a8c99a;
+      --recap-bad: #e5a095;
       --recap-on-bad: #1f0a06;
-      --recap-warn: #e9b25d;
-      --recap-card-rgb: 22, 27, 34;
+      --recap-warn: #edc07f;
+      --recap-card-rgb: 20, 29, 24;
       --recap-hero-bg:
-        radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.22) 0%, rgba(233, 178, 93, 0) 60%),
-        linear-gradient(125deg, #161b22 0%, #1f242c 45%, #0d1117 100%);
+        radial-gradient(110% 140% at 86% 20%, rgba(233, 178, 93, 0.2) 0%, rgba(233, 178, 93, 0) 60%),
+        linear-gradient(125deg, #141d18 0%, #19241e 45%, #0b130f 100%);
       --recap-chart-bg:
         radial-gradient(80% 120% at 88% 0%, rgba(233, 178, 93, 0.1) 0%, rgba(233, 178, 93, 0) 62%),
-        linear-gradient(150deg, #161b22 0%, #0d1117 60%, #0d1117 100%);
-      --recap-sidecard-bg: linear-gradient(160deg, #1f242c 0%, #161b22 55%, #0d1117 100%);
+        linear-gradient(150deg, #141d18 0%, #0d1511 60%, #09100d 100%);
+      --recap-sidecard-bg: linear-gradient(160deg, #19241e 0%, #141d18 55%, #09100d 100%);
       --recap-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
       --recap-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4);
       --recap-shadow-menu: 0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -1233,6 +1247,7 @@ body.suggest-dialog-open {
   min-width: 0;
   padding: var(--recap-pad-card);
   border: 1px solid var(--recap-line);
+  border-top-color: var(--recap-edge-top);
   border-radius: var(--recap-radius-card);
   background: var(--recap-panel);
   box-shadow: var(--recap-shadow-raised);
@@ -1336,8 +1351,9 @@ body.suggest-dialog-open {
   overflow: auto;
   padding: var(--space-5);
   border: 1px solid var(--recap-line);
+  border-top-color: var(--recap-edge-top);
   border-radius: 24px;
-  background: var(--recap-panel);
+  background: var(--recap-overlay);
   box-shadow: var(--recap-shadow-menu);
 }
 .recap-dialog__head {
@@ -1529,6 +1545,7 @@ body.suggest-dialog-open {
   margin: 0;
   padding: 0.85rem 0.95rem;
   border: 1px solid var(--recap-line);
+  border-top-color: var(--recap-edge-top);
   border-radius: 14px;
   background: var(--recap-panel);
   color: var(--recap-muted);
@@ -2113,4 +2130,19 @@ body.suggest-dialog-open {
   .recap-theme .icon {
       transition: none;
     }
+}
+@media (prefers-color-scheme: dark) {
+  .recap-panel,
+  .recap-dialog__panel,
+  .leaderboard-search__empty,
+  .suggest-dialog__panel,
+  .suggest-toast,
+  .gh-tooltip {
+    border-top-color: var(--recap-edge-top);
+  }
+  .suggest-dialog__panel,
+  .suggest-toast,
+  .gh-tooltip {
+    border-top-color: var(--edge-top);
+  }
 }

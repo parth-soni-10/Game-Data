@@ -15,7 +15,7 @@ The site and the dashboard/leaderboard are two surfaces of the same product:
   follow the system setting only.
 - **Recap app** (`web/css/recap.css`): `/dashboard` and `/leaderboard`. The
   stylesheet is scoped to `.recap-page` and adds a calm near-white app shell in
-  light and a Primer-dark charcoal shell with an amber accent in dark. These
+  light and a green-tinted dark shell with an amber accent in dark. These
   pages also load `site.css`, so their site-level overrides live in
   `recap.css`.
 
@@ -78,14 +78,14 @@ Declared in `:root` in `web/css/site.css`; dark values are in the
 | Card, field surface | `--panel` | `#eae7da` | `#191d13` | Existing quiet panel tone for cards, menu panels and fields. |
 | Primary text | `--ink` | `#1c2215` | `#f0efe4` | Olive-black in light, warm off-white in dark; also the focus-ring source and the inverted toast background. |
 | Muted text | `--muted` | `#535b46` | `#a9af98` | Secondary copy, breadcrumb separators, labels and footer links. |
-| Heading and strong accent text | `--accent` | `#c6ee4a` | `#c6ee4a` | The lime from the app icon; the single brand accent in both themes. |
+| Heading and strong accent text | `--accent` | `#c6ee4a` | `#b9df64` | The lime from the app icon; softened in dark so it does not glare, still 4.5:1 on dark surfaces. |
 | Text on accent | `--accent-ink` | `#161a0f` | `#14180c` | Dark ink on lime for primary buttons and selection. |
 | Hairline stroke | `--line` | `#d8d4c3` | `#2b3122` | Card borders, dividers and decorative rules. |
 | Strong stroke | `--line-strong` | `#b5b29e` | `#5a6150` | Hover borders, button outlines, accordion rules and underlines. |
 | Control stroke | `--line-control` | `#7e846f` | `#6e7563` | Form field and quiet-button borders. |
 | Dark band surface | `--band-bg` | `#1c2215` | `#1b2014` | The landing-page dark band; uses light band ink in both themes. |
 | Dark band text | `--band-ink` | `#f4f1e8` | `#f0efe4` | Text on the dark band and its inverted focus ring. |
-| Error text | `--error` | `#962913` | `#ff9f88` | Error copy and invalid-field messaging; checked against all site surfaces. |
+| Error text | `--error` | `#962913` | `#e6a394` | Error copy and invalid-field messaging; softened in dark and checked against all site surfaces. |
 
 Alias tokens in the same `:root` block:
 
@@ -94,6 +94,10 @@ Alias tokens in the same `:root` block:
 | `--surface-page` | `var(--paper)` | `body` background and page-level surfaces. |
 | `--surface-card` | `var(--panel)` | Shared card/panel role; existing rules may still use `--panel` directly. |
 | `--surface-field` | `var(--panel)` | Shared field surface role; form rules also reference `--panel`/`--paper`. |
+| `--surface-raised` | `#eae7da` light / `#222a1f` dark | Popups and dialog panels (`.suggest-dialog__panel`); lighter than the card surface in dark. |
+| `--surface-float` | `#1c2215` light / `#222a1f` dark | Floating toast and tooltip backgrounds (`.suggest-toast`, `.gh-tooltip`); lighter than the page in dark. |
+| `--float-ink` | `#f4f1e8` light / `#f0efe4` dark | Text, check mark and label color on `--surface-float`; near-white, not `#fff`. |
+| `--edge-top` | `#d8d4c3` light / `#5e6d55` dark | Thin lit top edge on cards, dialogs, toasts and tooltips in dark. |
 | `--focus-ring` | `var(--ink)` | Alias for the default focus color; the global focus rule currently uses `--ink` directly and the band overrides it to `--band-ink`. |
 
 Derived surface and state colors use `color-mix()` with these tokens rather
@@ -126,32 +130,34 @@ Declared on `.recap-page` in `web/css/recap.css`; dark values are repeated in
 
 | Role | Token | Light | Dark |
 | --- | --- | --- | --- |
-| Outer canvas | `--recap-canvas` | `#f1f1f5` | `#0d1117` |
-| App frame | `--recap-frame` | `#fbfbfd` | `#0d1117` |
-| Sidebar | `--recap-side` | `#f5f5f8` | `#0d1117` |
-| App background | `--recap-bg` | `#fafafd` | `#0d1117` |
-| Panel surface | `--recap-panel` | `#ffffff` | `#161b22` |
-| Secondary panel | `--recap-panel-2` | `#f6f6fa` | `#1f242c` |
-| Soft inset surface | `--recap-soft` | `#f1f1f6` | `#1f242c` |
-| Field surface | `--recap-field` | `#ffffff` | `#0d1117` |
-| Hover surface | `--recap-hover` | `#eef0f6` | `#1f242c` |
-| Primary text | `--recap-text` | `#1b1d24` | `#e6edf3` |
-| Muted text | `--recap-muted` | `#626878` | `#8b949e` |
-| Faint metadata text | `--recap-faint` | `#666c7c` | `#b1bac4` |
-| Inverted ink surface | `--recap-ink` | `#1c1e26` | `#e6edf3` |
-| Text on inverted ink | `--recap-on-ink` | `#fbfbfd` | `#0d1117` |
+| Outer canvas | `--recap-canvas` | `#f1f1f5` | `#09100d` |
+| App frame | `--recap-frame` | `#fbfbfd` | `#09100d` |
+| Sidebar | `--recap-side` | `#f5f5f8` | `#09100d` |
+| App background | `--recap-bg` | `#fafafd` | `#09100d` |
+| Panel surface | `--recap-panel` | `#ffffff` | `#141d18` |
+| Secondary panel | `--recap-panel-2` | `#f6f6fa` | `#19241e` |
+| Soft inset surface | `--recap-soft` | `#f1f1f6` | `#1b2821` |
+| Field surface | `--recap-field` | `#ffffff` | `#0a120e` |
+| Overlay surface | `--recap-overlay` | `#ffffff` | `#1e2b24` |
+| Lit top edge | `--recap-edge-top` | `#e8e9f0` | `#466052` |
+| Hover surface | `--recap-hover` | `#eef0f6` | `#203029` |
+| Primary text | `--recap-text` | `#1b1d24` | `#e2eae3` |
+| Muted text | `--recap-muted` | `#626878` | `#9aaba2` |
+| Faint metadata text | `--recap-faint` | `#666c7c` | `#b6c5bd` |
+| Inverted ink surface | `--recap-ink` | `#1c1e26` | `#e2eae3` |
+| Text on inverted ink | `--recap-on-ink` | `#fbfbfd` | `#09100d` |
 | Accent | `--recap-accent` | `#4053d6` | `#e9b25d` |
 | Accent soft background | `--recap-accent-soft` | `#eef0ff` | `rgba(233, 178, 93, 0.13)` |
 | Text on accent | `--recap-on-accent` | `#ffffff` | `#1b1305` |
-| Success | `--recap-good` | `#2e7a59` | `#b9d38a` |
-| Error / bad | `--recap-bad` | `#b14034` | `#f08a7a` |
+| Success | `--recap-good` | `#2e7a59` | `#a8c99a` |
+| Error / bad | `--recap-bad` | `#b14034` | `#e5a095` |
 | Text on bad | `--recap-on-bad` | `#ffffff` | `#1f0a06` |
-| Warning | `--recap-warn` | `#6b4812` | `#f5c276` |
-| Hairline stroke | `--recap-line` | `#e8e9f0` | `#30363d` |
-| Strong stroke | `--recap-line-strong` | `#d7d9e4` | `#484f58` |
+| Warning | `--recap-warn` | `#6b4812` | `#edc07f` |
+| Hairline stroke | `--recap-line` | `#e8e9f0` | `#26362e` |
+| Strong stroke | `--recap-line-strong` | `#d7d9e4` | `#3c5245` |
 | Canvas dot grid | `--recap-dots` | `rgba(34, 38, 64, 0.09)` | `rgba(255, 255, 255, 0.055)` |
 | Chart grid line | `--recap-grid-line` | `rgba(34, 38, 64, 0.055)` | `rgba(255, 255, 255, 0.055)` |
-| Hero/card RGB channels | `--recap-card-rgb` | `255, 255, 255` | `22, 27, 34` |
+| Hero/card RGB channels | `--recap-card-rgb` | `255, 255, 255` | `20, 29, 24` |
 | Glow A | `--recap-glow-a` | `rgba(139, 148, 244, 0.22)` | `rgba(233, 178, 93, 0.1)` |
 | Glow B | `--recap-glow-b` | `rgba(244, 178, 138, 0.22)` | `rgba(233, 178, 93, 0.08)` |
 
@@ -159,9 +165,9 @@ Gradient and pattern tokens in the same block:
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--recap-hero-bg` | Warm/cool radials over `#f9f8fd`, `#f5f1f8`, `#f3f0f7` | Amber radial over `#161b22`, `#1f242c`, `#0d1117` | Hero panel background. |
-| `--recap-chart-bg` | Warm/cool radials over `#f7f7fd`, `#faf6f9`, `#f4f4fb` | Amber radial over `#161b22`, `#0d1117` | Chart panel background. |
-| `--recap-sidecard-bg` | `#f3f2fc`, `#f7f2f5`, `#fbf4ef` | `#1f242c`, `#161b22`, `#0d1117` | Sidebar/side card gradient. |
+| `--recap-hero-bg` | Warm/cool radials over `#f9f8fd`, `#f5f1f8`, `#f3f0f7` | Amber radial over `#141d18`, `#19241e`, `#09100d` | Hero panel background. |
+| `--recap-chart-bg` | Warm/cool radials over `#f7f7fd`, `#faf6f9`, `#f4f4fb` | Amber radial over `#141d18`, `#09100d` | Chart panel background. |
+| `--recap-sidecard-bg` | `#f3f2fc`, `#f7f2f5`, `#fbf4ef` | `#19241e`, `#141d18`, `#09100d` | Sidebar/side card gradient. |
 | `--recap-hatch-opacity` | `0` | `1` | Hides or shows the hero hatch. |
 | `--recap-hatch-line` | `rgba(233, 178, 93, 0.16)` | same (shared) | Line color in the `.recap-hero__hatch` repeating gradient. |
 
@@ -176,7 +182,7 @@ once on `.recap-page`:
 | `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | Drop shadow on `.leaderboard-public .site-stats__item`. |
 
 **Fluent 2 comparison.** The recap surface uses a blue accent in light and an
-amber accent in dark over Primer-dark neutrals. This is the existing approved
+amber accent in dark over green-tinted dark surfaces. This is the existing approved
 dashboard look; it is not replaced with Fluent Web alias colors. The token
 split still follows Fluent's neutral/surface/text/stroke/brand/status roles.
 The leaderboard reuses public site stat markup and overrides it in
@@ -186,7 +192,7 @@ The leaderboard reuses public site stat markup and overrides it in
 ### Status colors
 
 - **Public site:** `--error` is the only status text token (`#962913` light,
-  `#ff9f88` dark) and must pass 4.5:1 on `--paper`, `--panel` and the mixed
+  `#e6a394` dark) and must pass 4.5:1 on `--paper`, `--panel` and the mixed
   stats-card top surface.
 - **Recap:** `--recap-good` (success), `--recap-bad` (error) and `--recap-warn`
   (warning). Status chips usually tint a surface with `color-mix()` from the
@@ -455,9 +461,9 @@ existing durations to avoid changing the feel.
 
 Additional mapping rules:
 
-- The site accent `--accent` (`#c6ee4a`) is the same in light and dark; only
-  `--accent-ink` changes from `#161a0f` to `#14180c` because both stay dark
-  enough on lime.
+- The site accent `--accent` is `#c6ee4a` in light and softened to `#b9df64`
+  in dark; `--accent-ink` changes from `#161a0f` to `#14180c` because both
+  stay dark enough on lime.
 - The site's page background is `--surface-page` (`body` rule); the recap page
   paints `--recap-canvas` on `.recap-canvas` and the app shell on
   `.recap-frame`. Both set `color-scheme` to keep native controls and
@@ -469,7 +475,7 @@ Additional mapping rules:
   repeated in dark blocks.
 - HTML `meta[name="theme-color"]` values in the templates remain the existing
   browser-chrome colors: `#f4f1e8`/`#12150e` on public pages and
-  `#f1f1ee`/`#0d1117` on dashboard/leaderboard.
+  `#f1f1ee`/`#09100d` on dashboard/leaderboard.
 - Theme switches on recap pages toggle `data-theme`, `theme-dark`/`theme-light`
   classes and a `theme-switching`/`theme-wipe` view-transition state. Reduced
   motion skips the wipe; CSS disables transitions while switching.
@@ -570,7 +576,7 @@ identical:
   overriding it) and the bar, badge, link, frame wrapper and note use the
   spacing tokens (`--space-1`, `--space-2`, `--space-4`, `--space-5`) and the
   radius tokens (`--radius`, `--radius-card`, `--radius-pill`).
-- `--recap-warn` is `#6b4812` in the light theme and `#f5c276` in dark so
+- `--recap-warn` is `#6b4812` in the light theme and `#edc07f` in dark so
   stale-warning text passes 4.5:1 on its tinted chip over the hero gradient. `tests/contrast.test.mjs`
   checks the badge pair and the stale chip pairs in both themes.
 - `.recap-icon-button` now has `flex: none`, so the theme toggle keeps its
@@ -587,3 +593,96 @@ identical:
 - Screenshots: `ui-check-shots/quality-pass-before-demo-1280.png`,
   `quality-pass-before-demo-360.png`, `quality-pass-after-demo-1280.png` and
   `quality-pass-after-demo-360.png`.
+
+## Dark-mode finish (29 December 2026)
+
+The dark pass keeps the existing look and changes shared tokens and components:
+
+- **Tint near-black:** the dashboard/leaderboard shell moved from neutral
+  `rgb(13, 17, 23)` to the green-tinted `--recap-canvas: #09100d`,
+  `--recap-side: #070c0a`, `--recap-bg: #0d1511` and `--recap-panel: #141d18`.
+  The public site already used green-tinted `--paper: #12150e` and `--panel: #191d13`.
+- **Elevation by lightness:** `--surface-raised` and `--surface-float` are
+  `#222a1f` in dark (lighter than `--panel`), so `.suggest-dialog__panel`,
+  `.suggest-toast` and `.gh-tooltip` lift off the page. Recap `.recap-menu`,
+  `.recap-dialog__panel` and `.rhythm__tip` use `--recap-overlay: #1e2b24`,
+  lighter than `--recap-panel`.
+- **Dim sidebar/nav:** `--recap-side` is `#070c0a`, darker than `--recap-bg`.
+  The public nav uses `--muted` in dark and returns to `--ink` on hover, focus
+  and the current page.
+- **Soften bright greens/reds:** dark `--accent` is `#b9df64` and `--error` is
+  `#e6a394`; recap `--recap-good: #a8c99a`, `--recap-bad: #e5a095` and
+  `--recap-warn: #edc07f`. The stale leaderboard dark warn token was fixed to
+  match the recap token. All status chips stay at 4.5:1 or more.
+- **Text near 90% white:** recap text moved to `--recap-text: #e2eae3`; site
+  ink is `#f0efe4` and float ink is `#f0efe4`, not `#fff`. Text passes 4.5:1 on
+  every dark surface (`--recap-overlay` included).
+- **Font weight:** no dark-only lighter weights were added; existing weights
+  keep their checked contrast, and the guard rejects weights 100–300.
+- **Dim bright white-background images:** dark-only rules apply
+  `filter: brightness(0.86)` to `.shot img[src*='-light']`, `.appshot img`
+  and light/app press screenshots. Images stay visible and are never hidden.
+- **Lit top edge:** `--edge-top: #5e6d55` and `--recap-edge-top: #466052`
+  color the top border of site cards, pages cards, wrapped panels, recap cards,
+  menus, dialogs, toasts and tooltips in dark. Light still uses `--line` /
+  `--recap-line` for these edges.
+- **Hero photo colour and scrim:** the dashboard hero already renders
+  `.recap-hero__art` behind the header and shows `.recap-hero__shade` scrim
+  (using `--recap-card-rgb: 20, 29, 24` in dark) when `.recap-hero.has-art`
+  is set. The dark hero gradient now uses the tinted `#141d18`, `#19241e` and
+  `#0b130f` stops. The demo recap has no `heroArtUrl`, so a real photo state was
+  not visually exercised in the demo.
+
+### Rendered dark contrast (before → after)
+
+Measured in a fresh Chromium dark-mode context at 1280 px on the rendered
+pages: before on the live site, after on the local build with the live API
+proxied. Ratios are WCAG contrast ratios. All values remain at or above 4.5:1.
+
+| Page | Target | Before | After |
+| --- | --- | --- | --- |
+| Home | Hero title | 15.95 | 15.95 |
+| Home | Primary button label | 13.49 | 11.84 |
+| Home | Muted nav link | 15.95 | 8.14 |
+| Home | Help card title (help page) | 14.82 | 14.82 |
+| Help | Page title | 15.95 | 15.95 |
+| Help | Muted nav link | 15.95 | 8.14 |
+| Help | Card title | 14.82 | 14.82 |
+| Help | Card note | 7.56 | 7.56 |
+| Dashboard | Panel title | 14.64 | 14.04 |
+| Dashboard | Panel note | 5.62 | 7.16 |
+| Dashboard | KPI value | 14.64 | 14.04 |
+| Dashboard | KPI label | 5.62 | 7.16 |
+| Dashboard | Sidebar muted link | 6.15 | 8.18 |
+| Leaderboard | Page title | 16.02 | 15.68 |
+| Leaderboard | Muted nav link | 6.15 | 7.99 |
+| Leaderboard | Rank name | 14.64 | 14.04 |
+| Leaderboard | Rank value | 5.62 | 7.16 |
+
+Rendered surface checks: dashboard body/canvas moved from
+`rgb(13, 17, 23)` to `rgb(9, 16, 13)`; dashboard sidebar from
+`rgb(13, 17, 23)` to `rgb(7, 12, 10)`; dashboard panel from `rgb(22, 27, 34)`
+to `rgb(20, 29, 24)`; panel top border from `rgb(48, 54, 61)` to
+`rgb(70, 96, 82)`; site suggest dialog background from `rgb(25, 29, 19)` to
+`rgb(34, 42, 31)` with top border `rgb(94, 109, 85)`; help card top border
+from `rgb(43, 49, 34)` to `rgb(94, 109, 85)`.
+
+Screenshots (`ui-check-shots/`): before
+`dark-pass-before-{home,help,dashboard,leaderboard}-{1280,360}.png` and after
+`dark-pass-after-{home,help,dashboard,leaderboard}-{1280,360}.png`.
+
+Guard: `tests/dark-mode.test.mjs` checks token consistency across site,
+recap, leaderboard and critical CSS; light-token snapshots; green-tinted
+surfaces; elevation order; sidebar dimming; 4.5:1 text and chip contrast
+including the overlay surface; overlay/edge/nav/image rules; the hero art and
+scrim; theme-color metadata; and that no old Primer-dark values remain in web
+source files. `tests/contrast.test.mjs` and `tests/dashboard-a11y.test.mjs`
+were extended for the new surfaces and tokens.
+
+Dark check coverage: all 44 HTML routes plus `/dashboard?demo=1` (45 states)
+were opened in fresh dark contexts at 1280 px. All resolved to dark green-tinted
+surfaces with no horizontal overflow. `/dashboard` without demo redirects to
+`/login`; the signed-in dark recap state is checked at `/dashboard?demo=1`.
+The local API proxy returned a 502 for `/api/releases` on `/changelog` and
+`/releases`; those two pages still rendered dark and had no other errors. The
+live post-deploy check is recorded in the change report.

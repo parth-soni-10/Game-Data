@@ -68,6 +68,10 @@
   --surface-page: var(--paper);
   --surface-card: var(--panel);
   --surface-field: var(--panel);
+  --surface-raised: #eae7da;
+  --surface-float: #1c2215;
+  --float-ink: #f4f1e8;
+  --edge-top: #d8d4c3;
   --focus-ring: var(--ink);
 
   /* Elevation and overlays. Values match the existing design. */
@@ -87,11 +91,15 @@
     --line-strong: #5a6150;
     --line-control: #6e7563;
     --panel: #191d13;
-    --accent: #c6ee4a;
+    --accent: #b9df64;
     --accent-ink: #14180c;
     --band-bg: #1b2014;
     --band-ink: #f0efe4;
-    --error: #ff9f88;
+    --error: #e6a394;
+    --surface-raised: #222a1f;
+    --surface-float: #222a1f;
+    --float-ink: #f0efe4;
+    --edge-top: #5e6d55;
   }
 }
 
@@ -2038,8 +2046,8 @@ textarea {
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--surface-float);
+  color: var(--float-ink);
   font-size: var(--text-sm);
   line-height: 1.35;
   box-shadow: var(--shadow-toast);
@@ -2104,7 +2112,7 @@ textarea {
   padding: 1rem;
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: var(--panel);
+  background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
 }
@@ -2621,8 +2629,8 @@ body.suggest-dialog-open {
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--surface-float);
+  color: var(--float-ink);
   font-family: var(--mono);
   font-size: 0.72rem;
   line-height: 1.35;
@@ -2633,6 +2641,27 @@ body.suggest-dialog-open {
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+@media (prefers-color-scheme: dark) {
+  .nav a {
+    color: var(--muted);
+  }
+  .nav a[aria-current='page'],
+  .nav a:hover,
+  .nav a:focus-visible {
+    color: var(--ink);
+  }
+  .shot img[src*='-light'],
+  .appshot img {
+    filter: brightness(0.86);
+  }
+  .site-stats__item,
+  .suggest-dialog__panel,
+  .suggest-toast,
+  .gh-tooltip {
+    border-top-color: var(--edge-top);
+  }
 }
 
 .gh-tooltip.is-visible {

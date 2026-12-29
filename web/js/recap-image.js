@@ -34,33 +34,33 @@ export function recapImageName(data) {
 export function drawRecapImage(ctx, data, width = 1200, height = 630) {
   if (!ctx || !data) return false;
   const pad = 72;
-  ctx.fillStyle = '#0d1117';
+  ctx.fillStyle = '#09100d';
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = '#e9b25d';
   ctx.fillRect(pad, pad, 84, 8);
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#e6edf3';
+  ctx.fillStyle = '#e2eae3';
   ctx.font = '600 58px "Space Grotesk", sans-serif';
   ctx.fillText('Game Hours', pad, pad + 84);
-  ctx.fillStyle = '#8b949e';
+  ctx.fillStyle = '#9aaba2';
   ctx.font = '500 30px "Space Grotesk", sans-serif';
   ctx.fillText(data.label, pad, pad + 140);
 
   ctx.fillStyle = '#e9b25d';
   ctx.font = '700 104px "Space Grotesk", sans-serif';
   ctx.fillText(data.totalText, pad, height - 170);
-  ctx.fillStyle = '#e6edf3';
+  ctx.fillStyle = '#e2eae3';
   ctx.font = '500 26px "Space Grotesk", sans-serif';
   ctx.fillText(`${data.sessionsText} in ${data.label}`, pad, height - 120);
   if (data.name) ctx.fillText(data.name, pad, height - 76);
 
   let y = pad + 210;
-  ctx.fillStyle = '#8b949e';
+  ctx.fillStyle = '#9aaba2';
   ctx.font = '500 24px "Space Grotesk", sans-serif';
   ctx.fillText('Top games', width * 0.52, y);
   y += 46;
   for (const game of data.topGames) {
-    ctx.fillStyle = '#e6edf3';
+    ctx.fillStyle = '#e2eae3';
     ctx.font = '600 28px "Space Grotesk", sans-serif';
     ctx.fillText(game.name.slice(0, 30), width * 0.52, y);
     ctx.fillStyle = '#e9b25d';
@@ -68,7 +68,7 @@ export function drawRecapImage(ctx, data, width = 1200, height = 630) {
     ctx.fillText(formatDuration(game.seconds), width - pad - 96, y);
     y += 52;
   }
-  ctx.fillStyle = '#8b949e';
+  ctx.fillStyle = '#9aaba2';
   ctx.font = '500 22px "Plex Mono", monospace';
   ctx.fillText(data.site, pad, height - 28);
   return true;

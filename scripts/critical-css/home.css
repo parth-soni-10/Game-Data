@@ -65,6 +65,10 @@
   --surface-page: var(--paper);
   --surface-card: var(--panel);
   --surface-field: var(--panel);
+  --surface-raised: #eae7da;
+  --surface-float: #1c2215;
+  --float-ink: #f4f1e8;
+  --edge-top: #d8d4c3;
   --focus-ring: var(--ink);
 
   /* Elevation and overlays. Values match the existing design. */
@@ -84,11 +88,15 @@
     --line-strong: #5a6150;
     --line-control: #6e7563;
     --panel: #191d13;
-    --accent: #c6ee4a;
+    --accent: #b9df64;
     --accent-ink: #14180c;
     --band-bg: #1b2014;
     --band-ink: #f0efe4;
-    --error: #ff9f88;
+    --error: #e6a394;
+    --surface-raised: #222a1f;
+    --surface-float: #222a1f;
+    --float-ink: #f0efe4;
+    --edge-top: #5e6d55;
   }
 }
 
