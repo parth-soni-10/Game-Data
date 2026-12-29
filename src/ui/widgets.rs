@@ -117,10 +117,22 @@ pub(super) fn title_block(ui: &mut Ui, eyebrow: &str, title: &str, subtitle: &st
     });
 }
 
+/// Width that keeps the real date range whole between the two chevrons.
+pub(super) fn period_navigator_width(ui: &Ui, label: &str) -> f32 {
+    let button = CONTROL_H - 6.0;
+    let font = display_font(11.5);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, text_color())
+        .size()
+        .x;
+    (text_w + button * 2.0 + 16.0).max(180.0)
+}
+
 /// The shown period with previous and next chevrons, all in one bordered
 /// control. Returns `(previous clicked, next clicked)`.
 pub(super) fn period_navigator(ui: &mut Ui, label: &str) -> (bool, bool) {
-    let width = 180.0;
+    let width = period_navigator_width(ui, label);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::hover());
     let button = CONTROL_H - 6.0;
     let prev_rect = Rect::from_min_size(rect.left_top() + Vec2::splat(3.0), Vec2::splat(button));
@@ -176,11 +188,10 @@ pub(super) fn period_navigator(ui: &mut Ui, label: &str) -> (bool, bool) {
             }
         }
         let font = display_font(11.5);
-        let text = fit_text(ui, label, &font, width - button * 2.0 - 16.0);
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            text,
+            label,
             font,
             text_color(),
         );

@@ -6,10 +6,10 @@ use super::posters::*;
 use super::widgets::*;
 use super::*;
 
-/// The recap header stacks earlier than the old home page, so the period
-/// controls and Refresh stay whole on smaller desktop windows.
+/// The recap header stacks while the title and the full period controls do
+/// not fit side by side, so the date range and Refresh stay whole.
 pub(super) fn home_header_stacked(width: f32) -> bool {
-    width < 620.0
+    width < 720.0
 }
 
 /// At the smallest supported window the six controls need two rows.
