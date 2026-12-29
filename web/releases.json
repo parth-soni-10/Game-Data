@@ -1,0 +1,245 @@
+{
+  "ok": true,
+  "releases": [
+    {
+      "tag": "v2.21.0-build.286",
+      "name": "Game Hours v2.21.0-build.286",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.286",
+      "published_at": "2026-12-29T13:00:54.000Z",
+      "body": "- **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).\n- **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.\n- **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.\n- **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).\n- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.\n- **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.\n- **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.\n- **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows \"Paused - no input\" on Track, then resumes on input. Closing a game while away does not count the idle break.\n- **Sleep, hibernate and lid guard.** A hidden Windows power listener catches suspend, hibernate, resume and lid-close events, trims the session at the last real sighting and pauses tracking until resume.\n- **Crash-safe sessions.** An in-progress session is journaled to `session_journal.json` on ticks and at pause or power events. After a crash the Track screen offers to save or discard the recovered session without counting it twice.\n- **Splash-screen game chaining.** Detection follows real parent and child process chains up to six levels and same-install-folder splash screens, so a launcher splash process inherits the real game's name and key instead of starting a second session.\n- **Xbox, Microsoft Store, Game Pass and Amazon libraries.** Scan reads installed Xbox and Microsoft Store PC games that publish `MicrosoftGame.config`, Xbox library folders and Amazon Games installs, and Amazon Games is detected as a store. Older WindowsApps packages without a manifest and access-denied folders are honestly not auto-detected.\n- **Launcher and helper exclusion.** Open launcher windows, mod managers and anti-cheat or setup helpers are ignored or not counted, including LaunchBox, Playnite, Vortex, Mod Organizer, r2modman, CurseForge and Thunderstore helpers, while a real game running beside a launcher is still tracked.\n- **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.\n- **Hours from before Game Hours.** Imported past hours can carry a real date and show as \"Before Game Hours\" with that date, kept apart from tracked time and preserved across re-imports.\n- **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with \"Not recorded yet\" for older sessions.\n- **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.\n\n---\n\nAutomated Windows build from main at commit 9b9285943bf6609ba0076b6f7ac6b81275fc8a40. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 14559232,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/gamehours-windows-x64.exe",
+          "sha256": "5411fbc0c1049ff0f5f12b05ca5fb68c887ec43e5b2f0042cb8b3e8248bd0183"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/gamehours-windows-x64.sha256",
+          "sha256": "5a4967a4c148d5fbba5451866167c18baf8bc38757d61ef6557e4af56c40e2a9"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6647755,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/gamehours-windows-x64.zip",
+          "sha256": "7b221d00d3a15461957fa5d40d92ab6c0a867b1e8c7d662792d9f353b5d7cffc"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    },
+    {
+      "tag": "v2.21.0-build.285",
+      "name": "Game Hours v2.21.0-build.285",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.285",
+      "published_at": "2026-12-29T06:29:32.000Z",
+      "body": "- **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).\n- **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.\n- **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.\n- **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).\n- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.\n- **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.\n- **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.\n- **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows \"Paused - no input\" on Track, then resumes on input. Closing a game while away does not count the idle break.\n- **Sleep, hibernate and lid guard.** A hidden Windows power listener catches suspend, hibernate, resume and lid-close events, trims the session at the last real sighting and pauses tracking until resume.\n- **Crash-safe sessions.** An in-progress session is journaled to `session_journal.json` on ticks and at pause or power events. After a crash the Track screen offers to save or discard the recovered session without counting it twice.\n- **Splash-screen game chaining.** Detection follows real parent and child process chains up to six levels and same-install-folder splash screens, so a launcher splash process inherits the real game's name and key instead of starting a second session.\n- **Xbox, Microsoft Store, Game Pass and Amazon libraries.** Scan reads installed Xbox and Microsoft Store PC games that publish `MicrosoftGame.config`, Xbox library folders and Amazon Games installs, and Amazon Games is detected as a store. Older WindowsApps packages without a manifest and access-denied folders are honestly not auto-detected.\n- **Launcher and helper exclusion.** Open launcher windows, mod managers and anti-cheat or setup helpers are ignored or not counted, including LaunchBox, Playnite, Vortex, Mod Organizer, r2modman, CurseForge and Thunderstore helpers, while a real game running beside a launcher is still tracked.\n- **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.\n- **Hours from before Game Hours.** Imported past hours can carry a real date and show as \"Before Game Hours\" with that date, kept apart from tracked time and preserved across re-imports.\n- **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with \"Not recorded yet\" for older sessions.\n- **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.\n\n---\n\nAutomated Windows build from main at commit 4abae5787fdc90e7bd72f8f7d7bfe31f99de7553. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 14559232,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.285/gamehours-windows-x64.exe",
+          "sha256": "606d99a7d1958237287317488f7c8c68804d88eae1df2288ae36eacf4840e802"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.285/gamehours-windows-x64.sha256",
+          "sha256": "03d35d393181fd981f648939afdf945404f1fa44292ad493f99d1859e6e9d94f"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6647755,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.285/gamehours-windows-x64.zip",
+          "sha256": "d5bf434cbcfaca336b36f6845be4b5ddd5bf4e81b678df59687d868dda7ff3a1"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.285/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.285/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    },
+    {
+      "tag": "v2.21.0-build.282",
+      "name": "Game Hours v2.21.0-build.282",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.282",
+      "published_at": "2026-12-29T05:48:37.000Z",
+      "body": "- **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).\n- **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.\n- **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.\n- **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).\n- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.\n- **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.\n- **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.\n- **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows \"Paused - no input\" on Track, then resumes on input. Closing a game while away does not count the idle break.\n- **Sleep, hibernate and lid guard.** A hidden Windows power listener catches suspend, hibernate, resume and lid-close events, trims the session at the last real sighting and pauses tracking until resume.\n- **Crash-safe sessions.** An in-progress session is journaled to `session_journal.json` on ticks and at pause or power events. After a crash the Track screen offers to save or discard the recovered session without counting it twice.\n- **Splash-screen game chaining.** Detection follows real parent and child process chains up to six levels and same-install-folder splash screens, so a launcher splash process inherits the real game's name and key instead of starting a second session.\n- **Xbox, Microsoft Store, Game Pass and Amazon libraries.** Scan reads installed Xbox and Microsoft Store PC games that publish `MicrosoftGame.config`, Xbox library folders and Amazon Games installs, and Amazon Games is detected as a store. Older WindowsApps packages without a manifest and access-denied folders are honestly not auto-detected.\n- **Launcher and helper exclusion.** Open launcher windows, mod managers and anti-cheat or setup helpers are ignored or not counted, including LaunchBox, Playnite, Vortex, Mod Organizer, r2modman, CurseForge and Thunderstore helpers, while a real game running beside a launcher is still tracked.\n- **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.\n- **Hours from before Game Hours.** Imported past hours can carry a real date and show as \"Before Game Hours\" with that date, kept apart from tracked time and preserved across re-imports.\n- **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with \"Not recorded yet\" for older sessions.\n- **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.\n\n---\n\nAutomated Windows build from main at commit abed038c35e1d6c22d755c0822e1431823fa27d4. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 14557184,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.282/gamehours-windows-x64.exe",
+          "sha256": "43bcb0b4e047be1c7deb2da9183706e973f7b521f6d07210e84bb1a2ef332236"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.282/gamehours-windows-x64.sha256",
+          "sha256": "75e73e54b3ea74d5603ded83a9751acec29b2cf7898c511e9c7664519547b931"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6646763,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.282/gamehours-windows-x64.zip",
+          "sha256": "4d8234f8aa17f10747b47ea8e24a912dcacfdd5eaea2dd60fe290c67b2982ab2"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.282/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.282/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    },
+    {
+      "tag": "v2.21.0-build.279",
+      "name": "Game Hours v2.21.0-build.279",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.279",
+      "published_at": "2026-12-29T05:07:55.000Z",
+      "body": "- **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).\n- **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.\n- **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.\n- **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).\n- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.\n- **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.\n- **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.\n- **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows \"Paused - no input\" on Track, then resumes on input. Closing a game while away does not count the idle break.\n- **Sleep, hibernate and lid guard.** A hidden Windows power listener catches suspend, hibernate, resume and lid-close events, trims the session at the last real sighting and pauses tracking until resume.\n- **Crash-safe sessions.** An in-progress session is journaled to `session_journal.json` on ticks and at pause or power events. After a crash the Track screen offers to save or discard the recovered session without counting it twice.\n- **Splash-screen game chaining.** Detection follows real parent and child process chains up to six levels and same-install-folder splash screens, so a launcher splash process inherits the real game's name and key instead of starting a second session.\n- **Xbox, Microsoft Store, Game Pass and Amazon libraries.** Scan reads installed Xbox and Microsoft Store PC games that publish `MicrosoftGame.config`, Xbox library folders and Amazon Games installs, and Amazon Games is detected as a store. Older WindowsApps packages without a manifest and access-denied folders are honestly not auto-detected.\n- **Launcher and helper exclusion.** Open launcher windows, mod managers and anti-cheat or setup helpers are ignored or not counted, including LaunchBox, Playnite, Vortex, Mod Organizer, r2modman, CurseForge and Thunderstore helpers, while a real game running beside a launcher is still tracked.\n- **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.\n- **Hours from before Game Hours.** Imported past hours can carry a real date and show as \"Before Game Hours\" with that date, kept apart from tracked time and preserved across re-imports.\n- **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with \"Not recorded yet\" for older sessions.\n- **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.\n\n---\n\nAutomated Windows build from main at commit ab8948289e5b72b36472bb81ef4c0762846d6dfd. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 14555136,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.279/gamehours-windows-x64.exe",
+          "sha256": "e804a5086ec7936e0fdbc607eea293653b9ae861308a7f694b6b95472bf3be37"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.279/gamehours-windows-x64.sha256",
+          "sha256": "66b46bf9eb70c194d8c236794302b39603e367883873644e54d79df8869f50b7"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6646211,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.279/gamehours-windows-x64.zip",
+          "sha256": "ef47fe7997c5f125210583762b9cbd20f9bd439cf200e1e8e5422030c031be14"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.279/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.279/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    },
+    {
+      "tag": "v2.21.0-build.278",
+      "name": "Game Hours v2.21.0-build.278",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.278",
+      "published_at": "2026-12-28T17:56:22.000Z",
+      "body": "- **Shelves and tier lists.** Library adds custom shelves and a tier list with S/A/B/C/D tiers, rename, delete, drag or Up/Down reorder, assign and unrank. They save in `extras.json`, upload with the profile layout and show on the web dashboard (SQL in `web/supabase/shelves.sql`).\n- **Launcher, favourites and game details.** Library can launch a game's real executable or Steam URI, mark favourites, and show real game details (summary, rating, genres, first release date and platforms) fetched through `/api/posters` from IGDB and cached in `details.json`. Missing launch targets show a clear error. Live IGDB data and launching need server keys and a real account.\n- **Wider emulator detection.** RetroArch, Ryujinx/yuzu, RPCS3, shadPS4, xemu, Xenia and Citra are recognised from their real config files, ROM folders and command lines, with game names cleaned from emulator titles. The discovered list is cached in `emulators.json`.\n- **Manual web and phone sessions.** The dashboard can log sessions played away from the PC when manual logging is turned on. The key-authenticated page adds, edits and deletes rows with revision conflict checks and rate limits, stored in `manual_session_meta` (SQL in `web/supabase/manual-sessions.sql`).\n- **Daily play limits and warnings.** Settings can set a daily play limit. Warnings arrive as neutral desktop notifications and in the tray tooltip, with state kept in `alerts.json`.\n- **Screenshot markup and HDR capture.** The local screenshot gallery adds a markup editor with box, arrow and text tools, undo, clear and Save copy. Windows Graphics Capture requests HDR half-float frames with tone mapping and falls back to BGRA8 or PrintWindow. Captures stay on this PC.\n- **Encrypted device pairing.** Settings can create a pairing invite URI and 6-digit code for a phone or second PC, using X25519, HKDF-SHA256 and AES-256-GCM. Paired devices are listed in `paired_devices.json` with one-click revoke. Live pairing needs a second device and was not run.\n- **Away auto-pause.** When keyboard and mouse input stops for the configured idle limit, tracking pauses, splits the session and shows \"Paused - no input\" on Track, then resumes on input. Closing a game while away does not count the idle break.\n- **Sleep, hibernate and lid guard.** A hidden Windows power listener catches suspend, hibernate, resume and lid-close events, trims the session at the last real sighting and pauses tracking until resume.\n- **Crash-safe sessions.** An in-progress session is journaled to `session_journal.json` on ticks and at pause or power events. After a crash the Track screen offers to save or discard the recovered session without counting it twice.\n- **Splash-screen game chaining.** Detection follows real parent and child process chains up to six levels and same-install-folder splash screens, so a launcher splash process inherits the real game's name and key instead of starting a second session.\n- **Xbox, Microsoft Store, Game Pass and Amazon libraries.** Scan reads installed Xbox and Microsoft Store PC games that publish `MicrosoftGame.config`, Xbox library folders and Amazon Games installs, and Amazon Games is detected as a store. Older WindowsApps packages without a manifest and access-denied folders are honestly not auto-detected.\n- **Launcher and helper exclusion.** Open launcher windows, mod managers and anti-cheat or setup helpers are ignored or not counted, including LaunchBox, Playnite, Vortex, Mod Organizer, r2modman, CurseForge and Thunderstore helpers, while a real game running beside a launcher is still tracked.\n- **Per-game private mode.** Any game can be marked private per title. Its local sessions stay but are excluded from totals, stats, upload, shelves and sync pushes and pulls until turned off in Settings.\n- **Hours from before Game Hours.** Imported past hours can carry a real date and show as \"Before Game Hours\" with that date, kept apart from tracked time and preserved across re-imports.\n- **Recorded vs active input.** The app's Sessions table and the web dashboard show full recorded time side by side with active input time (keyboard or mouse input within the last minute) from real detection, with \"Not recorded yet\" for older sessions.\n- **Detection log for bug reports.** Settings can copy a redacted detection log that shows what Game Hours saw and why an app was counted, ignored or not counted. Paths and usernames are removed and it is written to `detection-log.txt`, separate from the application and crash log.\n\n---\n\nAutomated Windows build from main at commit ad09a61b04cb4475736ced9bbb1de3bc0caabecc. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 14555136,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.278/gamehours-windows-x64.exe",
+          "sha256": "88279a2a20c8aed114106ebb0d0ddc1a02a1f212b5490b1a8b2864cd7ccb6c78"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.278/gamehours-windows-x64.sha256",
+          "sha256": "c405b9f62ab3300bf6dee5855d90e3bc357855ae6a606826dfe45241d0c6ba6b"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6646177,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.278/gamehours-windows-x64.zip",
+          "sha256": "1832340290e13313fb92f29951561e0dd41d3a54573debcdf183cc8dedd58f81"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.278/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.278/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    },
+    {
+      "tag": "v2.19.0-build.248",
+      "name": "Game Hours v2.19.0-build.248",
+      "url": "https://github.com/parth-soni-10/Game-Data/releases/tag/v2.19.0-build.248",
+      "published_at": "2026-12-26T13:36:39.000Z",
+      "body": "- **Copied sessions no longer land on a new account.** When a reinstall or a new key uploads old local sessions, the server now drops a new session when the same game, start time, end time and length already exist under another profile. Old play time no longer appears on the new account. Sessions already owned by the account are kept as they are.\n- **Leaderboard sharing banner.** The public leaderboard page now shows signed-in players a banner that says whether leaderboard sharing is off or on, with one button to turn it on or off. The change saves through the existing account endpoint and refreshes the public lists in place. A failed request shows a real error and keeps the previous state. Signed-out visitors see no banner, and only opted-in players appear on the leaderboard.\n\n---\n\nAutomated Windows build from main at commit 94db0cae3aec53d059abf98039fbf02e975f9bd1. The app is general: it reads the Windows and store records of the PC it runs on and is not tied to one PC. This app began as a Python project by Aarson13 (Aaradhya). The Rust version is built and kept by Parth Soni (parth-soni-10). Code signature: unsigned.\n",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "gamehours-windows-x64.exe",
+          "size": 13300224,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.19.0-build.248/gamehours-windows-x64.exe",
+          "sha256": "396094f5b716ac4555afd87b4d611bb99a052312edbe7b02b7615a286aaa8d1a"
+        },
+        {
+          "name": "gamehours-windows-x64.sha256",
+          "size": 93,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.19.0-build.248/gamehours-windows-x64.sha256",
+          "sha256": "e2cfe364bcd4c82cc75de5b823227efe786c3faed4c8524bc9cac16e392145cc"
+        },
+        {
+          "name": "gamehours-windows-x64.zip",
+          "size": 6097081,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.19.0-build.248/gamehours-windows-x64.zip",
+          "sha256": "2d9fcecfeb170f6ae8ad9aac16baaaa3d8b36ab03a458d86885c6e5f36cfcfe9"
+        },
+        {
+          "name": "install.ps1",
+          "size": 2089,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.19.0-build.248/install.ps1",
+          "sha256": "57e1475e9003b5831b762e25bb5ca8a0fcfe5775deba2a4faa6568450c7cff22"
+        },
+        {
+          "name": "uninstall.ps1",
+          "size": 1585,
+          "url": "https://github.com/parth-soni-10/Game-Data/releases/download/v2.19.0-build.248/uninstall.ps1",
+          "sha256": "ed11bc8d4956ad8327e5f5dda7f820a994f8c57c659fc27dfffd0d8c80103251"
+        }
+      ]
+    }
+  ]
+}

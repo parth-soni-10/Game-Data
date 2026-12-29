@@ -58,10 +58,13 @@ test('all pages carry the same snippet and the CSP hash matches the inline block
   assert.ok(csp, 'CSP header missing');
   const scriptSrc = csp.match(/script-src([^;]+)/)?.[1] ?? '';
   const connectSrc = csp.match(/connect-src([^;]+)/)?.[1] ?? '';
+  const imgSrc = csp.match(/img-src([^;]+)/)?.[1] ?? '';
   assert.match(scriptSrc, /https:\/\/www\.googletagmanager\.com/, 'script-src allows the gtag script');
   assert.match(connectSrc, /https:\/\/www\.google-analytics\.com/, 'connect-src allows the GA collect endpoint');
   assert.match(connectSrc, /https:\/\/region1\.google-analytics\.com/, 'connect-src allows the regional GA collect endpoint');
+  assert.match(imgSrc, /https:\/\/www\.googletagmanager\.com/, 'img-src allows the GA4 /td timing image beacon');
   assert.doesNotMatch(scriptSrc, /unsafe-inline|unsafe-eval|\*/, 'script-src stays strict');
+  assert.doesNotMatch(imgSrc, /unsafe-inline|unsafe-eval|\*/, 'img-src stays strict');
   const hash = createHash('sha256').update(INLINE, 'utf8').digest('base64');
   assert.ok(scriptSrc.includes(`'sha256-${hash}'`), `script-src allows the inline config by its real hash sha256-${hash}`);
 });

@@ -18,6 +18,23 @@ const RELEASE = {
     { name: 'gamehours-windows-x64.exe', size: 13965824, url: 'https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.276/gamehours-windows-x64.exe', sha256: SHA },
   ],
 };
+test('the deploy-baked releases file is valid, ordered and carries real asset digests', () => {
+  const data = JSON.parse(read('web/releases.json'));
+  assert.equal(data.ok, true);
+  assert.ok(Array.isArray(data.releases) && data.releases.length >= 1);
+  for (let index = 0; index < data.releases.length; index += 1) {
+    const release = data.releases[index];
+    assert.match(release.tag, /^v\d+\.\d+\.\d+-build\.\d+$/);
+    assert.ok(!Number.isNaN(Date.parse(release.published_at)));
+    assert.match(release.url, /^https:\/\/github\.com\/parth-soni-10\/Game-Data\/releases\/tag\//);
+    assert.ok(Array.isArray(release.assets));
+    if (index > 0) {
+      assert.ok(Date.parse(data.releases[index - 1].published_at) >= Date.parse(release.published_at));
+    }
+  }
+  assert.ok(data.releases.some((release) => release.assets.some((asset) => /^[0-9a-f]{64}$/.test(asset.sha256))));
+});
+
 test('the releases API keeps real asset download URLs, sizes and GitHub SHA-256 digests', async () => {
   const raw = {
     tag_name: 'v2.21.0-build.276',

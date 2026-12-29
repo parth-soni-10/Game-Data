@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Bake the real GitHub releases into web/changelog.html between the fallback
-// markers. The page still fetches /api/releases on every load; this baked list
-// is what stays visible when GitHub cannot be reached or JavaScript is off.
+// markers. It also writes web/releases.json for /api/releases, so the public
+// API does not depend on the shared unauthenticated GitHub API limit.
 //
 // Run with a token to avoid the unauthenticated API limit:
 //   GITHUB_TOKEN=... node web/tools/bake-changelog.mjs
-// Run with --check to fail when the baked list differs from GitHub.
+// Run with --check to fail when either baked file differs from GitHub.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fetchGitHubReleases } from '../functions/api/releases.js';
 import { renderReleaseList } from '../js/changelog.js';
@@ -16,6 +16,11 @@ const START = '<!-- changelog-fallback:start -->';
 const END = '<!-- changelog-fallback:end -->';
 const INDENT = '            ';
 const file = fileURLToPath(new URL('../changelog.html', import.meta.url));
+const releasesFile = fileURLToPath(new URL('../releases.json', import.meta.url));
+
+export function bakeReleasesJson(releases) {
+  return `${JSON.stringify({ ok: true, releases }, null, 2)}\n`;
+}
 
 export function replaceFallback(source, releases) {
   const start = source.indexOf(START);
@@ -39,18 +44,21 @@ async function main() {
   const releases = await fetchBakedReleases({ token });
   const source = readFileSync(file, 'utf8');
   const updated = replaceFallback(source, releases);
-  const changed = updated !== source;
+  const previousReleases = existsSync(releasesFile) ? readFileSync(releasesFile, 'utf8') : '';
+  const nextReleases = bakeReleasesJson(releases);
+  const changed = updated !== source || nextReleases !== previousReleases;
   if (check) {
     if (changed) {
-      console.error('changelog fallback is stale. Run: node web/tools/bake-changelog.mjs');
+      console.error('changelog fallback or releases.json is stale. Run: node web/tools/bake-changelog.mjs');
       process.exitCode = 1;
     } else {
-      console.log(`changelog fallback is current (${releases.length} releases)`);
+      console.log(`changelog fallback and releases.json are current (${releases.length} releases)`);
     }
     return;
   }
-  if (changed) writeFileSync(file, updated);
-  console.log(`changelog fallback ${changed ? 'updated' : 'unchanged'} (${releases.length} releases: ${releases.map((release) => release.tag).join(', ')})`);
+  if (updated !== source) writeFileSync(file, updated);
+  if (nextReleases !== previousReleases) writeFileSync(releasesFile, nextReleases);
+  console.log(`changelog fallback and releases.json ${changed ? 'updated' : 'unchanged'} (${releases.length} releases: ${releases.map((release) => release.tag).join(', ')})`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

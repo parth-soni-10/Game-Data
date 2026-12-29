@@ -115,6 +115,75 @@ test('fetchGitHubReleases fails instead of returning an empty or partial list', 
   );
 });
 
+test('the releases endpoint serves the deploy-baked file when GitHub fails and returns 502 only when both sources fail', async () => {
+  const previous = globalThis.fetch;
+  const calls = [];
+  const baked = {
+    ok: true,
+    releases: [{
+      tag: 'v2.21.0-build.286',
+      name: 'v2.21.0-build.286',
+      url: 'https://github.com/parth-soni-10/Game-Data/releases/tag/v2.21.0-build.286',
+      published_at: '2026-12-29T13:00:54Z',
+      body: '- **Baked note.** Change.',
+      prerelease: false,
+      assets: [{
+        name: 'gamehours-windows-x64.exe',
+        size: 13300224,
+        url: 'https://github.com/parth-soni-10/Game-Data/releases/download/v2.21.0-build.286/gamehours-windows-x64.exe',
+        sha256: 'b'.repeat(64),
+      }],
+    }],
+  };
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      calls.push({ url: target, headers: new Headers(init.headers || {}) });
+      if (target.startsWith(`${BASE}/releases.json?cb=`)) return fakeResponse(baked);
+      if (target.startsWith('https://api.github.com/')) {
+        return fakeResponse({ message: 'API rate limit exceeded' }, { ok: false, status: 403 });
+      }
+      return fakeResponse({ message: 'not found' }, { ok: false, status: 404 });
+    };
+    const served = await onRequest({ request: new Request(`${BASE}/api/releases`), env: {} });
+    assert.equal(served.status, 200, 'GitHub rate limit must not turn the baked releases into a 502');
+    const payload = await served.json();
+    assert.equal(payload.ok, true);
+    assert.equal(payload.releases[0].tag, 'v2.21.0-build.286');
+    assert.equal(payload.releases[0].assets[0].sha256, 'b'.repeat(64));
+    assert.equal(calls.some((call) => call.url.includes('api.github.com')), false, 'the baked file is read first');
+
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      calls.push({ url: target, headers: new Headers(init.headers || {}) });
+      if (target.startsWith(`${BASE}/releases.json?cb=`)) {
+        return fakeResponse({ message: 'missing' }, { ok: false, status: 404 });
+      }
+      return fakeResponse([githubRelease({ tag_name: 'v2.21.0-build.287', published_at: '2026-12-29T14:00:00Z' })]);
+    };
+    const github = await onRequest({
+      request: new Request(`${BASE}/api/releases`),
+      env: { GITHUB_TOKEN: 'test-token' },
+    });
+    assert.equal(github.status, 200);
+    assert.equal((await github.json()).releases[0].tag, 'v2.21.0-build.287');
+    const githubCall = calls.find((call) => call.url.startsWith('https://api.github.com/'));
+    assert.equal(githubCall.headers.get('authorization'), 'Bearer test-token');
+
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith(`${BASE}/releases.json?cb=`)) {
+        return fakeResponse({ message: 'missing' }, { ok: false, status: 404 });
+      }
+      return fakeResponse({ message: 'API rate limit exceeded' }, { ok: false, status: 403 });
+    };
+    const bothDown = await onRequest({ request: new Request(`${BASE}/api/releases`), env: {} });
+    assert.equal(bothDown.status, 502);
+    assert.deepEqual(await bothDown.json(), { ok: false, error: 'unavailable' });
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
 test('the releases endpoint answers no-store JSON, allows GET and HEAD, and fails plainly', async () => {
   const previous = globalThis.fetch;
   try {
