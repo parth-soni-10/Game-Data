@@ -338,7 +338,7 @@
     .releases-archive__assets a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 0.15em; }
     .releases-archive__size { color: var(--muted); font-family: var(--mono); font-size: 0.7rem; }
     .releases-archive__sha { flex-basis: 100%; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; overflow-wrap: anywhere; }
-    .releases-archive__sha code { white-space: normal; overflow-wrap: anywhere; }
+    .releases-archive__sha code { font-family: var(--mono); white-space: normal; overflow-wrap: anywhere; }
     .releases-archive__empty { margin: 0; color: var(--muted); font-size: var(--text-xs); }
     .releases-archive__note { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
 

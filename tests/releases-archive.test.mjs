@@ -98,3 +98,10 @@ test('the archive page loads from /api/releases and shows an honest failure inst
   assert.match(read('web/changelog.html'), /href="\/releases"/);
   assert.ok(SITEMAP_PAGES.some((entry) => entry.loc === 'https://gamehours.pages.dev/releases' && entry.file === 'web/releases.html'));
 });
+
+test('the archive SHA code uses the page mono token so it renders with the release text', () => {
+  const css = read('web/css/pages.css');
+  const rule = css.match(/\.releases-archive__sha code\s*\{([^}]*)\}/);
+  assert.ok(rule, 'SHA code rule exists');
+  assert.match(rule[1], /font-family:\s*var\(--mono\)/, 'SHA code uses the shared mono font token');
+});
