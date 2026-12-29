@@ -719,18 +719,84 @@ fn table_columns_fit_the_content_width() {
 #[test]
 fn home_top_bar_fits_one_row_at_1024_and_stacks_at_640() {
     assert!(!home_header_stacked(page_content_width(1024.0)));
+    assert!(home_header_stacked(page_content_width(920.0)));
     assert!(home_header_stacked(page_content_width(640.0)));
     assert!(!home_controls_split(page_content_width(1024.0)));
     assert!(home_controls_split(page_content_width(640.0)));
     let page = page_content_width(1024.0);
+    let ctx = egui::Context::default();
+    crate::ui_theme::add_fonts(&ctx);
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    let mut title = 0.0;
+    let mut refresh = 0.0;
+    let mut nav = 0.0;
+    for _ in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                Vec2::new(1024.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            title = ui
+                .painter()
+                .layout_no_wrap("Your recap".into(), display_font(27.0), text_color())
+                .size()
+                .x;
+            refresh = pill_button_width(ui, Some("refresh-01"), "Refresh");
+            nav = period_navigator_width(ui, "Dec 28, 2026 – Jan 3, 2027");
+        });
+        output.drop_without_applying_deltas();
+    }
+    let selector = period_selector_width();
+    let used = title + GAP_MD + refresh + GAP_SM + nav + GAP_SM + selector;
     assert!(
-        refresh_width_for_test() + GAP_SM + 180.0 + GAP_SM + period_selector_width() <= page,
-        "period navigator, tabs and Refresh fit the 1024 top bar"
+        used <= page,
+        "title {title} + refresh {refresh} + nav {nav} + tabs {selector} + gaps = {used} > page {page}"
     );
 }
 
-fn refresh_width_for_test() -> f32 {
-    with_test_ui(|ui| pill_button_width(ui, Some("refresh-01"), "Refresh"))
+#[test]
+fn period_navigator_keeps_the_full_date_range_whole_from_642_to_1320() {
+    let ctx = egui::Context::default();
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    let labels = [
+        "Dec 28, 2026 – Jan 3, 2027",
+        "Dec 28, 2025 – Jan 3, 2026",
+        "December 2026",
+        "2026",
+    ];
+    for window in [642.0_f32, 700.0, 770.0, 848.0, 1024.0, 1200.0, 1320.0] {
+        let page = page_content_width(window);
+        for label in labels {
+            let width = with_test_ui(|ui| period_navigator_width(ui, label));
+            assert!(
+                width <= page + 0.5,
+                "{window}: period navigator {width} wider than page {page} for {label:?}"
+            );
+            let (texts, rects) = render_shapes(&ctx, page, |ui| {
+                let _ = period_navigator(ui, label);
+            });
+            let nav = rects
+                .iter()
+                .copied()
+                .find(|rect| (rect.height() - CONTROL_H).abs() <= 0.75)
+                .expect("period navigator background was not painted");
+            assert!(
+                nav.left() >= -0.5 && nav.right() <= page + 0.5,
+                "{window}: navigator {nav:?} leaves page width {page} for {label:?}"
+            );
+            let (text, rect, clip) = texts
+                .iter()
+                .find(|(text, _, _)| text == label)
+                .expect("full date range text is missing");
+            assert!(
+                rect_inside(*rect, nav, 0.75) && rect_inside(*rect, *clip, 0.75),
+                "{window}: {text:?} is clipped at {rect:?} in {nav:?} / {clip:?}"
+            );
+        }
+    }
 }
 
 #[test]
