@@ -329,11 +329,9 @@ pub(super) fn settings_columns(page_width: f32) -> usize {
 /// the gap; in one-column mode the card fills the page.
 pub(super) fn settings_card_width(page_width: f32) -> f32 {
     if settings_columns(page_width) == 2 {
-        ((page_width - SETTINGS_COLUMN_GAP) * 0.5)
-            .floor()
-            .max(240.0)
+        ((page_width - SETTINGS_COLUMN_GAP) * 0.5).floor()
     } else {
-        page_width.max(240.0)
+        page_width
     }
 }
 
@@ -4286,6 +4284,30 @@ mod tests {
         assert!(!cleared.active());
         assert!(cleared.row(&section, &["Graph colour"]));
         assert!(cleared.row(&["System & alerts", "Windows"], &["Session notifications"]));
+    }
+
+    #[test]
+    fn page_width_follows_the_window_at_large_text_and_normal_size_is_unchanged() {
+        for (window, zoom) in [(642.0_f32, 1.15_f32), (770.0, 1.15), (1320.0, 1.15)] {
+            let screen = window / zoom;
+            let available = screen - SIDEBAR_W - PAGE_PAD * 2.0;
+            let page = page_content_width(screen);
+            assert!(
+                (page - available).abs() <= 0.01,
+                "{window} at {zoom}: page {page} does not match available {available}"
+            );
+            let card = settings_card_width(page);
+            assert!(
+                card <= page + 0.01,
+                "{window} at {zoom}: card {card} wider than page {page}"
+            );
+        }
+        let large_642 = page_content_width(642.0 / 1.15);
+        assert!(large_642 < 320.0);
+        assert_eq!(settings_columns(large_642), 1);
+        let normal_1320 = page_content_width(1320.0);
+        assert_eq!(normal_1320, 1320.0 - SIDEBAR_W - PAGE_PAD * 2.0);
+        assert_eq!(settings_columns(normal_1320), 2);
     }
 
     #[test]

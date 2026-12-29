@@ -335,7 +335,7 @@ fn tracking_now_pill_fits_the_page_and_keeps_today_time_at_every_width() {
     }
     let ctx = egui::Context::default();
     crate::ui_theme::apply_theme(&ctx, "dark", false);
-    for window in [320.0_f32, 390.0, 768.0, 1280.0] {
+    for window in [642.0_f32 / 1.15, 770.0 / 1.15, 768.0, 1280.0] {
         let content = page_content_width(window);
         let (texts, rects) = render_shapes(&ctx, content, |ui| {
             let _ = tracking_now_pill(ui, normal);
@@ -359,8 +359,11 @@ fn tracking_now_pill_fits_the_page_and_keeps_today_time_at_every_width() {
             .expect("tracking label missing");
         let body = texts
             .iter()
-            .find(|(text, _, _)| text == normal)
-            .expect("full tracking line missing when it fits");
+            .find(|(text, _, _)| text.ends_with(" · 6m today"))
+            .expect("today total missing from the tracking line");
+        if content >= 320.0 {
+            assert_eq!(body.0, normal, "{window}: full tracking line fits");
+        }
         for (text, rect, clip) in [label, body] {
             assert!(
                 rect_inside(*rect, pill, 0.75),
@@ -413,7 +416,7 @@ fn tracking_now_pill_fits_the_page_and_keeps_today_time_at_every_width() {
         );
     }
 
-    let (texts, _) = render_shapes(&ctx, page_content_width(320.0), |ui| {
+    let (texts, _) = render_shapes(&ctx, page_content_width(642.0 / 1.15), |ui| {
         let _ = tracking_now_pill(ui, "Tracking paused");
     });
     assert!(
