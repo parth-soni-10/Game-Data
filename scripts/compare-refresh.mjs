@@ -445,7 +445,7 @@ function parseArgs(argv) {
   return options;
 }
 
-export async function runCli(argv = process.argv.slice(2), { root = ROOT, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export async function runCli(argv = process.argv.slice(2), { root = ROOT, env = process.env, fetchImpl = globalThis.fetch, now = new Date() } = {}) {
   const options = parseArgs(argv);
   const dataPath = join(root, DATA_FILE);
   const pagePath = join(root, PAGE_FILE);
@@ -456,7 +456,7 @@ export async function runCli(argv = process.argv.slice(2), { root = ROOT, env = 
   let summary = '';
 
   if (!options.renderOnly) {
-    const result = await refreshComparison({ data, fetchImpl, now: new Date(), env });
+    const result = await refreshComparison({ data, fetchImpl, now, env });
     nextData = result.data;
     sitemapDate = nextData.lastAttempt;
     const changeText = result.changes.length

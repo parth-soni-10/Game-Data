@@ -290,8 +290,24 @@ async function addManual(env, profileId, raw, nowMs) {
   const checked = validateSessionInput(raw, nowMs);
   if (checked.error) return { status: 400, body: { error: checked.error } };
   const session = checked.session;
-  const localId = await uuidFrom(`manual:${profileId}:${crypto.randomUUID ? crypto.randomUUID() : Math.random()}`);
+  // The same form content maps to the same local id, so a double click or a
+  // retry lands on one session and one meta row. A different time or game
+  // still makes a new session.
+  const localId = await uuidFrom(
+    `manual:${profileId}\u001f${session.game}\u001f${session.startedAt}\u001f${session.endedAt}\u001f${session.seconds}`,
+  );
   const sessionId = await uuidFrom(`${profileId}:${localId}`);
+  const existingMeta = await readMeta(env, profileId, localId);
+  if (existingMeta) {
+    const current = await currentRow(env, profileId, localId, existingMeta).catch(() => null);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        session: current || { id: localId, revision: Number(existingMeta.revision) || 1, ...session },
+      },
+    };
+  }
   const gameId = await ensureGame(env, profileId, session.game);
   const deviceId = await ensureWebDevice(env, profileId);
   await saveSessionRow(env, profileId, sessionId, deviceId, gameId, session);
@@ -300,6 +316,18 @@ async function addManual(env, profileId, raw, nowMs) {
     headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
     body: JSON.stringify({ session_id: sessionId, profile_id: profileId, local_id: localId, revision: 1, updated_at: new Date().toISOString() }),
   });
+  if (metaRes.status === 409) {
+    // A concurrent add of the same session won the meta insert. Keep its row.
+    const meta = await readMeta(env, profileId, localId);
+    const current = meta ? await currentRow(env, profileId, localId, meta).catch(() => null) : null;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        session: current || { id: localId, revision: Number(meta && meta.revision) || 1, ...session },
+      },
+    };
+  }
   if (!metaRes.ok) {
     await rest(env, `sessions?id=eq.${sessionId}&profile_id=eq.${encodeURIComponent(profileId)}`, { method: 'DELETE', headers: { prefer: 'return=minimal' } }).catch(() => null);
     throw new Error(`supabase ${metaRes.status}`);
@@ -327,20 +355,10 @@ async function updateManual(env, profileId, localId, raw, expectedRevision, nowM
   const checked = validateSessionInput(raw, nowMs);
   if (checked.error) return { status: 400, body: { error: checked.error } };
   const session = checked.session;
-  const gameId = await ensureGame(env, profileId, session.game);
   const sessionId = String(meta.session_id);
-  const res = await rest(env, `sessions?id=eq.${encodeURIComponent(sessionId)}&profile_id=eq.${encodeURIComponent(profileId)}`, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
-    body: JSON.stringify({
-      game_id: gameId,
-      started_at: session.startedAt,
-      ended_at: session.endedAt,
-      seconds: session.seconds,
-    }),
-  });
-  if (!res.ok) throw new Error(`supabase ${res.status}`);
   const nextRevision = expected + 1;
+  // Claim the revision first. A concurrent update that loses the revision
+  // must not overwrite the session row or add a game before it learns it lost.
   const metaRes = await rest(
     env,
     `manual_session_meta?session_id=eq.${encodeURIComponent(sessionId)}&profile_id=eq.${encodeURIComponent(profileId)}&revision=eq.${expected}`,
@@ -356,6 +374,29 @@ async function updateManual(env, profileId, localId, raw, expectedRevision, nowM
   if (Array.isArray(rows) && rows.length === 0) {
     const latest = await currentRow(env, profileId, id);
     return { status: 409, body: { error: 'conflict', current: latest || current } };
+  }
+  const gameId = await ensureGame(env, profileId, session.game);
+  const res = await rest(env, `sessions?id=eq.${encodeURIComponent(sessionId)}&profile_id=eq.${encodeURIComponent(profileId)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+    body: JSON.stringify({
+      game_id: gameId,
+      started_at: session.startedAt,
+      ended_at: session.endedAt,
+      seconds: session.seconds,
+    }),
+  });
+  if (!res.ok) {
+    await rest(
+      env,
+      `manual_session_meta?session_id=eq.${encodeURIComponent(sessionId)}&profile_id=eq.${encodeURIComponent(profileId)}&revision=eq.${nextRevision}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify({ revision: expected, updated_at: new Date().toISOString() }),
+      },
+    ).catch(() => null);
+    throw new Error(`supabase ${res.status}`);
   }
   return {
     status: 200,

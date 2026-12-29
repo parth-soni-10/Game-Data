@@ -383,10 +383,24 @@ async function acceptFriend(env, profile, rawId) {
   } catch (_) {
     // An empty reply means no matching pending request.
   }
-  if (rows.length === 0) {
-    return { ok: false, status: 404, body: { error: 'request_not_found', message: 'That request is no longer there.' } };
+  let changed = rows.length > 0;
+  if (!changed) {
+    // A retry of the same accept, or a second accept at the same moment,
+    // finds the accepted row this request (or the first one) made.
+    const pair = await rest(
+      env,
+      `friendships?or=(and(requester_id.eq.${encodeURIComponent(id)},addressee_id.eq.${encodeURIComponent(String(profile.id))}),and(requester_id.eq.${encodeURIComponent(String(profile.id))},addressee_id.eq.${encodeURIComponent(id)}))&status=eq.accepted&limit=1`,
+    );
+    let accepted = false;
+    if (pair.ok) {
+      const found = await pair.json().catch(() => []);
+      accepted = Array.isArray(found) && found.length > 0;
+    }
+    if (!accepted) {
+      return { ok: false, status: 404, body: { error: 'request_not_found', message: 'That request is no longer there.' } };
+    }
   }
-  await broadcast(env);
+  if (changed) await broadcast(env);
   return {
     ok: true,
     status: 200,
