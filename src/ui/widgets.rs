@@ -56,9 +56,10 @@ pub(super) fn paint_grid(ui: &Ui) {
 }
 
 /// The page width inside the sidebar. The scroll clip is wider than this, so
-/// every screen uses the window width, not `available_width`.
+/// every screen uses the window width, not `available_width`. The result
+/// follows the real remaining width, including when UI zoom is large.
 pub(super) fn page_content_width(screen_width: f32) -> f32 {
-    (screen_width - SIDEBAR_W - PAGE_PAD * 2.0).max(320.0)
+    (screen_width - SIDEBAR_W - PAGE_PAD * 2.0).max(0.0)
 }
 
 /// "1 SESSION", "2 SESSIONS": a count and its noun, singular at one.
