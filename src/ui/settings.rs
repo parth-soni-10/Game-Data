@@ -620,7 +620,7 @@ impl GameHoursApp {
             if show_winter {
                 gaps.gap(ui, GAP_MD);
                 let mut winter = self.shared.config().winter_theme;
-                if setting_toggle(
+                if setting_toggle_wrapped(
                     ui,
                     "Winter theme",
                     "Cool blue colours and snow in December. It turns off by itself after New Year's.",
