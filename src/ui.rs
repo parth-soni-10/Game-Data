@@ -57,6 +57,36 @@ use self::widgets::{
     period_navigator, title_block, PAGE_PAD, SIDEBAR_W,
 };
 
+/// What a native window close request should do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CloseRequestAction {
+    Quit,
+    HideToTray,
+    QuitWithoutTray,
+}
+
+/// A quit request (Ctrl+Q or the Quit menu item) exits the process. The close
+/// button (X) keeps hiding to the tray when a tray icon exists.
+pub(super) fn close_request_action(
+    quit_requested: bool,
+    tray_available: bool,
+) -> CloseRequestAction {
+    if quit_requested {
+        CloseRequestAction::Quit
+    } else if tray_available {
+        CloseRequestAction::HideToTray
+    } else {
+        CloseRequestAction::QuitWithoutTray
+    }
+}
+
+/// The dashboard handles Ctrl+Q itself through the quit path. Clear egui's
+/// built-in Ctrl+Q close shortcut so it cannot turn Quit into a close request
+/// that the tray handler hides.
+pub(super) fn disable_builtin_quit_shortcut(ctx: &egui::Context) {
+    ctx.options_mut(|options| options.quit_shortcuts.clear());
+}
+
 /// Global shortcuts stay off while a dialog or text field owns the keyboard.
 pub(super) fn shortcuts_allowed(dialog_open: bool, _wants_keyboard_input: bool) -> bool {
     // Ctrl combos never type text, so they stay live while a field has focus.
@@ -983,16 +1013,22 @@ impl GameHoursApp {
             "notifications" => {
                 let _ = self.shared.toggle_notifications();
             }
-            "quit" => {
-                self.persist_window_state_now();
-                self.quit = true;
-                self.shared
-                    .stop
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            "quit" => self.request_quit(ctx),
             _ => {}
         }
+    }
+
+    /// End the process on purpose: stop the tracker, save the window state and
+    /// ask the window to close without the tray hide path.
+    fn request_quit(&mut self, ctx: &egui::Context) {
+        self.persist_window_state_now();
+        self.quit = true;
+        self.shared
+            .stop
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.shared.shutdown(Duration::from_millis(800));
+        log::info!("quit requested; closing window");
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     // ------------------------------------------------------------------ shell
@@ -2122,10 +2158,7 @@ impl eframe::App for GameHoursApp {
         }
         if self.shared.update_quit_pending() && self.shared.tracking_idle_for_close() {
             self.shared.take_update_quit();
-            self.persist_window_state_now();
-            self.quit = true;
-            self.shared.shutdown(Duration::from_millis(800));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.request_quit(ctx);
             return;
         }
         if self.window_visible && self.update_toast.is_none() && !self.shared.update_quit_pending()
@@ -2137,6 +2170,29 @@ impl eframe::App for GameHoursApp {
                 });
             }
         }
+        if ctx.input(|input| input.viewport().close_requested()) {
+            self.persist_window_state_now();
+            match close_request_action(self.quit, self.tray.is_some()) {
+                CloseRequestAction::Quit => {
+                    log::info!("close requested; quitting");
+                    self.shared.shutdown(Duration::from_millis(800));
+                    self.quit = true;
+                    return;
+                }
+                CloseRequestAction::HideToTray => {
+                    log::info!("close requested; hiding to tray");
+                    self.window_visible = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                CloseRequestAction::QuitWithoutTray => {
+                    log::info!("close requested; no tray, quitting");
+                    self.shared.shutdown(Duration::from_millis(800));
+                    self.quit = true;
+                    return;
+                }
+            }
+        }
         if self.quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -2145,17 +2201,6 @@ impl eframe::App for GameHoursApp {
         if show_request.exists() {
             let _ = std::fs::remove_file(&show_request);
             self.open_dashboard(ctx, false);
-        }
-        if ctx.input(|input| input.viewport().close_requested()) {
-            self.persist_window_state_now();
-            if self.tray.is_some() {
-                log::info!("close requested; hiding to tray");
-                self.window_visible = false;
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            } else {
-                log::info!("close requested; no tray, quitting");
-            }
         }
         if self.tray.is_some()
             && matches!(ctx.input(|input| input.viewport().minimized), Some(true))
@@ -2180,10 +2225,17 @@ impl eframe::App for GameHoursApp {
         if tray_clicked {
             self.open_dashboard(ctx, true);
         }
+        let shortcuts_enabled =
+            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input());
+        let quit_shortcut = egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Q);
+        let quit_pressed = ctx.input_mut(|input| input.consume_shortcut(&quit_shortcut));
+        if quit_pressed && shortcuts_enabled {
+            self.request_quit(ctx);
+            return;
+        }
         let shortcuts = ctx.input(|input| {
             (
                 input.modifiers.ctrl,
-                input.key_pressed(egui::Key::Q),
                 input.key_pressed(egui::Key::R),
                 input.key_pressed(egui::Key::F),
                 input.key_pressed(egui::Key::D),
@@ -2191,32 +2243,21 @@ impl eframe::App for GameHoursApp {
                 input.key_pressed(egui::Key::L),
             )
         });
-        let shortcuts_enabled =
-            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input());
         if shortcuts.0 && shortcuts_enabled {
             if shortcuts.1 {
-                self.persist_window_state_now();
-                self.quit = true;
-                self.shared
-                    .stop
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                return;
-            }
-            if shortcuts.2 {
                 self.reload_data();
             }
-            if shortcuts.3 {
+            if shortcuts.2 {
                 self.screen = Screen::Sessions;
                 self.focus_search = true;
             }
-            if shortcuts.4 {
+            if shortcuts.3 {
                 self.screen = Screen::Home;
             }
-            if shortcuts.5 {
+            if shortcuts.4 {
                 self.screen = Screen::Settings;
             }
-            if shortcuts.6 {
+            if shortcuts.5 {
                 self.screen = Screen::Library;
             }
         }

@@ -249,6 +249,7 @@ fn main() {
         options,
         Box::new(move |cc| {
             crate::window_state::install_size_guard();
+            crate::ui::disable_builtin_quit_shortcut(&cc.egui_ctx);
             let tray = tray::create(&app_shared, cc.egui_ctx.clone());
             if tray.is_some() {
                 log::info!("tray icon created");
