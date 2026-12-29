@@ -216,6 +216,9 @@ fn tracker_loop(shared: Arc<Shared>) {
                         .unwrap_or_default()
                         .as_str(),
                 )
+                && !crate::nongames::helper_process(
+                    game.exe_path.rsplit(['/', '\\']).next().unwrap_or_default(),
+                )
         });
         for game in &mut auto_games {
             game.name = config.display_title(&game.name);

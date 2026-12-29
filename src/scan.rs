@@ -180,33 +180,10 @@ const SKIP_EXE_PARTS: &[&str] = &[
     "unins",
 ];
 
-/// Helper and developer-tool names that ship beside a real game and can be
-/// larger than it, such as `vconsole2.exe` beside `cs2.exe`.
-const HELPER_EXE_STEMS: &[&str] = &[
-    "console",
-    "devconsole",
-    "vconsole",
-    "vconsole2",
-    "conhost",
-    "editor",
-    "gameoverlayui",
-    "steamerrorreporter",
-    "werfault",
-    "bugreporter",
-    "errorreporter",
-    "helper",
-];
-const HELPER_EXE_SUFFIXES: &[&str] = &["helper", "editor"];
-
 fn is_helper_exe_name(name: &str) -> bool {
     let lower = name.to_lowercase();
-    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
     SKIP_EXE_PARTS.iter().any(|part| lower.contains(part))
-        || stem.starts_with("vconsole")
-        || HELPER_EXE_STEMS.contains(&stem)
-        || HELPER_EXE_SUFFIXES
-            .iter()
-            .any(|suffix| stem.len() > suffix.len() && stem.ends_with(suffix))
+        || crate::nongames::is_helper_or_console_exe(name)
 }
 
 fn alnum(text: &str) -> String {

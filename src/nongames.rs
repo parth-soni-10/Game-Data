@@ -1121,6 +1121,39 @@ pub(crate) fn stem(name: &str) -> String {
         .unwrap_or_else(|| name.to_lowercase())
 }
 
+/// Console, helper and developer-tool names that ship beside a real game and
+/// can be larger than it, such as `vconsole2.exe` beside `cs2.exe`.
+const HELPER_CONSOLE_STEMS: &[&str] = &[
+    "console",
+    "devconsole",
+    "vconsole",
+    "vconsole2",
+    "conhost",
+    "editor",
+    "gameoverlayui",
+    "gameoverlayui64",
+    "steamerrorreporter",
+    "werfault",
+    "bugreporter",
+    "errorreporter",
+    "helper",
+];
+const HELPER_CONSOLE_SUFFIXES: &[&str] = &["helper", "editor"];
+
+/// A console, helper or developer-tool executable name. These are never the
+/// game itself, even when they sit inside the game's folder.
+pub fn is_helper_or_console_exe(name: &str) -> bool {
+    let stem = stem(name);
+    if stem.is_empty() {
+        return false;
+    }
+    stem.starts_with("vconsole")
+        || HELPER_CONSOLE_STEMS.contains(&stem.as_str())
+        || HELPER_CONSOLE_SUFFIXES
+            .iter()
+            .any(|suffix| stem.len() > suffix.len() && stem.ends_with(suffix))
+}
+
 /// A helper process that runs beside an app or a game: Electron, crash
 /// handlers, renderer/GPU helpers, web views. These stay out even inside a
 /// launcher's game folder, because they are not the game exe itself.
@@ -1181,6 +1214,7 @@ pub fn helper_process(name: &str) -> bool {
         || lower == "webviewhost"
         || lower == "conhost"
         || lower == "werfault"
+        || is_helper_or_console_exe(name)
 }
 
 /// A program name that is on the list, or that carries a helper fragment.
@@ -2483,6 +2517,29 @@ mod tests {
             ),
             Some("utility publisher")
         );
+    }
+
+    #[test]
+    fn console_and_editor_helpers_never_become_games_inside_a_game_folder() {
+        for name in [
+            "vconsole2.exe",
+            "vconsole.exe",
+            "devconsole.exe",
+            "gameoverlayui64.exe",
+            "steamerrorreporter.exe",
+            "leveleditor.exe",
+        ] {
+            assert!(helper_process(name), "{name} is a console or helper");
+            assert_eq!(
+                reason_for_install(
+                    name,
+                    "",
+                    r"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\vconsole2.exe"
+                ),
+                Some("helper process"),
+                "{name} must stay out even inside a Steam game folder"
+            );
+        }
     }
 
     #[test]
