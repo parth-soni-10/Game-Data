@@ -353,13 +353,71 @@ pub(super) const PRIVACY_LINES: [&str; 4] = [
     "Delete games in Library or remove sessions, or delete the folder in Settings → Data & maintenance. The full note is on the website privacy page.",
 ];
 
-/// Case-insensitive words from the Settings search box. An empty query shows
-/// every row. A query that matches a section heading shows every row in that
-/// section; shorter queries match row labels and notes the user can see.
+/// Case-insensitive, word-start search from the Settings search box. An empty
+/// query shows every row. Every typed word must start a word in the card
+/// section heading, row label, note or keyword; mid-word matches do not count.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SettingsSearch {
     query: String,
 }
+
+const IMPORTS_SEARCH: (&[&str], &[&str]) = (
+    &[
+        "Game lengths & achievements",
+        "Game lengths",
+        "Achievements",
+        "HowLongToBeat",
+        "Lookup + style",
+    ],
+    &[
+        "Game lengths & achievements",
+        "Cache real HowLongToBeat lengths and poll counts and Steam achievement progress without a password or any store write. Pick one length style per game; the choice is saved in extras.json.",
+        "GAME LENGTHS",
+        "Game title for HowLongToBeat",
+        "Look up length",
+        "No length data yet. Look up a game title to read real HowLongToBeat times and poll counts. A failed lookup says why and adds nothing; missing poll counts say not checked.",
+        "ACHIEVEMENTS",
+        "Refresh achievements",
+        "Import Steam shortcuts",
+    ],
+);
+
+const EMULATORS_SEARCH: (&[&str], &[&str]) = (
+    &[
+        "Emulators & ROM folders",
+        "Emulators",
+        "ROM folders",
+        "Automatic",
+    ],
+    &[
+        "Emulators & ROM folders",
+        "Supported: RetroArch, Switch (yuzu/Ryujinx), PS3 (RPCS3), PS4 (shadPS4), Xbox (xemu), Xbox 360 (Xenia), GameCube/Wii (Dolphin), PS2 (PCSX2), PSP (PPSSPP), PS1 (DuckStation), mGBA, Cemu and Citra. Discovery reads real config files and configured game folders only.",
+        "No emulators or ROM folders found yet. Add the folder that holds them in Settings → Game folders, then discover again.",
+        "Discover emulators & ROM folders",
+    ],
+);
+
+const RECONCILE_SEARCH: (&[&str], &[&str]) = (
+    &["Missed hours", "Missed-hours gaps", "Gaps", "Reconcile"],
+    &[
+        "Missed hours",
+        "Gaps",
+        "6 hours to 7 days",
+        "Add the real hours, ignore, or dismiss them.",
+        "Review missed hours",
+        "No gaps between saved sessions are waiting. Gaps of 6 hours to 7 days appear here when the app was closed or the PC was off.",
+        "GAP(S) RESOLVED",
+    ],
+);
+
+const SOFTWARE_SEARCH: (&[&str], &[&str]) = (
+    &["Test detection", "Detection reasons", "Software", "Reasons"],
+    &[
+        "Test detection",
+        "See what is running now and, for each app, why it is counted or ignored from the built-in non-game rules and your own answers.",
+        "non-game rules",
+    ],
+);
 
 impl SettingsSearch {
     pub(super) fn new(input: &str) -> Self {
@@ -377,17 +435,32 @@ impl SettingsSearch {
     }
 
     fn matches(&self, terms: &[&str]) -> bool {
+        let words: Vec<&str> = self
+            .query
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        if words.is_empty() {
+            return false;
+        }
         let haystack = terms.join(" ").to_lowercase();
-        self.query
-            .split_whitespace()
-            .all(|word| haystack.contains(word))
+        let haystack_words: Vec<&str> = haystack
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        words
+            .iter()
+            .all(|word| haystack_words.iter().any(|part| part.starts_with(word)))
     }
 
     pub(super) fn row(&self, section: &[&str], terms: &[&str]) -> bool {
         if !self.active() {
             return true;
         }
-        self.matches(section) || self.matches(terms)
+        let mut all_terms = Vec::with_capacity(section.len() + terms.len());
+        all_terms.extend_from_slice(section);
+        all_terms.extend_from_slice(terms);
+        self.matches(&all_terms)
     }
 }
 
@@ -1963,7 +2036,11 @@ impl GameHoursApp {
 
     /// Read-only game-length and achievement lookups from public data. No
     /// sign-in, no passwords and no writes to any store.
-    fn imports_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+    fn imports_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = IMPORTS_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
         if *drawn {
             ui.add_space(GAP_MD);
         }
@@ -2145,7 +2222,11 @@ impl GameHoursApp {
 
     /// Discovered emulator installs and ROM folders. Runs automatically on
     /// first start and can be refreshed after adding a game folder.
-    fn emulators_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+    fn emulators_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = EMULATORS_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
         if *drawn {
             ui.add_space(GAP_MD);
         }
@@ -2231,7 +2312,11 @@ impl GameHoursApp {
     }
 
     /// Missed-hours gaps: opens the small reconcile screen.
-    fn reconcile_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+    fn reconcile_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = RECONCILE_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
         if *drawn {
             ui.add_space(GAP_MD);
         }
@@ -2278,7 +2363,11 @@ impl GameHoursApp {
         }
     }
 
-    fn software_card(&mut self, ui: &mut Ui, _search: &SettingsSearch, drawn: &mut bool) {
+    fn software_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = SOFTWARE_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
         if *drawn {
             ui.add_space(GAP_MD);
         }
@@ -4308,6 +4397,67 @@ mod tests {
         let normal_1320 = page_content_width(1320.0);
         assert_eq!(normal_1320, 1320.0 - SIDEBAR_W - PAGE_PAD * 2.0);
         assert_eq!(settings_columns(normal_1320), 2);
+    }
+
+    #[test]
+    fn settings_search_quit_keeps_only_the_keyboard_shortcuts_card() {
+        let search = SettingsSearch::new("quit");
+        assert!(search.row(&["Keyboard shortcuts", "Keys"], &["Ctrl+Q", "Quit"]));
+        for (section, terms) in [
+            IMPORTS_SEARCH,
+            EMULATORS_SEARCH,
+            RECONCILE_SEARCH,
+            SOFTWARE_SEARCH,
+        ] {
+            assert!(
+                !search.row(section, terms),
+                "quit wrongly matched a card: {terms:?}"
+            );
+        }
+        let source = include_str!("settings.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap_or(source);
+        assert!(
+            !production.contains("_search: &SettingsSearch"),
+            "a Settings card still ignores the search"
+        );
+    }
+
+    #[test]
+    fn settings_search_matches_word_starts_and_shows_no_results_for_unknown_words() {
+        let art = SettingsSearch::new("art");
+        assert!(!art.row(
+            &["Appearance", "Theme"],
+            &[
+                "Colour-blind-safe charts",
+                "Use a colour-blind-safe series palette and stripe, dashed lines and patterns."
+            ]
+        ));
+        assert!(!art.row(
+            &["System & alerts", "Windows"],
+            &["Start with Windows", "Launch Game Hours when you sign in."]
+        ));
+        assert!(!art.row(&["Keyboard shortcuts", "Keys"], &["Ctrl+Q", "Quit"]));
+
+        let winter = SettingsSearch::new("winter");
+        assert!(winter.row(
+            &["Appearance", "Theme"],
+            &["Winter theme", "Cool blue colours and snow in December."]
+        ));
+
+        let none = SettingsSearch::new("zzzz not real");
+        for (section, terms) in [
+            (&["Appearance", "Theme"][..], &["Winter theme"][..]),
+            (&["Keyboard shortcuts", "Keys"][..], &["Ctrl+Q", "Quit"][..]),
+            IMPORTS_SEARCH,
+            EMULATORS_SEARCH,
+            RECONCILE_SEARCH,
+            SOFTWARE_SEARCH,
+        ] {
+            assert!(
+                !none.row(section, terms),
+                "unknown query matched a card: {terms:?}"
+            );
+        }
     }
 
     #[test]
