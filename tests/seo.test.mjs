@@ -464,8 +464,8 @@ test('the Contact page has a working GitHub issue form, real labels and no third
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
   const localScripts = scripts.filter((url) => url.startsWith('/'));
   assert.deepEqual(scripts, [...localScripts, 'https://www.googletagmanager.com/gtag/js?id=G-8WM7BRH1TZ']);
-  assert.equal(localScripts.length, 2);
-  for (const [index, name] of ['suggest', 'tooltip'].entries()) {
+  assert.equal(localScripts.length, 3);
+  for (const [index, name] of ['suggest', 'tooltip', 'sw-cleanup'].entries()) {
     assert.match(localScripts[index], new RegExp(`^/js/hashed/${name}\\.[0-9a-f]{12}\\.js$`));
   }
   assert.equal(typesOf(jsonLdOn('/contact.html')).includes('ContactPage'), true);
