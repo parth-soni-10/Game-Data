@@ -405,6 +405,19 @@ impl AutoDetector {
             );
             return;
         }
+        // Console, helper and developer-tool processes are never a game,
+        // even when they run inside a known game folder or a launcher window.
+        if crate::nongames::helper_process(&proc.name) {
+            crate::detlog::record(
+                &proc.name,
+                win_title,
+                &path,
+                crate::detlog::Action::Ignored,
+                "helper or console process",
+            );
+            crate::nongames::note_skipped(&proc.name, "helper process");
+            return;
+        }
         let launcher_layer = launcher_family(&proc.name);
         if launcher_layer.is_none() && suppressed_children.contains(&proc.pid) {
             // The compatible game child is recorded through its launcher
@@ -3368,6 +3381,23 @@ mod tests {
             .reasons
             .iter()
             .any(|r| r.contains("splash/process chain")));
+    }
+
+    #[test]
+    fn running_vconsole2_in_a_steam_game_folder_is_not_a_game() {
+        let games = detected_with_windows(
+            vec![test_process(
+                77,
+                "vconsole2.exe",
+                r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\vconsole2.exe",
+                None,
+            )],
+            vec![(77, "VConsole2 (64-bit)")],
+        );
+        assert!(
+            games.is_empty(),
+            "a console helper inside a game folder must not count: {games:?}"
+        );
     }
 
     fn overlay_window() -> WindowInfo {

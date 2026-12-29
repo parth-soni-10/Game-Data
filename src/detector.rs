@@ -166,6 +166,14 @@ pub struct LiveSession {
     pub exe_path: String,
 }
 
+/// True when the path's file name is a console, helper or developer tool.
+fn is_helper_or_console_path(path: &str) -> bool {
+    path.rsplit(['/', '\\'])
+        .next()
+        .map(crate::nongames::helper_process)
+        .unwrap_or(false)
+}
+
 /// True when the process behind an active session is still in the process
 /// snapshot. A real exit closes the session at once; the grace window only
 /// covers focus loss or idle pauses while the game still runs.
@@ -179,6 +187,11 @@ fn game_is_focused(
     let Some(foreground) = snapshot.foreground.as_ref() else {
         return false;
     };
+    if crate::nongames::helper_process(&foreground.name)
+        || is_helper_or_console_path(&foreground.exe)
+    {
+        return false;
+    }
     let fg_name = foreground.name.to_lowercase();
     let fg_exe = crate::steam::normalize_match_path(&foreground.exe);
     if let Some(game) = steam_games.iter().find(|game| game.key() == key) {
@@ -208,6 +221,9 @@ fn session_process_alive(
     lowered_paths: &[String],
 ) -> bool {
     if !session.exe_path.is_empty() {
+        if is_helper_or_console_path(&session.exe_path) {
+            return false;
+        }
         if session.exe_path.starts_with("<protected>") {
             let name = session
                 .exe_path
@@ -221,7 +237,10 @@ fn session_process_alive(
         }
     } else if session.exe.starts_with("steam:") {
         let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
-        !prefix.is_empty() && lowered_paths.iter().any(|path| path.starts_with(&prefix))
+        !prefix.is_empty()
+            && lowered_paths
+                .iter()
+                .any(|path| path.starts_with(&prefix) && !is_helper_or_console_path(path))
     } else if !session.exe.starts_with("auto:") {
         snapshot.by_name.contains_key(&session.exe.to_lowercase())
     } else {
@@ -254,7 +273,10 @@ fn exe_details(
             .iter()
             .find(|path| {
                 let lower = crate::steam::normalize_match_path(path);
-                !prefix.is_empty() && lower.starts_with(&prefix) && lower.ends_with(".exe")
+                !prefix.is_empty()
+                    && lower.starts_with(&prefix)
+                    && lower.ends_with(".exe")
+                    && !is_helper_or_console_path(path)
             })
             .cloned()
             .unwrap_or_default();
@@ -484,7 +506,7 @@ impl DetectionEngine {
             }
             let inside = lowered_paths
                 .iter()
-                .filter(|path| path.starts_with(&prefix))
+                .filter(|path| path.starts_with(&prefix) && !is_helper_or_console_path(path))
                 .collect::<Vec<_>>();
             if inside.is_empty() {
                 continue;
@@ -515,6 +537,9 @@ impl DetectionEngine {
         }
         let mut auto_names = HashSet::new();
         for game in auto_games {
+            if is_helper_or_console_path(&game.exe_path) {
+                continue;
+            }
             let file_name = game
                 .exe_path
                 .rsplit(['\\', '/'])
@@ -626,46 +651,50 @@ impl DetectionEngine {
                 // window only covers focus loss or idle pauses while the game is
                 // still running. For an auto-detected game, check its exe path
                 // directly because detection also depends on a visible window.
-                let process_alive = is_running
-                    || if !session.exe_path.is_empty() {
-                        if session.exe_path.starts_with("<protected>") {
-                            let name = session
-                                .exe_path
-                                .rsplit(['\\', '/'])
-                                .next()
-                                .unwrap_or_default()
-                                .to_lowercase();
-                            snapshot.by_name.contains_key(&name)
+                let process_alive = !is_helper_or_console_path(&session.exe_path)
+                    && (is_running
+                        || if !session.exe_path.is_empty() {
+                            if session.exe_path.starts_with("<protected>") {
+                                let name = session
+                                    .exe_path
+                                    .rsplit(['\\', '/'])
+                                    .next()
+                                    .unwrap_or_default()
+                                    .to_lowercase();
+                                snapshot.by_name.contains_key(&name)
+                            } else {
+                                lowered_paths.contains(&crate::steam::normalize_match_path(
+                                    &session.exe_path,
+                                ))
+                            }
+                        } else if session.exe.starts_with("steam:") {
+                            let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
+                            !prefix.is_empty()
+                                && lowered_paths.iter().any(|path| {
+                                    path.starts_with(&prefix) && !is_helper_or_console_path(path)
+                                })
+                        } else if !session.exe.starts_with("auto:") {
+                            snapshot.by_name.contains_key(&session.exe.to_lowercase())
+                        } else if let Some(game) =
+                            auto_games.iter().find(|game| game.key == session.exe)
+                        {
+                            // A protected/elevated process has no readable path in
+                            // the session, so match its live state by process name.
+                            if game.exe_path.starts_with("<protected>") {
+                                let name = game
+                                    .exe_path
+                                    .rsplit(['\\', '/'])
+                                    .next()
+                                    .unwrap_or_default()
+                                    .to_lowercase();
+                                snapshot.by_name.contains_key(&name)
+                            } else {
+                                lowered_paths
+                                    .contains(&crate::steam::normalize_match_path(&game.exe_path))
+                            }
                         } else {
-                            lowered_paths
-                                .contains(&crate::steam::normalize_match_path(&session.exe_path))
-                        }
-                    } else if session.exe.starts_with("steam:") {
-                        let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
-                        !prefix.is_empty()
-                            && lowered_paths.iter().any(|path| path.starts_with(&prefix))
-                    } else if !session.exe.starts_with("auto:") {
-                        snapshot.by_name.contains_key(&session.exe.to_lowercase())
-                    } else if let Some(game) =
-                        auto_games.iter().find(|game| game.key == session.exe)
-                    {
-                        // A protected/elevated process has no readable path in
-                        // the session, so match its live state by process name.
-                        if game.exe_path.starts_with("<protected>") {
-                            let name = game
-                                .exe_path
-                                .rsplit(['\\', '/'])
-                                .next()
-                                .unwrap_or_default()
-                                .to_lowercase();
-                            snapshot.by_name.contains_key(&name)
-                        } else {
-                            lowered_paths
-                                .contains(&crate::steam::normalize_match_path(&game.exe_path))
-                        }
-                    } else {
-                        false
-                    };
+                            false
+                        });
                 if !process_alive {
                     if let Some(session) = self.active.remove(key) {
                         finished.push(self.finish_record(&session));
@@ -1920,6 +1949,70 @@ mod tests {
             finished[0].extra.get("appid"),
             Some(&json!("730")),
             "the session keeps its Steam app id"
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn steam_console_helper_never_starts_or_keeps_a_counter_strike_session() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-helper-session-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = fs::remove_file(&path);
+        let mut engine = DetectionEngine::new(path.clone(), 60, false, 0);
+        let steam = vec![SteamGame {
+            appid: "730".into(),
+            name: "Counter-Strike 2".into(),
+            install_dir: PathBuf::from(
+                "c:/program files (x86)/steam/steamapps/common/Counter-Strike Global Offensive",
+            ),
+            store: "Steam".into(),
+        }];
+        let helper = r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\vconsole2.exe";
+        let game = r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
+        let stores = HashMap::from([("steam:730".to_string(), "Steam".to_string())]);
+        let now = Utc::now();
+        let helper_only = Snapshot {
+            paths: vec![helper.into()],
+            ..Snapshot::default()
+        };
+        let first = engine.tick(&helper_only, &Default::default(), &steam, &[], &stores, now);
+        assert!(
+            first.started.is_empty(),
+            "vconsole2.exe must not start a Counter-Strike 2 session: {:?}",
+            first.started
+        );
+        assert!(engine.live().is_empty(), "no session stays open");
+        let both = Snapshot {
+            paths: vec![helper.into(), game.into()],
+            ..Snapshot::default()
+        };
+        let started = engine.tick(
+            &both,
+            &Default::default(),
+            &steam,
+            &[],
+            &stores,
+            now + Duration::seconds(1),
+        );
+        assert_eq!(started.started.len(), 1, "the real cs2.exe still counts");
+        assert_eq!(
+            started.started[0].exe_path, game,
+            "the session keeps cs2.exe, not the helper"
+        );
+        let closed = engine.tick(
+            &helper_only,
+            &Default::default(),
+            &steam,
+            &[],
+            &stores,
+            now + Duration::seconds(11),
+        );
+        assert_eq!(closed.finished.len(), 1, "the closed game ends its session");
+        assert!(
+            engine.live().is_empty(),
+            "no play time is added for the helper"
         );
         let _ = fs::remove_file(path);
     }
