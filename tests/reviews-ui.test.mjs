@@ -131,6 +131,7 @@ test('the dashboard has the shared review form with a spoiler option wired to /a
   assert.match(js, /review-game-list/);
   assert.match(read('web/css/extras.css'), /\.review-notes\.is-spoiler \{/);
   assert.match(read('web/css/extras.css'), /filter: blur\(6px\)/);
-  assert.match(profileHtml, /filter: blur\(6px\)/);
+  assert.match(profileHtml, /profile-note--flush/);
+  assert.match(read('web/css/pages.css'), /filter: blur\(6px\)/);
   assert.match(read('web/functions/api/account.js'), /shared_reviews\?profile_id=eq\./);
 });

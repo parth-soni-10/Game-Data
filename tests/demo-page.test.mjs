@@ -51,8 +51,10 @@ test('the public demo page embeds the real dashboard in demo mode and is discove
   assert.match(html, /<iframe class="demo-frame" id="demo-frame" src="\/dashboard\?demo=1" title="Game Hours dashboard demo with sample data">/);
   assert.match(html, /href="\/login"/);
   assert.match(html, /href="\/help\/web-dashboard"/);
-  assert.match(html, /@media \(max-width: 48rem\)/);
-  assert.match(html, /height: 760px/);
+  assert.match(html, /<link rel="stylesheet" href="\/css\/hashed\/pages\.[0-9a-f]{12}\.css">/);
+  const pagesCss = read('web/css/pages.css');
+  assert.match(pagesCss, /@media \(max-width: 48rem\)/);
+  assert.match(pagesCss, /height: 760px/);
   assert.ok(SITEMAP_PAGES.some((entry) => entry.loc === 'https://gamehours.pages.dev/demo' && entry.file === 'web/demo.html'));
   assert.match(read('web/sitemap.xml'), /<loc>https:\/\/gamehours\.pages\.dev\/demo<\/loc>/);
   assert.match(read('web/llms.txt'), /https:\/\/gamehours\.pages\.dev\/demo/);

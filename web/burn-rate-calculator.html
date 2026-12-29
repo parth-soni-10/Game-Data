@@ -31,35 +31,7 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
-  <style>
-    /* Burn rate calculator. Tokens come from site.css; both themes use the same rules. */
-    .burn { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
-    .burn__head { max-width: 54rem; }
-    .burn h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
-    .burn__lead { max-width: 52rem; margin-bottom: 0; font-size: var(--text-body); }
-    .burn h2 { margin: 2rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
-    .burn p, .burn li { overflow-wrap: anywhere; }
-    .burn__card { margin-top: 1.4rem; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 86%, var(--accent) 14%), var(--panel) 68%, var(--paper)); box-shadow: 0 1px color-mix(in srgb, var(--paper) 70%, transparent) inset, 0 14px 30px -24px color-mix(in srgb, var(--ink) 55%, transparent); }
-    .burn__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
-    .burn__field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
-    .burn__field label { font-size: var(--text-sm); font-weight: 600; }
-    .burn__field input { width: 100%; min-height: 44px; padding: 0 0.7rem; border: 1px solid var(--line-control); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; }
-    .burn__field input:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
-    .burn__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
-    .burn__hint { margin: 0.65rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
-    .burn__result { margin-top: 1.2rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink); }
-    .burn__result[hidden] { display: none; }
-    .burn__result p { margin: 0; font-size: var(--text-md); line-height: 1.5; }
-    .burn__result p + p { margin-top: 0.45rem; color: var(--muted); font-size: var(--text-sm); }
-    .burn__result[data-state="growing"] { border-color: var(--error); }
-    .burn__result[data-state="clear"] { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
-    .burn__status { margin: 0.8rem 0 0; min-height: 1.4rem; color: var(--error); font-size: var(--text-sm); }
-    .burn__note { max-width: 52rem; margin: 1.5rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
-    .burn__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
-    @media (max-width: 42rem) {
-      .burn__grid { grid-template-columns: minmax(0, 1fr); }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/hashed/pages.3b24bf6a6984.css">
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script src="/js/hashed/burn-rate-calculator.ac1cb8a54a44.js" defer></script>
