@@ -580,6 +580,10 @@ identical:
   the frozen `scripts/css-raw-baseline.json` legacy list (947 reviewed one-off
   declarations at the time of this pass). The CI web job runs the guard and
   `tests/css-tokens.test.mjs` checks the same rules.
+- The live check found the demo iframe blocked by the root `X-Frame-Options: DENY`
+  and `frame-ancestors 'none'` headers. Both now allow same-origin framing only
+  (`SAMEORIGIN` and `frame-ancestors 'self'`), so external sites still cannot
+  frame the app; `tests/demo-page.test.mjs` guards this.
 - Screenshots: `ui-check-shots/quality-pass-before-demo-1280.png`,
   `quality-pass-before-demo-360.png`, `quality-pass-after-demo-1280.png` and
   `quality-pass-after-demo-360.png`.

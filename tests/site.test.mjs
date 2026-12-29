@@ -211,7 +211,7 @@ test('the content security policy allows the Cloudflare Web Analytics beacon wit
   assert.match(csp, /worker-src 'self'/);
   assert.match(csp, /base-uri 'none'/);
   assert.match(csp, /form-action 'self' https:\/\/github\.com/);
-  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /frame-ancestors 'self'/);
 });
 
 test('privacy and about disclose Cloudflare Web Analytics and do not claim the site has no analytics', () => {

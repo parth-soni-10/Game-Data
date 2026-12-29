@@ -475,11 +475,11 @@ test('the Contact page has a working GitHub issue form, real labels and no third
 test('security headers stay in place and discovery files are served with sensible headers', () => {
   const headers = readWeb('/_headers');
   assert.match(headers, /Content-Security-Policy: default-src 'self';/);
-  assert.match(headers, /frame-ancestors 'none'/);
+  assert.match(headers, /frame-ancestors 'self'/);
   assert.match(headers, /form-action 'self' https:\/\/github\.com/);
   assert.match(headers, /Strict-Transport-Security: max-age=31536000/);
   assert.match(headers, /X-Content-Type-Options: nosniff/);
-  assert.match(headers, /X-Frame-Options: DENY/);
+  assert.match(headers, /X-Frame-Options: SAMEORIGIN/);
   assert.match(headers, /Referrer-Policy: same-origin/);
   assert.match(headers, /Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\)/);
   for (const path of ['/assets/img/*', '/assets/video/*', '/assets/icons/*', '/favicon.ico', '/assets/icon.svg']) {
