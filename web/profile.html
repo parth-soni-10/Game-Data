@@ -31,68 +31,7 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
-  <style>
-    .profile-page { max-width: 66rem; padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
-    .profile-page h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2rem, 1.3rem + 3.4vw, 3.4rem); font-weight: 500; line-height: 1; letter-spacing: -0.04em; }
-    .profile-page h2 { margin: 1.8rem 0 0.6rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
-    .profile-page p, .profile-page li { overflow-wrap: anywhere; }
-    .profile-page a { text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
-    .profile-page__lead { max-width: 54rem; font-size: var(--text-body); }
-    .profile-lookup { margin-top: 1rem; padding: 0.9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .profile-lookup__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; }
-    .profile-lookup label { font-size: var(--text-xs); color: var(--muted); flex-basis: 100%; }
-    .profile-lookup input { flex: 1 1 14rem; min-height: 44px; padding: 0.55rem 0.7rem; border: 1px solid var(--line-control); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; }
-    .profile-lookup button, .profile-button { min-height: 44px; padding: 0.55rem 0.9rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: var(--text-xs); cursor: pointer; }
-    .profile-lookup button { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-    .profile-status { margin-top: 1rem; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-    .profile-status--error { border-color: var(--error); }
-    .profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; margin-top: 1rem; }
-    .profile-avatar { display: grid; place-items: center; width: 4rem; height: 4rem; border-radius: 18px; background: var(--ink); color: var(--accent); font-weight: 700; font-size: 1.3rem; }
-    .profile-name { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.1; }
-    .profile-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin: 1.2rem 0 0; }
-    .profile-stat { padding: 0.9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .profile-stat dt { margin: 0; color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.03em; text-transform: uppercase; }
-    .profile-stat dd { margin: 0.35rem 0 0; color: var(--ink); font-size: var(--text-lg); font-weight: 600; }
-    .profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
-    .profile-panel { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
-    .profile-panel h2 { margin-top: 0; }
-    .profile-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
-    .profile-game, .profile-recent__item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.65rem; padding: 0.55rem 0.65rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font-size: var(--text-sm); }
-    .profile-game__rank { color: var(--muted); font-family: var(--mono); font-size: 0.72rem; }
-    .profile-game__name, .profile-recent__game { flex: 1 1 8rem; font-weight: 600; }
-    .profile-game__time, .profile-recent__meta { color: var(--muted); font-family: var(--mono); font-size: 0.76rem; }
-    .profile-empty { margin: 0; color: var(--muted); font-size: var(--text-xs); }
-    .profile-wrapped { padding: 1.1rem; border-radius: 16px; background: var(--band-bg); color: var(--band-ink); }
-    .profile-wrapped__eyebrow { margin: 0; color: var(--accent); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.07em; }
-    .profile-wrapped__big { margin: 0.5rem 0 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.2; }
-    .profile-wrapped__line { margin: 0.55rem 0 0; color: var(--band-ink); font-size: var(--text-sm); line-height: 1.5; }
-    .profile-wrapped__link { display: inline-block; margin-top: 0.75rem; color: var(--accent); font-size: var(--text-sm); }
-    .profile-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
-    .profile-cards img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
-    .profile-card-code { margin: 0.75rem 0 0; padding: 0.75rem; width: 100%; min-height: 4.5rem; border: 1px solid var(--line-control); border-radius: 10px; background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 0.72rem; line-height: 1.5; resize: vertical; }
-    .profile-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
-    .profile-card--wide { grid-column: 1 / -1; max-width: 36rem; }
-    .profile-subhead { margin: 1.3rem 0 0.5rem; font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.01em; }
-    .profile-beats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 0.75rem; }
-    .profile-beat { min-width: 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .profile-beat__img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
-    .profile-beat__caption { margin: 0.55rem 0 0; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
-    .profile-beat__code { display: block; margin-top: 0.45rem; padding: 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font-family: var(--mono); font-size: 0.68rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .profile-reviews { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 0.75rem; }
-    .profile-review { min-width: 0; padding: 0.9rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .profile-review__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.75rem; }
-    .profile-review__game { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-    .profile-review__meta, .review-item__meta { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.03em; text-transform: uppercase; }
-    .profile-review__verdict, .review-item__verdict { margin: 0.4rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
-    .review-spoiler { margin-top: 0.55rem; }
-    .review-spoiler__button { min-height: 36px; padding: 0.35rem 0.7rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: var(--text-xs); cursor: pointer; }
-    .review-notes { margin: 0.5rem 0 0; color: var(--ink); font-size: var(--text-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .review-notes.is-spoiler { filter: blur(6px); user-select: none; }
-    .review-notes.is-spoiler.is-revealed { filter: none; user-select: auto; }
-    .review-spoiler__button + .review-notes { margin-top: 0.45rem; }
-    .profile-note { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
-    @media (max-width: 44rem) { .profile-stats, .profile-grid, .profile-cards, .profile-beats { grid-template-columns: minmax(0, 1fr); } }
-  </style>
+  <link rel="stylesheet" href="/css/hashed/pages.3b24bf6a6984.css">
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script type="module" src="/js/hashed/profile.b17eb30331cd.js"></script>
@@ -158,7 +97,7 @@
       <div id="profile-view" hidden>
         <div class="profile-head">
           <span class="profile-avatar" id="profile-avatar" aria-hidden="true"></span>
-          <div><p class="profile-note" style="margin-top:0;border-top:0;padding-top:0">Public profile</p><h2 class="profile-name" id="profile-name"></h2></div>
+          <div><p class="profile-note profile-note--flush">Public profile</p><h2 class="profile-name" id="profile-name"></h2></div>
         </div>
         <dl class="profile-stats">
           <div class="profile-stat"><dt>Total play time</dt><dd id="profile-total"></dd></div>
@@ -176,7 +115,7 @@
         </section>
         <section aria-labelledby="profile-reviews-title">
           <h2 id="profile-reviews-title">Shared reviews</h2>
-          <p class="profile-note" style="margin-top:0;border-top:0;padding-top:0">Shared notes and reviews written from the signed-in dashboard. A note marked as a spoiler stays blurred until the reader chooses to reveal it.</p>
+          <p class="profile-note profile-note--flush">Shared notes and reviews written from the signed-in dashboard. A note marked as a spoiler stays blurred until the reader chooses to reveal it.</p>
           <p class="profile-empty" id="profile-reviews-empty" hidden>No shared reviews yet. <a href="/dashboard/leaderboard#shared-reviews">Write a shared review from your dashboard</a>.</p>
           <div class="profile-reviews" id="profile-reviews"></div>
           <p class="profile-empty"><a href="/dashboard/leaderboard#shared-reviews">Write a shared review from your dashboard</a></p>

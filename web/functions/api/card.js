@@ -270,7 +270,7 @@ function svgResponse(svg, status = 200, cache = 'public, max-age=300') {
       'content-type': 'image/svg+xml; charset=utf-8',
       'cache-control': cache,
       'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'content-security-policy': "default-src 'none'; style-src 'sha256-0HpU6hwjnNFebUghl1hl98MS1eNqwkq90OfdtOMtNqk='",
     },
   });
 }

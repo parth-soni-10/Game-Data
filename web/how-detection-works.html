@@ -31,55 +31,7 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
-  <style>
-    /* Detection demo page. Tokens come from site.css; both themes use the same rules. */
-    .demo { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
-    .demo__head { max-width: 54rem; }
-    .demo h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
-    .demo__lead { max-width: 52rem; margin-bottom: 0; font-size: var(--text-body); }
-    .demo h2 { margin: 2.25rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
-    .demo h3 { margin: 0; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.01em; }
-    .demo__note { max-width: 52rem; margin: 0.75rem 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
-    .demo__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
-    .demo__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 1.25rem 0 0; }
-    .demo__fact { min-width: 0; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .demo__fact dt { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.03em; text-transform: uppercase; }
-    .demo__fact dd { margin: 0.35rem 0 0; color: var(--ink); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
-    .demo__grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr); gap: var(--space-4); margin-top: 1.25rem; align-items: start; }
-    .demo__panel { min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
-    .demo__panel--accent { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 86%, var(--accent) 14%), var(--panel) 68%, var(--paper)); }
-    .demo__proc { padding: 0.85rem 0; border-top: 1px solid var(--line); }
-    .demo__proc:first-of-type { border-top: 0; padding-top: 0.6rem; }
-    .demo__proc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.75rem; }
-    .demo__proc-name { font-weight: 600; overflow-wrap: anywhere; }
-    .demo__proc-path { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); overflow-wrap: anywhere; }
-    .demo__verdict { display: inline-flex; align-items: center; min-height: 1.6rem; padding: 0.12rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.02em; white-space: nowrap; }
-    .demo__verdict--tracked { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 24%, var(--panel)); color: var(--ink); }
-    .demo__verdict--ignored { color: var(--muted); }
-    .demo__reason { margin: 0.35rem 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
-    .demo__signals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 1rem; margin: 0.75rem 0 0; }
-    .demo__check { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 32px; color: var(--ink); font-size: var(--text-xs); line-height: 1.35; cursor: pointer; }
-    .demo__check input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0.12rem 0 0; accent-color: var(--ink); }
-    .demo__score { margin: 0.65rem 0 0; padding: 0.65rem 0.75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: var(--text-xs); line-height: 1.45; overflow-wrap: anywhere; }
-    .demo__score-list { margin: 0.35rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
-    .demo__scenarios { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.6rem 0 0; padding: 0; border: 0; }
-    .demo__scenario { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 36px; padding: 0.4rem 0.45rem; border: 1px solid transparent; border-radius: 10px; font-size: var(--text-xs); line-height: 1.4; cursor: pointer; }
-    .demo__scenario:hover { background: var(--panel); }
-    .demo__scenario input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0.12rem 0 0; accent-color: var(--ink); }
-    .demo__scenario:has(input:checked) { border-color: var(--line-strong); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--ink); font-weight: 500; }
-    .demo__result { margin: 0.85rem 0 0; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
-    .demo__result p { margin: 0; }
-    .demo__result p + p { margin-top: 0.4rem; color: var(--muted); font-size: var(--text-xs); }
-    .demo__footnote { max-width: 52rem; margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
-    .demo code { font-family: var(--mono); font-size: 0.92em; }
-    @media (max-width: 54rem) {
-      .demo__grid { grid-template-columns: minmax(0, 1fr); }
-      .demo__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (max-width: 32rem) {
-      .demo__facts, .demo__signals { grid-template-columns: minmax(0, 1fr); }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/hashed/pages.3b24bf6a6984.css">
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script src="/js/hashed/detection-demo.d152a4d7f936.js" defer></script>

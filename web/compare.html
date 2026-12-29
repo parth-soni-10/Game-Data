@@ -31,71 +31,7 @@
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/hashed/site.40ddda4b6eaa.css">
-  <style>
-    /* Compare page. Tokens come from site.css; both themes use the same rules. */
-    .compare { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
-    .compare__head { max-width: 52rem; }
-    .compare h1 { margin: 0.25rem 0 0.75rem; font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
-    .compare__lead { max-width: 50rem; margin-bottom: 0; font-size: var(--text-body); }
-    .compare__checked { margin: 1.5rem 0 0; font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--muted); }
-    .compare__checked time { color: var(--ink); }
-    .compare h2 { margin: 2.25rem 0 0.5rem; font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
-    .compare__notice { margin: 1.25rem 0 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-left: 4px solid var(--error); border-radius: var(--radius); background: var(--panel); }
-    .compare__notice h2 { margin: 0 0 0.35rem; font-size: 1.125rem; letter-spacing: -0.01em; }
-    .compare__notice p, .compare__notice li { font-size: 0.9375rem; overflow-wrap: anywhere; }
-    .compare__notice ul { margin: 0.5rem 0 0; padding-left: 1.2rem; }
-    .compare__notice li + li { margin-top: 0.35rem; }
-    .compare__hint { max-width: 48rem; margin: 0 0 1rem; color: var(--muted); font-size: 0.875rem; }
-    .compare__table { width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.45; }
-    .compare__table th, .compare__table td { text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-    .compare__name { display: block; font-weight: 600; font-size: 1rem; line-height: 1.25; }
-    .compare__version, .compare__note, .compare__sources { display: block; margin-top: 0.2rem; font-size: 0.75rem; line-height: 1.4; color: var(--muted); }
-    .compare__table a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
-    @media (hover: hover) {
-      .compare__table a:hover { text-decoration-color: var(--ink); }
-    }
-    .compare__wins { margin: 0; padding-left: 1rem; }
-    .compare__wins li + li { margin-top: 0.3rem; }
-    .compare__none { color: var(--muted); }
-    .compare__gaps { margin-top: 2.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
-    .compare__gaps h2 { margin-top: 1.5rem; }
-    .compare__gaps p, .compare__gaps li { max-width: 52rem; overflow-wrap: anywhere; }
-    .compare__gaps ul { margin: 0.75rem 0 0; padding-left: 1.2rem; }
-    .compare__gaps li + li { margin-top: 0.65rem; }
-    .compare__gaps a, .compare__footnote a { text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
-    .compare__footnote { max-width: 52rem; margin: 1.5rem 0 0; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
-    /* Below 75rem the table stacks into one card per tool, so nothing scrolls sideways. */
-    @media (max-width: 74.999rem) {
-      .compare__table, .compare__table tbody, .compare__table tr, .compare__table th, .compare__table td { display: block; width: 100%; }
-      .compare__table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-      .compare__table tr { margin-bottom: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); overflow: hidden; }
-      .compare__table tr.compare__row--home { border-color: var(--line-strong); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
-      .compare__table th[scope="row"] { padding: 0.75rem 0.9rem; background: var(--panel); border-bottom: 1px solid var(--line); }
-      .compare__table td { padding: 0.5rem 0.9rem; border-top: 1px solid var(--line); }
-      .compare__table td::before { content: attr(data-label); display: block; margin-bottom: 0.15rem; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-      .compare__table td:first-of-type { border-top: 0; }
-      .compare__wins { padding-left: 1.1rem; }
-    }
-    @media (min-width: 75rem) {
-      .compare__table { table-layout: fixed; }
-      .compare__table thead th { padding: 0.5rem; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); font-family: var(--mono); font-size: 0.6875rem; font-weight: 500; letter-spacing: 0.03em; color: var(--muted); text-transform: uppercase; }
-      .compare__table tbody th, .compare__table tbody td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); }
-      .compare__table tbody tr:last-child th, .compare__table tbody tr:last-child td { border-bottom: 1px solid var(--line-strong); }
-      .compare__table tbody th { font-weight: 500; }
-      .compare__name { font-size: 0.9375rem; }
-      .compare__table tr.compare__row--home { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-      .compare__row--home th, .compare__row--home td { border-bottom-color: var(--line-strong); }
-      .compare__table th:nth-child(1), .compare__table td:nth-child(1) { width: 14%; }
-      .compare__table th:nth-child(2), .compare__table td:nth-child(2) { width: 9%; }
-      .compare__table th:nth-child(3), .compare__table td:nth-child(3) { width: 10%; }
-      .compare__table th:nth-child(4), .compare__table td:nth-child(4) { width: 14%; }
-      .compare__table th:nth-child(5), .compare__table td:nth-child(5) { width: 11%; }
-      .compare__table th:nth-child(6), .compare__table td:nth-child(6) { width: 8%; }
-      .compare__table th:nth-child(7), .compare__table td:nth-child(7) { width: 10%; }
-      .compare__table th:nth-child(8), .compare__table td:nth-child(8) { width: 9%; }
-      .compare__table th:nth-child(9), .compare__table td:nth-child(9) { width: 15%; }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/hashed/pages.3b24bf6a6984.css">
   <script src="/js/hashed/suggest.ef85e1d22f97.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script type="application/ld+json">

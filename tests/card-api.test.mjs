@@ -1,6 +1,7 @@
 // Tests for the embeddable SVG player card endpoint.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { onRequest, renderPlayerCard, renderWeekCard, resetCardLimits, formatCardTime } from '../web/functions/api/card.js';
 
 const ENV = { SUPABASE_URL: 'https://supabase.test', SUPABASE_SERVICE_KEY: 'test-key' };
@@ -37,6 +38,10 @@ test('a public player card is a real SVG with playtime, top game, theme styles a
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   const svg = await res.text();
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="600" height="240"/);
+  const csp = res.headers.get('content-security-policy') || '';
+  const styleHash = createHash('sha256').update(svg.match(/<style>([\s\S]*?)<\/style>/)[1], 'utf8').digest('base64');
+  assert.equal(csp, `default-src 'none'; style-src 'sha256-${styleHash}'`);
+  assert.doesNotMatch(csp, /unsafe-inline/);
   assert.match(svg, /Parth_7/);
   assert.match(svg, /2h 30m/);
   assert.match(svg, /Hades II/);
