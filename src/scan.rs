@@ -1245,9 +1245,10 @@ fn itch_games() -> Vec<Found> {
 
 /// Honest limits for store detection shown in Settings. Nothing here guesses
 /// a missing game or invents a source.
-pub const STORE_DETECTION_NOTES: [&str; 2] = [
+pub const STORE_DETECTION_NOTES: [&str; 3] = [
     "Xbox app / PC Game Pass: games in XboxGames folders and GDK packages with MicrosoftGame.config are scanned. Older Microsoft Store UWP packages without that config, and WindowsApps entries Windows denies reading, cannot be detected automatically; play the game once or add its folder manually.",
     "Amazon Games: folders under the Amazon Games library roots are scanned and running games from an Amazon Games path are tracked. If Amazon installed a game elsewhere, add that folder in Settings.",
+    "Battle.net: this scan reads no Battle.net library file. A Battle.net game is listed only from a Windows installed-programs entry whose install folder passes the game check, or from a game folder that is configured or scanned. If a Battle.net game is missing, add its folder in Settings.",
 ];
 
 #[cfg(windows)]
@@ -2551,6 +2552,9 @@ mod tests {
         assert!(STORE_DETECTION_NOTES
             .iter()
             .any(|note| note.contains("Amazon Games")));
+        assert!(STORE_DETECTION_NOTES
+            .iter()
+            .any(|note| note.contains("Battle.net")));
         let _ = fs::remove_dir_all(root);
     }
 
