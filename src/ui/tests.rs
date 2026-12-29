@@ -76,6 +76,44 @@ fn shortcuts_work_on_every_screen_and_wait_only_for_a_dialog() {
 }
 
 #[test]
+fn egui_builtin_ctrl_q_close_shortcut_is_disabled() {
+    let ctx = egui::Context::default();
+    assert!(
+        !ctx.options(|options| options.quit_shortcuts.is_empty()),
+        "egui starts with a built-in quit shortcut"
+    );
+    disable_builtin_quit_shortcut(&ctx);
+    assert!(
+        ctx.options(|options| options.quit_shortcuts.is_empty()),
+        "Ctrl+Q must reach the app quit path, not egui's close command"
+    );
+}
+
+#[test]
+fn quit_request_exits_while_close_button_hides_to_tray() {
+    assert_eq!(
+        close_request_action(true, true),
+        CloseRequestAction::Quit,
+        "Ctrl+Q or Quit must exit even when a tray icon exists"
+    );
+    assert_eq!(
+        close_request_action(true, false),
+        CloseRequestAction::Quit,
+        "an explicit Quit must exit without a tray too"
+    );
+    assert_eq!(
+        close_request_action(false, true),
+        CloseRequestAction::HideToTray,
+        "the close button keeps hiding to the tray"
+    );
+    assert_eq!(
+        close_request_action(false, false),
+        CloseRequestAction::QuitWithoutTray,
+        "the close button exits when no tray exists"
+    );
+}
+
+#[test]
 fn web_sign_in_key_is_masked_by_default_and_copy_keeps_the_real_key() {
     assert_eq!(mask_key("8wn5-q9e2-rtx9-x53k"), "••••-••••-••••-••••");
     assert_eq!(mask_key(""), "");
