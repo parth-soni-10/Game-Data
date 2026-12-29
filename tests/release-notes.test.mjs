@@ -19,29 +19,13 @@ const workflow = readFileSync(new URL('../.github/workflows/release.yml', import
 const version = cargoVersion(toml);
 
 test('the current Cargo version has real CHANGELOG notes for the shipped features', () => {
-  assert.equal(version, '2.21.0');
+  assert.equal(version, '2.22.0');
   const section = versionSection(changelog, version);
   const expected = [
-    'Shelves and tier lists',
-    'Launcher, favourites and game details',
-    'Wider emulator detection',
-    'Manual web and phone sessions',
-    'Daily play limits and warnings',
-    'Screenshot markup and HDR capture',
-    'Encrypted device pairing',
-    'Away auto-pause',
-    'Sleep, hibernate and lid guard',
-    'Crash-safe sessions',
-    'Splash-screen game chaining',
-    'Xbox, Microsoft Store, Game Pass and Amazon libraries',
-    'Launcher and helper exclusion',
-    'Per-game private mode',
-    'Hours from before Game Hours',
-    'Recorded vs active input',
-    'Detection log for bug reports',
+    'Steam non-Steam shortcuts now import from real files',
   ];
   for (const title of expected) {
-    assert.ok(section.includes(`**${title}.`), `missing 2.21.0 notes for ${title}`);
+    assert.ok(section.includes(`**${title}.`), `missing 2.22.0 notes for ${title}`);
   }
   assert.equal((section.match(/^- /gm) || []).length, expected.length, 'every batch item has notes');
 });
@@ -53,8 +37,8 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
     signature: 'unsigned',
   });
   assert.doesNotMatch(notes, /AI session notes/);
-  assert.match(notes, /Shelves and tier lists/);
-  assert.match(notes, /Detection log for bug reports/);
+  assert.match(notes, /Steam non-Steam shortcuts now import from real files/);
+  assert.match(notes, /shortcuts\.vdf/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);
   assert.match(notes, /Parth Soni \(parth-soni-10\)/);

@@ -242,15 +242,15 @@ mod tests {
         assert!(!notes.is_empty());
         assert!(notes
             .iter()
-            .any(|note| note.title.contains("Shelves and tier lists")));
+            .any(|note| note.title.contains("Steam non-Steam shortcuts now import from real files")));
         assert!(!notes
             .iter()
             .any(|note| note.title.contains("AI session notes")));
         assert!(notes.iter().all(|note| !note.body.is_empty()));
         let releases = parse_changelog(CHANGELOG);
         assert!(releases.len() > 10, "{} releases", releases.len());
-        assert_eq!(releases[0].version, "2.21.0");
-        assert_eq!(releases[1].version, "2.20.0");
+        assert_eq!(releases[0].version, "2.22.0");
+        assert_eq!(releases[1].version, "2.21.0");
     }
 
     #[test]
