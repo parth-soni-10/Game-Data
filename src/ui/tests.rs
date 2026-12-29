@@ -758,6 +758,48 @@ fn home_top_bar_fits_one_row_at_1024_and_stacks_at_640() {
 }
 
 #[test]
+fn winter_note_wraps_and_stays_whole_from_642_to_1320() {
+    let source: String = include_str!("settings.rs")
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    assert!(
+        source.contains("setting_toggle_wrapped(ui,\"Wintertheme\""),
+        "Winter theme must use the wrapped setting row"
+    );
+    let note = "Cool blue colours and snow in December. It turns off by itself after New Year's.";
+    let ctx = egui::Context::default();
+    crate::ui_theme::add_fonts(&ctx);
+    crate::ui_theme::apply_theme(&ctx, "dark", false);
+    for window in [642.0_f32, 770.0, 1320.0] {
+        let page = page_content_width(window);
+        let outer = settings_card_width(page) - 32.0;
+        let mut enabled = true;
+        let (texts, _) = render_shapes(&ctx, outer, |ui| {
+            let _ = setting_toggle_wrapped(ui, "Winter theme", note, &mut enabled);
+        });
+        let mut words = String::new();
+        for (text, rect, clip) in &texts {
+            words.push_str(text);
+            words.push(' ');
+            assert!(
+                rect.left() >= -0.5 && rect.right() <= outer + 0.5,
+                "{window}: note text leaves card width {outer}: {text:?} at {rect:?}"
+            );
+            assert!(
+                rect_inside(*rect, *clip, 0.75),
+                "{window}: note text is clipped: {text:?} at {rect:?} in {clip:?}"
+            );
+        }
+        let flat = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains(note),
+            "{window}: winter note was shortened: {flat:?}"
+        );
+    }
+}
+
+#[test]
 fn period_navigator_keeps_the_full_date_range_whole_from_642_to_1320() {
     let ctx = egui::Context::default();
     crate::ui_theme::apply_theme(&ctx, "dark", false);
