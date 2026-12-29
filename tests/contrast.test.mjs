@@ -143,9 +143,11 @@ test('public site theme tokens pass 4.5:1 for all real text/background pairs', (
     const bandBg = token(t, 'band-bg');
     const bandInk = token(t, 'band-ink');
     const statTop = mix(accent, panel, 0.12);
+    const raised = token(t, 'surface-raised');
     const surfaces = [
       ['paper', paper],
       ['panel', panel],
+      ['raised', raised],
       ['stats top', statTop],
     ];
     for (const [surfaceName, surface] of surfaces) {
@@ -154,6 +156,7 @@ test('public site theme tokens pass 4.5:1 for all real text/background pairs', (
       }
     }
     assertPair(accentInk, accent, `${theme} accent-ink on accent`);
+    assertPair(token(t, 'float-ink'), token(t, 'surface-float'), `${theme} float text on float surface`);
     assertPair(paper, ink, `${theme} primary button hover text`);
     assertPair(ink, paper, `${theme} primary button hover background text`);
     assertPair(bandInk, bandBg, `${theme} band text`);
@@ -167,7 +170,7 @@ test('dashboard theme tokens pass 4.5:1 for text, accent labels and status chips
   const darkSystem = recapTokens('dark', true);
   assert.deepEqual(dark, darkSystem, 'explicit dark and system dark recap tokens must match');
   for (const [theme, t] of [['light', light], ['dark', dark]]) {
-    const surfaceTokens = ['recap-canvas', 'recap-frame', 'recap-side', 'recap-bg', 'recap-panel', 'recap-panel-2', 'recap-soft', 'recap-field', 'recap-hover'];
+    const surfaceTokens = ['recap-canvas', 'recap-frame', 'recap-side', 'recap-bg', 'recap-panel', 'recap-panel-2', 'recap-soft', 'recap-field', 'recap-overlay', 'recap-hover'];
     const surfaces = [
       ...surfaceTokens.map((name) => [name, token(t, name)]),
       ...hexStops(token(t, 'recap-sidecard-bg')).map((c) => ['side card', c]),

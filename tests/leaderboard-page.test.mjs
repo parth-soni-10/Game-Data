@@ -435,7 +435,7 @@ test('the theme button switches the public page and remembers the choice', async
   page.els['theme-toggle'].dispatch('click');
   assert.equal(page.storage.get('gamehours.theme'), 'dark');
   assert.equal(page.els['theme-toggle'].getAttribute('aria-label'), 'Switch to light theme');
-  assert.equal(page.meta.getAttribute('content'), '#0d1117');
+  assert.equal(page.meta.getAttribute('content'), '#09100d');
 });
 
 test('the theme wipe turns off transitions until the view transition finishes and ignores extra clicks', async () => {

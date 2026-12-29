@@ -375,3 +375,35 @@
 
 /* Profile notes without the top divider (replaces inline style attributes). */
 .profile-note--flush { margin-top: 0; border-top: 0; padding-top: 0; }
+
+/* Dark-mode finish: lit top edges on cards and dim bright light-theme images. */
+@media (prefers-color-scheme: dark) {
+  .alt__table-wrap,
+  .alt__card,
+  .alt__shot,
+  .help__card,
+  .burn__card,
+  .burn__result,
+  .compare__notice,
+  .demo__fact,
+  .demo__panel,
+  .press-quote,
+  .press-card,
+  .profile-lookup,
+  .profile-status,
+  .profile-stat,
+  .profile-panel,
+  .profile-beat,
+  .profile-review,
+  .status-summary,
+  .status-loading,
+  .status-error,
+  .status-item,
+  .status-release {
+    border-top-color: var(--edge-top);
+  }
+  .press-card img[src*='-light'],
+  .press-card img[src*='/app/'] {
+    filter: brightness(0.86);
+  }
+}

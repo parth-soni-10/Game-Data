@@ -98,22 +98,28 @@ test('light-theme faint and muted text passes WCAG AA on every light surface', (
   assert.ok(luminance(faint) > luminance(muted), 'faint stays lighter than muted to keep the hierarchy');
 });
 
-test('dark-theme greys use GitHub Primer values with the amber accent', () => {
+test('dark-theme surfaces use green-tinted values with the amber accent', () => {
   const tokens = darkTokens();
-  assert.equal(tokens['recap-canvas'], '#0d1117');
-  assert.equal(tokens['recap-panel'], '#161b22');
-  assert.equal(tokens['recap-panel-2'], '#1f242c');
-  assert.equal(tokens['recap-soft'], '#1f242c');
-  assert.equal(tokens['recap-hover'], '#1f242c');
-  assert.equal(tokens['recap-line'], '#30363d');
-  assert.equal(tokens['recap-line-strong'], '#484f58');
-  assert.equal(tokens['recap-text'], '#e6edf3');
-  assert.equal(tokens['recap-muted'], '#8b949e');
-  assert.equal(tokens['recap-faint'], '#b1bac4');
+  assert.equal(tokens['recap-canvas'], '#09100d');
+  assert.equal(tokens['recap-frame'], '#0b130f');
+  assert.equal(tokens['recap-side'], '#070c0a');
+  assert.equal(tokens['recap-bg'], '#0d1511');
+  assert.equal(tokens['recap-panel'], '#141d18');
+  assert.equal(tokens['recap-panel-2'], '#19241e');
+  assert.equal(tokens['recap-soft'], '#1b2821');
+  assert.equal(tokens['recap-field'], '#0a120e');
+  assert.equal(tokens['recap-overlay'], '#1e2b24');
+  assert.equal(tokens['recap-edge-top'], '#466052');
+  assert.equal(tokens['recap-hover'], '#203029');
+  assert.equal(tokens['recap-line'], '#26362e');
+  assert.equal(tokens['recap-line-strong'], '#3c5245');
+  assert.equal(tokens['recap-text'], '#e2eae3');
+  assert.equal(tokens['recap-muted'], '#9aaba2');
+  assert.equal(tokens['recap-faint'], '#b6c5bd');
   assert.equal(tokens['recap-accent'], '#e9b25d');
-  assert.equal(tokens['recap-warn'], '#f5c276');
-  assert.equal(tokens['recap-good'], '#b9d38a');
-  assert.equal(tokens['recap-bad'], '#f08a7a');
+  assert.equal(tokens['recap-warn'], '#edc07f');
+  assert.equal(tokens['recap-good'], '#a8c99a');
+  assert.equal(tokens['recap-bad'], '#e5a095');
   const mediaStart = css.indexOf('@media (prefers-color-scheme: dark)');
   const mediaBlock = css.slice(mediaStart, css.indexOf('\n  }\n}', mediaStart));
   const mediaTokens = tokensIn(mediaBlock);
@@ -136,6 +142,7 @@ test('dark-theme text, chips and button labels pass WCAG AA on their real surfac
     textColor('recap-panel-2'),
     textColor('recap-soft'),
     textColor('recap-field'),
+    textColor('recap-overlay'),
     textColor('recap-hover'),
     ...hexStops(tokens['recap-sidecard-bg']),
     ...hexStops(tokens['recap-hero-bg']),

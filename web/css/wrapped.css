@@ -175,3 +175,9 @@
     transition: border-color 0.2s var(--ease);
   }
 }
+@media (prefers-color-scheme: dark) {
+  .wrapped__stage,
+  .wrapped__panel {
+    border-top-color: var(--edge-top);
+  }
+}
