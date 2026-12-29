@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.igdb.com https://cdn.cloudflare.steamstatic.com; style-src 'self' 'sha256-eAMMXTY5ZFB1yGpG+guzZrjlibJXMuHH3AFH2Jq01Sk=' 'sha256-RBX3HXix3IS0pH0TeD8ZRN7cYbrKjgAK5VNOs+6llCc=' 'sha256-vw9D/TLzFaKomBXEhG8TwxFOjjJD/x6sLaEsSeXEZq4=' 'sha256-89Ei0L+2spgapqtumb1QekiqyHbBiWQ9OMe1o7lpdBo=' 'sha256-+8x9/PAg3rXT/EIjhuDFzsdfjoTp5n4pF+72rMl1GL4=' 'sha256-Dn6OXEcB8zsI/zFOXqOMD+1PvG7w8zt5pPJK+cQgoRM='; script-src 'self' https://static.cloudflareinsights.com https://www.googletagmanager.com 'sha256-B66pxO+PKcC4SVkW3R+7GHmioBodHRSX0IZ+l3duqsI='; worker-src 'self'; connect-src 'self' https://api.github.com https://cloudflareinsights.com https://www.google-analytics.com https://region1.google-analytics.com https://bdbmqbmhvqqjddweyvwh.supabase.co wss://bdbmqbmhvqqjddweyvwh.supabase.co; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.igdb.com https://cdn.cloudflare.steamstatic.com https://www.googletagmanager.com; style-src 'self' 'sha256-eAMMXTY5ZFB1yGpG+guzZrjlibJXMuHH3AFH2Jq01Sk=' 'sha256-RBX3HXix3IS0pH0TeD8ZRN7cYbrKjgAK5VNOs+6llCc=' 'sha256-vw9D/TLzFaKomBXEhG8TwxFOjjJD/x6sLaEsSeXEZq4=' 'sha256-89Ei0L+2spgapqtumb1QekiqyHbBiWQ9OMe1o7lpdBo=' 'sha256-+8x9/PAg3rXT/EIjhuDFzsdfjoTp5n4pF+72rMl1GL4=' 'sha256-Dn6OXEcB8zsI/zFOXqOMD+1PvG7w8zt5pPJK+cQgoRM='; script-src 'self' https://static.cloudflareinsights.com https://www.googletagmanager.com 'sha256-B66pxO+PKcC4SVkW3R+7GHmioBodHRSX0IZ+l3duqsI='; worker-src 'self'; connect-src 'self' https://api.github.com https://cloudflareinsights.com https://www.google-analytics.com https://region1.google-analytics.com https://bdbmqbmhvqqjddweyvwh.supabase.co wss://bdbmqbmhvqqjddweyvwh.supabase.co; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'self'
   Referrer-Policy: same-origin
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
@@ -45,6 +45,9 @@
 
 
 /release.json
+  Cache-Control: no-store
+
+/releases.json
   Cache-Control: no-store
 
 /sw.js
