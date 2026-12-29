@@ -15,9 +15,12 @@ export const FORM_URL = `https://docs.google.com/forms/d/e/${FORM_ID}/formRespon
 const MAX_BODY_CHARS = 6000;
 const UPSTREAM_TIMEOUT_MS = 15000;
 const limiter = createRateLimiter(10);
+const DEDUPE_MS = 30 * 1000;
+const recent = new Map();
 
 export function resetSuggestLimits() {
   limiter.reset();
+  recent.clear();
 }
 
 function json(data, status = 200, extra = {}) {
@@ -62,27 +65,53 @@ export async function onRequest({ request }) {
     return json({ ok: false, error: 'invalid_body' }, 400);
   }
 
-  let upstream;
-  try {
-    upstream = await fetch(FORM_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'user-agent': 'GameHours-Web',
-      },
-      body,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  // A double click or a retry of the same form content from the same client
+  // shares one send. A failed send is not kept, so it can be tried again.
+  const key = `${clientAddress(request)}\n${body}`;
+  const now = Date.now();
+  for (const [entryKey, entry] of recent) {
+    if (now - entry.at > DEDUPE_MS) recent.delete(entryKey);
+  }
+  let entry = recent.get(key);
+  if (!entry) {
+    const promise = (async () => {
+      let upstream;
+      try {
+        upstream = await fetch(FORM_URL, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'user-agent': 'GameHours-Web',
+          },
+          body,
+          redirect: 'follow',
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+      } catch (_) {
+        return { data: { ok: false, error: 'upstream_unreachable' }, status: 502, retryable: true };
+      }
+      if (upstream.status === 401 || upstream.status === 403) {
+        return {
+          data: { ok: false, formClosed: true, status: upstream.status },
+          status: upstream.status,
+          retryable: true,
+        };
+      }
+      if (upstream.status < 200 || upstream.status >= 400) {
+        return {
+          data: { ok: false, error: 'upstream_rejected', status: upstream.status },
+          status: 502,
+          retryable: true,
+        };
+      }
+      return { data: { ok: true }, status: 200 };
+    })();
+    entry = { at: now, promise };
+    recent.set(key, entry);
+    promise.then((result) => {
+      if (result.retryable && recent.get(key) === entry) recent.delete(key);
     });
-  } catch (_) {
-    return json({ ok: false, error: 'upstream_unreachable' }, 502);
   }
-
-  if (upstream.status === 401 || upstream.status === 403) {
-    return json({ ok: false, formClosed: true, status: upstream.status }, upstream.status);
-  }
-  if (upstream.status < 200 || upstream.status >= 400) {
-    return json({ ok: false, error: 'upstream_rejected', status: upstream.status }, 502);
-  }
-  return json({ ok: true });
+  const result = await entry.promise;
+  return json(result.data, result.status);
 }

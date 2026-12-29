@@ -27,9 +27,12 @@ const UPSTREAM_TIMEOUT_MS = 8000;
 const BODY_MAX = 20000;
 
 let lastGood = null;
+const ALARM_COOLDOWN_MS = 5 * 60 * 1000;
+let alarmState = null;
 
 export function resetReleaseCache() {
   lastGood = null;
+  alarmState = null;
 }
 
 function json(data, status = 200, extra = {}) {
@@ -215,28 +218,37 @@ async function raiseAlarm(context, error, hadCache) {
   const env = (context && context.env) || {};
   const webhook = String(env.RELEASE_ALARM_WEBHOOK || env.RELEASE_ALARM_URL || '').trim();
   if (!webhook) return 'logged';
-  try {
-    const res = await fetch(webhook, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': 'gamehours-release-alarm' },
-      body: JSON.stringify({
-        event: 'release_sources_failed',
-        service: 'gamehours',
-        message,
-        hadCache: Boolean(hadCache),
-        at: new Date().toISOString(),
-      }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) {
-      console.error(`[api/release] alarm webhook failed: HTTP ${res.status}`);
+  // Two failing requests at the same moment, or a retry within the cooldown,
+  // send one alarm instead of a storm of the same alert.
+  if (alarmState && Date.now() - alarmState.at < ALARM_COOLDOWN_MS) {
+    return alarmState.promise;
+  }
+  const promise = (async () => {
+    try {
+      const res = await fetch(webhook, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'user-agent': 'gamehours-release-alarm' },
+        body: JSON.stringify({
+          event: 'release_sources_failed',
+          service: 'gamehours',
+          message,
+          hadCache: Boolean(hadCache),
+          at: new Date().toISOString(),
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        console.error(`[api/release] alarm webhook failed: HTTP ${res.status}`);
+        return 'failed';
+      }
+      return 'sent';
+    } catch (alarmError) {
+      console.error(`[api/release] alarm webhook failed: ${errorTag(alarmError, 200)}`);
       return 'failed';
     }
-    return 'sent';
-  } catch (alarmError) {
-    console.error(`[api/release] alarm webhook failed: ${errorTag(alarmError, 200)}`);
-    return 'failed';
-  }
+  })();
+  alarmState = { at: Date.now(), promise };
+  return promise;
 }
 
 export async function onRequest(context) {

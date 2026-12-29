@@ -197,7 +197,15 @@ async function saveUsername(env, profile, raw, nowMs = Date.now()) {
   const patch = lockedUntil ? { username: name, username_locked_until: lockedUntil } : { username: name };
   const pid = encodeURIComponent(String(profile.id));
   const keyHash = encodeURIComponent(String(profile.key_hash));
-  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${keyHash}`, {
+  // Only change the name while the lock is still the one we read. A second
+  // request at the same moment then matches no row instead of changing the
+  // name twice or bypassing the 15-day lock.
+  const lockGuard = !changing
+    ? ''
+    : (typeof profile.username_locked_until === 'string' && profile.username_locked_until
+      ? `&username_locked_until=eq.${encodeURIComponent(profile.username_locked_until)}`
+      : '&username_locked_until=is.null');
+  const res = await rest(env, `profiles?id=eq.${pid}&key_hash=eq.${keyHash}${lockGuard}`, {
     method: 'PATCH',
     headers: {
       'content-type': 'application/json',
@@ -219,6 +227,44 @@ async function saveUsername(env, profile, raw, nowMs = Date.now()) {
     if (Array.isArray(parsed)) rows = parsed;
   } catch (_) {
     // A no-content reply is fine; read the saved row again below.
+  }
+  if (rows.length === 0) {
+    // Another request changed the account first. Return its state, or the
+    // lock it now holds, instead of claiming this change was saved.
+    let fresh = null;
+    try {
+      const freshRes = await rest(env, `profiles?select=${PROFILE_FIELDS}&id=eq.${pid}&limit=1`);
+      if (freshRes.ok) {
+        const freshRows = await freshRes.json();
+        if (Array.isArray(freshRows)) fresh = freshRows[0] || null;
+      }
+    } catch (_) {
+      // Fall through to the conflict answer below.
+    }
+    if (fresh && typeof fresh.username === 'string' && fresh.username.trim().toLowerCase() === name.toLowerCase()) {
+      return { ok: true, status: 200, body: { ok: true, account: accountFromProfile(fresh, nowMs) } };
+    }
+    const freshUntil = fresh && typeof fresh.username_locked_until === 'string'
+      ? Date.parse(fresh.username_locked_until)
+      : NaN;
+    if (fresh && Number.isFinite(freshUntil) && freshUntil > nowMs) {
+      const unlockAt = new Date(freshUntil).toISOString();
+      return {
+        ok: false,
+        status: 423,
+        body: {
+          error: 'username_locked',
+          message: `Username is locked until ${unlockAt}.`,
+          unlockAt,
+          account: accountFromProfile(fresh, nowMs),
+        },
+      };
+    }
+    return {
+      ok: false,
+      status: 409,
+      body: { error: 'username_changed', message: 'Username changed on another request. Try again.' },
+    };
   }
   const saved = rows[0] || null;
   const until = saved && saved.username_locked_until !== undefined
@@ -274,7 +320,21 @@ async function rotateKey(env, oldHash, newHash) {
   } catch (_) {
     // A no-content reply is fine; the old hash guard was in the request.
   }
-  if (rows.length === 0) return { status: 401, body: { error: 'invalid_key' } };
+  if (rows.length === 0) {
+    // A second request at the same moment can move the hash before this PATCH.
+    // If the new hash now owns this same profile, the rotation is complete.
+    const already = await findProfile(env, newHash);
+    if (already && String(already.id) === String(profile.id)) {
+      return { status: 200, body: { ok: true, rotated: true } };
+    }
+    if (already) {
+      return {
+        status: 409,
+        body: { error: 'key_in_use', message: 'That key is already used by another account. Try again.' },
+      };
+    }
+    return { status: 401, body: { error: 'invalid_key' } };
+  }
   return { status: 200, body: { ok: true, rotated: true } };
 }
 

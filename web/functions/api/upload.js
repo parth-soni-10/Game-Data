@@ -303,9 +303,26 @@ async function ensureDevice(env, profileId, raw) {
       body: JSON.stringify({ id: wanted, profile_id: profileId, name, last_seen: now }),
     });
     if (insert.ok) return wanted;
-    // 409 means that id is already used by another profile. Fall through and
-    // let the database give this profile a fresh device row.
     if (insert.status !== 409) throw new HttpError(502);
+    // A duplicate upload at the same moment can insert this device first.
+    // Re-read before falling back, so the same device never gets a second row.
+    const again = await rest(
+      env,
+      `devices?select=id&id=eq.${wanted}&profile_id=eq.${profileId}&limit=1`,
+    );
+    if (!again.ok) throw new HttpError(502);
+    const againRows = await again.json();
+    if (Array.isArray(againRows) && againRows.length > 0) {
+      const update = await rest(env, `devices?id=eq.${wanted}&profile_id=eq.${profileId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify({ name, last_seen: now }),
+      });
+      if (!update.ok) throw new HttpError(502);
+      return wanted;
+    }
+    // 409 from another profile's device id: let the database give this
+    // profile a fresh device row.
   }
 
   const created = await rest(env, 'devices?select=id', {

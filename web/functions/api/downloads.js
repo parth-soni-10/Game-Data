@@ -12,10 +12,13 @@ const UPSTREAM_TIMEOUT_MS = 8000;
 const DOWNLOAD_WINDOW_MS = 60 * 1000;
 const MAX_DOWNLOAD_POSTS_PER_WINDOW = 30;
 const downloadLimits = new Map();
+const BUMP_DEDUPE_MS = 5 * 1000;
+const recentBumps = new Map();
 
 // Tests call this between cases; each isolate keeps its own counters.
 export function resetDownloadLimits() {
   downloadLimits.clear();
+  recentBumps.clear();
 }
 
 function clientAddress(request) {
@@ -137,16 +140,41 @@ export async function onRequest(context) {
           'retry-after': String(limit.retryAfter),
         });
       }
-      const res = await rest(env, 'rpc/bump_download', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      });
-      if (!res.ok) return json({ error: 'unavailable' }, 502);
-      // Read the total after the bump so the reply always includes this click.
-      // The database function used to return the total from before the bump.
-      const total = await readDownloads(env);
-      if (total === null) return json({ error: 'unavailable' }, 502);
+      // One click can send the same empty POST twice at the same moment, or
+      // retry after a lost reply. One client shares one bump for a short time,
+      // so the stored count moves once; a failure is not kept.
+      const key = clientAddress(request);
+      const now = Date.now();
+      for (const [entryKey, entry] of recentBumps) {
+        if (now - entry.at > BUMP_DEDUPE_MS) recentBumps.delete(entryKey);
+      }
+      let entry = recentBumps.get(key);
+      if (!entry) {
+        const promise = (async () => {
+          const res = await rest(env, 'rpc/bump_download', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          });
+          if (!res.ok) throw new Error(`bump ${res.status}`);
+          // Read the total after the bump so the reply always includes this click.
+          // The database function used to return the total from before the bump.
+          const total = await readDownloads(env);
+          if (total === null) throw new Error('total unavailable');
+          return total;
+        })();
+        entry = { at: now, promise };
+        recentBumps.set(key, entry);
+        promise.catch(() => {
+          if (recentBumps.get(key) === entry) recentBumps.delete(key);
+        });
+      }
+      let total;
+      try {
+        total = await entry.promise;
+      } catch (_) {
+        return json({ error: 'unavailable' }, 502);
+      }
       return json({ downloads: total });
     }
 
