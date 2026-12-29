@@ -146,7 +146,7 @@ Declared on `.recap-page` in `web/css/recap.css`; dark values are repeated in
 | Success | `--recap-good` | `#2e7a59` | `#b9d38a` |
 | Error / bad | `--recap-bad` | `#b14034` | `#f08a7a` |
 | Text on bad | `--recap-on-bad` | `#ffffff` | `#1f0a06` |
-| Warning | `--recap-warn` | `#9a6b1f` | `#e9b25d` |
+| Warning | `--recap-warn` | `#6b4812` | `#f5c276` |
 | Hairline stroke | `--recap-line` | `#e8e9f0` | `#30363d` |
 | Strong stroke | `--recap-line-strong` | `#d7d9e4` | `#484f58` |
 | Canvas dot grid | `--recap-dots` | `rgba(34, 38, 64, 0.09)` | `rgba(255, 255, 255, 0.055)` |
@@ -309,6 +309,8 @@ than Fluent's default UI corner tokens; the values are recorded, not replaced.
 | Token | Value | Use |
 | --- | --- | --- |
 | `--radius` | `10px` | Shared site control radius (buttons, toast, text fields, panel controls; 11 uses). |
+| `--radius-card` | `18px` | Demo frame wrapper card radius. |
+| `--radius-pill` | `999px` | Pill control and badge radius. |
 | `--recap-radius-frame` | `32px` | Outer `.recap-frame` app shell. |
 | `--recap-radius-card` | `26px` | `.recap-panel` and matching recap cards. |
 | `--recap-radius-inner` | `18px` | Inner recap surfaces where used. |
@@ -560,3 +562,24 @@ identical:
 - `ui-check-shots/before/` and `ui-check-shots/after/` hold the tracked
   representative screenshots used to compare the pages before and after this
   move (`home`, `leaderboard`, `about`; 390px and 1280px; light and dark).
+
+## UI quality pass (29 December 2026)
+
+- The demo page (`/demo`) is the screen used for the before/after critique.
+  Its badge text now uses `--band-ink` again (the `.demo-page__bar p` rule was
+  overriding it) and the bar, badge, link, frame wrapper and note use the
+  spacing tokens (`--space-1`, `--space-2`, `--space-4`, `--space-5`) and the
+  radius tokens (`--radius`, `--radius-card`, `--radius-pill`).
+- `--recap-warn` is `#6b4812` in the light theme and `#f5c276` in dark so
+  stale-warning text passes 4.5:1 on its tinted chip over the hero gradient. `tests/contrast.test.mjs`
+  checks the badge pair and the stale chip pairs in both themes.
+- `.recap-icon-button` now has `flex: none`, so the theme toggle keeps its
+  44px square target when the recap controls are tight.
+- The raw-value guard is `scripts/check-css-tokens.mjs`: raw colour literals
+  fail outright, and new raw spacing or radius values fail unless they are in
+  the frozen `scripts/css-raw-baseline.json` legacy list (947 reviewed one-off
+  declarations at the time of this pass). The CI web job runs the guard and
+  `tests/css-tokens.test.mjs` checks the same rules.
+- Screenshots: `ui-check-shots/quality-pass-before-demo-1280.png`,
+  `quality-pass-before-demo-360.png`, `quality-pass-after-demo-1280.png` and
+  `quality-pass-after-demo-360.png`.

@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 
 const siteCss = readFileSync(new URL('../web/css/site.css', import.meta.url), 'utf8');
 const recapCss = readFileSync(new URL('../web/css/recap.css', import.meta.url), 'utf8');
+const pagesCss = readFileSync(new URL('../web/css/pages.css', import.meta.url), 'utf8');
 const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
 function blockAfter(text, start) {
@@ -316,6 +317,43 @@ test('form field and quiet-button boundaries meet 3:1 with existing stroke token
     for (const [name, surface] of surfaces) {
       const ratio = contrast(stroke, surface);
       assert.ok(ratio >= 3, `${theme} ${stroke} on ${name}: ${ratio.toFixed(2)} < 3`);
+    }
+  }
+});
+
+test('demo badge and stale warning text pass on their real tinted backgrounds', () => {
+  const badge = pagesCss.match(/\.demo-page__bar \.demo-page__badge\s*\{([^}]*)\}/);
+  assert.ok(badge, 'demo badge override rule exists');
+  assert.match(badge[1], /color:\s*var\(--band-ink\)/);
+  assert.doesNotMatch(badge[1], /#[0-9a-f]{3,8}/i);
+  const bar = pagesCss.match(/\.demo-page__bar\s*\{([^}]*)\}/);
+  assert.ok(bar, 'demo bar rule exists');
+  assert.match(bar[1], /gap:\s*var\(--space-2\) var\(--space-4\)/);
+
+  for (const theme of ['light', 'dark']) {
+    const site = siteTokens(theme);
+    assertPair(token(site, 'band-ink'), token(site, 'band-bg'), `${theme} demo badge text on band`);
+  }
+
+  function rgbString(color) {
+    return `rgb(${color.slice(0, 3).map((value) => Math.round(value)).join(' ')})`;
+  }
+  for (const theme of ['light', 'dark']) {
+    const t = recapTokens(theme);
+    const warn = token(t, 'recap-warn');
+    const surfaces = [token(t, 'recap-panel'), token(t, 'recap-bg'), token(t, 'recap-field')];
+    const hero = token(t, 'recap-hero-bg');
+    const stops = [...hero.matchAll(/rgba?\([^)]+\)|#[0-9a-fA-F]{6}/g)]
+      .map((match) => parseColor(match[0]))
+      .filter(Boolean);
+    const bases = stops.filter((color) => color[3] === 1);
+    const overlays = stops.filter((color) => color[3] > 0 && color[3] < 1);
+    for (const base of bases) {
+      for (const overlay of overlays) surfaces.push(rgbString(composite(overlay, base)));
+    }
+    for (const surface of surfaces) {
+      const chip = mix(warn, surface, 0.12);
+      assertPair(warn, chip, `${theme} stale warning text on its tinted chip over ${surface}`);
     }
   }
 });

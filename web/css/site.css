@@ -45,6 +45,8 @@
   --pad: clamp(1rem, 4vw, 2.5rem);
   --max: 75rem;
   --radius: 10px;
+  --radius-card: 18px;
+  --radius-pill: 999px;
 
   /* Type, spacing and surface scale. Values match the existing design. */
   --text-2xs: 0.75rem;
