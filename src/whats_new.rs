@@ -240,9 +240,9 @@ mod tests {
         let notes = current_notes(&crate::updater::app_version())
             .expect("the running version must have real notes in CHANGELOG.md");
         assert!(!notes.is_empty());
-        assert!(notes
-            .iter()
-            .any(|note| note.title.contains("Steam non-Steam shortcuts now import from real files")));
+        assert!(notes.iter().any(|note| note
+            .title
+            .contains("Steam non-Steam shortcuts now import from real files")));
         assert!(!notes
             .iter()
             .any(|note| note.title.contains("AI session notes")));
