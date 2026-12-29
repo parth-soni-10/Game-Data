@@ -50,6 +50,7 @@
 
   const scripts = [
     ...(demo ? [['/js/dashboard-demo.js', false]] : []),
+    ['/js/sw-cleanup.js', false],
     ['/js/i18n.js', false],
     ['/js/suggest.js', false],
     ['/js/tooltip.js', false],
