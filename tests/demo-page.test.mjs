@@ -123,6 +123,14 @@ test('demo mode keeps the real key untouched and answers the dashboard APIs with
   assert.equal(nativeCalls.length, 1);
 });
 
+test('security headers allow the demo page to frame the dashboard on the same origin only', () => {
+  const headers = read('web/_headers');
+  const root = headers.slice(headers.indexOf('/*\n'), headers.indexOf('\n\n', headers.indexOf('/*\n')));
+  assert.match(root, /frame-ancestors 'self'/, 'CSP allows same-origin framing for the demo iframe');
+  assert.match(root, /X-Frame-Options: SAMEORIGIN/, 'X-Frame-Options allows same-origin framing');
+  assert.doesNotMatch(root, /frame-ancestors 'none'|X-Frame-Options: DENY/, 'external framing stays blocked');
+});
+
 test('the dashboard guard loads the demo script only for demo=1 before the real dashboard', () => {
   assert.ok(guardSource.includes('const demo = /(?:^\\?|&)demo=1(?:&|$)/.test(search);'));
   assert.ok(guardSource.includes("...(demo ? [['/js/dashboard-demo.js', false]] : []),"));
