@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.23.0
+
+- **Wrapped in the app.** Every user can open their own 2026 wrapped from the Wrapped tab or the home "2026 in review" card. The 32-second film uses only real local sessions on the PC, plays in the app, and saves a 1080 × 1920 MP4 clip or a PNG poster to Videos/GameHours. Reduced motion opens on the poster, and light and dark themes, keyboard control and small windows all work. Also updates zbus 5.19.2 and zvariant 5.15.2 in the lock file for two new RustSec advisories.
+
 ## 2.22.0
 
 - **Steam non-Steam shortcuts now import from real files.** The `shortcuts.vdf` reader now follows Valve's real binary VDF layout and no longer expects extra padding bytes, so real Steam shortcuts give entries instead of none. Malformed, cut-off and missing files keep the existing safe handling.
