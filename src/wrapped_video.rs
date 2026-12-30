@@ -14,6 +14,16 @@ pub fn video_supported() -> bool {
     cfg!(windows)
 }
 
+#[cfg(not(windows))]
+pub fn save_mp4(
+    _data: &WrappedData,
+    _path: &Path,
+    _progress: &AtomicU32,
+    _tick: &(dyn Fn() + Sync),
+) -> Result<(), String> {
+    Err("Video export is only available on Windows in this app.".into())
+}
+
 #[cfg(windows)]
 pub fn save_mp4(
     data: &WrappedData,
