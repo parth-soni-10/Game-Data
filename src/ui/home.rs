@@ -1661,6 +1661,7 @@ impl GameHoursApp {
             .parse()
             .unwrap_or(2026);
         let summary = year_summary(&self.cache.all, year);
+        let mut open_wrapped = false;
         card_frame().show(ui, |ui| {
             ui.set_width((width - 32.0).max(200.0));
             ui.horizontal(|ui| {
@@ -1713,7 +1714,14 @@ impl GameHoursApp {
                     );
                 }
             }
+            ui.add_space(GAP_SM);
+            if secondary_icon_button(ui, "play-circle", "Open wrapped").clicked() {
+                open_wrapped = true;
+            }
         });
+        if open_wrapped {
+            self.wrapped_open();
+        }
     }
 
     /// Daily summary of today's play limit with the live countdown and an

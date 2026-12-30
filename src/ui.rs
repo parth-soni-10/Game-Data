@@ -49,6 +49,7 @@ mod settings;
 mod tests;
 mod track;
 mod widgets;
+mod wrapped;
 
 use self::home::{home_controls_split, home_header_stacked};
 use self::sessions::{SessionPeriod, SessionSort, SESSION_PAGE_SIZE};
@@ -56,6 +57,7 @@ use self::widgets::{
     count_label, fit_text, mini_bars, nav_item_count, page_content_width, paint_grid,
     period_navigator, title_block, PAGE_PAD, SIDEBAR_W,
 };
+use self::wrapped::WrappedUi;
 
 /// What a native window close request should do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,6 +267,7 @@ pub(crate) fn storage_status_label_with(status: &str, local_only: bool) -> Strin
 enum Screen {
     Home,
     Leaderboard,
+    Wrapped,
     Track,
     Sessions,
     Library,
@@ -273,10 +276,11 @@ enum Screen {
 }
 
 /// Sidebar rows in display order. Leaderboard sits right below Recap.
-const RECAP_NAV: [(Screen, &str, &str); 4] = [
+const RECAP_NAV: [(Screen, &str, &str); 5] = [
     (Screen::Home, "Recap", "dashboard-square-02"),
     (Screen::Leaderboard, "Leaderboard", "chart-02"),
-    (Screen::Track, "Track", "play-circle"),
+    (Screen::Wrapped, "Wrapped", "play-circle"),
+    (Screen::Track, "Track", "timer-01"),
     (Screen::Sessions, "Sessions", "list-view"),
 ];
 
@@ -491,6 +495,7 @@ pub struct GameHoursApp {
     geometry_enabled: bool,
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
+    wrapped: WrappedUi,
 }
 
 impl GameHoursApp {
@@ -520,6 +525,7 @@ impl GameHoursApp {
         #[cfg(debug_assertions)]
         let initial_screen = match std::env::var("GAMEHOURS_START_SCREEN").as_deref() {
             Ok("leaderboard") => Screen::Leaderboard,
+            Ok("wrapped") => Screen::Wrapped,
             Ok("track") => Screen::Track,
             Ok("sessions") => Screen::Sessions,
             Ok("library") => Screen::Library,
@@ -597,6 +603,7 @@ impl GameHoursApp {
             geometry_enabled,
             monitor_max: None,
             window_dirty_at: None,
+            wrapped: WrappedUi::default(),
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
         #[cfg(debug_assertions)]
@@ -606,6 +613,10 @@ impl GameHoursApp {
             _ => {}
         }
         app.rebuild();
+        #[cfg(debug_assertions)]
+        if matches!(initial_screen, Screen::Wrapped) {
+            app.wrapped_open();
+        }
         // Debug-only screenshot hook: GAMEHOURS_DIALOG=track|remove|edit|confirm
         #[cfg(debug_assertions)]
         {
@@ -1049,6 +1060,7 @@ impl GameHoursApp {
             match self.screen {
                 Screen::Home => self.home(ui),
                 Screen::Leaderboard => self.leaderboard(ui),
+                Screen::Wrapped => self.wrapped_screen(ui),
                 Screen::Track => self.track(ui),
                 Screen::Sessions => self.sessions(ui),
                 Screen::Library => self.library(ui),
@@ -1475,12 +1487,18 @@ impl GameHoursApp {
             )));
         }
         if let Some(screen) = rail_out.next_screen {
+            if self.screen == Screen::Wrapped && screen != Screen::Wrapped {
+                self.wrapped.pause();
+            }
             self.screen = screen;
             if screen == Screen::Sessions {
                 self.focus_search = false;
             }
             if screen == Screen::Leaderboard {
                 self.shared.refresh_leaderboard();
+            }
+            if screen == Screen::Wrapped {
+                self.wrapped_open();
             }
         }
 
@@ -1531,6 +1549,7 @@ impl GameHoursApp {
             ui.set_width(width);
             let stacked = match self.screen {
                 Screen::Home => home_header_stacked(width),
+                Screen::Wrapped => width < 520.0,
                 Screen::Track => width < 560.0,
                 Screen::Sessions | Screen::Library | Screen::Plan => width < 900.0,
                 Screen::Settings | Screen::Leaderboard => width < 360.0,
@@ -1679,6 +1698,9 @@ impl GameHoursApp {
                 }
             }
             Screen::Plan => {
+                badge(ui, "Local data");
+            }
+            Screen::Wrapped => {
                 badge(ui, "Local data");
             }
             Screen::Settings => {
@@ -2262,6 +2284,16 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
+        if self.screen == Screen::Wrapped {
+            self.wrapped.advance();
+            self.wrapped.poll_export();
+            self.wrapped_shortcuts(ctx);
+            if self.wrapped.playing {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            } else if self.wrapped.export.is_some() {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
         let interval = home::hidden_repaint_interval(
             self.tray.is_some() && !self.window_visible,
             self.shared.config().low_memory_tray,
@@ -2557,7 +2589,7 @@ fn sidebar_rail(
             StrokeKind::Inside,
         );
     }
-    ui.add_space(if compact { GAP_SM } else { GAP_LG });
+    ui.add_space(if compact { GAP_XS } else { GAP_LG });
 
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), CONTROL_H), Sense::click());
@@ -2630,10 +2662,10 @@ fn sidebar_rail(
     if response.clicked() || keyboard {
         open_search = true;
     }
-    ui.add_space(if compact { GAP_SM } else { GAP_LG });
+    ui.add_space(if compact { GAP_XS } else { GAP_LG });
 
     section(ui, "Recap");
-    ui.add_space(if compact { 2.0 } else { GAP_XS + 2.0 });
+    ui.add_space(if compact { 1.0 } else { GAP_XS + 2.0 });
     for (screen, label, icon_name) in RECAP_NAV {
         let count = if screen == Screen::Sessions {
             Some(rail.session_count.to_string())
@@ -2646,9 +2678,9 @@ fn sidebar_rail(
         ui.add_space(if compact { 0.0 } else { 2.0 });
     }
 
-    ui.add_space(if compact { GAP_XS } else { GAP_MD });
+    ui.add_space(if compact { 2.0 } else { GAP_MD });
     section(ui, "Library");
-    ui.add_space(if compact { 2.0 } else { GAP_XS + 2.0 });
+    ui.add_space(if compact { 1.0 } else { GAP_XS + 2.0 });
     for (screen, label, icon_name) in LIBRARY_NAV {
         let count = if screen == Screen::Library {
             Some(rail.library_count.to_string())
@@ -2676,8 +2708,8 @@ fn sidebar_rail(
         }
     }
 
-    ui.add_space(if compact { GAP_SM } else { GAP_LG });
-    let card_pad = if compact { 10 } else { 14 };
+    ui.add_space(if compact { GAP_XS } else { GAP_LG });
+    let card_pad = if compact { 4 } else { 14 };
     Frame::NONE
         .fill(panel())
         .stroke(Stroke::new(1.0_f32, line()))
@@ -2695,13 +2727,13 @@ fn sidebar_rail(
                     );
                 });
             });
-            ui.add_space(if compact { 4.0 } else { GAP_SM });
+            ui.add_space(if compact { 1.0 } else { GAP_SM });
             ui.label(
                 RichText::new(fmt_duration(rail.week_seconds, true))
                     .font(display_font(25.0))
                     .color(text_color()),
             );
-            ui.add_space(2.0);
+            ui.add_space(if compact { 1.0 } else { 2.0 });
             ui.label(
                 RichText::new(rail.week_label)
                     .font(FontId::proportional(10.5))
@@ -2710,7 +2742,7 @@ fn sidebar_rail(
             if let Some(goal) = rail.goal {
                 let (pct, note, met) =
                     widgets::daily_goal_status(goal.today_seconds, goal.goal_minutes);
-                ui.add_space(GAP_SM);
+                ui.add_space(if compact { 2.0 } else { GAP_SM });
                 ui.horizontal(|ui| {
                     ui.label(mono_label("DAILY GOAL", 10.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2721,9 +2753,9 @@ fn sidebar_rail(
                         }));
                     });
                 });
-                ui.add_space(4.0);
+                ui.add_space(if compact { 1.0 } else { 4.0 });
                 widgets::goal_progress_bar(ui, pct, met);
-                ui.add_space(GAP_SM);
+                ui.add_space(if compact { 2.0 } else { GAP_SM });
                 ui.label(
                     RichText::new(format!(
                         "{} of {} today",
