@@ -6,7 +6,6 @@
 # 2.6.11: the two quick-xml holds left when eframe 0.38 moved the
 # accessibility bridge to zbus 5 and quick-xml 0.41 (RUSTSEC-2026-0194 and
 # RUSTSEC-2026-0195 are no longer in the lock file).
-# 2026-12-27: RUSTSEC-2026-0724 (zbus 5.19.0). zbus is pulled in only by the
-# Linux accessibility bridge through eframe/accesskit; Windows builds do not
-# compile it. Upgrade when accesskit moves to zbus 6.9 or newer.
-ignore = ["RUSTSEC-2026-0724"]
+# 2026-12-30: RUSTSEC-2026-0724 (zbus 5.19.0) is fixed by the zbus 5.19.2 and
+# zvariant 5.15.2 lock file update, so there is no ignore entry right now.
+ignore = []
