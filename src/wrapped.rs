@@ -287,6 +287,47 @@ pub fn wrapped_stats(data: &WrappedData) -> Vec<WrappedStat> {
     stats
 }
 
+/// Real whole-percent share of the year spent in the top game, for example
+/// `83`. None when there is no top game or the share rounds to zero, so the
+/// film never shows a 0% or an invented share.
+pub fn top_game_share(data: &WrappedData) -> Option<u32> {
+    let (_, seconds) = data.top_game.as_ref()?;
+    if data.total_seconds <= 0 || *seconds <= 0 {
+        return None;
+    }
+    let share = ((*seconds as f64 / data.total_seconds as f64) * 100.0).round() as u32;
+    (share > 0).then_some(share.min(100))
+}
+
+/// Closing sign-off for the film, built only from real values, for example
+/// "27 sessions. 4 games. 6 days in a row." Missing or zero values are left
+/// out. When no stat is present it falls back to the real total.
+pub fn closing_line(data: &WrappedData) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(sessions) = data.sessions.filter(|value| *value > 0) {
+        parts.push(format!(
+            "{sessions} {}.",
+            if sessions == 1 { "session" } else { "sessions" }
+        ));
+    }
+    if let Some(games) = data.games_played.filter(|value| *value > 0) {
+        parts.push(format!(
+            "{games} {}.",
+            if games == 1 { "game" } else { "games" }
+        ));
+    }
+    if let Some(streak) = data.longest_streak.filter(|value| *value > 0) {
+        parts.push(format!(
+            "{streak} {} in a row.",
+            if streak == 1 { "day" } else { "days" }
+        ));
+    }
+    if parts.is_empty() {
+        return format!("{} in {}.", short_duration(data.total_seconds), data.year);
+    }
+    parts.join(" ")
+}
+
 /// Plain text version for screen readers and the page transcript.
 pub fn wrapped_text(data: &WrappedData) -> String {
     let mut lines = Vec::new();
@@ -510,6 +551,47 @@ mod tests {
         assert_eq!(data.total_seconds, 2 * 3600);
         assert_eq!(data.top_game.unwrap().1, 2 * 3600);
         assert_eq!(data.busiest.unwrap().0, "January");
+    }
+
+    #[test]
+    fn closing_line_and_top_game_share_use_only_real_values() {
+        let data = build_2026(&[record("Hades II", day(2026, 3, 14, 20), 3)]).expect("wrapped");
+        // One 3-hour session in one game: streak 1, share 100%.
+        assert_eq!(closing_line(&data), "1 session. 1 game. 1 day in a row.");
+        assert_eq!(top_game_share(&data), Some(100));
+        // Two games, the top one holds 3 of 4 hours: 75%.
+        let records = vec![
+            record("Hades II", day(2026, 3, 14, 20), 3),
+            record("Celeste", day(2026, 3, 15, 20), 1),
+        ];
+        let data = build_2026(&records).expect("wrapped");
+        assert_eq!(closing_line(&data), "2 sessions. 2 games. 2 days in a row.");
+        assert_eq!(top_game_share(&data), Some(75));
+        // A top game that rounds to 0% is left out, not shown as 0%.
+        let spread = vec![
+            record("Big", day(2026, 4, 1, 10), 1),
+            record("Rest", day(2026, 4, 2, 10), 400),
+        ];
+        let data = build_2026(&spread).expect("wrapped");
+        assert_eq!(top_game_share(&data), Some(100));
+        let mut tiny = data.clone();
+        tiny.total_seconds = 100_000;
+        if let Some((_, seconds)) = tiny.top_game.as_mut() {
+            *seconds = 1;
+        }
+        assert_eq!(top_game_share(&tiny), None);
+        // No stats and no top game: the closing falls back to the total.
+        let minimal = WrappedData {
+            year: 2026,
+            total_seconds: 38,
+            top_game: None,
+            games_played: None,
+            sessions: None,
+            longest_streak: None,
+            busiest: None,
+        };
+        assert_eq!(closing_line(&minimal), "38s in 2026.");
+        assert_eq!(top_game_share(&minimal), None);
     }
 
     #[test]
