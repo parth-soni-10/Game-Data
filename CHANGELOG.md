@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.24.0
+
+- **Wrapped film redesign.** The in-app 2026 wrapped film is now one printed paper page: a factual time-played label, the total counted in fixed-width digits with a lime marker stroke, your busiest game marked as the sentence lands, a receipt ledger with the top game's real hours and share of the year, ruled rows for real stats only, and an ink sign-off band built from real values. One ease family drives every entrance, and the finished page holds as the poster and the saved 1080 × 1920 PNG and MP4.
+
 ## 2.23.0
 
 - **Wrapped in the app.** Every user can open their own 2026 wrapped from the Wrapped tab or the home "2026 in review" card. The 32-second film uses only real local sessions on the PC, plays in the app, and saves a 1080 × 1920 MP4 clip or a PNG poster to Videos/GameHours. Reduced motion opens on the poster, and light and dark themes, keyboard control and small windows all work. Also updates zbus 5.19.2 and zvariant 5.15.2 in the lock file for two new RustSec advisories.
