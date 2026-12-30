@@ -686,3 +686,56 @@ surfaces with no horizontal overflow. `/dashboard` without demo redirects to
 The local API proxy returned a 502 for `/api/releases` on `/changelog` and
 `/releases`; those two pages still rendered dark and had no other errors. The
 live post-deploy check is recorded in the change report.
+
+## In-app 2026 wrapped film (30 December 2026)
+
+The in-app film (`src/wrapped.rs`, `src/wrapped_render.rs`, `src/ui/wrapped.rs`)
+is still the fixed paper stage (paper ground, ink text, olive units, lime
+highlighter) drawn with Space Grotesk and IBM Plex Mono. The composition is
+now an annotated printed page, not a stack of tiles:
+
+- **Concept:** one printed paper page being filled in. The motion verb is
+  "print and mark": entries settle, rules and marker strokes wipe in.
+- **Scenes:** (1) a factual label (`TIME PLAYED · JAN 1 TO DEC 31, 2026`) and
+  the counted total in fixed-width digits, settled by a double lime marker
+  stroke under the number; (2) the plain sentence, with the top game marked by
+  a lime stroke that draws left to right as the word lands; (3) a receipt-style
+  ledger: a featured `MOST PLAYED` row with the top game's real hours and real
+  share of the year, then one ruled row per real stat (games, sessions, days in
+  a row); (4) a full-width ink sign-off band that wipes up and holds a closing
+  line built only from real values (`closing_line`), plus the site and year.
+- **Type:** display numbers and the closing line use tight tracking and fixed
+  digit cells; mono labels stay tracked and small; the sentence uses normal
+  body tracking. A missing or zero value and a zero percent share leave no row
+  or text behind.
+- **Motion:** one ease family. Entries ease out (words rise 16 px, rows rise
+  12 px, 0.45–0.5 s); rules, marker strokes and the band wipe ease in-out
+  (0.5–0.85 s). All motion settles by about 18.1 s and the finished page holds
+  to 32 s, which is also the reduced-motion still and the PNG poster.
+- **References opened for this pass:** Spotify 2026 Wrapped
+  (<https://newsroom.spotify.com/2026-wrapped/>,
+  <https://newsroom.spotify.com/2026-12-02/2026-wrapped-user-experience/>),
+  Spotify's 2025 Wrapped design interview
+  (<https://spotifyselects.substack.com/p/designing-2025-wrapped-turning-a>),
+  Steam Replay 2026 (public replay page
+  <https://store.steampowered.com/replay/76561198096867218/2026>, Steam news
+  <https://store.steampowered.com/news/app/593110/view/685272339021037992>,
+  Polygon coverage
+  <https://www.polygon.com/steam-replay-2026-games-summary-spotify-wrapped/>),
+  PlayStation Wrap-Up 2026
+  (<https://blog.playstation.com/2026/12/08/relive-your-year-of-gaming-with-playstation-wrap-up-2026-available-starting-this-week/>),
+  Apple Music Replay '26
+  (<https://www.apple.com/newsroom/2026/11/apple-music-replay-launches-redesigned-highlight-reel-and-all-time-view/>)
+  and Letterboxd Year in Review 2025
+  (<https://letterboxd.com/year-in-review/>, read through a text proxy because
+  direct requests return 403).
+- **Blocked:** the signed-in Steam Replay flow (`store.steampowered.com/replay/`
+  redirects to Steam login), Letterboxd's personalized summary (sign-in) and
+  X/Twitter searches (X needs JavaScript and login, Nitter is offline, Google
+  returned 429). No X post was opened, so none is cited.
+- **Skills used:** `awwwards` (one concept, every frame a poster, one ease
+  family, footer as a closing composition, copy without filler),
+  `web-design-guidelines` (keyboard, focus, reduced motion, contrast) and
+  `antigravity-design-expert` only for its reduced-motion and smooth-entry
+  rules; its glass and floating-card direction was not used because the film
+  keeps the flat paper-and-ink look. No image or motion skill was available.
