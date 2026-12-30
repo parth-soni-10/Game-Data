@@ -2780,6 +2780,251 @@ mod tests {
         ));
     }
 
+    fn truck_row_and_auto() -> (
+        ScannedGame,
+        crate::gamedetect::AutoGame,
+        crate::procs::Snapshot,
+    ) {
+        let mut truck = game(ScanKind::Folder, None);
+        truck.name = "Euro.Truck.Simulator.2.v1.62.4.2-P2P".into();
+        let exe =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe";
+        truck.exe_path = exe.into();
+        let auto = crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path: exe.into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        };
+        let running = crate::procs::Snapshot {
+            paths: vec![exe.into()],
+            ..Default::default()
+        };
+        (truck, auto, running)
+    }
+
+    #[test]
+    fn a_short_pause_and_resume_then_exit_leaves_no_running_row() {
+        use chrono::Duration as ChronoDuration;
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-library-pause-row-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let (truck, auto, running) = truck_row_and_auto();
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        let started = engine.tick(&running, &Default::default(), &[], &autos, &stores, now);
+        assert_eq!(started.started.len(), 1);
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(10),
+        );
+        // Hotkey pause: the tracker pauses all sessions and ends only a
+        // session whose process has exited.
+        engine.pause_all();
+        assert!(engine.finish_exited(&running).is_empty());
+        // Resume at +20s, then the game closes at +26s.
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(20),
+        );
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(25),
+        );
+        let result = engine.tick(
+            &crate::procs::Snapshot::default(),
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(26),
+        );
+        assert_eq!(
+            result.finished.len(),
+            1,
+            "a closed game ends its session at once"
+        );
+        assert_eq!(
+            result.finished[0].duration, 15,
+            "10s before the pause plus 5s after resume"
+        );
+        let live = engine.live();
+        assert!(live.is_empty(), "no session stays open after the exit");
+        assert!(
+            !is_running_now(&truck, &live, &[]),
+            "the Library row must not stay RUNNING NOW after the game closed"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_running_game_keeps_its_row_after_pause_and_resume() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-library-running-row-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let (truck, auto, running) = truck_row_and_auto();
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        assert_eq!(
+            engine
+                .tick(&running, &Default::default(), &[], &autos, &stores, now)
+                .started
+                .len(),
+            1
+        );
+        engine.pause_all();
+        assert!(engine.finish_exited(&running).is_empty());
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + chrono::Duration::seconds(10),
+        );
+        let live = engine.live();
+        assert_eq!(live.len(), 1, "the open game keeps its session");
+        assert!(
+            is_running_now(&truck, &live, &[]),
+            "a live session still marks the Library row as RUNNING NOW"
+        );
+        assert!(
+            is_running_now(&truck, &[], &autos),
+            "a game whose process runs now still marks the row as RUNNING NOW"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_pause_alone_does_not_end_the_session() {
+        use chrono::Duration as ChronoDuration;
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-library-pause-only-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let (_, auto, running) = truck_row_and_auto();
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        engine.tick(&running, &Default::default(), &[], &autos, &stores, now);
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(4),
+        );
+        engine.pause_all();
+        let finished = engine.finish_exited(&running);
+        assert!(
+            finished.is_empty(),
+            "a pause alone must not end a session while the game is open"
+        );
+        assert_eq!(engine.live().len(), 1);
+        // No play time grows while paused; resuming opens a new segment.
+        engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(30),
+        );
+        let result = engine.tick(
+            &crate::procs::Snapshot::default(),
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(31),
+        );
+        assert_eq!(result.finished.len(), 1);
+        assert_eq!(
+            result.finished[0].duration, 4,
+            "the paused gap is not counted, and the pause did not end the session"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_folder_game_that_closes_while_paused_ends_its_session_and_row() {
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-library-paused-folder-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let (truck, _, running) = truck_row_and_auto();
+        let folder_game = crate::steam::SteamGame {
+            appid: "dir:Euro.Truck.Simulator.2.v1.62.4.2-P2P".into(),
+            name: truck.name.clone(),
+            install_dir: std::path::PathBuf::from(
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P",
+            ),
+            store: "Other".into(),
+        };
+        let key = folder_game.key();
+        let games = vec![folder_game];
+        let stores = std::collections::HashMap::from([(key, "Other".to_string())]);
+        let now = chrono::Utc::now();
+        assert_eq!(
+            engine
+                .tick(&running, &Default::default(), &games, &[], &stores, now)
+                .started
+                .len(),
+            1
+        );
+        assert!(is_running_now(&truck, &engine.live(), &[]));
+        // Hotkey pause while the game is still open keeps the session, but
+        // clears the running row. Closing the game while still paused ends it.
+        engine.pause_all();
+        assert!(engine.finish_exited(&running).is_empty());
+        assert_eq!(engine.live().len(), 1);
+        let finished = engine.finish_exited(&crate::procs::Snapshot::default());
+        assert_eq!(
+            finished.len(),
+            1,
+            "a game closed while paused ends its session at once"
+        );
+        let live = engine.live();
+        assert!(live.is_empty(), "no session stays open after the exit");
+        assert!(
+            !is_running_now(&truck, &live, &[]),
+            "the Library row must not stay RUNNING NOW after a paused close"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
     #[cfg(windows)]
     #[test]
     fn normalize_dir_strips_extended_prefix() {
