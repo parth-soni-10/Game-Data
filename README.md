@@ -188,6 +188,13 @@ A program is a game when a store owns it or its folder contains a store
 manifest or app id. The name and publisher are the last fallback for a copied
 game.
 
+**Battle.net:** there is no separate Battle.net scanner. Game Hours finds a
+Battle.net game through its Windows uninstall registry entry when the install
+folder is under `Battle.net` and holds a main exe; it then shows source
+`Installed app` and store `Battle.net`. The Battle.net launcher and its helper
+processes stay on the non-game list. Any other Battle.net game can be added with
+**Add a game…** or a configured folder.
+
 If the scan misses a game, open **Add a game…**. Pick the running `.exe`, or use
 **Browse…** to add its install folder. A typed path works too. The folder picker
 uses the same game rule as the scan; a folder with an `.exe` but no game record

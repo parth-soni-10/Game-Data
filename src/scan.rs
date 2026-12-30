@@ -1492,11 +1492,34 @@ fn amazon_games() -> Vec<Found> {
 
 // ------------------------------------------------------- registry sources
 
-#[cfg(windows)]
-fn reg_string(key: &winreg::RegKey, names: &[&str]) -> String {
+/// Store registry roots and the value that holds each install folder. Kept
+/// beside the reader so a test can check the real roots and value names
+/// without opening this PC's registry.
+#[cfg_attr(not(windows), allow(dead_code))]
+const STORE_REGISTRY_ROOTS: &[(&str, &str, &str)] = &[
+    (
+        r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
+        "Ubisoft",
+        "InstallDir",
+    ),
+    (
+        r"SOFTWARE\WOW6432Node\Electronic Arts\EA Games",
+        "EA",
+        "Install Dir",
+    ),
+    (r"SOFTWARE\WOW6432Node\Origin Games", "EA", "Install Dir"),
+];
+
+/// First non-empty registry string from `names`, trimmed and without quotes.
+/// A missing or blank value falls through to the next name.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn first_registry_string<F>(names: &[&str], mut read: F) -> String
+where
+    F: FnMut(&str) -> Option<String>,
+{
     for name in names {
-        if let Ok(value) = key.get_value::<String, _>(*name) {
-            let value = value.trim().trim_matches('"').to_string();
+        if let Some(raw) = read(name) {
+            let value = raw.trim().trim_matches('"').to_string();
             if !value.is_empty() {
                 return value;
             }
@@ -1506,25 +1529,17 @@ fn reg_string(key: &winreg::RegKey, names: &[&str]) -> String {
 }
 
 #[cfg(windows)]
+fn reg_string(key: &winreg::RegKey, names: &[&str]) -> String {
+    first_registry_string(names, |name| key.get_value::<String, _>(name).ok())
+}
+
+#[cfg(windows)]
 fn store_games_from_registry() -> Vec<Found> {
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY};
     use winreg::RegKey;
 
-    const ROOTS: &[(&str, &str, &str)] = &[
-        (
-            r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
-            "Ubisoft",
-            "InstallDir",
-        ),
-        (
-            r"SOFTWARE\WOW6432Node\Electronic Arts\EA Games",
-            "EA",
-            "Install Dir",
-        ),
-        (r"SOFTWARE\WOW6432Node\Origin Games", "EA", "Install Dir"),
-    ];
     let mut found = Vec::new();
-    for (path, store, value_name) in ROOTS.iter().copied() {
+    for (path, store, value_name) in STORE_REGISTRY_ROOTS.iter().copied() {
         let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE)
             .open_subkey_with_flags(path, KEY_READ | KEY_WOW64_32KEY)
         else {
@@ -1699,28 +1714,29 @@ fn installed_program(
     })
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+const UNINSTALL_PATHS: &[(&str, bool)] = &[
+    (
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        true,
+    ),
+    (
+        "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        true,
+    ),
+    (
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        false,
+    ),
+];
+
 #[cfg(windows)]
 fn installed_programs() -> Vec<Found> {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
 
-    const PATHS: &[(&str, bool)] = &[
-        (
-            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-            true,
-        ),
-        (
-            "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-            true,
-        ),
-        (
-            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-            false,
-        ),
-    ];
-
     let mut found = Vec::new();
-    for (path, machine) in PATHS {
+    for (path, machine) in UNINSTALL_PATHS {
         let root = if *machine {
             RegKey::predef(HKEY_LOCAL_MACHINE)
         } else {
@@ -3579,6 +3595,95 @@ mod tests {
         );
         let gone = root.join("Games").join("Gone EA Game");
         assert!(registry_store_game("EA", "Gone", &gone.to_string_lossy()).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn registry_scan_roots_and_value_names_match_the_stores() {
+        for expected in [
+            (
+                r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
+                "Ubisoft",
+                "InstallDir",
+            ),
+            (
+                r"SOFTWARE\WOW6432Node\Electronic Arts\EA Games",
+                "EA",
+                "Install Dir",
+            ),
+            (r"SOFTWARE\WOW6432Node\Origin Games", "EA", "Install Dir"),
+        ] {
+            assert!(STORE_REGISTRY_ROOTS.contains(&expected), "{expected:?}");
+        }
+        assert_eq!(UNINSTALL_PATHS.len(), 3);
+        assert_eq!(
+            UNINSTALL_PATHS
+                .iter()
+                .filter(|(_, machine)| *machine)
+                .count(),
+            2
+        );
+        assert!(UNINSTALL_PATHS
+            .iter()
+            .any(|(path, machine)| { !*machine && path.ends_with("CurrentVersion\\Uninstall") }));
+    }
+
+    #[test]
+    fn registry_string_values_skip_blanks_and_trim_quotes() {
+        let values = [
+            ("InstallLocation", "  \"D:\\Games\\Fallback\"  "),
+            ("Install Dir", r"D:\Games\Last"),
+        ];
+        let picked =
+            first_registry_string(&["InstallDir", "InstallLocation", "Install Dir"], |name| {
+                values
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_string())
+            });
+        assert_eq!(picked, r"D:\Games\Fallback");
+        assert_eq!(
+            first_registry_string(&["InstallDir"], |_| Some("   ".into())),
+            ""
+        );
+        assert_eq!(first_registry_string(&["Missing"], |_| None), "");
+    }
+
+    #[test]
+    fn registry_store_game_trims_quoted_installs_and_skips_blanks() {
+        let root = std::env::temp_dir().join(format!("gh-reg-quoted-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Quoted Game");
+        fs::create_dir_all(&game_dir).expect("game dir");
+        fs::write(game_dir.join("QuotedGame.exe"), b"MZ").expect("exe");
+        let quoted = format!("\"{}\"", game_dir.to_string_lossy());
+        let found = registry_store_game("Ubisoft", "42", &quoted).expect("quoted install");
+        assert_eq!(found.game.name, "Quoted Game");
+        assert_eq!(found.game.store, "Ubisoft");
+        assert!(registry_store_game("Ubisoft", "42", "   ").is_none());
+        let gone = root.join("Games").join("Gone Game");
+        assert!(registry_store_game("EA", "43", &gone.to_string_lossy()).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installed_program_uses_display_icon_and_skips_non_games() {
+        let root = std::env::temp_dir().join(format!("gh-reg-icon-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Icon Fallback");
+        fs::create_dir_all(&game_dir).expect("game dir");
+        let exe = game_dir.join("IconFallback.exe");
+        fs::write(&exe, b"MZ").expect("exe");
+        fs::write(game_dir.join("fmod.dll"), b"dll").expect("game marker");
+        let icon = format!("{},0", exe.to_string_lossy());
+        let found =
+            installed_program("Icon Fallback", "", "", &icon, "").expect("display icon fallback");
+        assert_eq!(found.game.name, "Icon Fallback");
+        assert_eq!(found.game.source, "Installed app");
+        assert_eq!(
+            normalize_dir(&found.game.install_dir),
+            normalize_dir(&display_path(&game_dir))
+        );
+        assert!(installed_program("VLC media player", "VideoLAN", "", &icon, "").is_none());
+        assert!(installed_program("", "", "", &icon, "").is_none());
         let _ = fs::remove_dir_all(root);
     }
 
