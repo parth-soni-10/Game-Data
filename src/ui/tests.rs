@@ -259,9 +259,13 @@ fn sidebar_key_state_shows_the_real_key_state() {
 #[test]
 fn sidebar_lists_leaderboard_right_below_recap() {
     let recap_labels: Vec<&str> = RECAP_NAV.iter().map(|(_, label, _)| *label).collect();
-    assert_eq!(recap_labels, ["Recap", "Leaderboard", "Track", "Sessions"]);
+    assert_eq!(
+        recap_labels,
+        ["Recap", "Leaderboard", "Wrapped", "Track", "Sessions"]
+    );
     assert_eq!(RECAP_NAV[0].0, Screen::Home);
     assert_eq!(RECAP_NAV[1].0, Screen::Leaderboard);
+    assert_eq!(RECAP_NAV[2].0, Screen::Wrapped);
     let library_labels: Vec<&str> = LIBRARY_NAV.iter().map(|(_, label, _)| *label).collect();
     assert_eq!(library_labels, ["Library", "Plan", "Settings"]);
     let mut screens: Vec<Screen> = RECAP_NAV
@@ -271,7 +275,7 @@ fn sidebar_lists_leaderboard_right_below_recap() {
         .collect();
     screens.sort_by_key(|screen| *screen as u8);
     screens.dedup();
-    assert_eq!(screens.len(), 7, "every sidebar page is listed once");
+    assert_eq!(screens.len(), 8, "every sidebar page is listed once");
     assert_eq!(super::TRACKED_APPS_LABEL, "Tracked apps");
 }
 

@@ -33,6 +33,8 @@ fast_qr = { version = "0.15", default-features = false }
 log = "0.4"
 simplelog = "0.12"
 rfd = { version = "0.16.1", default-features = false, features = ["xdg-portal", "async-std"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+fontdue = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
@@ -70,6 +72,7 @@ windows = { version = "0.101", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",

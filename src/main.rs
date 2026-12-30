@@ -69,6 +69,9 @@ mod watchlist;
 mod whats_new;
 mod window_state;
 mod wipe;
+mod wrapped;
+mod wrapped_render;
+mod wrapped_video;
 
 use std::fs;
 use std::path::Path;
