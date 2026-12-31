@@ -70,6 +70,7 @@ mod whats_new;
 mod window_state;
 mod wipe;
 mod wrapped;
+mod wrapped_notice;
 mod wrapped_render;
 mod wrapped_story;
 mod wrapped_story_render;

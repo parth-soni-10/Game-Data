@@ -70,6 +70,7 @@ pub enum Dialog {
     GameDetails(GameDetailsDialog),
     Suggest(SuggestDialog),
     WhatsNew(WhatsNewDialog),
+    WrappedReady(WrappedReadyDialog),
     Profiles(ProfilesDialog),
 }
 
@@ -148,6 +149,7 @@ impl Dialog {
                 Self::GameDetails(dialog) => dialog.open = false,
                 Self::Suggest(dialog) => dialog.open = false,
                 Self::WhatsNew(dialog) => dialog.open = false,
+                Self::WrappedReady(dialog) => dialog.open = false,
                 Self::Profiles(dialog) => dialog.open = false,
             }
             finish_dialog(ctx);
@@ -177,6 +179,7 @@ impl Dialog {
             Self::GameDetails(dialog) => dialog.show(ctx, shared),
             Self::Suggest(dialog) => dialog.show(ctx),
             Self::WhatsNew(dialog) => dialog.show(ctx),
+            Self::WrappedReady(dialog) => dialog.show(ctx),
             Self::Profiles(dialog) => dialog.show(ctx, shared),
         };
         if !keep {
@@ -199,6 +202,15 @@ impl Dialog {
     pub fn whats_new_closed(&self) -> Option<&str> {
         match self {
             Self::WhatsNew(dialog) if !dialog.open => Some(dialog.build()),
+            _ => None,
+        }
+    }
+
+    /// After the wrapped-ready popup closed: Some(true) when the user chose
+    /// "Open Wrapped", Some(false) for "Later", the close button or Escape.
+    pub fn wrapped_ready_closed(&self) -> Option<bool> {
+        match self {
+            Self::WrappedReady(dialog) if !dialog.open => Some(dialog.open_wrapped()),
             _ => None,
         }
     }
@@ -4001,6 +4013,134 @@ impl WhatsNewDialog {
     }
 }
 
+/// The on-open popup that tells the user their Wrapped is ready and offers to
+/// open it. Only built when real wrapped data exists; the hours, sessions,
+/// games, top game and player type shown are the real story values.
+pub struct WrappedReadyDialog {
+    year: i32,
+    rows: Vec<(&'static str, String)>,
+    pub open: bool,
+    open_wrapped: bool,
+}
+
+impl WrappedReadyDialog {
+    pub fn from_story(story: &crate::wrapped_story::WrappedStory) -> Self {
+        let mut rows: Vec<(&'static str, String)> = Vec::new();
+        rows.push((
+            "Hours played",
+            crate::wrapped_story::hours_label(story.total_seconds),
+        ));
+        rows.push(("Sessions", story.sessions.to_string()));
+        if story.games_played > 0 {
+            rows.push(("Games", story.games_played.to_string()));
+        }
+        if let Some((game, seconds)) = story.top_game() {
+            rows.push((
+                "Top game",
+                format!("{game} · {}", crate::wrapped_story::hours_label(*seconds)),
+            ));
+        }
+        if let Some(player) = &story.player_type {
+            rows.push(("Player type", player.tag.name().to_string()));
+        }
+        Self {
+            year: story.year,
+            rows,
+            open: true,
+            open_wrapped: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn year(&self) -> i32 {
+        self.year
+    }
+
+    #[cfg(test)]
+    pub fn rows(&self) -> &[(&'static str, String)] {
+        &self.rows
+    }
+
+    /// True after the user chose "Open Wrapped".
+    pub fn open_wrapped(&self) -> bool {
+        self.open_wrapped
+    }
+
+    /// "Later", the close button and Escape: close without opening Wrapped.
+    pub fn choose_later(&mut self) {
+        self.open = false;
+    }
+
+    /// The primary action: close and ask the app to open the Wrapped screen.
+    pub fn choose_open_wrapped(&mut self) {
+        self.open = false;
+        self.open_wrapped = true;
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let mut keep = self.open;
+        let mut open_now = false;
+        let mut later_now = false;
+        modal("Wrapped ready", 440.0).show(ctx, |ui| {
+            modal_header(
+                ui,
+                "calendar-03",
+                "Wrapped",
+                &format!("Your {} Wrapped is ready", self.year),
+                "A story of your year in games, built only from your real sessions on this PC.",
+                &mut keep,
+            );
+            soft_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (index, (label, value)) in self.rows.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(GAP_XS);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(label.to_uppercase())
+                                    .font(mono_medium(8.0))
+                                    .color(muted_color()),
+                            )
+                            .truncate(),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(value.as_str())
+                                        .font(FontId::proportional(11.5))
+                                        .color(text_color()),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    });
+                }
+            });
+            ui.add_space(GAP_LG);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, "Open Wrapped").clicked() {
+                    open_now = true;
+                    keep = false;
+                }
+                if secondary_button(ui, "Later").clicked() {
+                    later_now = true;
+                    keep = false;
+                }
+            });
+        });
+        if open_now {
+            self.choose_open_wrapped();
+        } else if later_now {
+            self.choose_later();
+        } else {
+            self.open = keep;
+        }
+        keep
+    }
+}
+
 // ------------------------------------------------------------------- profiles
 /// Quick switcher and setup for shared PC profiles. It shows the real
 /// profiles.json list, lets the current profile be renamed, adds an empty
@@ -5059,6 +5199,135 @@ mod tests {
         }
         assert!(!keep, "the X button must close the what's-new dialog");
         assert_eq!(dialog.whats_new_closed(), Some(build));
+    }
+
+    fn wrapped_story_fixture() -> crate::wrapped_story::WrappedStory {
+        use crate::store::Session;
+        use crate::timeutil::{format_iso, local_midnight};
+        use chrono::NaiveDate;
+
+        let date = NaiveDate::from_ymd_opt(2026, 3, 14).expect("date");
+        let start = local_midnight(date).expect("midnight") + chrono::Duration::hours(20);
+        let end = start + chrono::Duration::minutes(150);
+        let session = Session {
+            id: "wrapped-ready-fixture".into(),
+            game: "Hades II".into(),
+            start: format_iso(start),
+            end: format_iso(end),
+            duration: 9000,
+            deleted: false,
+            extra: serde_json::Map::new(),
+        };
+        crate::wrapped_story::build_story_2026(&[session]).expect("story from one real session")
+    }
+
+    #[test]
+    fn wrapped_ready_dialog_shows_real_story_values_and_actions() {
+        use super::WrappedReadyDialog;
+
+        assert!(
+            crate::wrapped_story::build_story_2026(&[]).is_none(),
+            "no sessions means no story and no popup"
+        );
+        let story = wrapped_story_fixture();
+        let mut dialog = WrappedReadyDialog::from_story(&story);
+        assert_eq!(dialog.year(), 2026);
+        let rows = dialog.rows();
+        assert!(rows.contains(&(
+            "Hours played",
+            crate::wrapped_story::hours_label(story.total_seconds)
+        )));
+        assert!(rows.contains(&("Sessions", "1".to_string())));
+        assert!(rows.contains(&("Games", "1".to_string())));
+        assert!(rows
+            .iter()
+            .any(|(label, value)| *label == "Top game" && value.starts_with("Hades II · ")));
+        assert!(rows
+            .iter()
+            .any(|(label, value)| *label == "Player type" && value == "WEEKEND WARRIOR"));
+
+        // Later closes without opening Wrapped.
+        dialog.choose_later();
+        assert!(!dialog.open);
+        assert!(!dialog.open_wrapped(), "Later must not open Wrapped");
+
+        // Open Wrapped closes and asks the app to open the Wrapped screen.
+        let mut dialog = WrappedReadyDialog::from_story(&story);
+        dialog.choose_open_wrapped();
+        assert!(!dialog.open);
+        assert!(dialog.open_wrapped(), "Open Wrapped must be reported");
+    }
+
+    #[test]
+    fn wrapped_ready_dialog_fits_at_640x600_in_dark_and_light() {
+        use super::WrappedReadyDialog;
+        use eframe::egui::{self, pos2, vec2, Rect};
+
+        let story = wrapped_story_fixture();
+        for theme in ["dark", "light"] {
+            let ctx = egui::Context::default();
+            crate::ui_theme::apply_theme(&ctx, theme, false);
+            let mut dialog = WrappedReadyDialog::from_story(&story);
+            let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 600.0));
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let out = ctx.run_ui(input, |ui| {
+                    dialog.show(ui.ctx());
+                });
+                out.drop_without_applying_deltas();
+            }
+            let area = ctx
+                .memory(|memory| memory.area_rect(egui::Id::unique(("gh-modal", "Wrapped ready"))))
+                .expect("wrapped ready dialog area");
+            assert!(
+                area.left() >= screen.left() - 0.5 && area.right() <= screen.right() + 0.5,
+                "{theme}: dialog must stay inside the 640 px width: {area:?}"
+            );
+            assert!(
+                area.top() >= screen.top() - 0.5 && area.bottom() <= screen.bottom() + 0.5,
+                "{theme}: dialog must stay inside the 600 px height: {area:?}"
+            );
+            assert!(dialog.open, "{theme}: the dialog waits for the user");
+        }
+    }
+
+    #[test]
+    fn wrapped_ready_escape_and_close_mark_it_dismissed() {
+        use super::{Dialog, WrappedReadyDialog};
+        use eframe::egui::{self, pos2, vec2, Event, Key, Modifiers, Rect};
+
+        let shared = dialog_test_shared();
+        let story = wrapped_story_fixture();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(640.0, 600.0));
+
+        let ctx = egui::Context::default();
+        crate::ui_theme::apply_theme(&ctx, "dark", false);
+        let mut dialog = Dialog::WrappedReady(WrappedReadyDialog::from_story(&story));
+        let mut keep = true;
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            keep = dialog.show(ui.ctx(), &shared);
+        });
+        out.drop_without_applying_deltas();
+        assert!(!keep, "Escape must close the wrapped-ready popup");
+        assert_eq!(
+            dialog.wrapped_ready_closed(),
+            Some(false),
+            "Escape counts as Later, not Open Wrapped"
+        );
     }
 
     #[test]
