@@ -81,6 +81,9 @@ impl AppPaths {
     pub fn whats_new_file(&self) -> PathBuf {
         self.root.join("whats_new.json")
     }
+    pub fn wrapped_notice_file(&self) -> PathBuf {
+        self.root.join("wrapped_notice.json")
+    }
     pub fn log_file(&self) -> PathBuf {
         self.root.join("logs").join("gamehours.log")
     }

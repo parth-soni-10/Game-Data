@@ -799,3 +799,36 @@ poster exports.
   with seeded sessions (full and stress data) and with an empty home; dark
   and light themes and a 860 × 640 window were checked in the built debug
   app. The MP4 export path was not re-recorded after this change.
+
+## Wrapped-ready popup on app open (31 December 2026)
+
+When a player opens the app and has real 2026 sessions, a popup offers to
+open the wrapped story (`WrappedReadyDialog` in `src/dialogs.rs`,
+`src/wrapped_notice.rs`, trigger in `src/ui.rs`).
+
+- **Same dialog system:** the popup uses the app's existing modal shell and
+  header (`modal`, `modal_header`, `soft_frame`, `primary_button`,
+  `secondary_button`, `mono_medium`, `display_font`) with the `calendar-03`
+  tile icon, the `WRAPPED` kicker and the title `Your 2026 Wrapped is ready`.
+  Nothing new was added to the visual system.
+- **Real values only:** the rows come from the same story data as the Wrapped
+  screen: hours played, sessions, games, top game with its real hours, and
+  the player type when a rule was met. With no 2026 sessions no popup is
+  built and nothing is shown.
+- **Actions:** `Open Wrapped` closes the popup and opens the Wrapped screen
+  (the story view); `Later`, the close button and Escape close it and leave
+  the current screen as it was.
+- **From any screen:** the trigger runs on app open, waits for the window,
+  no other dialog (so the what's-new dialog, when present, goes first) and no
+  running game, and does not depend on the current screen.
+- **Remembered:** the key `<year>@<build>` is saved in `wrapped_notice.json`
+  next to `window.json` when the popup closes, so it returns once per app
+  build and once per wrap year, not on every open. A missing, blank or
+  unreadable file counts as not shown yet. The file is listed in `wipe.rs`.
+- **Checks:** unit tests cover show and remember, a new build, a new wrap
+  year, no data, bad files, the dialog rows and actions, the 640 × 600 fit in
+  dark and light themes, and Escape. The built debug app was checked on
+  separate copies of the data folder: the popup appeared on open in dark and
+  light themes, `Open Wrapped` went straight to the story, `Later` stayed on
+  the recap, a relaunch did not show it again, an empty home showed no popup
+  and wrote no file, and a Settings start screen still showed the popup.

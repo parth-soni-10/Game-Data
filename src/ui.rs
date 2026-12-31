@@ -17,7 +17,7 @@ use crate::dialogs::{
     KeyResetDialog, LibraryRenameDialog, PendingDelete, PlayniteImportDialog, ProfilesDialog,
     ReconcileDialog, RemoveGames, RenameGameDialog, RestoreBackupDialog, ReviewDialog,
     SessionEditor, SiblingDialog, SoftwareDialog, StartPlayingDialog, SuggestDialog, TrackProcess,
-    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog,
+    TrackedAppsDialog, UpdateConfirmDialog, WhatsNewDialog, WrappedReadyDialog,
 };
 use crate::format::fmt_duration;
 use crate::recap::{summarize, RecapSummary};
@@ -488,6 +488,8 @@ pub struct GameHoursApp {
     window_path: std::path::PathBuf,
     whats_new_path: std::path::PathBuf,
     whats_new_checked: bool,
+    wrapped_notice_path: std::path::PathBuf,
+    wrapped_notice_checked: bool,
     window_saved: crate::window_state::WindowState,
     last_window: Option<crate::window_state::WindowState>,
     last_saved_window: Option<crate::window_state::WindowState>,
@@ -538,6 +540,7 @@ impl GameHoursApp {
         let window_visible = tray_missing || !start_minimized || key_notice.is_some();
         let window_path = shared.paths.window_file();
         let whats_new_path = shared.paths.whats_new_file();
+        let wrapped_notice_path = shared.paths.wrapped_notice_file();
         let window_saved = crate::window_state::load(&window_path);
         #[cfg(debug_assertions)]
         let geometry_enabled = std::env::var_os("GAMEHOURS_SIZE").is_none();
@@ -596,6 +599,8 @@ impl GameHoursApp {
             window_path,
             whats_new_path,
             whats_new_checked: false,
+            wrapped_notice_path,
+            wrapped_notice_checked: false,
             window_saved,
             last_window: None,
             last_saved_window: None,
@@ -965,6 +970,33 @@ impl GameHoursApp {
         let last_seen = crate::whats_new::load_seen(&self.whats_new_path);
         if let Some(notes) = crate::whats_new::pending_notes(&build, last_seen.as_deref()) {
             self.dialog = Some(Dialog::WhatsNew(WhatsNewDialog::new(build, notes)));
+        }
+    }
+
+    /// Offer the Wrapped story once per app build and wrap year, on app open
+    /// from any screen. It waits for the dashboard window, no other dialog and
+    /// no running game, so it never pulls focus from a game. A player with no
+    /// real wrapped data gets no popup.
+    fn maybe_show_wrapped_ready(&mut self) {
+        if self.wrapped_notice_checked || !self.window_visible || self.dialog.is_some() {
+            return;
+        }
+        if self.shared.snapshot().game_running {
+            return;
+        }
+        self.wrapped_notice_checked = true;
+        let build = crate::updater::app_version();
+        let last_seen = crate::wrapped_notice::load_seen(&self.wrapped_notice_path);
+        let story = crate::wrapped_story::build_story_2026(&self.cache.all);
+        if crate::wrapped_notice::should_show(
+            &build,
+            crate::wrapped::WRAPPED_YEAR,
+            last_seen.as_deref(),
+            story.is_some(),
+        ) {
+            if let Some(story) = story {
+                self.dialog = Some(Dialog::WrappedReady(WrappedReadyDialog::from_story(&story)));
+            }
         }
     }
 
@@ -2316,6 +2348,7 @@ impl eframe::App for GameHoursApp {
         self.shell(ui);
         self.snow.paint(&ctx, crate::ui_theme::is_winter());
         self.maybe_show_whats_new();
+        self.maybe_show_wrapped_ready();
         // A closed unknown app asks whether detection was right. The question
         // stays in memory until it can open in our own window after play, so
         // it never takes focus from a running game.
@@ -2343,6 +2376,18 @@ impl eframe::App for GameHoursApp {
                 if let Some(build) = dialog.whats_new_closed() {
                     if let Err(err) = crate::whats_new::record_seen(&self.whats_new_path, build) {
                         log::warn!("could not save the seen build: {err}");
+                    }
+                }
+                if let Some(open_wrapped) = dialog.wrapped_ready_closed() {
+                    let build = crate::updater::app_version();
+                    let key = crate::wrapped_notice::key(&build, crate::wrapped::WRAPPED_YEAR);
+                    if let Err(err) =
+                        crate::wrapped_notice::record_seen(&self.wrapped_notice_path, &key)
+                    {
+                        log::warn!("could not save the wrapped notice: {err}");
+                    }
+                    if open_wrapped {
+                        self.wrapped_open();
                     }
                 }
                 if dialog.suggest_form_closed() {

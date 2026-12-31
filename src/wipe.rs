@@ -24,6 +24,7 @@ const DATA_FILES: &[&str] = &[
     "active_manual.json",
     "session_journal.json",
     "whats_new.json",
+    "wrapped_notice.json",
     "window.json",
     "identity.json",
     "identity.json.bak",
