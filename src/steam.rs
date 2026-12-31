@@ -1121,6 +1121,58 @@ mod tests {
     }
 
     #[test]
+    fn every_steam_account_shortcuts_file_is_read() {
+        let root = std::env::temp_dir().join(format!("gh-steam-accounts-{}", uuid::Uuid::new_v4()));
+        for (account, appid, name, exe) in [
+            ("111", 11, "Account One Game", "C:\\\\G\\\\one.exe"),
+            ("222", 22, "Account Two Game", "C:\\\\G\\\\two.exe"),
+        ] {
+            let config_dir = root.join("userdata").join(account).join("config");
+            fs::create_dir_all(&config_dir).expect("userdata config");
+            let data = shortcuts_file(&[shortcut_entry(
+                0,
+                appid,
+                name,
+                &format!("\"{exe}\""),
+                "\"C:\\\\G\"",
+            )]);
+            fs::write(config_dir.join("shortcuts.vdf"), data).expect("shortcuts file");
+        }
+        let mut entries = shortcuts_in(&root);
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<&str> = entries.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["Account One Game", "Account Two Game"]);
+        assert_eq!(entries[0].appid, "11");
+        assert_eq!(entries[1].appid, "22");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_shortcut_entry_without_exe_and_a_text_vdf_file_are_skipped() {
+        let mut missing_exe = Vec::new();
+        missing_exe.push(0x00);
+        missing_exe.extend(vdf_key("0"));
+        missing_exe.extend(vdf_int("appid", -5));
+        missing_exe.extend(vdf_text("AppName", "No Exe Game"));
+        missing_exe.extend(vdf_text("StartDir", "\"C:\\\\G\""));
+        missing_exe.push(0x08);
+        let good = shortcut_entry(1, 7, "Good Game", "\"C:\\\\G\\\\good.exe\"", "\"C:\\\\G\"");
+        let parsed = parse_shortcuts(&shortcuts_file(&[missing_exe, good]));
+        assert!(!parsed.truncated);
+        assert_eq!(parsed.skipped, 1);
+        let names: Vec<&str> = parsed
+            .entries
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Good Game"]);
+        // Valve's text VDF format is not the shortcuts format and must not panic.
+        let text = br#""shortcuts" { "0" { "AppName" "Text Game" "Exe" "C:\G\text.exe" } }"#;
+        let parsed = parse_shortcuts(text);
+        assert!(parsed.entries.is_empty());
+    }
+
+    #[test]
     fn import_shortcuts_adds_real_games_from_shortcuts_vdf_and_rejects_missing_files() {
         let root = std::env::temp_dir().join(format!("gh-steam-import-{}", uuid::Uuid::new_v4()));
         let steam = root.join("Steam");
