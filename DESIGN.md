@@ -739,3 +739,63 @@ now an annotated printed page, not a stack of tiles:
   `antigravity-design-expert` only for its reduced-motion and smooth-entry
   rules; its glass and floating-card direction was not used because the film
   keeps the flat paper-and-ink look. No image or motion skill was available.
+
+## In-app 2026 wrapped story (31 December 2026)
+
+The default Wrapped screen is now a 10-slide portrait story
+(`src/wrapped_story.rs`, `src/wrapped_story_render.rs`, `src/ui/wrapped.rs`)
+drawn on the same printed-paper stage: paper ground `#f4f1e8`, ink
+`#1c2215`, olive for units and bar fills, and lime `#c6ee4a`, Space Grotesk for display and
+body, IBM Plex Mono for tracked labels. No neon, glow, scanlines or pixel
+font from the reference clip is used; only its content and order are kept.
+The 32-second film from 2.24.0 stays reachable through a quiet "Watch the
+32-second film" button in the same screen, with its existing MP4 and PNG
+poster exports.
+
+- **Concept:** one printed recap page per slide, with the reference's chrome
+  printed in ink: a segmented 10-step bar at the top, a lime square and
+  `GAME HOURS WRAPPED`, a real `NN/TT` counter (supported slides only) and a
+  ruled footer hint, `TAP TO MOVE ON · HOLD TO PAUSE`.
+- **Slides, in order:** Cover; You played; Leaderboard (top 5 plus
+  `N more games behind these`); Your #1 (game, hours, share bar, longest
+  single run); Marathon (duration, game, weekday and date, start–end time,
+  `×N your average session`, and a lime `CROSSED MIDNIGHT` chip when it did);
+  Year by month (12 bars, lowest and peak month with hours); Combo (longest
+  streak, one square per day, date range, days with at least one session);
+  Player type (lime tag, ring for the share of hours, late and early hours,
+  and the plain tag rule); Achievements (lime badges with counted values);
+  Share card (a printed 1080 × 1350 card plus a `Save image` button that
+  writes `gamehours-wrapped-2026-share.png` to the wrapped folder).
+- **Real numbers only:** every value comes from the user's own 2026 sessions.
+  A slide is skipped when its data cannot support it: no streak of 2 days,
+  no games, fewer than 5 games for the leaderboard, no tag rule met, no
+  longest session, no month with hours. Badges are shown only when their
+  count is above zero: Night Shift (sessions that start after midnight,
+  00:00–05:59), Finisher (distinct games with a finished session), Combo
+  (longest streak of at least 2 days) and Game Hopper (different games
+  played).
+- **Player type rules, first match wins:** Night Owl when more than half the
+  play hours start after 10 pm (22:00–23:59, plus the late side of the
+  player's late/early columns); Weekend warrior when more than half the play
+  hours start on Saturday or Sunday; Marathoner when more than half the play
+  hours come from sessions of 2 h or more. Late hours count starts from 22:00
+  to 05:59 and early hours count starts from 00:00 to 05:59, both against the
+  same timed hours total as the rule.
+- **Controls:** slides autoplay in 29.0 s when all ten are supported (skipped
+  slides shorten the total and the counter shows the real `NN/TT`); tap or
+  click the stage, or press Right, for the next slide; hold the stage for
+  0.35 s to pause and release to resume; Space plays or pauses, R replays,
+  Left and Right step, Home goes to the cover and End holds the share card.
+  Under reduced motion each slide stays still at its finished frame and
+  moves only when tapped or when Play is pressed.
+- **No sound toggle:** the app has no audio output or audio dependency, so
+  the reference's sound toggle is omitted instead of faking one.
+- **Checks:** the reference web sample returned HTTP 404 and the clip could
+  not be attached; only six frames (cover, hours, leaderboard, month bars,
+  share card, plus the opening overlay frame) were available, so the top
+  game, marathon, combo, player type and achievements layouts follow the
+  written slide list and the paper-and-ink system, not a reference frame.
+  Storyboard frames at 540 × 960 and the 1080 × 1350 share card were checked
+  with seeded sessions (full and stress data) and with an empty home; dark
+  and light themes and a 860 × 640 window were checked in the built debug
+  app. The MP4 export path was not re-recorded after this change.
