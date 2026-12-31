@@ -623,6 +623,8 @@ textarea {
   letter-spacing: -0.02em;
 }
 .recap-page.recap-loading #gh-suggest {
+  visibility: hidden;
+}
 .recap-button {
   display: inline-flex;
   align-items: center;
@@ -1087,6 +1089,7 @@ textarea {
 .leaderboard-player-row:hover .ranked__name,
 .leaderboard-player-row:focus-visible .ranked__name {
   text-decoration: underline;
+}
 .leaderboard-public .site-stats {
   color: var(--recap-muted);
 }

@@ -54,6 +54,7 @@
     ['/js/i18n.js', false],
     ['/js/suggest.js', false],
     ['/js/tooltip.js', false],
+    ['/js/profile-popup.js', false],
     ['/js/friends.js', false],
     ['/js/dashboard.js', true],
   ];

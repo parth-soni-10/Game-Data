@@ -246,6 +246,20 @@ function runDashboard({
   const winListeners = new Map();
   const window = {
     history,
+    GHProfilePopup: {
+      link(name) {
+        const link = makeEl('a');
+        link.className = 'leaderboard-player-row';
+        link.setAttribute('href', `/leaderboard?player=${encodeURIComponent(name)}`);
+        link.addEventListener('click', (event) => {
+          if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+          if (event && event.button !== undefined && event.button !== 0) return;
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          if (window.GHProfilePopup && typeof window.GHProfilePopup.open === 'function') window.GHProfilePopup.open(name, link);
+        });
+        return link;
+      },
+    },
     matchMedia(query) {
       const q = String(query || '');
       if (q.includes('prefers-reduced-motion')) return { matches: reduceMotion, addEventListener() {} };
@@ -386,6 +400,7 @@ function runDashboard({
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   return {
+    window,
     els,
     tabs,
     calls,
@@ -990,7 +1005,34 @@ test('the leaderboard page loads the account and public lists after the recap', 
   assert.equal(firstGame.children[0].children[2].textContent, '1h 00m 00s');
   assert.equal(firstGame.getAttribute('aria-label'), '1. Hades II: 1h 00m 00s');
   const firstPlayer = page.els['leaderboard-users'].children[0];
-  assert.equal(firstPlayer.children[0].children[2].textContent, '2h 00m 00s');
+  const playerLink = firstPlayer.children[0];
+  assert.equal(playerLink.tagName, 'A');
+  assert.equal(playerLink.className, 'leaderboard-player-row');
+  assert.equal(playerLink.getAttribute('href'), '/leaderboard?player=Parth_7');
+  assert.equal(playerLink.children[0].children[2].textContent, '2h 00m 00s');
+});
+
+test('dashboard top player rows open the shared public profile popup and the popup name stays plain', async () => {
+  const page = runDashboard({
+    summary: SUMMARY,
+    pathname: '/dashboard/leaderboard',
+    initialAccount: { username: 'Parth_7', displayName: 'Parth_7', leaderboardOptIn: true },
+  });
+  await page.settle();
+  const opened = [];
+  page.window.GHProfilePopup = { open(name, trigger) { opened.push({ name, trigger }); } };
+  const link = page.els['leaderboard-users'].children[0].children[0];
+  let prevented = false;
+  link.dispatch('click', { preventDefault() { prevented = true; }, button: 0 });
+  assert.equal(prevented, true, 'plain click opens the popup instead of leaving the page');
+  assert.deepEqual(opened.map((item) => item.name), ['Parth_7']);
+  assert.equal(opened[0].trigger, link);
+  const gameLink = page.els['leaderboard-games'].children[0].children[0];
+  assert.equal(gameLink.tagName, 'DIV', 'game names stay plain, only usernames open profiles');
+  const html = readFileSync(new URL('../web/dashboard.html', import.meta.url), 'utf8');
+  assert.match(html, /<p class="recap-note leaderboard-profile__name" id="leaderboard-profile-name"><\/p>/);
+  assert.match(html, /<h2 id="leaderboard-profile-title">Player profile<\/h2>/);
+  assert.match(html, /id="leaderboard-profile-close" aria-label="Close player profile"/);
 });
 
 test('the dashboard totals show the full exact time for every summary card', async () => {

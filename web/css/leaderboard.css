@@ -1965,6 +1965,9 @@ body.suggest-dialog-open {
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
 }
+.leaderboard-game-dialog {
+  z-index: 60;
+}
 .leaderboard-profile-dialog .leaderboard-profile__panel {
   width: min(100%, 34rem);
   max-height: min(86vh, 46rem);

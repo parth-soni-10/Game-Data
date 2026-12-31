@@ -593,8 +593,9 @@
         if (node !== els.profile) nodes.push(node);
       }
     }
+    els.profile.inert = false;
     for (const node of nodes) {
-      if (node && node !== els.profile) node.inert = inert;
+      if (node && node !== els.profile) node.inert = inert || Boolean(els.game && !els.game.hidden && node !== els.game);
     }
   }
 
@@ -819,7 +820,9 @@
         span('ranked__name', name),
         span('ranked__value', formatFull(seconds)),
       );
-      li.append(line);
+      const player = playerRow(name);
+      player.append(line);
+      li.append(player);
       li.setAttribute('data-tooltip', `${rank}. ${name}: ${formatFull(seconds)}`);
       li.setAttribute('aria-label', `${rank}. ${name}: ${formatFull(seconds)}`);
       list.appendChild(li);
