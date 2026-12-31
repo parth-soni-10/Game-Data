@@ -19,13 +19,13 @@ const workflow = readFileSync(new URL('../.github/workflows/release.yml', import
 const version = cargoVersion(toml);
 
 test('the current Cargo version has real CHANGELOG notes for the shipped features', () => {
-  assert.equal(version, '2.25.0');
+  assert.equal(version, '2.26.0');
   const section = versionSection(changelog, version);
   const expected = [
-    'Wrapped story',
+    'Wrapped ready popup',
   ];
   for (const title of expected) {
-    assert.ok(section.includes(`**${title}.`), `missing 2.25.0 notes for ${title}`);
+    assert.ok(section.includes(`**${title}.`), `missing 2.26.0 notes for ${title}`);
   }
   assert.equal((section.match(/^- /gm) || []).length, expected.length, 'every batch item has notes');
 });
@@ -37,8 +37,8 @@ test('releaseNotes keeps the real section and adds the build, credit and signatu
     signature: 'unsigned',
   });
   assert.doesNotMatch(notes, /AI session notes/);
-  assert.match(notes, /Wrapped story/);
-  assert.match(notes, /1080 × 1350/);
+  assert.match(notes, /Wrapped ready popup/);
+  assert.match(notes, /wrapped_notice.json/);
   assert.match(notes, /Automated Windows build from main at commit abc123\./);
   assert.match(notes, /Aarson13 \(Aaradhya\)/);
   assert.match(notes, /Parth Soni \(parth-soni-10\)/);
