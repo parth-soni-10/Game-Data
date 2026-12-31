@@ -48,12 +48,8 @@ test('store labels are at least 12px at every width', () => {
   assert.ok(remPx(rule(css, '.game__source'), 'font-size') >= 12);
 });
 
-test('bar values, day labels and game actions are at least 13px', () => {
-  assert.ok(remPx(rule(css, '.bar__value'), 'font-size') >= 13);
-  assert.ok(remPx(rule(css, '.bar__day'), 'font-size') >= 13);
+test('game actions are at least 13px', () => {
   assert.ok(remPx(rule(css, '.game__action'), 'font-size') >= 13);
-  const desktop = mediaBlock('.bar__value');
-  assert.ok(remPx(rule(desktop, '.bar__value'), 'font-size') >= 13);
 });
 
 test('hero meta is 13px with tighter tracking', () => {
@@ -98,7 +94,6 @@ test('the delete row action uses the error token in both themes', () => {
 });
 
 test('long dashboard names can wrap inside their containers', () => {
-  assert.match(rule(css, '.dash__who'), /overflow-wrap:\s*anywhere/);
   assert.match(rule(css, '.game__source'), /overflow-wrap:\s*anywhere/);
   const name = rule(css, '.game__name');
   assert.match(name, /overflow-wrap:\s*anywhere/);
@@ -361,8 +356,13 @@ test('the UI check pass keeps rows clickable, loading consistent and text lean',
   }
   assert.doesNotMatch(login, /The dashboard shows your hours\. You can mark an app as not a game/);
   assert.match(login, /<p class="auth__hint"><a href="\/privacy">How your data is handled<\/a><\/p>/);
-  assert.match(dashboard, /class="loading-spinner loading-spinner--lg"/);
-  assert.match(leaderboard, /<p class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*><span class="loading-spinner" aria-hidden="true"><\/span>Loading the leaderboard…<\/p>/);
+  assert.match(dashboard, /class="state recap-state recap-state--loading" id="state-loading"/);
+  assert.match(dashboard, /class="recap-skeleton" aria-hidden="true"/);
+  assert.doesNotMatch(dashboard, /loading-spinner--lg/);
+  assert.match(leaderboard, /class="leaderboard-status leaderboard-status--loading" id="leaderboard-status"[^>]*>\s*<span class="sr-only">Loading the leaderboard…<\/span>\s*<div class="leaderboard-skeleton" aria-hidden="true">/);
+  assert.doesNotMatch(leaderboard, /id="leaderboard-status"[^>]*><span class="loading-spinner"/);
+  assert.match(rule(recapCss, '.recap-skeleton'), /display:\s*grid/);
+  assert.match(rule(recapCss, '.leaderboard-skeleton'), /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(rule(css, '.loading-spinner'), /border-radius:\s*50%/);
   assert.match(css, /\.site-stats\[hidden\]:not\(\[data-settled\]\)\s*\{[^}]*display:\s*grid !important;[^}]*visibility:\s*hidden/);
   assert.match(css, /\[hidden\]\s*\{\s*display:\s*none !important;/, 'a settled hidden strip collapses');
