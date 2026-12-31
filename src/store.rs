@@ -330,42 +330,6 @@ fn appid_of(record: &Session) -> String {
         .to_string()
 }
 
-fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS sessions (
-            id TEXT PRIMARY KEY,
-            game TEXT NOT NULL,
-            start TEXT NOT NULL,
-            end TEXT NOT NULL,
-            duration INTEGER NOT NULL DEFAULT 0,
-            deleted INTEGER NOT NULL DEFAULT 0,
-            store TEXT NOT NULL DEFAULT 'Other',
-            appid TEXT NOT NULL DEFAULT '',
-            payload TEXT NOT NULL
-        );",
-    )
-}
-
-fn read_db(path: &Path) -> Option<Vec<Session>> {
-    let db = db_path(path);
-    if !db.exists() {
-        return None;
-    }
-    let conn = Connection::open(&db).ok()?;
-    ensure_schema(&conn).ok()?;
-    let mut stmt = conn
-        .prepare("SELECT payload FROM sessions ORDER BY start, id")
-        .ok()?;
-    let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
-        .ok()?
-        .filter_map(|row| row.ok())
-        .filter_map(|text| serde_json::from_str::<Session>(&text).ok())
-        .filter_map(Session::normalize)
-        .collect::<Vec<_>>();
-    Some(rows)
-}
-
 fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -416,38 +380,387 @@ fn write_db(path: &Path, records: &[Session]) -> std::io::Result<()> {
     inner(path, records).map_err(|err| std::io::Error::other(err.to_string()))
 }
 
-fn load_data(path: &Path) -> Vec<Session> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataHealthLevel {
+    Healthy,
+    Repaired,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupHealth {
+    pub level: DataHealthLevel,
+    pub message: String,
+    pub sessions: usize,
+}
+
+impl StartupHealth {
+    pub fn notice(&self) -> Option<String> {
+        (self.level != DataHealthLevel::Healthy).then(|| self.message.clone())
+    }
+}
+
+enum SnapshotState {
+    Missing,
+    Valid(Vec<Session>),
+    Damaged(String),
+}
+
+enum DbState {
+    Missing,
+    Healthy(Vec<Session>),
+    Damaged(String),
+}
+
+fn snapshot_state(path: &Path) -> SnapshotState {
+    match fs::read_to_string(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => SnapshotState::Missing,
+        Err(err) => SnapshotState::Damaged(format!("cannot read sessions.json: {err}")),
+        Ok(text) => {
+            let value: Value = match serde_json::from_str(&text) {
+                Ok(value) => value,
+                Err(_) => return SnapshotState::Damaged("sessions.json is not valid JSON".into()),
+            };
+            let items = if let Some(list) = value.as_array() {
+                list.clone()
+            } else if let Some(list) = value.get("sessions").and_then(Value::as_array) {
+                list.clone()
+            } else {
+                return SnapshotState::Damaged("sessions.json has no session list".into());
+            };
+            let mut sessions = Vec::with_capacity(items.len());
+            for item in items {
+                let Ok(raw) = serde_json::from_value::<Session>(item) else {
+                    return SnapshotState::Damaged(
+                        "sessions.json has an unreadable session record".into(),
+                    );
+                };
+                let Some(clean) = raw.normalize() else {
+                    return SnapshotState::Damaged(
+                        "sessions.json has a session with an invalid date".into(),
+                    );
+                };
+                sessions.push(clean);
+            }
+            SnapshotState::Valid(sessions)
+        }
+    }
+}
+
+fn db_state(path: &Path) -> DbState {
     let db = db_path(path);
-    if db.exists() {
-        let json_newer = match (
-            fs::metadata(path).and_then(|meta| meta.modified()),
-            fs::metadata(&db).and_then(|meta| meta.modified()),
-        ) {
-            (Ok(json_time), Ok(db_time)) => json_time > db_time,
-            _ => false,
+    if !db.exists() {
+        return DbState::Missing;
+    }
+    let conn = match Connection::open(&db) {
+        Ok(conn) => conn,
+        Err(err) => return DbState::Damaged(format!("sessions database cannot open: {err}")),
+    };
+    let integrity = conn.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0));
+    match integrity {
+        Ok(result) if result.eq_ignore_ascii_case("ok") => {}
+        Ok(result) => {
+            return DbState::Damaged(format!(
+                "sessions database integrity check reported: {result}"
+            ));
+        }
+        Err(err) => {
+            return DbState::Damaged(format!("sessions database integrity check failed: {err}"));
+        }
+    }
+    let mut stmt = match conn.prepare("SELECT payload FROM sessions ORDER BY start, id") {
+        Ok(stmt) => stmt,
+        Err(err) => return DbState::Damaged(format!("sessions table is unreadable: {err}")),
+    };
+    let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        Ok(rows) => {
+            let mut payloads = Vec::new();
+            for row in rows {
+                match row {
+                    Ok(text) => payloads.push(text),
+                    Err(err) => {
+                        return DbState::Damaged(format!(
+                            "sessions database row is unreadable: {err}"
+                        ));
+                    }
+                }
+            }
+            payloads
+        }
+        Err(err) => return DbState::Damaged(format!("sessions table query failed: {err}")),
+    };
+    let mut sessions = Vec::with_capacity(rows.len());
+    for text in rows {
+        let Ok(raw) = serde_json::from_str::<Session>(&text) else {
+            return DbState::Damaged("sessions database has an unreadable record".into());
         };
-        if json_newer {
-            let (sessions, readable) = SessionStore::read_file(path);
-            if readable {
-                let _ = write_db(path, &sessions);
-                return sessions;
-            }
-            if let Some(rows) = read_db(path) {
-                log::warn!("newer JSON snapshot unreadable; keeping SQLite history");
-                return rows;
-            }
-            return sessions;
-        }
-        if let Some(rows) = read_db(path) {
-            return rows;
-        }
-        log::warn!("sessions database unreadable; falling back to JSON snapshot");
+        let Some(clean) = raw.normalize() else {
+            return DbState::Damaged("sessions database has a record with an invalid date".into());
+        };
+        sessions.push(clean);
     }
-    let (sessions, readable) = SessionStore::read_file(path);
-    if path.exists() && readable {
-        let _ = write_db(path, &sessions);
+    DbState::Healthy(sessions)
+}
+
+fn write_snapshot(path: &Path, rows: &[Session]) -> Result<(), String> {
+    crate::config::write_json(path, rows).map_err(|err| err.to_string())
+}
+
+fn same_rows(left: &[Session], right: &[Session]) -> bool {
+    canonical(left).is_some() && canonical(left) == canonical(right)
+}
+
+fn json_is_newer(path: &Path) -> bool {
+    let db = db_path(path);
+    match (
+        fs::metadata(path).and_then(|meta| meta.modified()),
+        fs::metadata(&db).and_then(|meta| meta.modified()),
+    ) {
+        (Ok(json_time), Ok(db_time)) => json_time > db_time,
+        _ => false,
     }
-    sessions
+}
+
+fn preserve_damaged(path: &Path, extension: &str) -> Option<String> {
+    if !path.exists() {
+        return None;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let mut candidate = path.with_file_name(format!("sessions.corrupt-{stamp}.{extension}"));
+    let mut suffix = 1;
+    while candidate.exists() {
+        candidate = path.with_file_name(format!("sessions.corrupt-{stamp}-{suffix}.{extension}"));
+        suffix += 1;
+    }
+    let moved = fs::rename(path, &candidate).is_ok()
+        || (fs::copy(path, &candidate).is_ok() && fs::remove_file(path).is_ok());
+    moved.then(|| {
+        candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("sessions.corrupt-{stamp}.{extension}"))
+    })
+}
+
+fn clear_db_sidecars(db: &Path) {
+    let _ = fs::remove_file(db.with_extension("db-wal"));
+    let _ = fs::remove_file(db.with_extension("db-shm"));
+}
+
+fn preserve_damaged_database(path: &Path) -> Option<String> {
+    let db = db_path(path);
+    let kept = preserve_damaged(&db, "db");
+    clear_db_sidecars(&db);
+    kept
+}
+
+fn latest_good_backup(root: &Path) -> Option<(String, Vec<Session>)> {
+    for entry in crate::shared::backups::list_backups(root) {
+        let path = root.join("backups").join(&entry.file_name);
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Ok(rows) = crate::shared::backups::parse_backup_sessions(&text) {
+            return Some((entry.file_name, rows));
+        }
+    }
+    None
+}
+
+fn health(level: DataHealthLevel, message: impl Into<String>, sessions: usize) -> StartupHealth {
+    StartupHealth {
+        level,
+        message: message.into(),
+        sessions,
+    }
+}
+
+fn repair_failed(base: &str, error: &str, sessions: usize) -> StartupHealth {
+    health(
+        DataHealthLevel::Failed,
+        format!("Data check: {base} The repair could not be saved: {error}."),
+        sessions,
+    )
+}
+
+pub fn load_with_health(path: &Path) -> (Vec<Session>, StartupHealth) {
+    let root = path.parent().unwrap_or_else(|| Path::new("."));
+    let snap = snapshot_state(path);
+    let db = db_state(path);
+    let json_damaged = matches!(snap, SnapshotState::Damaged(_));
+    let db_damaged = matches!(db, DbState::Damaged(_));
+    let json_missing = matches!(snap, SnapshotState::Missing);
+    let db_missing = matches!(db, DbState::Missing);
+
+    let (rows, result) = match (&snap, &db) {
+        (SnapshotState::Valid(json), DbState::Healthy(records)) => {
+            if same_rows(json, records) {
+                (records.clone(), health(DataHealthLevel::Healthy, format!("Data check: sessions.json and SQLite ledger are healthy ({} session(s)).", records.len()), records.len()))
+            } else if json.is_empty() && !records.is_empty() {
+                match write_snapshot(path, records) {
+                    Ok(()) => (
+                        records.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: sessions.json was empty; repaired it from the SQLite ledger ({} session(s)).", records.len()), records.len()),
+                    ),
+                    Err(err) => (records.clone(), repair_failed("sessions.json was empty.", &err, records.len())),
+                }
+            } else if records.is_empty() && !json.is_empty() {
+                match write_db(path, json) {
+                    Ok(()) => (
+                        json.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: the SQLite ledger was empty; repaired it from sessions.json ({} session(s)).", json.len()), json.len()),
+                    ),
+                    Err(err) => (json.clone(), repair_failed("the SQLite ledger was empty.", &err.to_string(), json.len())),
+                }
+            } else if json_is_newer(path) {
+                match write_db(path, json) {
+                    Ok(()) => (
+                        json.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: sessions.json was newer than the SQLite ledger; repaired the ledger ({} session(s)).", json.len()), json.len()),
+                    ),
+                    Err(err) => (json.clone(), repair_failed("sessions.json was newer than the SQLite ledger.", &err.to_string(), json.len())),
+                }
+            } else {
+                match write_snapshot(path, records) {
+                    Ok(()) => (
+                        records.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: sessions.json was behind the SQLite ledger; repaired the snapshot ({} session(s)).", records.len()), records.len()),
+                    ),
+                    Err(err) => (records.clone(), repair_failed("sessions.json was behind the SQLite ledger.", &err, records.len())),
+                }
+            }
+        }
+        (SnapshotState::Valid(json), DbState::Missing) => {
+            clear_db_sidecars(&db_path(path));
+            match write_db(path, json) {
+                Ok(()) => (
+                    json.clone(),
+                    health(
+                        DataHealthLevel::Repaired,
+                        format!(
+                            "Data check: the SQLite ledger was missing; rebuilt it from sessions.json ({} session(s)).",
+                            json.len()
+                        ),
+                        json.len(),
+                    ),
+                ),
+                Err(err) => (
+                    json.clone(),
+                    repair_failed(
+                        "the SQLite ledger was missing.",
+                        &err.to_string(),
+                        json.len(),
+                    ),
+                ),
+            }
+        }
+        (SnapshotState::Valid(json), DbState::Damaged(err)) => {
+            let backup = preserve_damaged_database(path);
+            match write_db(path, json) {
+                Ok(()) => {
+                    let kept = backup
+                        .map(|name| format!(" The damaged database was kept as {name}."))
+                        .unwrap_or_default();
+                    (
+                        json.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: the SQLite ledger was damaged ({err}); rebuilt it from sessions.json ({} session(s)).{kept}", json.len()), json.len()),
+                    )
+                }
+                Err(write_err) => (
+                    json.clone(),
+                    repair_failed("the SQLite ledger was damaged.", &write_err.to_string(), json.len()),
+                ),
+            }
+        }
+        (SnapshotState::Damaged(err), DbState::Healthy(records)) => {
+            let backup = preserve_damaged(path, "json");
+            match write_snapshot(path, records) {
+                Ok(()) => {
+                    let kept = backup
+                        .map(|name| format!(" The damaged snapshot was kept as {name}."))
+                        .unwrap_or_default();
+                    (
+                        records.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: sessions.json was damaged ({err}); restored it from the SQLite ledger ({} session(s)).{kept}", records.len()), records.len()),
+                    )
+                }
+                Err(write_err) => (
+                    records.clone(),
+                    repair_failed("sessions.json was damaged.", &write_err, records.len()),
+                ),
+            }
+        }
+        (SnapshotState::Missing, DbState::Healthy(records)) => match write_snapshot(path, records) {
+            Ok(()) => (
+                records.clone(),
+                health(DataHealthLevel::Repaired, format!("Data check: sessions.json was missing; rebuilt it from the SQLite ledger ({} session(s)).", records.len()), records.len()),
+            ),
+            Err(err) => (
+                records.clone(),
+                repair_failed("sessions.json was missing.", &err, records.len()),
+            ),
+        },
+        _ => {
+            if json_damaged {
+                let _ = preserve_damaged(path, "json");
+            }
+            if db_damaged {
+                let _ = preserve_damaged_database(path);
+            }
+            let backup = if json_damaged || db_damaged {
+                latest_good_backup(root)
+            } else {
+                None
+            };
+            if let Some((backup_name, backup_rows)) = backup {
+                let issue = match (json_damaged, db_damaged, json_missing, db_missing) {
+                    (true, true, _, _) => "sessions.json and the SQLite ledger were damaged",
+                    (true, _, _, _) => "sessions.json was damaged and the SQLite ledger was missing",
+                    (_, true, _, _) => "sessions.json was missing and the SQLite ledger was damaged",
+                    _ => "the sessions files were missing",
+                };
+                if db_missing || db_damaged {
+                    clear_db_sidecars(&db_path(path));
+                }
+                let snap_result = write_snapshot(path, &backup_rows);
+                let db_result = write_db(path, &backup_rows);
+                if snap_result.is_ok() && db_result.is_ok() {
+                    (
+                        backup_rows.clone(),
+                        health(DataHealthLevel::Repaired, format!("Data check: {issue}; restored {} session(s) from the last good backup backups/{backup_name}.", backup_rows.len()), backup_rows.len()),
+                    )
+                } else {
+                    let error = snap_result.err().or_else(|| db_result.err().map(|err| err.to_string())).unwrap_or_default();
+                    (
+                        backup_rows.clone(),
+                        repair_failed(&format!("{issue}; restored from backups/{backup_name} in memory."), &error, backup_rows.len()),
+                    )
+                }
+            } else if json_missing && db_missing {
+                (
+                    Vec::new(),
+                    health(DataHealthLevel::Healthy, "Data check: no sessions files yet; starting with an empty history.", 0),
+                )
+            } else {
+                (
+                    Vec::new(),
+                    health(DataHealthLevel::Failed, "Data check: sessions.json and the SQLite ledger could not be read and no good backup was found. No history was loaded; the unreadable files were kept as corrupt copies.", 0),
+                )
+            }
+        }
+    };
+    if result.level != DataHealthLevel::Healthy {
+        let log = if result.level == DataHealthLevel::Failed {
+            "data health failed"
+        } else {
+            "data health repaired"
+        };
+        log::warn!("{log}: {}", result.message);
+    }
+    (rows, result)
 }
 
 #[derive(Debug)]
@@ -458,64 +771,25 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
+    #[cfg(test)]
     pub fn load(path: PathBuf) -> Self {
-        let data = load_data(&path);
-        Self {
-            path,
-            data: Mutex::new(data),
-            conflicts: Mutex::new(Vec::new()),
-        }
+        Self::load_checked(path).0
     }
 
-    /// Returns the sessions and whether the JSON snapshot was readable. A
-    /// corrupt newer snapshot must not erase a healthy SQLite database.
-    fn read_file(path: &Path) -> (Vec<Session>, bool) {
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(_) => return (Vec::new(), false),
-        };
-        let value: Value = match serde_json::from_str(&text) {
-            Ok(value) => value,
-            Err(_) => {
-                let backup = path.with_file_name(format!(
-                    "sessions.corrupt-{}.json",
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0)
-                ));
-                let _ = fs::copy(path, &backup);
-                return (Vec::new(), false);
-            }
-        };
-        let items = if let Some(list) = value.as_array() {
-            list.clone()
-        } else if let Some(list) = value.get("sessions").and_then(Value::as_array) {
-            list.clone()
-        } else {
-            return (Vec::new(), false);
-        };
-        let total = items.len();
-        let sessions = items
-            .into_iter()
-            .filter_map(|item| serde_json::from_value::<Session>(item).ok())
-            .filter_map(Session::normalize)
-            .collect::<Vec<_>>();
-        if sessions.len() < total {
-            let backup = path.with_file_name(format!("sessions.invalid-{}.json", now_timestamp()));
-            let _ = fs::copy(path, &backup);
-            log::warn!(
-                "{} unreadable session(s) in {}; backup kept at {}",
-                total - sessions.len(),
-                path.display(),
-                backup.display()
-            );
-        }
-        (sessions, true)
+    pub fn load_checked(path: PathBuf) -> (Self, StartupHealth) {
+        let (data, health) = load_with_health(&path);
+        (
+            Self {
+                path,
+                data: Mutex::new(data),
+                conflicts: Mutex::new(Vec::new()),
+            },
+            health,
+        )
     }
 
     pub fn reload(&self) {
-        let data = load_data(&self.path);
+        let data = load_with_health(&self.path).0;
         if let Ok(mut guard) = self.data.lock() {
             *guard = data;
         }
@@ -1735,6 +2009,158 @@ mod tests {
         }
         let reloaded = SessionStore::load(path.clone());
         assert_eq!(reloaded.records().len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn health_session(id: &str, game: &str) -> Session {
+        Session {
+            id: id.into(),
+            game: game.into(),
+            start: "2026-01-01T00:00:00Z".into(),
+            end: "2026-01-01T01:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        }
+    }
+
+    #[test]
+    fn startup_health_reports_healthy_files_and_stays_quiet() {
+        let dir = std::env::temp_dir().join(format!("gh-health-ok-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let (fresh, health) = SessionStore::load_checked(path.clone());
+        assert_eq!(health.level, DataHealthLevel::Healthy);
+        assert!(health.notice().is_none());
+        assert!(fresh.records().is_empty());
+        fresh.add_session(health_session("ok1", "Healthy Game"));
+        let (reloaded, health) = SessionStore::load_checked(path);
+        assert_eq!(health.level, DataHealthLevel::Healthy);
+        assert_eq!(health.sessions, 1);
+        assert!(health.message.contains("healthy"));
+        assert!(health.notice().is_none());
+        assert_eq!(reloaded.records()[0].game, "Healthy Game");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_health_repairs_damaged_json_from_sqlite_and_keeps_corrupt_copy() {
+        let dir = std::env::temp_dir().join(format!("gh-health-json-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        let store = SessionStore::load(path.clone());
+        store.add_session(health_session("kept", "Kept Game"));
+        fs::write(&path, "{not valid json").expect("damage json");
+        let (reloaded, health) = SessionStore::load_checked(path.clone());
+        assert_eq!(health.level, DataHealthLevel::Repaired);
+        assert!(
+            health.message.contains("sessions.json was damaged")
+                && health
+                    .message
+                    .contains("restored it from the SQLite ledger")
+                && health.message.contains("1 session(s)"),
+            "{}",
+            health.message
+        );
+        assert!(health.notice().is_some());
+        assert_eq!(reloaded.records()[0].game, "Kept Game");
+        assert!(matches!(snapshot_state(&path), SnapshotState::Valid(_)));
+        assert!(matches!(db_state(&path), DbState::Healthy(_)));
+        let corrupt = fs::read_dir(&dir).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("sessions.corrupt-")
+        });
+        assert!(corrupt, "damaged snapshot is kept as a corrupt copy");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_health_repairs_damaged_sqlite_from_valid_json() {
+        let dir = std::env::temp_dir().join(format!("gh-health-db-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        crate::config::write_json(&path, &[health_session("json1", "JSON Game")])
+            .expect("write json");
+        fs::write(db_path(&path), b"not a sqlite database").expect("damage db");
+        let (reloaded, health) = SessionStore::load_checked(path.clone());
+        assert_eq!(health.level, DataHealthLevel::Repaired);
+        assert!(
+            health.message.contains("SQLite ledger was damaged")
+                && health.message.contains("rebuilt it from sessions.json"),
+            "{}",
+            health.message
+        );
+        assert_eq!(reloaded.records()[0].game, "JSON Game");
+        assert!(matches!(db_state(&path), DbState::Healthy(_)));
+        let corrupt_db = fs::read_dir(&dir).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("sessions.corrupt-")
+        });
+        assert!(corrupt_db, "damaged database is kept as a corrupt copy");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_health_restores_both_damaged_files_from_last_good_backup() {
+        let dir = std::env::temp_dir().join(format!("gh-health-backup-{}", Uuid::new_v4()));
+        let backups = dir.join("backups");
+        fs::create_dir_all(&backups).expect("backup dir");
+        crate::config::write_json(
+            &backups.join("sessions-2026-12-30.json"),
+            &[health_session("backup1", "Backup Game")],
+        )
+        .expect("write backup");
+        let path = dir.join("sessions.json");
+        fs::write(&path, "{damaged").expect("damage json");
+        fs::write(db_path(&path), b"damaged sqlite").expect("damage db");
+        let (reloaded, health) = SessionStore::load_checked(path.clone());
+        assert_eq!(health.level, DataHealthLevel::Repaired);
+        assert!(
+            health.message.contains(
+                "restored 1 session(s) from the last good backup backups/sessions-2026-12-30.json"
+            ),
+            "{}",
+            health.message
+        );
+        assert_eq!(reloaded.records()[0].game, "Backup Game");
+        assert!(matches!(snapshot_state(&path), SnapshotState::Valid(_)));
+        assert!(matches!(db_state(&path), DbState::Healthy(_)));
+        assert!(health.notice().is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_health_reports_failure_plainly_when_no_good_copy_exists() {
+        let dir = std::env::temp_dir().join(format!("gh-health-fail-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sessions.json");
+        fs::write(&path, "{damaged").expect("damage json");
+        fs::write(db_path(&path), b"damaged sqlite").expect("damage db");
+        let (reloaded, health) = SessionStore::load_checked(path.clone());
+        assert_eq!(health.level, DataHealthLevel::Failed);
+        assert!(
+            health.message.contains("no good backup was found")
+                && health.message.contains("No history was loaded"),
+            "{}",
+            health.message
+        );
+        assert!(reloaded.records().is_empty());
+        assert!(health.notice().unwrap().contains("no good backup"));
+        let kept = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("sessions.corrupt-")
+            })
+            .count();
+        assert!(kept >= 2, "both damaged files are kept");
         let _ = fs::remove_dir_all(dir);
     }
 }

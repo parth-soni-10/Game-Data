@@ -22,7 +22,7 @@ use crate::upload::UploadHandle;
 
 mod apps;
 pub use apps::{AppUndo, LastTrackedApp, RecentApp, SiblingSuggestion, TrackedApp};
-mod backups;
+pub(crate) mod backups;
 pub(crate) use backups::BackupEntry;
 mod covers;
 mod games;
@@ -228,9 +228,17 @@ pub struct Shared {
     pub pending_break_note: Arc<Mutex<Option<String>>>,
     pub pending_long_session: Arc<Mutex<Option<LongSessionPrompt>>>,
     pub metadata_refresh: Arc<Mutex<Option<(usize, usize, String)>>>,
+    /// Result of the startup sessions.json/SQLite verification and repair.
+    pub startup_health: Arc<Mutex<Option<crate::store::StartupHealth>>>,
     /// Sleep/hibernate/lid events queued by the Windows power window for the
     /// tracker thread to trim active sessions.
     pub power_events: Arc<Mutex<Vec<crate::power::PowerEvent>>>,
+}
+
+/// True when a sessions snapshot parses completely, used before writing a
+/// daily backup so a damaged file is never copied as a good backup.
+pub(crate) fn valid_snapshot_json(text: &str) -> bool {
+    backups::parse_backup_sessions(text).is_ok()
 }
 
 /// Real executable path saved on a session, if known.
@@ -548,6 +556,7 @@ impl Shared {
             pending_break_note: Arc::new(Mutex::new(None)),
             pending_long_session: Arc::new(Mutex::new(None)),
             metadata_refresh: Arc::new(Mutex::new(None)),
+            startup_health: Arc::new(Mutex::new(None)),
             power_events: Arc::new(Mutex::new(Vec::new())),
             scan: Arc::new(Mutex::new(crate::scan::ScanState {
                 scanning: false,
@@ -735,7 +744,30 @@ impl Shared {
             "SQLite ledger not created yet".into()
         };
         let backups = self.list_backups().len();
-        format!("{json_state}; {db_state}; {backups} local backup(s) available.")
+        let base = format!("{json_state}; {db_state}; {backups} local backup(s) available.");
+        match self.startup_health() {
+            Some(health) => format!("{base} {}", health.message),
+            None => base,
+        }
+    }
+
+    pub fn set_startup_health(&self, health: crate::store::StartupHealth) {
+        if let Ok(mut slot) = self.startup_health.lock() {
+            *slot = Some(health);
+        }
+    }
+
+    pub fn startup_health(&self) -> Option<crate::store::StartupHealth> {
+        self.startup_health
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Plain startup notice for the window when startup repaired or could not
+    /// read the data files. Healthy launches return None.
+    pub fn startup_health_notice(&self) -> Option<String> {
+        self.startup_health().and_then(|health| health.notice())
     }
 
     pub fn take_power_events(&self) -> Vec<crate::power::PowerEvent> {

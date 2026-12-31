@@ -547,6 +547,14 @@ impl GameHoursApp {
         let geometry_enabled = std::env::var_os("GAMEHOURS_SIZE").is_none();
         #[cfg(not(debug_assertions))]
         let geometry_enabled = true;
+        let startup_notice = shared.startup_health_notice();
+        let compatibility = crate::compat::compatibility_notice();
+        let notice = match (compatibility, startup_notice) {
+            (Some(a), Some(b)) => Some(format!("{a} {b}")),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
         let mut app = Self {
             shared,
             kind: PeriodKind::Weekly,
@@ -555,7 +563,7 @@ impl GameHoursApp {
             dialog: None,
             tray,
             quit: false,
-            notice: crate::compat::compatibility_notice(),
+            notice,
             break_note: None,
             long_session_prompt: None,
             key_hidden: true,

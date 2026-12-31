@@ -150,7 +150,7 @@ fn main() {
     }
     backup_sessions(&paths);
     let games = GameList::load(paths.games_file());
-    let sessions = SessionStore::load(paths.sessions_file());
+    let (sessions, data_health) = SessionStore::load_checked(paths.sessions_file());
 
     if probe {
         let report = shared::probe(&paths, &config, &games, &sessions);
@@ -177,6 +177,7 @@ fn main() {
 
     let saved_window = crate::window_state::load(&paths.window_file());
     let shared = shared::Shared::new(paths, config, games, sessions);
+    shared.set_startup_health(data_health);
     // On the first run the window opens so the new key is seen once, even
     // when the app normally starts in the tray. Local-only mode has no web
     // sign-in, so it does not show a key.
@@ -438,10 +439,15 @@ fn backup_sessions(paths: &AppPaths) {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
+    let valid = fs::read_to_string(&source)
+        .map(|text| shared::valid_snapshot_json(&text))
+        .unwrap_or(false);
     let stamp = chrono::Local::now().format("%Y-%m-%d").to_string();
     let target = dir.join(format!("sessions-{stamp}.json"));
-    if !target.exists() {
+    if valid && !target.exists() {
         let _ = fs::copy(&source, &target);
+    } else if !valid {
+        log::warn!("skipping daily backup: sessions.json is not a valid session snapshot");
     }
     // Keep the newest 30 daily backups.
     let Ok(entries) = fs::read_dir(&dir) else {
@@ -495,6 +501,39 @@ mod tests {
         let remaining = fs::read_dir(&dir).unwrap().flatten().count();
         assert_eq!(remaining, 31, "30 daily backups plus the unrelated file");
         assert!(unrelated.exists(), "non-daily files are never removed");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn daily_backup_skips_a_damaged_snapshot_instead_of_copying_it() {
+        let dir = std::env::temp_dir().join(format!("gh-backup-damaged-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let paths = AppPaths { root: dir.clone() };
+        fs::write(paths.sessions_file(), "{not valid json").expect("damage snapshot");
+        backup_sessions(&paths);
+        let backups = dir.join("backups");
+        let copied = fs::read_dir(&backups)
+            .map(|entries| entries.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(
+            copied, 0,
+            "a damaged snapshot is never saved as a daily backup"
+        );
+        fs::write(
+            paths.sessions_file(),
+            r#"[{"id":"good","game":"Good Game","start":"2026-01-01T00:00:00Z","end":"2026-01-01T01:00:00Z","duration":3600}]"#,
+        )
+        .expect("write good snapshot");
+        backup_sessions(&paths);
+        let copied = fs::read_dir(&backups)
+            .expect("backup dir")
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                name.starts_with("sessions-") && name.ends_with(".json")
+            })
+            .count();
+        assert_eq!(copied, 1, "a valid snapshot is copied once");
         let _ = fs::remove_dir_all(dir);
     }
 }

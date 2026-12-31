@@ -2062,3 +2062,29 @@ fn data_health_report_reads_the_real_snapshot_and_sqlite_ledger() {
     assert!(damaged.contains("JSON snapshot damaged"), "{damaged}");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn startup_health_notice_is_plain_and_included_in_the_settings_report() {
+    let root = std::env::temp_dir().join(format!("gh-health-notice-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let message =
+        "Data check: sessions.json was damaged; restored it from the SQLite ledger (2 session(s))."
+            .to_string();
+    shared.set_startup_health(crate::store::StartupHealth {
+        level: crate::store::DataHealthLevel::Repaired,
+        message: message.clone(),
+        sessions: 2,
+    });
+    assert_eq!(
+        shared.startup_health_notice().as_deref(),
+        Some(message.as_str())
+    );
+    assert!(shared.data_health_report().contains(&message));
+    let healthy = crate::store::StartupHealth {
+        level: crate::store::DataHealthLevel::Healthy,
+        message: "Data check: sessions.json and SQLite ledger are healthy (2 session(s)).".into(),
+        sessions: 2,
+    };
+    assert!(healthy.notice().is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
