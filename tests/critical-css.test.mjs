@@ -103,6 +103,19 @@ test('login critical CSS keeps the narrow-screen header rules so the async sheet
   assert.match(inline, /@media\(max-width:30rem\)/, 'login inline critical CSS carries the narrow header block');
 });
 
+test('home critical CSS keeps the narrow-screen header rules so the async sheet cannot move the header', () => {
+  const source = readFileSync(join(root, 'scripts', 'critical-css', 'home.css'), 'utf8');
+  const site = read('css/site.css');
+  const siteNarrow = site.match(/@media \(max-width: 30rem\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const homeNarrow = source.match(/@media \(max-width: 30rem\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.ok(siteNarrow, 'site.css keeps the narrow header block');
+  assert.ok(homeNarrow, 'home critical CSS includes the narrow header block');
+  const normalize = (css) => css.replace(/\s+/g, ' ').trim();
+  assert.equal(normalize(homeNarrow), normalize(siteNarrow), 'home critical narrow header rules match site.css');
+  const inline = read('index.html').match(/<style data-critical-css="home">([\s\S]*?)<\/style>/)?.[1] ?? '';
+  assert.match(inline, /@media\(max-width:30rem\)/, 'home inline critical CSS carries the narrow header block');
+});
+
 test('other public pages keep their blocking hashed stylesheet', () => {
   for (const page of ['about.html', 'contact.html', 'privacy.html', 'how-detection-works.html', 'open-source.html', 'burn-rate-calculator.html', 'compare.html', '404.html']) {
     const html = read(page);
