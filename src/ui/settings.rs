@@ -68,8 +68,10 @@ pub(super) fn pick_playnite_file() -> Option<std::path::PathBuf> {
     }
 }
 
-/// The real key handlers in `ui.rs`: dashboard, settings, sessions search,
-/// library, reload local data and quit.
+/// The default key handlers in `ui.rs`: dashboard, settings, sessions search,
+/// library, reload local data and quit. Shown in the Settings tests; the live
+/// labels come from `hotkey::app_label` and can be rebound by the user.
+#[allow(dead_code)]
 pub(super) const SHORTCUTS: [(&str, &str); 6] = [
     ("Ctrl+D", "Dashboard"),
     ("Ctrl+S", "Settings"),
@@ -1038,9 +1040,14 @@ impl GameHoursApp {
 
     fn shortcuts_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let section = ["Keyboard shortcuts", "Keys"];
-        let rows: Vec<bool> = SHORTCUTS
+        let config = self.shared.config();
+        let entries: Vec<(crate::hotkey::AppAction, String)> = crate::hotkey::AppAction::ALL
             .iter()
-            .map(|(keys, action)| search.row(&section, &[*keys, *action]))
+            .map(|action| (*action, crate::hotkey::app_label(&config, *action)))
+            .collect();
+        let rows: Vec<bool> = entries
+            .iter()
+            .map(|(action, keys)| search.row(&section, &[keys.as_str(), action.title()]))
             .collect();
         if !rows.iter().any(|show| *show) {
             return;
@@ -1054,22 +1061,19 @@ impl GameHoursApp {
             ui.spacing_mut().item_spacing.y = GAP_XS;
             card_heading(ui, "settings-02", "Keyboard shortcuts", Some("Keys"));
             ui.label(
-                RichText::new("Use these keys while the Game Hours window is open.")
-                    .font(FontId::proportional(10.5))
-                    .color(muted_color()),
+                RichText::new(
+                    "Use these keys while the Game Hours window is open. Click a key button and press the new keys.",
+                )
+                .font(FontId::proportional(10.5))
+                .color(muted_color()),
             );
             ui.add_space(GAP_SM);
-            for ((keys, action), show) in SHORTCUTS.iter().zip(rows.iter()) {
+            for ((action, _), show) in entries.iter().zip(rows.iter()) {
                 if *show {
-                    kv_row(
+                    self.hotkey_rebind_row(
                         ui,
-                        26.0,
-                        keys,
-                        mono_semibold(10.0),
-                        accent(),
-                        action,
-                        FontId::proportional(11.0),
-                        text_color(),
+                        crate::hotkey::Binding::App(*action),
+                        action.title(),
                     );
                 }
             }
@@ -1492,44 +1496,70 @@ impl GameHoursApp {
         });
     }
 
-    /// One Settings row to rebind a global shortcut: type the keys, such as
-    /// `Ctrl+Alt+F9`, and press Save keys. A refused combination leaves the old
-    /// keys in place and shows a short plain message in the notice card.
-    fn hotkey_rebind_row(&mut self, ui: &mut Ui, slot: crate::hotkey::Slot) {
-        let config = self.shared.config();
-        let (id, label, hint) = match slot {
-            crate::hotkey::Slot::Pause => (
-                "hotkey-pause-keys",
-                "Pause keys",
-                crate::hotkey::HOTKEY_LABEL,
-            ),
-            crate::hotkey::Slot::Screenshot => (
-                "hotkey-screenshot-keys",
-                "Screenshot keys",
-                crate::hotkey::SCREENSHOT_HOTKEY_LABEL,
-            ),
-        };
-        let input = match slot {
-            crate::hotkey::Slot::Pause => &mut self.hotkey_pause_input,
-            crate::hotkey::Slot::Screenshot => &mut self.hotkey_screenshot_input,
-        };
+    /// One Settings row to rebind a shortcut by pressing the keys. Click the
+    /// key button, then press the new combination (for example Ctrl+Alt+F9 or
+    /// Win+Shift+S). Escape cancels. A refused combination leaves the old keys
+    /// in place and shows a short plain message in the notice card.
+    fn hotkey_rebind_row(&mut self, ui: &mut Ui, binding: crate::hotkey::Binding, label: &str) {
+        let recording = self.hotkey_recording == Some(binding);
+        let current = crate::hotkey::binding_label(&self.shared.config(), binding);
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(label)
                     .font(FontId::proportional(10.5))
                     .color(muted_color()),
             );
-            text_field(ui, id, input, hint, 120.0, 28.0);
-            if secondary_button(ui, "Save keys").clicked() {
-                match crate::hotkey::change(&self.shared, slot, input) {
-                    Ok(key) => *input = key.label(),
-                    Err(message) => {
-                        *input = crate::hotkey::shortcut_label(&config, slot);
-                        self.notice = Some(message);
-                    }
-                }
+            let button_text = if recording {
+                "Press keys…".to_string()
+            } else {
+                current
+            };
+            if secondary_button(ui, &button_text).clicked() {
+                self.hotkey_recording = Some(binding);
             }
         });
+        if !recording {
+            return;
+        }
+        let pressed = ui.input(|input| {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, modifiers)) = pressed else {
+            return;
+        };
+        if key == egui::Key::Escape {
+            self.hotkey_recording = None;
+            return;
+        }
+        if crate::hotkey::is_modifier_key(key) {
+            return;
+        }
+        let Some(combo) = crate::hotkey::from_egui(key, modifiers, crate::hotkey::win_key_down())
+        else {
+            self.hotkey_recording = None;
+            self.notice = Some(crate::hotkey::invalid_message());
+            return;
+        };
+        match crate::hotkey::binding_apply(&self.shared, binding, combo) {
+            Ok(key) => {
+                self.hotkey_recording = None;
+                self.notice = None;
+                log::info!("shortcut {} set to {}", label, key.label());
+            }
+            Err(message) => {
+                self.hotkey_recording = None;
+                self.notice = Some(message);
+            }
+        }
     }
 
     /// What counts as playing time. A short pair card next to the scan card.
@@ -1734,7 +1764,11 @@ impl GameHoursApp {
                         });
                     }
                     ui.add_space(GAP_XS);
-                    self.hotkey_rebind_row(ui, crate::hotkey::Slot::Pause);
+                    self.hotkey_rebind_row(
+                        ui,
+                        crate::hotkey::Binding::Global(crate::hotkey::Slot::Pause),
+                        "Pause keys",
+                    );
                 } else {
                     ui.label(
                         RichText::new(
@@ -1754,7 +1788,11 @@ impl GameHoursApp {
                     });
                 }
                 if crate::hotkey::supported() {
-                    self.hotkey_rebind_row(ui, crate::hotkey::Slot::Screenshot);
+                    self.hotkey_rebind_row(
+                        ui,
+                        crate::hotkey::Binding::Global(crate::hotkey::Slot::Screenshot),
+                        "Screenshot keys",
+                    );
                 }
             }
         });

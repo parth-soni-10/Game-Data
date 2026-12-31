@@ -1,11 +1,16 @@
 //! Global pause/resume hotkey (default Ctrl+Alt+P) and local screenshot hotkey
 //! (default Ctrl+Alt+S) on Windows.
 //!
-//! Both shortcuts can be changed in Settings. The chosen keys are saved in
-//! `config.json` (`hotkey_pause`, `hotkey_screenshot`); an empty value means
-//! the default. A change is saved only when Windows accepts the new keys for
-//! registration. If another app or this app's other shortcut already holds
-//! them, the old keys stay registered and in config.
+//! Both shortcuts can be changed in Settings by pressing the new key
+//! combination. The chosen keys are saved in `config.json` (`hotkey_pause`,
+//! `hotkey_screenshot`); an empty value means the default. A change is saved
+//! only when Windows accepts the new keys for registration. If another app or
+//! this app's other shortcut already holds them, the old keys stay registered
+//! and in config. A combination may include the Windows key (`Win`).
+//!
+//! The app's own shortcuts (Dashboard, Settings, Sessions and search, Library,
+//! Reload local data, Quit) can also be rebound in Settings and are saved in
+//! `config.json` (`shortcut_*`). An empty value means the default.
 //!
 //! Registering a system-wide key grab needs a platform API. Windows uses
 //! RegisterHotKey. `supported()` reports whether this build can register a
@@ -47,20 +52,78 @@ impl Slot {
     }
 }
 
-/// One global key combination: at least one of Ctrl, Alt or Shift plus a key.
+/// Which app shortcut can be rebound in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppAction {
+    Home,
+    Settings,
+    Search,
+    Library,
+    Reload,
+    Quit,
+}
+
+impl AppAction {
+    pub const ALL: [AppAction; 6] = [
+        AppAction::Home,
+        AppAction::Settings,
+        AppAction::Search,
+        AppAction::Library,
+        AppAction::Reload,
+        AppAction::Quit,
+    ];
+
+    /// Name shown in the Keyboard shortcuts card and in messages.
+    pub fn title(self) -> &'static str {
+        match self {
+            AppAction::Home => "Dashboard",
+            AppAction::Settings => "Settings",
+            AppAction::Search => "Sessions and search",
+            AppAction::Library => "Library",
+            AppAction::Reload => "Reload local data",
+            AppAction::Quit => "Quit",
+        }
+    }
+
+    /// The built-in combination for this app shortcut.
+    pub fn default_label(self) -> &'static str {
+        match self {
+            AppAction::Home => "Ctrl+D",
+            AppAction::Settings => "Ctrl+S",
+            AppAction::Search => "Ctrl+F",
+            AppAction::Library => "Ctrl+L",
+            AppAction::Reload => "Ctrl+R",
+            AppAction::Quit => "Ctrl+Q",
+        }
+    }
+}
+
+/// One shortcut the user can rebind: a global hotkey or an in-app shortcut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binding {
+    Global(Slot),
+    App(AppAction),
+}
+
+/// One key combination: at least one of Ctrl, Alt, Shift or Win plus a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hotkey {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
+    pub win: bool,
     /// Windows virtual-key code.
     pub vk: u32,
 }
 
 impl Hotkey {
-    /// Text shown in Settings and saved in config, such as "Ctrl+Alt+F9".
+    /// Text shown in Settings and saved in config, such as "Ctrl+Alt+F9" or
+    /// "Win+Shift+S".
     pub fn label(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
+        if self.win {
+            parts.push("Win".into());
+        }
         if self.ctrl {
             parts.push("Ctrl".into());
         }
@@ -75,9 +138,9 @@ impl Hotkey {
     }
 }
 
-/// Read a combination such as "Ctrl+Alt+P", "Ctrl+Shift+F9" or "Alt+Space".
-/// Returns None for an empty text, a key without Ctrl/Alt/Shift, or a key the
-/// app does not name.
+/// Read a combination such as "Ctrl+Alt+P", "Ctrl+Shift+F9" or "Win+Shift+S".
+/// Returns None for an empty text, a key without Ctrl/Alt/Shift/Win, or a key
+/// the app does not name.
 pub fn parse(text: &str) -> Option<Hotkey> {
     let parts: Vec<&str> = text
         .split('+')
@@ -90,6 +153,7 @@ pub fn parse(text: &str) -> Option<Hotkey> {
     let mut ctrl = false;
     let mut alt = false;
     let mut shift = false;
+    let mut win = false;
     let mut key: Option<u32> = None;
     for (index, part) in parts.iter().enumerate() {
         let lower = part.to_ascii_lowercase();
@@ -113,6 +177,12 @@ pub fn parse(text: &str) -> Option<Hotkey> {
                 }
                 shift = true;
             }
+            "win" | "windows" | "super" => {
+                if last || win {
+                    return None;
+                }
+                win = true;
+            }
             _ => {
                 if !last || key.is_some() {
                     return None;
@@ -122,13 +192,14 @@ pub fn parse(text: &str) -> Option<Hotkey> {
         }
     }
     let vk = key?;
-    if !(ctrl || alt || shift) {
+    if !(ctrl || alt || shift || win) {
         return None;
     }
     Some(Hotkey {
         ctrl,
         alt,
         shift,
+        win,
         vk,
     })
 }
@@ -151,12 +222,18 @@ fn key_code(lower: &str) -> Option<u32> {
     match lower {
         "space" => Some(0x20),
         "tab" => Some(0x09),
+        "backspace" => Some(0x08),
+        "enter" => Some(0x0D),
         "insert" => Some(0x2D),
         "delete" => Some(0x2E),
         "home" => Some(0x24),
         "end" => Some(0x23),
         "pageup" => Some(0x21),
         "pagedown" => Some(0x22),
+        "left" => Some(0x25),
+        "up" => Some(0x26),
+        "right" => Some(0x27),
+        "down" => Some(0x28),
         _ => None,
     }
 }
@@ -227,12 +304,18 @@ fn key_label(vk: u32) -> &'static str {
         0x87 => "F24",
         0x20 => "Space",
         0x09 => "Tab",
+        0x08 => "Backspace",
+        0x0D => "Enter",
         0x2D => "Insert",
         0x2E => "Delete",
         0x24 => "Home",
         0x23 => "End",
         0x21 => "PageUp",
         0x22 => "PageDown",
+        0x25 => "Left",
+        0x26 => "Up",
+        0x27 => "Right",
+        0x28 => "Down",
         _ => "?",
     }
 }
@@ -247,6 +330,7 @@ pub fn default_for(slot: Slot) -> Hotkey {
         ctrl: true,
         alt: true,
         shift: false,
+        win: false,
         vk: 'P' as u32,
     })
 }
@@ -277,9 +361,9 @@ fn set_saved(config: &mut Config, slot: Slot, key: Hotkey) {
     }
 }
 
-fn invalid_message() -> String {
+pub fn invalid_message() -> String {
     format!(
-        "That is not a shortcut. Use Ctrl, Alt or Shift with a letter, digit or F-key, for example {HOTKEY_LABEL}."
+        "That is not a shortcut. Use Ctrl, Alt, Shift or Win with a letter, digit, arrow or F-key, for example {HOTKEY_LABEL}."
     )
 }
 
@@ -325,6 +409,181 @@ pub fn rebind(
 /// Settings should hide or disable the shortcut row when this is false.
 pub fn supported() -> bool {
     cfg!(windows)
+}
+
+/// True while a Windows key is held down. egui does not pass the Super key
+/// through on Windows, so key-press recording and in-app matching ask the OS.
+pub fn win_key_down() -> bool {
+    #[cfg(windows)]
+    {
+        platform::win_key_down()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// True for the modifier keys alone. Recording waits for the main key.
+pub fn is_modifier_key(key: eframe::egui::Key) -> bool {
+    matches!(
+        key,
+        eframe::egui::Key::SuperLeft
+            | eframe::egui::Key::SuperRight
+            | eframe::egui::Key::ControlLeft
+            | eframe::egui::Key::ControlRight
+            | eframe::egui::Key::AltLeft
+            | eframe::egui::Key::AltRight
+            | eframe::egui::Key::ShiftLeft
+            | eframe::egui::Key::ShiftRight
+    )
+}
+
+/// Map one egui key to the Windows virtual-key code the app saves.
+pub fn egui_key_code(key: eframe::egui::Key) -> Option<u32> {
+    key_code(&key.name().to_ascii_lowercase())
+}
+
+/// Build a combination from a pressed key and the held modifiers. Returns
+/// None when the key is not supported or no Ctrl, Alt, Shift or Win is held.
+pub fn from_egui(key: eframe::egui::Key, mods: eframe::egui::Modifiers, win: bool) -> Option<Hotkey> {
+    let vk = egui_key_code(key)?;
+    if !(mods.ctrl || mods.alt || mods.shift || win) {
+        return None;
+    }
+    Some(Hotkey {
+        ctrl: mods.ctrl,
+        alt: mods.alt,
+        shift: mods.shift,
+        win,
+        vk,
+    })
+}
+
+/// True when one egui key event matches this saved combination. The Win flag
+/// is passed in because egui does not report the Super key on Windows.
+pub fn egui_matches(
+    target: Hotkey,
+    key: eframe::egui::Key,
+    mods: eframe::egui::Modifiers,
+    win: bool,
+) -> bool {
+    egui_key_code(key) == Some(target.vk)
+        && target.ctrl == mods.ctrl
+        && target.alt == mods.alt
+        && target.shift == mods.shift
+        && target.win == win
+}
+
+/// True when the user pressed this combination in the app window this frame.
+pub fn pressed(ctx: &eframe::egui::Context, target: Hotkey) -> bool {
+    let win = win_key_down();
+    ctx.input(|input| {
+        input.events.iter().any(|event| match event {
+            eframe::egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } => egui_matches(target, *key, *modifiers, win),
+            _ => false,
+        })
+    })
+}
+
+fn app_saved_text(config: &Config, action: AppAction) -> &str {
+    match action {
+        AppAction::Home => config.shortcut_home.trim(),
+        AppAction::Settings => config.shortcut_settings.trim(),
+        AppAction::Search => config.shortcut_search.trim(),
+        AppAction::Library => config.shortcut_library.trim(),
+        AppAction::Reload => config.shortcut_reload.trim(),
+        AppAction::Quit => config.shortcut_quit.trim(),
+    }
+}
+
+fn app_default(action: AppAction) -> Hotkey {
+    parse(action.default_label()).unwrap_or(Hotkey {
+        ctrl: true,
+        alt: false,
+        shift: false,
+        win: false,
+        vk: 'Q' as u32,
+    })
+}
+
+fn app_set_saved(config: &mut Config, action: AppAction, key: Hotkey) {
+    let label = key.label();
+    match action {
+        AppAction::Home => config.shortcut_home = label,
+        AppAction::Settings => config.shortcut_settings = label,
+        AppAction::Search => config.shortcut_search = label,
+        AppAction::Library => config.shortcut_library = label,
+        AppAction::Reload => config.shortcut_reload = label,
+        AppAction::Quit => config.shortcut_quit = label,
+    }
+}
+
+/// The app shortcut in use now: the saved keys, or the default when nothing
+/// valid is saved.
+pub fn app_current(config: &Config, action: AppAction) -> Hotkey {
+    parse(app_saved_text(config, action)).unwrap_or_else(|| app_default(action))
+}
+
+/// Text shown in Settings for an app shortcut.
+pub fn app_label(config: &Config, action: AppAction) -> String {
+    app_current(config, action).label()
+}
+
+/// Move one app shortcut to new keys. Refuses keys that another app shortcut
+/// already uses; the old keys stay in config on error.
+pub fn app_rebind(
+    config: &mut Config,
+    action: AppAction,
+    key: Hotkey,
+) -> Result<Hotkey, String> {
+    let old = app_current(config, action);
+    if let Some(other) = AppAction::ALL
+        .iter()
+        .copied()
+        .find(|other| *other != action && app_current(config, *other) == key)
+    {
+        return Err(format!(
+            "{} is already used by the {} shortcut. Kept {}.",
+            key.label(),
+            other.title(),
+            old.label()
+        ));
+    }
+    app_set_saved(config, action, key);
+    Ok(key)
+}
+
+/// Save new keys for one app shortcut.
+pub fn app_change(shared: &Shared, action: AppAction, key: Hotkey) -> Result<Hotkey, String> {
+    let mut config = shared.config();
+    let result = app_rebind(&mut config, action, key);
+    if result.is_ok() {
+        shared.update_config(|config| app_set_saved(config, action, key));
+    }
+    result
+}
+
+/// Text shown on the Settings button for any binding.
+pub fn binding_label(config: &Config, binding: Binding) -> String {
+    match binding {
+        Binding::Global(slot) => shortcut_label(config, slot),
+        Binding::App(action) => app_label(config, action),
+    }
+}
+
+/// Apply recorded keys to a global hotkey or an app shortcut.
+pub fn binding_apply(shared: &Shared, binding: Binding, key: Hotkey) -> Result<Hotkey, String> {
+    match binding {
+        Binding::Global(slot) => change(shared, slot, &key.label()),
+        Binding::App(action) => app_change(shared, action, key),
+    }
 }
 
 /// Toggle tracking pause using the shared pause switch. Returns true when
@@ -380,7 +639,8 @@ mod platform {
 
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        MOD_SHIFT, MOD_WIN, VK_LWIN, VK_RWIN,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY,
@@ -427,7 +687,15 @@ mod platform {
         if key.shift {
             modifiers |= MOD_SHIFT;
         }
+        if key.win {
+            modifiers |= MOD_WIN;
+        }
         unsafe { RegisterHotKey(std::ptr::null_mut(), id_for(slot), modifiers, key.vk) != 0 }
+    }
+
+    pub(super) fn win_key_down() -> bool {
+        let down = |vk: u32| unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 };
+        down(VK_LWIN as u32) || down(VK_RWIN as u32)
     }
 
     fn unregister(slot: Slot) {
@@ -544,6 +812,10 @@ mod platform {
     use super::{Hotkey, Slot};
 
     pub(super) fn try_register(_slot: Slot, _key: Hotkey) -> bool {
+        false
+    }
+
+    pub(super) fn win_key_down() -> bool {
         false
     }
 }
@@ -673,6 +945,8 @@ mod tests {
             "Ctrl+",
             "Ctrl+Alt+P+Q",
             "F9",
+            "Win",
+            "Win+Win+P",
         ] {
             let result = rebind(&mut config, Slot::Pause, bad, &mut register);
             assert!(result.is_err(), "{bad:?} must be refused");
@@ -747,10 +1021,130 @@ mod tests {
         assert_eq!(shortcut_label(&config, Slot::Pause), "Ctrl+Alt+F9");
         assert_eq!(shortcut_label(&config, Slot::Screenshot), "Ctrl+Shift+F10");
         let source = include_str!("ui/settings.rs");
-        assert!(source.contains("shortcut_label(&config, crate::hotkey::Slot::Pause)"));
-        assert!(source.contains("shortcut_label(&config, crate::hotkey::Slot::Screenshot)"));
-        assert!(source.contains("hotkey::change("));
-        assert!(source.contains("hotkey_pause_input"));
-        assert!(source.contains("hotkey_screenshot_input"));
+        assert!(source.contains("crate::hotkey::app_label(&config, *action)"));
+        assert!(source.contains("crate::hotkey::binding_label(&self.shared.config(), binding)"));
+        assert!(source.contains("crate::hotkey::from_egui("));
+        assert!(source.contains("crate::hotkey::binding_apply("));
+        assert!(source.contains("hotkey_recording"));
+    }
+
+    #[test]
+    fn win_combinations_parse_label_and_round_trip() {
+        let win_shift_s = parse("Win+Shift+S").expect("Win+Shift+S");
+        assert!(win_shift_s.win);
+        assert!(win_shift_s.shift);
+        assert!(!win_shift_s.ctrl);
+        assert_eq!(win_shift_s.label(), "Win+Shift+S");
+        assert_eq!(parse("win + alt + F9").expect("win+alt+F9").label(), "Win+Alt+F9");
+        assert_eq!(parse("Ctrl+Win+P").expect("ctrl+win+p").label(), "Win+Ctrl+P");
+        assert_eq!(parse("Windows+S").expect("windows+s").label(), "Win+S");
+        assert!(parse("Win").is_none());
+        assert!(parse("Win+Win+P").is_none());
+    }
+
+    #[test]
+    fn a_win_combination_is_saved_when_windows_accepts_it() {
+        let mut config = Config::default();
+        let mut seen: Vec<(Slot, String, bool)> = Vec::new();
+        let mut register = |slot: Slot, key: Hotkey| {
+            seen.push((slot, key.label(), key.win));
+            true
+        };
+        let result = rebind(&mut config, Slot::Screenshot, "Win+Shift+S", &mut register);
+        assert_eq!(result.map(|key| key.label()).as_deref(), Ok("Win+Shift+S"));
+        assert_eq!(
+            seen,
+            vec![(Slot::Screenshot, "Win+Shift+S".to_string(), true)]
+        );
+        assert_eq!(config.hotkey_screenshot, "Win+Shift+S");
+        let loaded = parse(&config.hotkey_screenshot).expect("saved win combo");
+        assert!(loaded.win);
+        assert_eq!(current(&config, Slot::Screenshot).label(), "Win+Shift+S");
+    }
+
+    #[test]
+    fn pressing_keys_records_a_combo_including_win() {
+        let mods = eframe::egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let combo = from_egui(eframe::egui::Key::S, mods, true).expect("Win+Shift+S");
+        assert_eq!(combo.label(), "Win+Shift+S");
+        assert!(combo.win && combo.shift);
+        // A bare key with no modifier is not a shortcut.
+        assert!(from_egui(eframe::egui::Key::S, eframe::egui::Modifiers::NONE, false).is_none());
+        // Modifier keys alone wait for the main key.
+        assert!(is_modifier_key(eframe::egui::Key::SuperLeft));
+        assert!(is_modifier_key(eframe::egui::Key::ControlLeft));
+        assert!(!is_modifier_key(eframe::egui::Key::S));
+        // Keys without a saved name are refused instead of saved as "?".
+        assert!(from_egui(eframe::egui::Key::F1, eframe::egui::Modifiers::CTRL, false).is_some());
+        assert!(from_egui(eframe::egui::Key::Comma, eframe::egui::Modifiers::CTRL, false).is_none());
+    }
+
+    #[test]
+    fn egui_events_match_the_saved_combo_including_win() {
+        let combo = parse("Win+Shift+S").expect("Win+Shift+S");
+        let mods = eframe::egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        assert!(egui_matches(combo, eframe::egui::Key::S, mods, true));
+        assert!(!egui_matches(combo, eframe::egui::Key::S, mods, false));
+        assert!(!egui_matches(combo, eframe::egui::Key::S, eframe::egui::Modifiers::NONE, true));
+        let quit = parse("Ctrl+Q").expect("Ctrl+Q");
+        assert!(egui_matches(quit, eframe::egui::Key::Q, eframe::egui::Modifiers::CTRL, false));
+        assert!(!egui_matches(quit, eframe::egui::Key::Q, eframe::egui::Modifiers::CTRL, true));
+        assert!(!egui_matches(quit, eframe::egui::Key::R, eframe::egui::Modifiers::CTRL, false));
+    }
+
+    #[test]
+    fn app_shortcuts_have_defaults_and_are_rebindable_through_config() {
+        let root = std::env::temp_dir().join(format!("gh-app-keys-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let path = root.join("config.json");
+        let mut config = Config::default();
+        for action in AppAction::ALL {
+            assert_eq!(app_label(&config, action), action.default_label());
+        }
+        // Defaults match the real key handlers listed in Settings.
+        assert_eq!(
+            AppAction::ALL.map(|action| app_label(&config, action)),
+            [
+                "Ctrl+D".to_string(),
+                "Ctrl+S".to_string(),
+                "Ctrl+F".to_string(),
+                "Ctrl+L".to_string(),
+                "Ctrl+R".to_string(),
+                "Ctrl+Q".to_string(),
+            ]
+        );
+        let next = from_egui(
+            eframe::egui::Key::D,
+            eframe::egui::Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            true,
+        )
+        .expect("Win+Alt+D");
+        assert_eq!(
+            app_rebind(&mut config, AppAction::Home, next)
+                .map(|key| key.label())
+                .as_deref(),
+            Ok("Win+Alt+D")
+        );
+        assert_eq!(app_label(&config, AppAction::Home), "Win+Alt+D");
+        // The same keys cannot be used by two app shortcuts.
+        let clash = app_rebind(&mut config, AppAction::Library, next).unwrap_err();
+        assert!(clash.contains("already used by the Dashboard shortcut"));
+        assert!(clash.contains("Kept Ctrl+L"));
+        assert_eq!(app_label(&config, AppAction::Library), "Ctrl+L");
+        config.save(&path).expect("save config");
+        let loaded = Config::load(&path);
+        assert_eq!(loaded.shortcut_home, "Win+Alt+D");
+        assert_eq!(app_current(&loaded, AppAction::Home).label(), "Win+Alt+D");
+        assert_eq!(app_label(&loaded, AppAction::Library), "Ctrl+L");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

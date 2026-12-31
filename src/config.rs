@@ -561,6 +561,14 @@ pub struct Config {
     /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
     pub hotkey_pause: String,
     pub hotkey_screenshot: String,
+    /// In-app keyboard shortcuts chosen in Settings, such as "Ctrl+Shift+D".
+    /// Empty uses the built-in default.
+    pub shortcut_home: String,
+    pub shortcut_settings: String,
+    pub shortcut_search: String,
+    pub shortcut_library: String,
+    pub shortcut_reload: String,
+    pub shortcut_quit: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -622,6 +630,12 @@ impl Default for Config {
             overlay_enabled: false,
             hotkey_pause: String::new(),
             hotkey_screenshot: String::new(),
+            shortcut_home: String::new(),
+            shortcut_settings: String::new(),
+            shortcut_search: String::new(),
+            shortcut_library: String::new(),
+            shortcut_reload: String::new(),
+            shortcut_quit: String::new(),
             extra: Map::new(),
         }
     }
