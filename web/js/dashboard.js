@@ -2198,7 +2198,13 @@ import { appendGameMeta, renderPlayHeatmap } from './dashboard-meta.js';
       const width = top > 0 ? Math.max(4, Math.min(100, (seconds / top) * 100)) : 0;
       fill.style.setProperty('--w', `${width.toFixed(1)}%`);
       track.appendChild(fill);
-      li.append(line, track);
+      if (nameKey === 'username') {
+        const link = window.GHProfilePopup.link(name);
+        link.append(line, track);
+        li.append(link);
+      } else {
+        li.append(line, track);
+      }
       const label = `${index + 1}. ${name}: ${formatFull(seconds)}`;
       li.setAttribute('aria-label', label);
       li.setAttribute('data-tooltip', label);

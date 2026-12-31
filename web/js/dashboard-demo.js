@@ -1068,10 +1068,29 @@
     };
   }
 
-  function handleApi(path, init) {
+  function handleApi(path, init, search) {
     const body = bodyOf(init);
     if (path === '/api/summary') return json(SAMPLE_SUMMARY);
     if (path === '/api/leaderboard') return json(leaderboard);
+    if (path === '/api/profile') {
+      const match = String(search || '').match(/[?&]name=([^&]*)/);
+      let name = '';
+      try { name = decodeURIComponent(match ? match[1] : '').trim(); } catch (_) { name = ''; }
+      const player = leaderboard.players.find((row) => row.username.toLowerCase() === name.toLowerCase());
+      if (!player) return json({ ok: false, error: 'not_found' }, 404);
+      return json({
+        ok: true,
+        public: true,
+        profile: {
+          displayName: player.username,
+          totalSeconds: player.seconds,
+          sessionCount: 6,
+          topGames: leaderboard.games.map((game) => ({ name: game.name, seconds: game.seconds })),
+          recentActivity: [{ game: 'Hades II', startedAt: '2026-12-27T18:00:00.000Z', seconds: 3600 }],
+          playDays: [{ date: '2026-12-27', seconds: 3600 }, { date: '2026-12-26', seconds: 5400 }],
+        },
+      });
+    }
     if (path === '/api/app-rule') return json({ ok: true });
     if (path === '/api/posters') {
       return json({ ok: true, matched: '', posterUrl: '', artworkUrl: '', iconUrl: '', source: '' });
@@ -1150,12 +1169,15 @@
     if (typeof input === 'string') raw = input;
     else if (input && typeof input.url === 'string') raw = input.url;
     let path = raw;
+    let search = '';
     try {
-      path = new URL(raw, (window.location && window.location.href) || 'https://gamehours.pages.dev').pathname;
+      const parsed = new URL(raw, (window.location && window.location.href) || 'https://gamehours.pages.dev');
+      path = parsed.pathname;
+      search = parsed.search;
     } catch (_) {
       path = raw;
     }
-    if (path.startsWith('/api/')) return Promise.resolve(handleApi(path, init));
+    if (path.startsWith('/api/')) return Promise.resolve(handleApi(path, init, search));
     if (nativeFetch) return nativeFetch(input, init);
     return Promise.reject(new Error('Demo fetch is unavailable'));
   };

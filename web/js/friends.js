@@ -117,11 +117,24 @@
 
   function row(person, options = {}) {
     const item = make('li', 'friends-row');
-    const main = make('div', 'friends-row__main');
-    const avatar = make('span', 'friends-row__avatar', initials(person.displayName));
+    const name = String(person.displayName || '').trim();
+    const main = name ? make('a', 'friends-row__main friends-row__main--link') : make('div', 'friends-row__main');
+    if (name) {
+      main.setAttribute('href', `/leaderboard?player=${encodeURIComponent(name)}`);
+      main.setAttribute('aria-label', `Open player profile for ${name}`);
+      main.addEventListener('click', (event) => {
+        if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+        if (event && event.button !== undefined && event.button !== 0) return;
+        const popup = window.GHProfilePopup;
+        if (!popup || typeof popup.open !== 'function') return;
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        popup.open(name, main);
+      });
+    }
+    const avatar = make('span', 'friends-row__avatar', initials(name));
     avatar.setAttribute('aria-hidden', 'true');
     const text = make('div', 'friends-row__text');
-    text.appendChild(make('span', 'friends-row__name', person.displayName || 'Player'));
+    text.appendChild(make('span', 'friends-row__name', name || 'Player'));
     if (options.online) {
       const status = make('span', 'friends-row__status is-online');
       const dot = make('span', 'friends-dot');

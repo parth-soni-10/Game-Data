@@ -342,6 +342,20 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   const requests = [];
   const page = runBoard(async (url) => {
     requests.push(String(url));
+    if (String(url).startsWith('/api/profile')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          public: true,
+          profile: {
+            displayName: 'Parth_7', totalSeconds: 5400, sessionCount: 3,
+            topGames: [], recentActivity: [], playDays: [],
+          },
+        }),
+      };
+    }
     if (String(url).startsWith('/api/game')) {
       return {
         ok: true,
@@ -375,7 +389,11 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   const body = page.els['leaderboard-game-body'];
   const list = body.children[0];
   assert.equal(list.children.length, 2, 'zero-hour rows are dropped');
-  const first = list.children[0].children[0];
+  const playerLink = list.children[0].children[0];
+  assert.equal(playerLink.tagName, 'A', 'game player rows are profile links');
+  assert.equal(playerLink.className, 'leaderboard-player-row');
+  assert.equal(playerLink.getAttribute('href'), '/leaderboard?player=Parth_7');
+  const first = playerLink.children[0];
   assert.equal(first.children[0].textContent, '1');
   assert.equal(first.children[1].textContent, 'Parth_7');
   assert.equal(first.children[2].textContent, '1h 30m 00s');
@@ -383,6 +401,20 @@ test('clicking or pressing Enter on a top game opens its board and lists players
   assert.match(text, /<img src=x onerror=alert\(1\)>/);
   assert.equal(walk(body).some((node) => node.tagName === 'IMG'), false, 'names stay text, never HTML');
   assert.equal(page.els['leaderboard-game-close'].focused, true, 'focus moves to the close button');
+
+  // A player name in the game board opens the same profile popup without closing the game board.
+  let profilePrevented = false;
+  playerLink.dispatch('click', { preventDefault() { profilePrevented = true; }, button: 0 });
+  await page.settle();
+  assert.equal(profilePrevented, true, 'plain click opens the popup instead of leaving the page');
+  assert.equal(page.els['leaderboard-profile'].hidden, false);
+  assert.equal(page.els['leaderboard-profile'].inert, false, 'the profile modal is interactive above the game board');
+  assert.equal(page.els['leaderboard-profile-name'].textContent, 'Parth_7');
+  assert.equal(page.els['leaderboard-game'].hidden, false, 'the game board stays open behind the profile');
+  page.els['leaderboard-profile-close'].dispatch('click');
+  assert.equal(page.els['leaderboard-profile'].hidden, true);
+  assert.equal(playerLink.focused, true, 'focus returns to the game board player link');
+  assert.equal(page.els['leaderboard-game'].hidden, false);
 
   // Escape closes and returns focus to the game row.
   let prevented = false;
