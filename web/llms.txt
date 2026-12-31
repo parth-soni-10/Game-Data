@@ -12,6 +12,7 @@ Game Hours runs on Windows. It watches running games, stores sessions on your PC
 - [Compare](https://gamehours.pages.dev/compare): Feature table comparing Game Hours with 13 other play time trackers, with where rivals do more and a source link for every rival claim.
 - [How detection works](https://gamehours.pages.dev/how-detection-works): An interactive demo of the real detection scoring and tracker rules on a sample running list.
 - [Open source](https://gamehours.pages.dev/open-source): The MIT licence, repository links, where the local data file lives and how to back it up.
+- [Steam backlog calculator](https://gamehours.pages.dev/steam-backlog-calculator): Paste a public Steam profile to see real unplayed games, known HowLongToBeat main-story hours left and shortest wins.
 - [Burn rate calculator](https://gamehours.pages.dev/burn-rate-calculator): A free browser-only calculator for hours beaten against hours added and the clear date.
 - [Alternatives](https://gamehours.pages.dev/alternatives): Honest per-rival Game Hours alternative pages from the checked comparison data.
 - [Guides](https://gamehours.pages.dev/guides): How to track playtime on Windows and why Steam playtime can look wrong.

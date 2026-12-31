@@ -195,7 +195,7 @@ test('the film section keeps the open-file link and shows no music credit', () =
 });
 
 test('every page shows the footer credit', () => {
-  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html']) {
+  for (const page of ['/index.html', '/login.html', '/dashboard.html', '/privacy.html', '/leaderboard.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/changelog.html', '/404.html', '/compare.html', '/steam-backlog-calculator.html']) {
     assert.match(readWeb(page), /Made by Parth and Aaradhya/, page);
   }
 });

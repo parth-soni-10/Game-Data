@@ -117,7 +117,7 @@ test('home critical CSS keeps the narrow-screen header rules so the async sheet 
 });
 
 test('other public pages keep their blocking hashed stylesheet', () => {
-  for (const page of ['about.html', 'contact.html', 'privacy.html', 'how-detection-works.html', 'open-source.html', 'burn-rate-calculator.html', 'compare.html', '404.html']) {
+  for (const page of ['about.html', 'contact.html', 'privacy.html', 'how-detection-works.html', 'open-source.html', 'burn-rate-calculator.html', 'steam-backlog-calculator.html', 'compare.html', '404.html']) {
     const html = read(page);
     assert.match(html, /<link rel="stylesheet" href="\/css\/hashed\/(?:site|leaderboard|recap)\.[0-9a-f]{12}\.css">/, page);
   }

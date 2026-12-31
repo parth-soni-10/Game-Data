@@ -22,6 +22,7 @@ const pages = [
   { file: '/changelog.html', route: '/changelog', title: 'Game Hours changelog: every release and its notes' },
   { file: '/how-detection-works.html', route: '/how-detection-works', title: 'How Game Hours detects games: interactive demo' },
   { file: '/open-source.html', route: '/open-source', title: 'Open source: Game Hours code, licence and data' },
+  { file: '/steam-backlog-calculator.html', route: '/steam-backlog-calculator', title: 'Steam backlog calculator: real hours left and shortest wins' },
   { file: '/burn-rate-calculator.html', route: '/burn-rate-calculator', title: 'Burn rate calculator: when will your backlog clear?' },
   { file: '/compare.html', route: '/compare', title: 'How Game Hours compares with play time trackers' },
   { file: '/demo.html', route: '/demo', title: 'Try the Game Hours dashboard demo with sample data' },
@@ -105,6 +106,7 @@ test('every page has a unique title, a 130-160 character description, canonical 
       '/changelog.html': 'social-card-2026-12.jpg',
       '/how-detection-works.html': 'social-card-2026-12.jpg',
       '/open-source.html': 'social-card-2026-12.jpg',
+      '/steam-backlog-calculator.html': 'social-card-2026-12.jpg',
       '/burn-rate-calculator.html': 'social-card-2026-12.jpg',
       '/compare.html': 'social-card-2026-12.jpg',
       '/demo.html': 'social-card-2026-12.jpg',
@@ -190,7 +192,7 @@ test('the homepage has Organization, WebSite and SoftwareApplication JSON-LD wit
 });
 
 test('every JSON-LD page node matches the served title, description and canonical URL', () => {
-  const pageFiles = ['/index.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/privacy.html', '/leaderboard.html', '/changelog.html', '/how-detection-works.html', '/open-source.html', '/burn-rate-calculator.html', '/compare.html'];
+  const pageFiles = ['/index.html', '/about.html', '/help/why-is-my-playtime-wrong.html', '/help/what-leaves-my-pc.html', '/contact.html', '/privacy.html', '/leaderboard.html', '/changelog.html', '/how-detection-works.html', '/open-source.html', '/steam-backlog-calculator.html', '/burn-rate-calculator.html', '/compare.html'];
   const pageTypes = ['WebPage', 'AboutPage', 'ContactPage', 'CollectionPage'];
   for (const file of pageFiles) {
     const html = readWeb(file);
@@ -251,7 +253,7 @@ test('About, Privacy and Leaderboard JSON-LD are valid and match visible breadcr
   assert.ok(h3s.includes('Is Game Hours free?'), 'visible FAQ question missing');
   assert.ok(h3s.includes('How do I remove my data?'), 'visible FAQ question missing');
 
-  for (const [file, pageType] of [['/help/why-is-my-playtime-wrong.html', 'WebPage'], ['/help/what-leaves-my-pc.html', 'WebPage'], ['/contact.html', 'ContactPage'], ['/privacy.html', 'WebPage'], ['/leaderboard.html', 'CollectionPage'], ['/changelog.html', 'CollectionPage'], ['/how-detection-works.html', 'WebPage'], ['/open-source.html', 'WebPage'], ['/burn-rate-calculator.html', 'WebPage'], ['/compare.html', 'WebPage']]) {
+  for (const [file, pageType] of [['/help/why-is-my-playtime-wrong.html', 'WebPage'], ['/help/what-leaves-my-pc.html', 'WebPage'], ['/contact.html', 'ContactPage'], ['/privacy.html', 'WebPage'], ['/leaderboard.html', 'CollectionPage'], ['/changelog.html', 'CollectionPage'], ['/how-detection-works.html', 'WebPage'], ['/open-source.html', 'WebPage'], ['/steam-backlog-calculator.html', 'WebPage'], ['/burn-rate-calculator.html', 'WebPage'], ['/compare.html', 'WebPage']]) {
     const blocks = jsonLdOn(file);
     const types = typesOf(blocks);
     assert.ok(types.includes(pageType), `${file} missing ${pageType}`);
@@ -313,7 +315,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/web-dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/releases`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`, `${BASE}/profile`, `${BASE}/status`, `${BASE}/demo`, `${BASE}/press`]);
+  assert.deepEqual(locs, [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/help`, `${BASE}/help/export`, `${BASE}/help/web-dashboard`, `${BASE}/help/pairing`, `${BASE}/help/updates`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/releases`, `${BASE}/how-detection-works`, `${BASE}/open-source`, `${BASE}/steam-backlog-calculator`, `${BASE}/burn-rate-calculator`, `${BASE}/compare`, `${BASE}/alternatives`, `${BASE}/alternatives/playnite`, `${BASE}/alternatives/playcounter`, `${BASE}/alternatives/vaultime`, `${BASE}/alternatives/moth`, `${BASE}/alternatives/kibby`, `${BASE}/alternatives/altair-play`, `${BASE}/alternatives/game-library`, `${BASE}/alternatives/pyroblast`, `${BASE}/alternatives/gametrack`, `${BASE}/alternatives/gamelog`, `${BASE}/alternatives/gameshard`, `${BASE}/alternatives/exophase`, `${BASE}/alternatives/timeplayed`, `${BASE}/guides`, `${BASE}/guides/how-to-track-playtime-on-windows`, `${BASE}/guides/steam-playtime-is-wrong`, `${BASE}/guides/game-hours-vs-steam-hours`, `${BASE}/profile`, `${BASE}/status`, `${BASE}/demo`, `${BASE}/press`]);
   const lastmods = sitemapDates(sitemap);
   assert.equal(lastmods.length, locs.length);
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -330,7 +332,7 @@ test('robots.txt, sitemap.xml and llms.txt are real text files with only the rig
   assert.doesNotMatch(llms, /<!doctype|<html/i, 'llms.txt must not be HTML');
   assert.match(llms, /^# Game Hours$/m);
   assert.match(llms, /^> /m);
-  for (const url of [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/compare`]) {
+  for (const url of [`${BASE}/`, `${BASE}/about`, `${BASE}/help/why-is-my-playtime-wrong`, `${BASE}/help/what-leaves-my-pc`, `${BASE}/contact`, `${BASE}/privacy`, `${BASE}/leaderboard`, `${BASE}/changelog`, `${BASE}/compare`, `${BASE}/steam-backlog-calculator`]) {
     assert.ok(llms.includes(url), `llms.txt missing ${url}`);
   }
   assert.equal(llms.includes(`${BASE}/login`), false, 'llms.txt should not send agents to sign in');

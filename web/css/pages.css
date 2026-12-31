@@ -70,6 +70,46 @@
       .burn__grid { grid-template-columns: minmax(0, 1fr); }
     }
 
+/* Steam backlog calculator. Tokens come from site.css; both themes use the same rules. */
+    .backlog { padding-block: var(--space-6) var(--space-8); }
+    .backlog__head { max-width: 54rem; }
+    .backlog h1 { margin: var(--space-1) 0 var(--space-3); font-size: clamp(2.25rem, 1.4rem + 4vw, 3.75rem); font-weight: 500; line-height: 0.98; letter-spacing: -0.04em; }
+    .backlog__lead { max-width: 52rem; margin-bottom: 0; font-size: var(--text-body); }
+    .backlog h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.02em; }
+    .backlog h3 { margin: 0; font-size: var(--text-md); font-weight: 600; letter-spacing: -0.01em; }
+    .backlog p, .backlog li { overflow-wrap: anywhere; }
+    .backlog__form { margin-top: var(--space-5); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-card); background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 86%, var(--accent) 14%), var(--panel) 68%, var(--paper)); box-shadow: inset 0 1px var(--edge-top); }
+    .backlog__field { display: flex; flex-direction: column; gap: var(--space-1); }
+    .backlog__field label { font-size: var(--text-sm); font-weight: 600; }
+    .backlog__row { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-2); }
+    .backlog__input { flex: 1 1 18rem; min-width: 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; font-size: var(--text-md); }
+    .backlog__input:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+    .backlog__row .btn { flex: 0 0 auto; min-height: 44px; }
+    .backlog__hint { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
+    .backlog__status { margin: var(--space-4) 0 0; min-height: 1.5rem; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+    .backlog__status[data-state="error"] { color: var(--error); }
+    .backlog__result { margin-top: var(--space-5); }
+    .backlog__result[hidden] { display: none; }
+    .backlog__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-4) 0 0; }
+    .backlog__stat { min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+    .backlog__stat dt { color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); letter-spacing: 0.03em; text-transform: uppercase; }
+    .backlog__stat dd { margin: var(--space-1) 0 0; color: var(--ink); font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .backlog__panel { margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); }
+    .backlog__panel > h2 { margin-top: 0; }
+    .backlog__list { margin: var(--space-3) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+    .backlog__item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); font-size: var(--text-sm); }
+    .backlog__item strong { overflow-wrap: anywhere; }
+    .backlog__item span { color: var(--muted); font-family: var(--mono); font-size: var(--text-xs); white-space: nowrap; }
+    .backlog__note { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.55; }
+    .backlog__note a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-color: var(--line-strong); }
+    @media (max-width: 48rem) {
+      .backlog__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 32rem) {
+      .backlog__stats { grid-template-columns: minmax(0, 1fr); }
+      .backlog__row .btn { flex: 1 1 100%; }
+    }
+
 /* Moved from inline page styles: Compare page. */
 /* Compare page. Tokens come from site.css; both themes use the same rules. */
     .compare { padding-block: clamp(1.5rem, 4vw, 3rem) clamp(3.5rem, 8vw, 6rem); }
