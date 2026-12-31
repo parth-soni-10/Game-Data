@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.25.0
+
+- **Wrapped story.** The Wrapped screen now plays a 10-slide portrait story built only from your real 2026 sessions, in the paper-and-ink look: cover, hours played, leaderboard, top game, longest session, year by month, longest streak, player type, achievements and a share card. Tap to move on, hold to pause, Space plays or pauses, and unsupported slides are skipped instead of filled in. Save image writes a 1080 × 1350 PNG share card to Videos/GameHours, and the 32-second film stays one click away with its own clip and poster exports.
+
 ## 2.24.0
 
 - **Wrapped film redesign.** The in-app 2026 wrapped film is now one printed paper page: a factual time-played label, the total counted in fixed-width digits with a lime marker stroke, your busiest game marked as the sentence lands, a receipt ledger with the top game's real hours and share of the year, ruled rows for real stats only, and an ink sign-off band built from real values. One ease family drives every entrance, and the finished page holds as the poster and the saved 1080 × 1920 PNG and MP4.
