@@ -133,6 +133,7 @@ impl GameHoursApp {
         let mut clear_note: Option<String> = None;
         let mut save_review = false;
         let mut remove_review: Option<String> = None;
+        let mut set_price: Option<(String, Option<f64>)> = None;
 
         egui::ScrollArea::vertical()
             .id_salt("plan-scroll")
@@ -753,31 +754,79 @@ impl GameHoursApp {
                             });
                         }
                     }
-                    let audit = crate::unplayed::audit(&library_rows, &sessions);
+                    let audit = crate::unplayed::audit(
+                        &library_rows,
+                        &sessions,
+                        &extras.game_prices,
+                        &extras,
+                        &lengths,
+                    );
                     ui.add(
                         egui::Label::new(
                             RichText::new(format!(
-                                "{} never-launched game(s)",
-                                audit.games.len()
+                                "{} never-launched game(s) - {:.1} h known waiting - ${:.2} in entered prices",
+                                audit.games.len(),
+                                audit.known_hours,
+                                audit.money
                             ))
                             .font(FontId::proportional(11.0))
                             .color(text_color()),
                         )
                         .wrap(),
                     );
-                    for row in audit.games.iter().take(6) {
-                        ui.label(
-                            RichText::new(format!("{} (app {})", row.name, row.appid))
-                                .font(mono(9.0))
-                                .color(muted_color()),
-                        );
-                    }
-                    if audit.games.len() > 6 {
-                        ui.label(
-                            RichText::new(format!("+ {} more", audit.games.len() - 6))
-                                .font(mono(8.5))
-                                .color(faint_color()),
-                        );
+                    if !audit.games.is_empty() {
+                        egui::ScrollArea::vertical()
+                            .id_salt("unplayed-audit-list")
+                            .max_height(220.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for row in &audit.games {
+                                    let app = if row.appid.trim().is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" (app {})", row.appid)
+                                    };
+                                    let hours = match row.known_hours {
+                                        Some(value) => format!("{value:.1} h waiting"),
+                                        None => "hours not known".into(),
+                                    };
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing =
+                                            Vec2::new(GAP_SM, GAP_XS);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{}{} - {}",
+                                                row.name, app, hours
+                                            ))
+                                            .font(mono(9.0))
+                                            .color(muted_color()),
+                                        );
+                                        let mut price = row.price.unwrap_or(0.0);
+                                        let label = format!("Price paid for {}", row.name);
+                                        let response = ui.add(
+                                            egui::DragValue::new(&mut price)
+                                                .range(0.0..=99_999.0)
+                                                .speed(1.0)
+                                                .fixed_decimals(2)
+                                                .prefix("$")
+                                                .suffix(" paid"),
+                                        );
+                                        response.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::Role::Slider,
+                                                ui.is_enabled(),
+                                                &label,
+                                            )
+                                        });
+                                        if response.changed() {
+                                            set_price = Some((
+                                                row.name.clone(),
+                                                crate::extras::parse_price_value(price),
+                                            ));
+                                        }
+                                    });
+                                }
+                            });
                     }
                     ui.add(
                         egui::Label::new(
@@ -1345,6 +1394,11 @@ impl GameHoursApp {
         }
         if let Some((game, hours)) = change_hours {
             shared.update_extras(|extras| extras.set_backlog_hours(&game, hours));
+        }
+        if let Some((game, price)) = set_price {
+            shared.update_extras(|extras| {
+                extras.set_game_price(&game, price);
+            });
         }
         if let Some((game, style)) = change_length_style {
             let label = crate::lengths::LengthStyle::from_key(&style)

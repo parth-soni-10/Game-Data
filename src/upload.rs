@@ -1416,6 +1416,22 @@ mod tests {
     }
 
     #[test]
+    fn entered_unplayed_prices_stay_local_and_are_not_uploaded() {
+        let dir = temp_dir();
+        let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
+        let mut extras = crate::extras::Extras::default();
+        assert!(extras.set_game_price("Celeste", Some(19.99)));
+        extras.save(&dir.join("extras.json")).expect("save extras");
+        let w = worker(&dir, sessions, "http://127.0.0.1:1/api/upload".into());
+        let payload = w.payload(&[], &[], &[], None);
+        let text = payload.to_string();
+        assert!(!text.contains("19.99"), "{text}");
+        assert!(!text.contains("game_prices"), "{text}");
+        assert!(!text.contains("Celeste"), "{text}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn payload_fields_match_the_upload_transparency_panel() {
         let dir = temp_dir();
         let sessions = Arc::new(SessionStore::load(dir.join("sessions.json")));
