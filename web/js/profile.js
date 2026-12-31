@@ -115,7 +115,6 @@ export async function initProfilePage(doc = document, fetchImpl = globalThis.fet
       if (days.length) {
         const totalDays = days.length;
         const busiest = days.reduce((best, day) => ((Number(day.seconds) || 0) > (Number(best.seconds) || 0) ? day : best), days[0]);
-        wrapped.appendChild(mk('p', 'profile-wrapped__eyebrow', 'WRAPPED CARD · REAL PUBLIC DATA'));
         wrapped.appendChild(mk('p', 'profile-wrapped__big', fmt(profile.totalSeconds) + ' played across ' + totalDays + ' ' + (totalDays === 1 ? 'day' : 'days')));
         wrapped.appendChild(mk('p', 'profile-wrapped__line', 'Top game: ' + (games[0] ? games[0].name : 'none recorded') + '. Busiest day: ' + dateLabel(busiest.date) + ' with ' + fmt(busiest.seconds) + '.'));
         wrapped.appendChild(mk('a', 'profile-wrapped__link', 'Open the 2026 wrapped page'));

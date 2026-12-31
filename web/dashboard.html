@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <script src="/js/hashed/dashboard-guard.df2eef2d33c1.js"></script>
+  <script src="/js/hashed/dashboard-guard.ba6a4d4eabc5.js"></script>
   <title>Your Game Hours recap: play time, games and rhythm</title>
   <meta name="description" content="Your private Game Hours recap: weekly, monthly and yearly play time, daily bars, top games, ratings, finished marks, poster wall, leaderboard and friends.">
   <meta name="robots" content="noindex, follow">
@@ -93,7 +93,7 @@
 
           <p class="recap-nav__label">Insights</p>
           <a class="recap-nav__row" href="/dashboard/insights" data-nav="insights">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Insights</span>
           </a>
           <a class="recap-nav__row" href="/dashboard/leaderboard" data-nav="leaderboard">
@@ -176,7 +176,7 @@
             <span class="recap-nav__count" data-nav-count="games" aria-hidden="true">0</span>
           </a>
           <a class="recap-mobilenav__row" href="/dashboard/insights" data-nav="insights">
-            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#sparkles"></use></svg>
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="/assets/icons/hugeicons.svg#chart-02"></use></svg>
             <span class="recap-nav__text">Insights</span>
           </a>
           <a class="recap-mobilenav__row" href="/dashboard/leaderboard" data-nav="leaderboard">
@@ -300,12 +300,12 @@
         </aside>
 
         <main id="main" class="recap-main" data-page="recap" tabindex="-1">
-          <div class="state recap-state" id="state-loading" role="status" aria-live="polite">
-            <span class="recap-state__icon">
-              <span class="loading-spinner loading-spinner--lg" aria-hidden="true"></span>
-            </span>
-            <p class="state__title" id="loading-title" tabindex="-1">Loading your recap…</p>
-            <p class="state__text">Reading your play time and games from your private key.</p>
+          <div class="state recap-state recap-state--loading" id="state-loading" role="status" aria-live="polite">
+            <div class="recap-skeleton" aria-hidden="true">
+              <span class="recap-skeleton__hero"></span>
+              <span class="recap-skeleton__row"><i></i><i></i><i></i></span>
+            </div>
+            <p class="sr-only" id="loading-title" tabindex="-1">Loading your recap…</p>
           </div>
 
           <div class="state recap-state" id="state-error" role="alert" hidden>
@@ -591,7 +591,7 @@
                 <div class="recap-section__head">
                   <div>
                     <h2 id="insights-extra-title" tabindex="-1">Play style &amp; challenges</h2>
-                    <p class="recap-note">Built from your real play history and this period’s recap. No fake players or numbers.</p>
+                    <p class="recap-note">Built from your play history and this period’s recap.</p>
                   </div>
                   <span class="recap-chip recap-chip--muted">Insights</span>
                 </div>
@@ -623,7 +623,7 @@
                   <label class="leaderboard-label" for="leaderboard-username">Username</label>
                   <div class="leaderboard-form__row">
                     <input class="leaderboard-input" id="leaderboard-username" name="username" type="text" maxlength="20" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="3–20 letters, numbers or underscore">
-                    <button class="recap-button recap-button--primary" type="submit" id="save-username">Save</button>
+                    <button class="recap-button recap-button--primary" type="submit" id="save-username">Save username</button>
                   </div>
                   <p class="leaderboard-hint">3 to 20 letters, numbers or underscore. One name per account; it is not case-sensitive. A username locks for 15 days after you save it.</p>
                   <p class="leaderboard-lock" id="leaderboard-lock-note" role="status" hidden></p>

@@ -1,12 +1,3 @@
-// Public leaderboard page: read only, no key needed. Fetches /api/leaderboard
-// and draws the top games and top players lists. The search box finds public
-// players by name. /leaderboard?player=<name> shows that player's public
-// profile, or a short privacy notice when the profile is private. All names
-// are set with textContent, never as HTML. The theme toggle works like the
-// dashboard one. A signed-in player can also turn leaderboard sharing on or
-// off from the banner at the top of the page, using the same account key and
-// endpoint as the dashboard.
-
 (() => {
   'use strict';
 
@@ -67,7 +58,10 @@
     month: { label: 'This month', games: 'Most played this month.', players: 'Most play time this month.' },
     all: { label: 'All time', games: 'Most played, all time.', players: 'Most play time, all time.' },
   };
-  let range = 'all';
+  let range = (() => {
+    const value = param('range');
+    return Object.prototype.hasOwnProperty.call(RANGE_COPY, value) ? value : 'all';
+  })();
   let sharingOptIn = null;
   let sharingBusy = false;
   let sharingSeq = 0;
@@ -962,8 +956,10 @@
     const query = String(els.searchInput && els.searchInput.value || '').trim();
     if (!query) {
       clearSearch();
+      syncUrl();
       return;
     }
+    syncUrl();
     searchSeq += 1;
     const seq = searchSeq;
     if (els.searchStatus) els.searchStatus.textContent = 'Searching players…';
@@ -990,17 +986,24 @@
     }
   }
 
-  function initialPlayer() {
-    const search = window.location && typeof window.location.search === 'string'
-      ? window.location.search
-      : '';
-    const match = search.match(/[?&]player=([^&]*)/);
+  function param(name) {
+    const search = (window.location && window.location.search) || '';
+    const match = search.match(new RegExp(`[?&]${name}=([^&]*)`));
     if (!match) return '';
+    try { return decodeURIComponent(match[1].replace(/\+/g, ' ')).trim(); } catch (_) { return match[1].trim(); }
+  }
+
+  function syncUrl() {
     try {
-      return decodeURIComponent(match[1].replace(/\+/g, ' ')).trim();
-    } catch (_) {
-      return match[1].trim();
-    }
+      const loc = window.location, hist = window.history;
+      if (!loc || !hist || !hist.replaceState || typeof loc.pathname !== 'string' || typeof loc.search !== 'string') return;
+      const params = new URLSearchParams(loc.search);
+      if (range === 'all') params.delete('range'); else params.set('range', range);
+      const q = els.searchInput ? String(els.searchInput.value || '').trim() : '';
+      if (q) params.set('q', q); else params.delete('q');
+      const query = params.toString();
+      hist.replaceState(hist.state, '', loc.pathname + (query ? '?' + query : '') + (loc.hash || ''));
+    } catch (_) {}
   }
 
   function revealPanels() {
@@ -1184,6 +1187,7 @@
     gamesPage = 1;
     setRangeButtons(range);
     setRangeCopy(range);
+    syncUrl();
     load();
   }
 
@@ -1240,6 +1244,7 @@
       const query = String(els.searchInput.value || '').trim();
       if (!query) {
         clearSearch();
+        syncUrl();
         return;
       }
       searchTimer = setTimeout(runSearch, 300);
@@ -1251,6 +1256,11 @@
   }
   load();
   loadSharing();
-  const initial = initialPlayer();
+  const initial = param('player');
   if (initial) openProfile(initial, null);
+  const initialQuery = param('q');
+  if (initialQuery && els.searchInput) {
+    els.searchInput.value = initialQuery;
+    runSearch();
+  }
 })();

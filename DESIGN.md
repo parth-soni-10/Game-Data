@@ -103,10 +103,10 @@ Alias tokens in the same `:root` block:
 Derived surface and state colors use `color-mix()` with these tokens rather
 than new literals:
 
-- `.site-stats__item` mixes `--panel` with 12% `--accent` at the top of a
-  gradient, and its inset highlight and drop shadow mix `--paper` and `--ink`.
-- `.site-stats__icon` mixes `--accent` (24%) into `--panel` and mixes `--accent`
-  into `--line` for its border.
+- `.site-stats__item` is a flat stat with a `--line-strong` top rule and no
+  fill, shadow or icon. The two public counts stay plain text.
+- `.site-stats__head` only aligns the label; the old icon tile was removed in
+  the AI-pattern strip pass.
 - `.btn--primary` uses `--accent` background, `--accent-ink` text and border.
   Its local component variables `--btn-hover-bg: var(--ink)` and
   `--btn-hover-ink: var(--paper)` drive the hover/focus fill. `.btn--quiet`
@@ -179,7 +179,7 @@ once on `.recap-page`:
 | `--recap-poster-scrim` | `rgba(14, 15, 13, 0.78)` | `.poster-tile__time` background behind the play-time chip. |
 | `--recap-poster-scrim-ink` | `#f4f3ec` | `.poster-tile__time` text. |
 | `--recap-dialog-scrim` | `rgba(10, 11, 9, 0.5)` | `.recap-dialog__backdrop` background. |
-| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | Drop shadow on `.leaderboard-public .site-stats__item`. |
+| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | Reserved alias; `.leaderboard-public .site-stats__item` is flat after the strip pass. |
 
 **Fluent 2 comparison.** The recap surface uses a blue accent in light and an
 amber accent in dark over green-tinted dark surfaces. This is the existing approved
@@ -322,7 +322,7 @@ than Fluent's default UI corner tokens; the values are recorded, not replaced.
 | `--recap-radius-inner` | `18px` | Inner recap surfaces where used. |
 
 Existing raw radius values stay for visual parity: site `999px` pills,
-`16px` suggest panel, `14px` `.site-stats__item`, `9px` stats icon, `8px`
+`16px` suggest panel, `8px`
 tooltip, `6px` FAQ focus ring, `3px` focus outline radius, `50%` loading
 spinner and `4px 4px 0 0`; recap `999px` pills, `24px`, `20px`, `16px`, `14px`,
 `12px`, `10px`, `9px`, `8px`, `4px`, `3px`, `2px`, `0` and small rem radii.
@@ -348,8 +348,8 @@ scrims read the same on both canvases):
 | `--shadow-tooltip` | `0 4px 14px rgba(0, 0, 0, 0.22)` | `.gh-tooltip`. |
 
 Public cards are mostly flat: they get depth from `--line`/`--line-strong`
-borders and, on `.site-stats__item`, a token-derived `color-mix()` inset and
-drop shadow rather than a named shadow token.
+borders and hairlines. `.site-stats__item` is a plain ruled stat with no fill,
+shadow or icon.
 
 ### Recap app
 
@@ -358,7 +358,7 @@ drop shadow rather than a named shadow token.
 | `--recap-shadow` | `0 1px 2px rgba(28, 32, 60, 0.05), 0 18px 48px -24px rgba(28, 32, 60, 0.3)` | `0 1px 2px rgba(0, 0, 0, 0.35)` | `.recap-frame` outer shell. |
 | `--recap-shadow-raised` | `0 1px 2px rgba(28, 32, 60, 0.05), 0 2px 8px rgba(28, 32, 60, 0.05)` | `0 1px 2px rgba(0, 0, 0, 0.4)` | Panels and raised controls (`.recap-panel`, cards, buttons). |
 | `--recap-shadow-menu` | `0 18px 44px -12px rgba(28, 32, 60, 0.24), 0 2px 8px rgba(28, 32, 60, 0.07)` | `0 18px 44px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4)` | Menus and dialogs, including `.recap-dialog__panel`. |
-| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | same (shared) | `.leaderboard-public .site-stats__item`. |
+| `--recap-shadow-stats` | `0 12px 26px -20px rgba(0, 0, 0, 0.5)` | same (shared) | Reserved alias; public `.site-stats__item` is flat after the strip pass. |
 
 Recap light shadows use a blue-grey shadow color (`rgba(28, 32, 60, ...)`);
 dark shadows use deeper black alpha. `.suggest-dialog` and the public overlay
@@ -562,9 +562,10 @@ identical:
   1rem/2rem gaps.
 - In `web/css/recap.css`, `.poster-tile__time` uses `--recap-poster-scrim` and
   `--recap-poster-scrim-ink`, `.recap-dialog__backdrop` uses
-  `--recap-dialog-scrim`, `.recap-hero__hatch` uses `--recap-hatch-line`, and
-  `.leaderboard-public .site-stats__item` uses `--recap-shadow-stats` with the
-  exact previous values.
+  `--recap-dialog-scrim` and `.recap-hero__hatch` uses `--recap-hatch-line`
+  with the exact previous values. `.leaderboard-public .site-stats__item` is
+  now flat and uses `--recap-line-strong`; `--recap-shadow-stats` stays
+  reserved and is no longer applied.
 - `ui-check-shots/before/` and `ui-check-shots/after/` hold the tracked
   representative screenshots used to compare the pages before and after this
   move (`home`, `leaderboard`, `about`; 390px and 1280px; light and dark).

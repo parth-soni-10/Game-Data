@@ -172,8 +172,8 @@ test('the token move keeps exact rendered values and uses the new tokens', () =>
   assert.match(hatch, /repeating-linear-gradient\(118deg, var\(--recap-hatch-line\)/);
   assert.doesNotMatch(hatch, /rgba\(233, 178, 93/);
   const stats = rule(recapCss, '.leaderboard-public .site-stats__item');
-  assert.match(stats, /var\(--recap-shadow-stats\)/);
-  assert.doesNotMatch(stats, /rgba\(0, 0, 0, 0\.5\)/);
+  assert.match(stats, /var\(--recap-line-strong\)/);
+  assert.doesNotMatch(stats, /recap-shadow-stats|gradient|box-shadow/);
 
   const spacing = rule(siteCss, '.site-stats');
   assert.match(spacing, /gap:\s*var\(--space-3\)/);

@@ -173,7 +173,7 @@ import { appendGameMeta, renderPlayHeatmap } from './dashboard-meta.js';
   };
   const retryLabel = els.retry.querySelector('.btn__text');
 
-  let kind = 'month';
+  let kind = initialPeriod();
   let anchor = '';
   let data = null;
   let busy = false;
@@ -451,7 +451,25 @@ import { appendGameMeta, renderPlayHeatmap } from './dashboard-meta.js';
   }
 
   function pageUrl(page) {
-    return `/dashboard/${page}`;
+    return kind === 'month' ? `/dashboard/${page}` : `/dashboard/${page}?period=${kind}`;
+  }
+
+  function initialPeriod() {
+    const m = typeof location !== 'undefined' && typeof location.search === 'string'
+      ? location.search.match(/[?&]period=(week|month|year)(?:&|$)/)
+      : null;
+    return m ? m[1] : 'month';
+  }
+
+  function syncPeriodUrl() {
+    try {
+      if (typeof location === 'undefined' || typeof location.href !== 'string') return;
+      const h = window.history;
+      if (!h || typeof h.replaceState !== 'function') return;
+      const u = new URL(location.href);
+      if (kind === 'month') u.searchParams.delete('period'); else u.searchParams.set('period', kind);
+      h.replaceState(h.state, '', u.pathname + u.search + u.hash);
+    } catch (_) {}
   }
 
   function legacyHashPage(hash) {
@@ -2612,6 +2630,7 @@ import { appendGameMeta, renderPlayHeatmap } from './dashboard-meta.js';
       if (!['week', 'month', 'year'].includes(chosen) || chosen === kind) return;
       kind = chosen;
       setActiveTabs();
+      syncPeriodUrl();
       // Switching period goes to the period that holds today, like the desktop app.
       const today = (data && data.today) || anchor;
       goTo(today);

@@ -75,7 +75,7 @@ export function renderStatusData(doc, data) {
       const li = make(doc, 'li', `status-item ${ok ? 'is-ok' : 'is-bad'}`);
       const head = make(doc, 'div', 'status-item__head');
       head.appendChild(make(doc, 'span', 'status-item__name', name));
-      head.appendChild(make(doc, 'span', 'status-item__badge', ok ? 'Operational' : 'Unavailable'));
+      head.appendChild(make(doc, 'span', ok ? 'status-item__state' : 'status-item__badge', ok ? 'Operational' : 'Unavailable'));
       li.appendChild(head);
       li.appendChild(make(doc, 'p', 'status-item__detail', String(component.detail || (ok ? 'Responded' : 'Did not respond'))));
       const href = id === 'download' ? safeLink(component.url) : '';

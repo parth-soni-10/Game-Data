@@ -1202,6 +1202,47 @@
   display: none;
 }
 
+.recap-state--loading {
+  max-width: none;
+  margin-top: var(--recap-gap);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+}
+
+.recap-skeleton {
+  display: grid;
+  gap: var(--recap-gap);
+  width: 100%;
+}
+
+.recap-skeleton__hero,
+.recap-skeleton__row i {
+  display: block;
+  height: 5rem;
+  border-radius: var(--recap-radius-card);
+  background: var(--recap-soft);
+  animation: recap-skeleton-pulse 1.4s ease infinite;
+}
+
+.recap-skeleton__hero {
+  height: 12rem;
+}
+
+.recap-skeleton__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--recap-gap);
+}
+
+@keyframes recap-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
 .recap-state__icon {
   display: grid;
   place-items: center;
@@ -3586,9 +3627,40 @@ body.recap-dialog-open {
 }
 
 .leaderboard-status--loading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  display: block;
+  margin-top: var(--recap-gap);
+}
+
+.leaderboard-skeleton {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--recap-gap);
+  margin-top: var(--recap-gap);
+}
+
+.leaderboard-skeleton span {
+  display: block;
+  height: 14rem;
+  border-radius: var(--recap-radius-card);
+  background: var(--recap-soft);
+  animation: leaderboard-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes leaderboard-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@media (max-width: 48rem) {
+  .leaderboard-skeleton {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaderboard-skeleton span {
+    animation: none;
+  }
 }
 
 .leaderboard-search {
@@ -3757,22 +3829,7 @@ body.recap-dialog-open {
 }
 
 .leaderboard-public .site-stats__item {
-  border-color: var(--recap-line);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--recap-panel) 86%, var(--recap-accent) 14%), var(--recap-panel) 62%, var(--recap-bg));
-  box-shadow:
-    0 1px 0 color-mix(in srgb, var(--recap-panel-2) 70%, transparent) inset,
-    var(--recap-shadow-stats);
-}
-
-.leaderboard-public .site-stats__item::before {
-  background: linear-gradient(90deg, var(--recap-accent), color-mix(in srgb, var(--recap-accent) 20%, transparent) 72%, transparent);
-}
-
-.leaderboard-public .site-stats__icon {
-  border-color: color-mix(in srgb, var(--recap-line) 74%, var(--recap-accent));
-  background: var(--recap-accent-soft);
-  color: var(--recap-text);
+  border-top-color: var(--recap-line-strong);
 }
 
 .leaderboard-public .site-stats dt {

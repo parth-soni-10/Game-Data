@@ -30,8 +30,8 @@
   <link rel="icon" href="/assets/icon-256.png" type="image/png" sizes="256x256">
   <link rel="preload" href="/assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/hashed/site.e4dd6e57b6b3.css">
-  <link rel="stylesheet" href="/css/hashed/pages.e08be817b0b0.css">
+  <link rel="stylesheet" href="/css/hashed/site.f3176cea7f97.css">
+  <link rel="stylesheet" href="/css/hashed/pages.6a2fd6cd764f.css">
   <script src="/js/hashed/suggest.86eba512e604.js" defer></script>
   <script src="/js/hashed/tooltip.1fc5f00fd846.js" defer></script>
   <script src="/js/hashed/burn-rate-calculator.ac1cb8a54a44.js" defer></script>
@@ -134,13 +134,13 @@
         <div class="burn__actions">
           <button class="btn btn--primary" type="submit" id="burn-submit">Calculate burn rate</button>
         </div>
-        <p class="burn__hint">Use your real monthly numbers. The clear date uses net hours per month (beaten minus added) and 30.44 days per month, the same formula as the Game Hours app.</p>
+        <p class="burn__hint">Uses net hours per month (beaten minus added) and 30.44 days per month, the same formula as the Game Hours app.</p>
         <p class="burn__status" id="burn-status" role="alert" aria-live="assertive"></p>
         <div class="burn__result" id="burn-result" role="status" aria-live="polite" hidden></div>
       </form>
 
       <h2>How the date is worked out</h2>
-      <p class="burn__note">Net hours per month are hours beaten minus hours added. If that number is zero or negative, the pile is not shrinking, so no clear date is shown. If it is positive, the calculator adds ceil(remaining / net × 30.44) days to today, with a minimum of one day. Missing or negative numbers are not used. Everything runs locally in this page, so there is nothing to sign in to and no data leaves your browser. Read the <a href="/privacy">privacy note</a> for the site rules.</p>
+      <p class="burn__note">If net hours per month are zero or negative, no clear date is shown. If positive, the calculator adds ceil(remaining / net × 30.44) days to today, with a minimum of one day. Missing or negative numbers are not used. Everything runs in this page and no data leaves your browser. Read the <a href="/privacy">privacy note</a> for the site rules.</p>
     </article>
   </main>
 

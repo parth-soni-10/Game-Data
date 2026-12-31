@@ -50,12 +50,12 @@ test('both public pages carry the hidden counts strip with the period and total 
   for (const html of [index, leaderboard]) {
     assert.match(html, /<script src="\/js\/hashed\/stats\.[0-9a-f]{12}\.js" defer><\/script>/);
     assert.match(html, /<dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>/);
-    assert.match(html, /class="site-stats__icon" aria-hidden="true"><svg /);
+    assert.doesNotMatch(html, /site-stats__icon/, 'the counts need no decorative icons');
     assert.match(html, /<span>Players active<\/span>/);
     assert.match(html, /<dd><strong id="stat-active"><\/strong><span class="site-stats__period">last 7 days<\/span><\/dd>/);
     assert.match(html, /<span>Total accounts<\/span>/);
     assert.match(html, /<dd><strong id="stat-total"><\/strong><span class="site-stats__period">all time<\/span><\/dd>/);
-    assert.equal((html.match(/class="site-stats__item"/g) || []).length, 2, 'one card per count');
+    assert.equal((html.match(/class="site-stats__item"/g) || []).length, 2, 'one stat per count');
     const stats = html.match(/<dl class="site-stats"[\s\S]*?<\/dl>/)[0];
     assert.doesNotMatch(stats, /sparkline|trend|\+\d+%/i, 'no invented trend or sparkline data');
   }
@@ -63,23 +63,29 @@ test('both public pages carry the hidden counts strip with the period and total 
   assert.doesNotMatch(source, /username|displayName|profile/i);
 });
 
-test('the KPI pair is two plain cards that work in both themes, at 390 and with reduced motion', () => {
+test('the KPI pair is two flat ruled stats that work in both themes, at 390 and with reduced motion', () => {
   const block = siteCss.match(/\.site-stats \{([^}]*)\}/);
   assert.ok(block, 'missing .site-stats rule');
   assert.match(block[1], /display:\s*grid/);
   assert.match(block[1], /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   const item = siteCss.match(/\.site-stats__item \{([^}]*)\}/);
   assert.ok(item, 'missing .site-stats__item rule');
-  assert.match(item[1], /border:\s*1px solid var\(--line\)/);
-  assert.match(item[1], /border-radius:\s*14px/);
-  assert.match(item[1], /var\(--panel\)/);
-  assert.match(item[1], /var\(--paper\)/);
+  assert.match(item[1], /padding:\s*var\(--space-3\) 0 0/);
+  assert.match(item[1], /border:\s*0/);
+  assert.match(item[1], /border-top:\s*1px solid var\(--line-strong\)/);
+  assert.match(item[1], /border-radius:\s*0/);
+  assert.match(item[1], /background:\s*transparent/);
+  assert.doesNotMatch(item[1], /gradient|box-shadow|var\(--panel\)/);
   assert.match(siteCss, /\.site-stats strong \{[^}]*color:\s*var\(--ink\)/);
   assert.match(siteCss, /\.site-stats__period \{[^}]*color:\s*var\(--muted\)/);
   assert.match(siteCss, /@media \(max-width: 22rem\) \{\s*\.site-stats \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(siteCss, /@media \(prefers-reduced-motion: reduce\) \{\s*\.site-stats \{\s*animation:\s*none/);
   assert.doesNotMatch(siteCss, /\.site-stats[^{]*\{[^}]*(spark|trend)/i);
-  assert.match(recapCss, /\.leaderboard-public \.site-stats__item \{[^}]*var\(--recap-panel\)/s);
+  const leaderboardItem = recapCss.match(/\.leaderboard-public \.site-stats__item \{([^}]*)\}/);
+  assert.ok(leaderboardItem, 'missing leaderboard stat rule');
+  assert.match(leaderboardItem[1], /border-top-color:\s*var\(--recap-line-strong\)/);
+  assert.doesNotMatch(leaderboardItem[1], /gradient|box-shadow|recap-shadow-stats/);
+  assert.doesNotMatch(recapCss, /\.leaderboard-public \.site-stats__icon/);
   assert.match(recapCss, /\.leaderboard-public \.site-stats dd,\s*\.leaderboard-public \.site-stats strong \{[^}]*var\(--recap-text\)/s);
 });
 
