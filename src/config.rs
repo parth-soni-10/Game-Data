@@ -554,6 +554,9 @@ pub struct Config {
     /// achievement lookups. Never uploaded.
     pub steam_api_key: String,
     pub steam_id: String,
+    /// Always-on-top compact overlay window for windowed/borderless games.
+    #[serde(default)]
+    pub overlay_enabled: bool,
     /// Global shortcuts chosen in Settings, such as "Ctrl+Alt+F9". Empty uses
     /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
     pub hotkey_pause: String,
@@ -616,6 +619,7 @@ impl Default for Config {
             leaderboard_opt_in: false,
             steam_api_key: String::new(),
             steam_id: String::new(),
+            overlay_enabled: false,
             hotkey_pause: String::new(),
             hotkey_screenshot: String::new(),
             extra: Map::new(),
@@ -1534,6 +1538,23 @@ mod tests {
         assert!(message.contains("games.json"), "{message}");
         assert!(message.contains("was not saved"), "{message}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn overlay_defaults_off_and_round_trips_without_staying_in_extra() {
+        assert!(!Config::default().overlay_enabled);
+        let old: Config = serde_json::from_str(r#"{"overlay_enabled": true}"#).expect("config");
+        assert!(old.overlay_enabled);
+        assert!(!old.extra.contains_key("overlay_enabled"));
+        let text = serde_json::to_string(&Config {
+            overlay_enabled: true,
+            ..Config::default()
+        })
+        .expect("json");
+        assert!(text.contains("\"overlay_enabled\":true"), "{text}");
+        let loaded: Config = serde_json::from_str(&text).expect("config");
+        assert!(loaded.overlay_enabled);
+        assert!(loaded.extra.is_empty());
     }
 
     #[test]
