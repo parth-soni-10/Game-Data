@@ -28,6 +28,8 @@ struct PlanUiState {
     manual_name: String,
     manual_platform: usize,
     manual_cover: String,
+    finish_month: Option<(i32, u32)>,
+    finish_dates: BTreeMap<String, String>,
     notice: String,
 }
 
@@ -56,6 +58,8 @@ impl Default for PlanUiState {
             manual_name: String::new(),
             manual_platform: 0,
             manual_cover: String::new(),
+            finish_month: None,
+            finish_dates: BTreeMap::new(),
             notice: String::new(),
         }
     }
@@ -85,6 +89,89 @@ fn backlog_label(status: &str) -> &'static str {
         "dropped" => "Dropped",
         _ => "Backlog",
     }
+}
+
+fn shift_plan_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
+    let index = year * 12 + month.max(1) as i32 - 1 + delta;
+    (index.div_euclid(12), (index.rem_euclid(12) + 1) as u32)
+}
+
+fn default_plan_month(
+    today: chrono::NaiveDate,
+    plans: &[crate::extras::FinishByPlan],
+) -> (i32, u32) {
+    let this_month = (today.year(), today.month());
+    if plans.iter().any(|plan| {
+        plan.finish_on
+            .is_some_and(|date| (date.year(), date.month()) == this_month)
+    }) {
+        return this_month;
+    }
+    plans
+        .iter()
+        .filter_map(|plan| plan.finish_on)
+        .min()
+        .map(|date| (date.year(), date.month()))
+        .unwrap_or(this_month)
+}
+
+fn finish_plan_summary(plan: &crate::extras::FinishByPlan, today: chrono::NaiveDate) -> String {
+    if let Some(date) = plan.target_date {
+        if plan.expected_hours <= 0.0 {
+            return format!(
+                "Finish by {}: add expected hours to see the weekly target",
+                date.format("%d %b %Y")
+            );
+        }
+        if plan.remaining_hours <= 0.0 {
+            return format!(
+                "Finish by {}: expected hours reached",
+                date.format("%d %b %Y")
+            );
+        }
+        if plan.past_target {
+            let days = (today - date).num_days().max(0);
+            return if days == 0 {
+                format!("Due today: {:.1} h left", plan.remaining_hours)
+            } else {
+                format!(
+                    "Finish-by date passed by {days} day(s): {:.1} h left",
+                    plan.remaining_hours
+                )
+            };
+        }
+        if let Some(needed) = plan.required_hours_per_week {
+            return format!(
+                "Finish by {}: {:.1} h left, {:.1} h/week needed",
+                date.format("%d %b %Y"),
+                plan.remaining_hours,
+                needed
+            );
+        }
+    }
+    if plan.hours_per_week > 0.0 {
+        if plan.expected_hours <= 0.0 {
+            return format!(
+                "{:.1} h/week planned: add expected hours to project a finish date",
+                plan.hours_per_week
+            );
+        }
+        if plan.remaining_hours <= 0.0 {
+            return format!(
+                "{:.1} h/week planned: expected hours reached",
+                plan.hours_per_week
+            );
+        }
+        if let Some(date) = plan.finish_on {
+            return format!(
+                "Projected finish {} at {:.1} h/week ({:.1} h left)",
+                date.format("%d %b %Y"),
+                plan.hours_per_week,
+                plan.remaining_hours
+            );
+        }
+    }
+    "Set a finish-by date or hours per week.".into()
 }
 
 impl GameHoursApp {
@@ -124,6 +211,9 @@ impl GameHoursApp {
         let mut remove_backlog: Option<String> = None;
         let mut change_status: Option<(String, String)> = None;
         let mut change_hours: Option<(String, f64)> = None;
+        let mut set_finish_date: Option<(String, String)> = None;
+        let mut change_hours_per_week: Option<(String, f64)> = None;
+        let mut clear_finish_plan: Option<String> = None;
         let mut change_length_style: Option<(String, String)> = None;
         let mut save_goal: Option<u32> = None;
         let mut save_tag = false;
@@ -285,7 +375,7 @@ impl GameHoursApp {
                     ui.add(
                         egui::Label::new(
                             RichText::new(
-                                "Set a status and expected length. The finish date uses your own real pace over the last 28 days, and stays blank when there is not enough data.",
+                                "Set a status and expected length. The finish date uses your own real pace over the last 28 days, and stays blank when there is not enough data. Add a finish-by date or hours per week below to plan in the finish-by calendar; projected dates move as real tracked play reduces what is left.",
                             )
                             .font(FontId::proportional(10.5))
                             .color(muted_color()),
@@ -349,6 +439,7 @@ impl GameHoursApp {
                             .into_iter()
                             .map(|row| (row.game.to_lowercase(), row))
                             .collect();
+                    let finish_plans = crate::extras::finish_by_plan(&extras, &sessions, today);
                     if extras.backlog.is_empty() {
                         ui.add_space(GAP_SM);
                         ui.label(
@@ -370,7 +461,7 @@ impl GameHoursApp {
                                 today,
                             );
                             let estimate_text = match estimate {
-                                Some(date) => format!("Estimated finish: {}", date.format("%d %b %Y")),
+                                Some(date) => format!("Recent pace estimate: {}", date.format("%d %b %Y")),
                                 None if crate::extras::is_finished_status(&entry.status) => backlog_label(&entry.status).to_string(),
                                 None if entry.expected_hours <= 0.0 => {
                                     "No expected length yet".to_string()
@@ -460,7 +551,262 @@ impl GameHoursApp {
                                     remove_backlog = Some(key.clone());
                                 }
                             });
+                            if matches!(entry.status.as_str(), "backlog" | "playing" | "on_hold") {
+                                if let Some(plan) = finish_plans.iter().find(|plan| plan.game == *key) {
+                                    let mut date_value = state
+                                        .finish_dates
+                                        .get(key)
+                                        .cloned()
+                                        .unwrap_or_else(|| {
+                                            plan.target_date
+                                                .map(|date| date.format("%Y-%m-%d").to_string())
+                                                .unwrap_or_default()
+                                        });
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                                        let date_response = text_field(
+                                            ui,
+                                            &format!("plan-finish-date-{key}"),
+                                            &mut date_value,
+                                            "Finish by (YYYY-MM-DD)",
+                                            168.0,
+                                            CONTROL_H,
+                                        );
+                                        date_response.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::Role::TextInput,
+                                                ui.is_enabled(),
+                                                format!("Finish-by date for {key} (YYYY-MM-DD)"),
+                                            )
+                                        });
+                                        if secondary_button(ui, "Set finish date").clicked() {
+                                            set_finish_date = Some((
+                                                key.clone(),
+                                                date_value.trim().to_string(),
+                                            ));
+                                        }
+                                        let mut weekly = plan.hours_per_week;
+                                        let weekly_response = ui.add(
+                                            egui::DragValue::new(&mut weekly)
+                                                .range(0.0..=168.0)
+                                                .speed(0.5)
+                                                .fixed_decimals(1)
+                                                .suffix(" h/week (0 off)"),
+                                        );
+                                        weekly_response.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::Role::Slider,
+                                                ui.is_enabled(),
+                                                format!("Hours per week for {key}"),
+                                            )
+                                        });
+                                        if weekly_response.changed() {
+                                            change_hours_per_week =
+                                                Some((key.clone(), weekly));
+                                        }
+                                        if (plan.target_date.is_some() || plan.hours_per_week > 0.0)
+                                            && secondary_button(ui, "Clear finish-by").clicked()
+                                        {
+                                            clear_finish_plan = Some(key.clone());
+                                        }
+                                    });
+                                    state.finish_dates.insert(key.clone(), date_value);
+                                    if plan.target_date.is_some() || plan.hours_per_week > 0.0 {
+                                        ui.label(
+                                            RichText::new(finish_plan_summary(plan, today))
+                                                .font(mono(9.0))
+                                                .color(muted_color()),
+                                        );
+                                    }
+                                }
+                            }
                         }
+                    }
+                    ui.add_space(GAP_MD);
+                    section_icon(ui, "calendar-03", "Finish-by calendar");
+                    ui.add_space(GAP_XS);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(
+                                "Shows each queued game on its finish-by date, or its projected date from planned hours per week. Dates use remaining hours after real tracked sessions, so playing moves them earlier. A missing expected length is shown plainly, never guessed.",
+                            )
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                    let mut planned_by_day: BTreeMap<chrono::NaiveDate, Vec<String>> =
+                        BTreeMap::new();
+                    for plan in &finish_plans {
+                        if let Some(date) = plan.finish_on {
+                            planned_by_day
+                                .entry(date)
+                                .or_default()
+                                .push(plan.game.clone());
+                        }
+                    }
+                    let this_month = (today.year(), today.month());
+                    let (year, month) = state
+                        .finish_month
+                        .unwrap_or_else(|| default_plan_month(today, &finish_plans));
+                    ui.add_space(GAP_SM);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(GAP_SM, GAP_XS);
+                        if secondary_button(ui, "Previous month").clicked() {
+                            state.finish_month = Some(shift_plan_month(year, month, -1));
+                        }
+                        let month_label = chrono::NaiveDate::from_ymd_opt(year, month, 1)
+                            .map(|date| date.format("%B %Y").to_string())
+                            .unwrap_or_else(|| format!("{year:04}-{month:02}"));
+                        ui.label(
+                            RichText::new(month_label)
+                                .font(FontId::proportional(12.5))
+                                .color(text_color()),
+                        );
+                        if secondary_button(ui, "Next month").clicked() {
+                            state.finish_month = Some(shift_plan_month(year, month, 1));
+                        }
+                        if (year, month) != this_month
+                            && secondary_button(ui, "This month").clicked()
+                        {
+                            state.finish_month = Some(this_month);
+                        }
+                    });
+                    let cell_w = ((ui.available_width() - GAP_XS * 6.0) / 7.0).max(32.0);
+                    let name_chars = ((cell_w / 6.5).floor() as usize).clamp(3, 18);
+                    ui.add_space(GAP_XS);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = GAP_XS;
+                        for label in ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"] {
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(cell_w, 16.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(label)
+                                                .font(mono_medium(8.0))
+                                                .color(muted_color()),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                        }
+                    });
+                    let grid = crate::extras::month_grid(year, month);
+                    let mut visible_dates = 0usize;
+                    for week in &grid {
+                        ui.add_space(2.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = GAP_XS;
+                            for slot in week {
+                                let Some(day) = slot else {
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(cell_w, 58.0),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |_ui| {},
+                                    );
+                                    continue;
+                                };
+                                let games = planned_by_day.get(day);
+                                if games.is_some() {
+                                    visible_dates += 1;
+                                }
+                                let is_today = *day == today;
+                                let fill = if is_today {
+                                    crate::ui_theme::accent_soft()
+                                } else {
+                                    crate::ui_theme::panel_soft()
+                                };
+                                let border = if is_today {
+                                    crate::ui_theme::accent()
+                                } else {
+                                    crate::ui_theme::line()
+                                };
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(cell_w, 58.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_min_size(Vec2::new(cell_w, 58.0));
+                                        egui::Frame::NONE
+                                            .fill(fill)
+                                            .stroke(egui::Stroke::new(1.0_f32, border))
+                                            .corner_radius(6.0)
+                                            .inner_margin(egui::Margin::same(4))
+                                            .show(ui, |ui| {
+                                                ui.set_width((cell_w - 10.0).max(8.0));
+                                                ui.set_min_height(48.0);
+                                                ui.spacing_mut().item_spacing.y = 1.0;
+                                                ui.label(
+                                                    RichText::new(day.day().to_string())
+                                                        .font(mono_medium(9.0))
+                                                        .color(if is_today {
+                                                            crate::ui_theme::accent()
+                                                        } else {
+                                                            text_color()
+                                                        }),
+                                                );
+                                                if let Some(games) = games {
+                                                    for game in games.iter().take(2) {
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(truncate(
+                                                                    game,
+                                                                    name_chars,
+                                                                ))
+                                                                .font(FontId::proportional(8.5))
+                                                                .color(text_color()),
+                                                            )
+                                                            .truncate(),
+                                                        );
+                                                    }
+                                                    if games.len() > 2 {
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(format!(
+                                                                    "+{} more",
+                                                                    games.len() - 2
+                                                                ))
+                                                                .font(mono(7.5))
+                                                                .color(muted_color()),
+                                                            )
+                                                            .truncate(),
+                                                        );
+                                                    }
+                                                }
+                                            });
+                                    },
+                                );
+                            }
+                        });
+                    }
+                    ui.add_space(GAP_XS);
+                    if finish_plans.iter().all(|plan| plan.finish_on.is_none()) {
+                        ui.label(
+                            RichText::new(
+                                "No finish-by dates yet. Add expected hours, then set a finish-by date or hours per week on a backlog row.",
+                            )
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                        );
+                    } else if visible_dates == 0 {
+                        ui.label(
+                            RichText::new(
+                                "No finish-by dates in this month. Use Previous month, Next month or This month.",
+                            )
+                            .font(FontId::proportional(10.0))
+                            .color(muted_color()),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} finish-by date(s) in this month.",
+                                visible_dates
+                            ))
+                            .font(mono(9.0))
+                            .color(muted_color()),
+                        );
                     }
                     ui.add_space(GAP_MD);
                     let finished =
@@ -1385,6 +1731,7 @@ impl GameHoursApp {
             shared.update_extras(|extras| {
                 extras.remove_backlog(&game);
             });
+            state.finish_dates.remove(&game);
             state.notice = "Backlog game removed.".into();
         }
         if let Some((game, status)) = change_status {
@@ -1394,6 +1741,62 @@ impl GameHoursApp {
         }
         if let Some((game, hours)) = change_hours {
             shared.update_extras(|extras| extras.set_backlog_hours(&game, hours));
+        }
+        if let Some((game, date)) = set_finish_date {
+            let trimmed = date.trim();
+            if trimmed.is_empty() {
+                shared.update_extras(|extras| {
+                    extras.set_backlog_target_date(&game, "");
+                });
+                state.finish_dates.remove(&game);
+                state.notice = format!("{game}: finish-by date cleared.");
+            } else {
+                match chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+                    Err(_) => {
+                        state.notice =
+                            "Enter the finish-by date as YYYY-MM-DD, for example 2027-03-31."
+                                .into();
+                    }
+                    Ok(parsed) if parsed < today => {
+                        state.notice = "Choose today or a later date for finish-by.".into();
+                    }
+                    Ok(parsed) => {
+                        let normalized = parsed.format("%Y-%m-%d").to_string();
+                        shared.update_extras(|extras| {
+                            extras.set_backlog_target_date(&game, &normalized);
+                        });
+                        state.finish_dates.insert(game.clone(), normalized.clone());
+                        state.notice =
+                            format!("{game}: finish by {normalized}. Weekly hours cleared.");
+                    }
+                }
+            }
+        }
+        if let Some((game, hours)) = change_hours_per_week {
+            let hours = if hours.is_finite() {
+                hours.clamp(0.0, 168.0)
+            } else {
+                0.0
+            };
+            shared.update_extras(|extras| {
+                extras.set_backlog_hours_per_week(&game, hours);
+            });
+            state.finish_dates.remove(&game);
+            state.notice = if hours > 0.0 {
+                format!(
+                    "{game}: {} per week planned. Finish-by date cleared.",
+                    hours_text((hours * 3600.0).round() as i64)
+                )
+            } else {
+                format!("{game}: weekly finish-by plan cleared.")
+            };
+        }
+        if let Some(game) = clear_finish_plan {
+            shared.update_extras(|extras| {
+                extras.clear_backlog_finish_plan(&game);
+            });
+            state.finish_dates.remove(&game);
+            state.notice = format!("{game}: finish-by plan cleared.");
         }
         if let Some((game, price)) = set_price {
             shared.update_extras(|extras| {
@@ -1618,5 +2021,77 @@ mod tests {
         );
         assert!(extras.remove_length_style("Hades"));
         assert_eq!(extras.stored_length_style("Hades"), None);
+    }
+
+    #[test]
+    fn finish_by_helpers_format_plan_summaries_and_calendar_months() {
+        use crate::extras::FinishByPlan;
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        let target = chrono::NaiveDate::from_ymd_opt(2027, 1, 28).unwrap();
+        let base = FinishByPlan {
+            game: "skyrim".into(),
+            status: "backlog".into(),
+            tracked_seconds: 0,
+            expected_hours: 20.0,
+            remaining_hours: 20.0,
+            target_date: Some(target),
+            hours_per_week: 0.0,
+            finish_on: Some(target),
+            required_hours_per_week: Some(5.0),
+            past_target: false,
+        };
+        assert_eq!(
+            finish_plan_summary(&base, today),
+            "Finish by 28 Jan 2027: 20.0 h left, 5.0 h/week needed"
+        );
+
+        let mut weekly = base.clone();
+        weekly.target_date = None;
+        weekly.finish_on = Some(chrono::NaiveDate::from_ymd_opt(2027, 1, 14).unwrap());
+        weekly.hours_per_week = 5.0;
+        weekly.required_hours_per_week = None;
+        assert_eq!(
+            finish_plan_summary(&weekly, today),
+            "Projected finish 14 Jan 2027 at 5.0 h/week (20.0 h left)"
+        );
+
+        let mut missing = base.clone();
+        missing.expected_hours = 0.0;
+        missing.required_hours_per_week = None;
+        assert!(finish_plan_summary(&missing, today).contains("add expected hours"));
+
+        let mut passed = base.clone();
+        passed.target_date = Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap());
+        passed.finish_on = passed.target_date;
+        passed.required_hours_per_week = None;
+        passed.past_target = true;
+        assert_eq!(
+            finish_plan_summary(&passed, today),
+            "Finish-by date passed by 11 day(s): 20.0 h left"
+        );
+
+        let mut due = passed.clone();
+        due.target_date = Some(today);
+        due.finish_on = Some(today);
+        assert_eq!(finish_plan_summary(&due, today), "Due today: 20.0 h left");
+
+        let mut reached = base.clone();
+        reached.remaining_hours = 0.0;
+        reached.required_hours_per_week = None;
+        assert!(finish_plan_summary(&reached, today).contains("expected hours reached"));
+
+        assert_eq!(default_plan_month(today, &[]), (2026, 12));
+        assert_eq!(
+            default_plan_month(today, std::slice::from_ref(&base)),
+            (2027, 1)
+        );
+        let mut this_month = base.clone();
+        this_month.finish_on = Some(today);
+        assert_eq!(default_plan_month(today, &[base, this_month]), (2026, 12));
+
+        assert_eq!(shift_plan_month(2026, 12, 1), (2027, 1));
+        assert_eq!(shift_plan_month(2026, 1, -1), (2025, 12));
+        assert_eq!(shift_plan_month(2026, 12, 13), (2028, 1));
+        assert_eq!(shift_plan_month(2026, 1, -13), (2024, 12));
     }
 }

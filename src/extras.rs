@@ -188,6 +188,13 @@ pub struct Backlog {
     pub started_on: Option<String>,
     /// Local date the game entered the backlog or plan, when known.
     pub added_on: Option<String>,
+    /// Optional local finish-by date chosen by the user (YYYY-MM-DD).
+    #[serde(default)]
+    pub target_date: Option<String>,
+    /// Optional planned hours per week; 0 means not set. Target date and
+    /// weekly hours are mutually exclusive: setting one clears the other.
+    #[serde(default)]
+    pub hours_per_week: f64,
 }
 
 impl Default for Backlog {
@@ -198,6 +205,8 @@ impl Default for Backlog {
             finished_on: None,
             started_on: None,
             added_on: None,
+            target_date: None,
+            hours_per_week: 0.0,
         }
     }
 }
@@ -440,6 +449,19 @@ impl Extras {
             }
             if plan.expected_hours < 0.0 || !plan.expected_hours.is_finite() {
                 plan.expected_hours = 0.0;
+            }
+            plan.target_date = plan
+                .target_date
+                .as_deref()
+                .map(clean_before_date)
+                .filter(|date| !date.is_empty());
+            plan.hours_per_week = if plan.hours_per_week.is_finite() && plan.hours_per_week > 0.0 {
+                (plan.hours_per_week.min(168.0) * 100.0).round() / 100.0
+            } else {
+                0.0
+            };
+            if plan.target_date.is_some() {
+                plan.hours_per_week = 0.0;
             }
             let _ = key;
         }
@@ -989,6 +1011,78 @@ impl Extras {
         self.backlog.remove(&game_key(game)).is_some()
     }
 
+    /// Set a fixed finish-by date for a queued game. A non-empty value must be
+    /// a real YYYY-MM-DD calendar date and clears hours per week; an empty
+    /// value clears the target date. Returns true when the row changed.
+    pub fn set_backlog_target_date(&mut self, game: &str, date: &str) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let trimmed = date.trim();
+        if trimmed.is_empty() {
+            let Some(entry) = self.backlog.get_mut(&key) else {
+                return false;
+            };
+            if entry.target_date.is_none() {
+                return false;
+            }
+            entry.target_date = None;
+            return true;
+        }
+        let Ok(parsed) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") else {
+            return false;
+        };
+        let entry = self.backlog.entry(key).or_default();
+        if entry.status.trim().is_empty() {
+            entry.status = "backlog".into();
+        }
+        entry.target_date = Some(parsed.format("%Y-%m-%d").to_string());
+        entry.hours_per_week = 0.0;
+        true
+    }
+
+    /// Set planned hours per week for a queued game. A positive value clears
+    /// any fixed target date; 0 clears the weekly plan. Returns true when the
+    /// row changed.
+    pub fn set_backlog_hours_per_week(&mut self, game: &str, hours: f64) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        if !hours.is_finite() || hours <= 0.0 {
+            let Some(entry) = self.backlog.get_mut(&key) else {
+                return false;
+            };
+            if entry.hours_per_week == 0.0 {
+                return false;
+            }
+            entry.hours_per_week = 0.0;
+            return true;
+        }
+        let rounded = (hours.min(168.0) * 100.0).round() / 100.0;
+        let entry = self.backlog.entry(key).or_default();
+        if entry.status.trim().is_empty() {
+            entry.status = "backlog".into();
+        }
+        entry.target_date = None;
+        entry.hours_per_week = rounded;
+        true
+    }
+
+    /// Clear both finish-by settings for a queued game.
+    pub fn clear_backlog_finish_plan(&mut self, game: &str) -> bool {
+        let Some(entry) = self.backlog.get_mut(&game_key(game)) else {
+            return false;
+        };
+        if entry.target_date.is_none() && entry.hours_per_week == 0.0 {
+            return false;
+        }
+        entry.target_date = None;
+        entry.hours_per_week = 0.0;
+        true
+    }
+
     /// Create a named shelf. Returns its stable id; rejects blank or duplicate names.
     pub fn create_shelf(&mut self, name: &str) -> Option<String> {
         let name: String = name.trim().chars().take(60).collect();
@@ -1375,6 +1469,147 @@ pub fn estimate_finish(
     }
     let days = (remaining / pace).ceil() as i64;
     Some(today + Duration::days(days.max(1)))
+}
+
+/// One queued game's finish-by plan from the existing Plan queue.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinishByPlan {
+    pub game: String,
+    pub status: String,
+    pub tracked_seconds: i64,
+    pub expected_hours: f64,
+    pub remaining_hours: f64,
+    pub target_date: Option<NaiveDate>,
+    pub hours_per_week: f64,
+    /// Fixed target date, or the projected date from hours per week. Moves
+    /// earlier as real tracked play reduces the remaining hours.
+    pub finish_on: Option<NaiveDate>,
+    /// Hours per week needed to reach a fixed target date from today.
+    pub required_hours_per_week: Option<f64>,
+    /// True when a fixed target date is today or already past and work remains.
+    pub past_target: bool,
+}
+
+/// Build finish-by plans for queued games (backlog, playing, on hold). Dates
+/// move as real tracked sessions are added; finished and dropped rows are not
+/// queued and are skipped.
+pub fn finish_by_plan(
+    extras: &Extras,
+    sessions: &[Session],
+    today: NaiveDate,
+) -> Vec<FinishByPlan> {
+    let mut tracked_by_game: BTreeMap<String, i64> = BTreeMap::new();
+    for session in sessions {
+        if session.deleted || session.duration <= 0 {
+            continue;
+        }
+        let key = game_key(&session.game);
+        if !key.is_empty() {
+            *tracked_by_game.entry(key).or_default() += session.duration.max(0);
+        }
+    }
+    let mut plans = Vec::new();
+    for (key, entry) in &extras.backlog {
+        if !matches!(entry.status.as_str(), "backlog" | "playing" | "on_hold") {
+            continue;
+        }
+        let tracked_seconds = tracked_by_game.get(key).copied().unwrap_or(0);
+        let expected_hours = if entry.expected_hours.is_finite() && entry.expected_hours > 0.0 {
+            entry.expected_hours
+        } else {
+            0.0
+        };
+        let tracked_hours = tracked_seconds as f64 / 3600.0;
+        let remaining_hours = (expected_hours - tracked_hours).max(0.0);
+        let target_date = entry
+            .target_date
+            .as_deref()
+            .and_then(|text| NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok());
+        let hours_per_week = if entry.hours_per_week.is_finite() && entry.hours_per_week > 0.0 {
+            entry.hours_per_week
+        } else {
+            0.0
+        };
+        let projected = if hours_per_week > 0.0 && expected_hours > 0.0 {
+            if remaining_hours <= 0.0 {
+                Some(today)
+            } else {
+                let days = (remaining_hours / hours_per_week * 7.0).ceil() as i64;
+                Some(today + Duration::days(days.max(1)))
+            }
+        } else {
+            None
+        };
+        let finish_on = target_date.or(projected);
+        let (required_hours_per_week, past_target) = if let Some(date) = target_date {
+            if remaining_hours <= 0.0 || expected_hours <= 0.0 {
+                (None, false)
+            } else {
+                let days = (date - today).num_days();
+                if days > 0 {
+                    let weeks = days as f64 / 7.0;
+                    (Some(remaining_hours / weeks), false)
+                } else {
+                    (None, true)
+                }
+            }
+        } else {
+            (None, false)
+        };
+        plans.push(FinishByPlan {
+            game: key.clone(),
+            status: entry.status.clone(),
+            tracked_seconds,
+            expected_hours,
+            remaining_hours,
+            target_date,
+            hours_per_week,
+            finish_on,
+            required_hours_per_week,
+            past_target,
+        });
+    }
+    plans.sort_by(|a, b| {
+        match (a.finish_on, b.finish_on) {
+            (Some(left), Some(right)) => left.cmp(&right),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| a.game.cmp(&b.game))
+    });
+    plans
+}
+
+/// Monday-first weeks for one calendar month; dates outside the month are
+/// `None`. Used by the Plan finish-by calendar view.
+pub fn month_grid(year: i32, month: u32) -> Vec<[Option<NaiveDate>; 7]> {
+    let Some(first) = NaiveDate::from_ymd_opt(year, month, 1) else {
+        return Vec::new();
+    };
+    let next_month = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    };
+    let Some(next_first) = next_month else {
+        return Vec::new();
+    };
+    let days_in_month = (next_first - first).num_days().max(0) as usize;
+    let offset = first.weekday().num_days_from_monday() as usize;
+    let total_cells = (offset + days_in_month).div_ceil(7) * 7;
+    let mut weeks = Vec::new();
+    for row in 0..(total_cells / 7) {
+        let mut week = [None; 7];
+        for (column, slot) in week.iter_mut().enumerate() {
+            let day_index = (row * 7 + column) as i64 - offset as i64;
+            if (0..days_in_month as i64).contains(&day_index) {
+                *slot = first.checked_add_days(chrono::Days::new(day_index as u64));
+            }
+        }
+        weeks.push(week);
+    }
+    weeks
 }
 
 /// One backlog suggestion for a fixed amount of time tonight.
@@ -1975,6 +2210,8 @@ mod tests {
                 finished_on: Some("2026-11-10".into()),
                 started_on: None,
                 added_on: Some("2026-09-05".into()),
+                target_date: None,
+                hours_per_week: 0.0,
             },
         );
         // Still in the backlog today: 8 h expected, added today.
@@ -1986,6 +2223,8 @@ mod tests {
                 finished_on: None,
                 started_on: None,
                 added_on: None,
+                target_date: None,
+                hours_per_week: 0.0,
             },
         );
         // Finished without expected hours falls back to real tracked time.
@@ -1997,6 +2236,8 @@ mod tests {
                 finished_on: Some("2026-12-12".into()),
                 started_on: None,
                 added_on: Some("2026-10-01".into()),
+                target_date: None,
+                hours_per_week: 0.0,
             },
         );
         let session = session("Outer Wilds", "2026-12-01T10:00:00Z", 7200);
@@ -2029,6 +2270,8 @@ mod tests {
                 finished_on: None,
                 started_on: None,
                 added_on: Some("2026-12-01".into()),
+                target_date: None,
+                hours_per_week: 0.0,
             },
         );
         let growing = backlog_burn_rate(&extras, &[], today);
@@ -2047,6 +2290,8 @@ mod tests {
                 finished_on: None,
                 started_on: None,
                 added_on: None,
+                target_date: None,
+                hours_per_week: 0.0,
             },
         );
         let empty = backlog_burn_rate(&old, &[], today);
@@ -2524,5 +2769,183 @@ mod unplayed_price_tests {
         loaded.normalize();
         assert_eq!(loaded.game_price("Portal 2"), Some(9.99));
         assert_eq!(loaded.game_prices.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod finish_by_plan_tests {
+    use super::*;
+
+    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("date")
+    }
+
+    fn played(game: &str, hours: i64) -> Session {
+        Session {
+            game: game.into(),
+            duration: hours * 3600,
+            ..Session::default()
+        }
+    }
+
+    #[test]
+    fn finish_by_plan_projects_dates_and_moves_them_with_real_tracked_time() {
+        let today = day(2026, 12, 31);
+        let mut extras = Extras::default();
+        extras.add_backlog("Skyrim", 20.0, today);
+        extras.set_backlog_target_date("Skyrim", "2027-01-28");
+        extras.add_backlog("Celeste", 10.0, today);
+        extras.set_backlog_hours_per_week("Celeste", 5.0);
+        extras.add_backlog("Hades II", 12.0, today);
+        extras.set_backlog_status("Hades II", "playing", today);
+        extras.add_backlog("No Length", 40.0, today);
+        extras.set_backlog_target_date("No Length", "2027-02-28");
+        extras.set_backlog_hours("No Length", 0.0);
+        extras.add_backlog("Unplanned", 8.0, today);
+        extras.add_backlog("Done", 8.0, today);
+        extras.set_backlog_status("Done", "finished", today);
+        extras.add_backlog("Dropped", 8.0, today);
+        extras.set_backlog_status("Dropped", "dropped", today);
+
+        let plans = finish_by_plan(&extras, &[], today);
+        let games: Vec<&str> = plans.iter().map(|plan| plan.game.as_str()).collect();
+        assert_eq!(
+            games,
+            vec!["celeste", "skyrim", "no length", "hades ii", "unplanned"]
+        );
+        let skyrim = plans.iter().find(|p| p.game == "skyrim").unwrap();
+        assert_eq!(skyrim.remaining_hours, 20.0);
+        assert_eq!(skyrim.finish_on, Some(day(2027, 1, 28)));
+        assert!((skyrim.required_hours_per_week.unwrap() - 5.0).abs() < 1e-9);
+        assert!(!skyrim.past_target);
+        let celeste = plans.iter().find(|p| p.game == "celeste").unwrap();
+        assert_eq!(celeste.hours_per_week, 5.0);
+        assert_eq!(celeste.target_date, None);
+        assert_eq!(celeste.finish_on, Some(day(2027, 1, 14)));
+        let no_length = plans.iter().find(|p| p.game == "no length").unwrap();
+        assert_eq!(no_length.finish_on, Some(day(2027, 2, 28)));
+        assert_eq!(no_length.required_hours_per_week, None);
+        let hades = plans.iter().find(|p| p.game == "hades ii").unwrap();
+        assert_eq!(hades.status, "playing");
+        assert_eq!(hades.finish_on, None);
+
+        let mut deleted = played("Celeste", 1);
+        deleted.deleted = true;
+        let sessions = vec![
+            played("Skyrim", 8),
+            played("Celeste", 5),
+            played("Hades II", 12),
+            deleted,
+            Session {
+                game: "Celeste".into(),
+                duration: 0,
+                ..Session::default()
+            },
+        ];
+        let plans = finish_by_plan(&extras, &sessions, today);
+        let skyrim = plans.iter().find(|p| p.game == "skyrim").unwrap();
+        assert_eq!(skyrim.tracked_seconds, 8 * 3600);
+        assert_eq!(skyrim.remaining_hours, 12.0);
+        assert!((skyrim.required_hours_per_week.unwrap() - 3.0).abs() < 1e-9);
+        let celeste = plans.iter().find(|p| p.game == "celeste").unwrap();
+        assert_eq!(celeste.tracked_seconds, 5 * 3600);
+        assert_eq!(celeste.remaining_hours, 5.0);
+        assert_eq!(celeste.finish_on, Some(day(2027, 1, 7)));
+        let hades = plans.iter().find(|p| p.game == "hades ii").unwrap();
+        assert_eq!(hades.remaining_hours, 0.0);
+        assert_eq!(hades.finish_on, None);
+    }
+
+    #[test]
+    fn finish_by_plan_handles_zero_remaining_and_unmet_fixed_targets() {
+        let today = day(2026, 12, 31);
+        let mut extras = Extras::default();
+        extras.add_backlog("Weekly Done", 10.0, today);
+        extras.set_backlog_hours_per_week("Weekly Done", 4.0);
+        extras.add_backlog("Late", 10.0, today);
+        extras.set_backlog_target_date("Late", "2026-12-20");
+        extras.add_backlog("Due Today", 10.0, today);
+        extras.set_backlog_target_date("Due Today", "2026-12-31");
+        extras.add_backlog("Met Early", 10.0, today);
+        extras.set_backlog_target_date("Met Early", "2026-12-20");
+
+        let sessions = vec![played("Weekly Done", 12), played("Met Early", 10)];
+        let plans = finish_by_plan(&extras, &sessions, today);
+        let weekly = plans.iter().find(|p| p.game == "weekly done").unwrap();
+        assert_eq!(weekly.remaining_hours, 0.0);
+        assert_eq!(weekly.finish_on, Some(today));
+        let late = plans.iter().find(|p| p.game == "late").unwrap();
+        assert!(late.past_target);
+        assert_eq!(late.required_hours_per_week, None);
+        assert_eq!(late.finish_on, Some(day(2026, 12, 20)));
+        let due = plans.iter().find(|p| p.game == "due today").unwrap();
+        assert!(due.past_target);
+        assert_eq!(due.required_hours_per_week, None);
+        let met = plans.iter().find(|p| p.game == "met early").unwrap();
+        assert!(!met.past_target);
+        assert_eq!(met.required_hours_per_week, None);
+        assert_eq!(met.finish_on, Some(day(2026, 12, 20)));
+    }
+
+    #[test]
+    fn target_date_and_weekly_hours_are_mutually_exclusive_and_saved_locally() {
+        let mut extras = Extras::default();
+        assert!(!extras.set_backlog_target_date("Bad Date", "2026-02-30"));
+        assert!(!extras.has_backlog("Bad Date"));
+        assert!(extras.set_backlog_target_date("Hades II", " 2027-01-28 "));
+        assert_eq!(
+            extras.backlog["hades ii"].target_date.as_deref(),
+            Some("2027-01-28")
+        );
+        assert_eq!(extras.backlog["hades ii"].hours_per_week, 0.0);
+        assert!(extras.set_backlog_hours_per_week("Hades II", 7.5));
+        assert_eq!(extras.backlog["hades ii"].target_date, None);
+        assert_eq!(extras.backlog["hades ii"].hours_per_week, 7.5);
+        assert!(extras.set_backlog_target_date("Hades II", "2027-02-01"));
+        assert_eq!(extras.backlog["hades ii"].hours_per_week, 0.0);
+        assert!(extras.clear_backlog_finish_plan("Hades II"));
+        assert_eq!(extras.backlog["hades ii"].target_date, None);
+        assert!(!extras.clear_backlog_finish_plan("Hades II"));
+
+        let entry = extras.backlog.get_mut("hades ii").unwrap();
+        entry.target_date = Some("not-a-date".into());
+        entry.hours_per_week = 500.0;
+        extras.normalize();
+        let entry = &extras.backlog["hades ii"];
+        assert_eq!(entry.target_date, None);
+        assert_eq!(entry.hours_per_week, 168.0);
+
+        let old: Backlog =
+            serde_json::from_str(r#"{"status":"backlog","expected_hours":10.0}"#).unwrap();
+        assert_eq!(old.target_date, None);
+        assert_eq!(old.hours_per_week, 0.0);
+        let json = serde_json::to_string(&extras).unwrap();
+        let loaded: Extras = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.backlog["hades ii"].hours_per_week, 168.0);
+    }
+
+    #[test]
+    fn month_grid_uses_monday_first_real_calendar_dates() {
+        let december = month_grid(2026, 12);
+        assert_eq!(december.len(), 5);
+        assert_eq!(december[0][0], None);
+        assert_eq!(december[0][1], Some(day(2026, 12, 1)));
+        assert_eq!(december[0][6], Some(day(2026, 12, 6)));
+        assert_eq!(december[4][3], Some(day(2026, 12, 31)));
+        assert_eq!(december[4][4], None);
+        let total = december
+            .iter()
+            .flatten()
+            .filter(|slot| slot.is_some())
+            .count();
+        assert_eq!(total, 31);
+
+        let february = month_grid(2027, 2);
+        assert_eq!(february.len(), 4);
+        assert_eq!(february[0][0], Some(day(2027, 2, 1)));
+        assert_eq!(february[3][6], Some(day(2027, 2, 28)));
+        assert!(february.iter().flatten().all(|slot| slot.is_some()));
+        assert!(month_grid(2026, 13).is_empty());
+        assert!(month_grid(2026, 0).is_empty());
     }
 }
