@@ -469,8 +469,7 @@ pub struct GameHoursApp {
     track_error: String,
     username_input: String,
     username_synced: String,
-    hotkey_pause_input: String,
-    hotkey_screenshot_input: String,
+    hotkey_recording: Option<crate::hotkey::Binding>,
     length_query: String,
     length_note: String,
     plan_input: String,
@@ -512,10 +511,6 @@ impl GameHoursApp {
         let theme_mode = shared.config().theme_mode;
         let winter_theme = shared.config().winter_theme;
         let cached_username = shared.config().leaderboard_username;
-        let pause_hotkey =
-            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Pause);
-        let screenshot_hotkey =
-            crate::hotkey::shortcut_label(&shared.config(), crate::hotkey::Slot::Screenshot);
         crate::ui_theme::set_high_contrast(shared.config().high_contrast);
         crate::ui_theme::set_reduce_motion(shared.config().reduce_motion);
         crate::ui_theme::set_colorblind_charts(shared.config().colorblind_charts);
@@ -589,8 +584,7 @@ impl GameHoursApp {
             track_error: String::new(),
             username_input: cached_username.clone(),
             username_synced: cached_username,
-            hotkey_pause_input: pause_hotkey,
-            hotkey_screenshot_input: screenshot_hotkey,
+            hotkey_recording: None,
             length_query: String::new(),
             length_note: String::new(),
             plan_input: String::new(),
@@ -2312,38 +2306,29 @@ impl eframe::App for GameHoursApp {
             self.open_dashboard(ctx, true);
         }
         let shortcuts_enabled =
-            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input());
-        let quit_shortcut = egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Q);
-        let quit_pressed = ctx.input_mut(|input| input.consume_shortcut(&quit_shortcut));
-        if quit_pressed && shortcuts_enabled {
-            self.request_quit(ctx);
-            return;
-        }
-        let shortcuts = ctx.input(|input| {
-            (
-                input.modifiers.ctrl,
-                input.key_pressed(egui::Key::R),
-                input.key_pressed(egui::Key::F),
-                input.key_pressed(egui::Key::D),
-                input.key_pressed(egui::Key::S),
-                input.key_pressed(egui::Key::L),
-            )
-        });
-        if shortcuts.0 && shortcuts_enabled {
-            if shortcuts.1 {
+            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input())
+                && self.hotkey_recording.is_none();
+        if shortcuts_enabled {
+            use crate::hotkey::{app_current, pressed, AppAction};
+            let config = self.shared.config();
+            if pressed(ctx, app_current(&config, AppAction::Quit)) {
+                self.request_quit(ctx);
+                return;
+            }
+            if pressed(ctx, app_current(&config, AppAction::Reload)) {
                 self.reload_data();
             }
-            if shortcuts.2 {
+            if pressed(ctx, app_current(&config, AppAction::Search)) {
                 self.screen = Screen::Sessions;
                 self.focus_search = true;
             }
-            if shortcuts.3 {
+            if pressed(ctx, app_current(&config, AppAction::Home)) {
                 self.screen = Screen::Home;
             }
-            if shortcuts.4 {
+            if pressed(ctx, app_current(&config, AppAction::Settings)) {
                 self.screen = Screen::Settings;
             }
-            if shortcuts.5 {
+            if pressed(ctx, app_current(&config, AppAction::Library)) {
                 self.screen = Screen::Library;
             }
         }
