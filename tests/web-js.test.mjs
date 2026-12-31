@@ -33,7 +33,7 @@ test('every web script parses as JavaScript', () => {
 });
 
 test('every local file linked by a web page or stylesheet exists', () => {
-  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/help/why-is-my-playtime-wrong.html', 'web/help/what-leaves-my-pc.html', 'web/contact.html', 'web/changelog.html', 'web/releases.html', 'web/profile.html', 'web/status.html', 'web/demo.html', 'web/press.html', 'web/404.html', 'web/compare.html', 'web/open-source.html', 'web/how-detection-works.html', 'web/burn-rate-calculator.html'];
+  const pages = ['web/index.html', 'web/login.html', 'web/dashboard.html', 'web/leaderboard.html', 'web/privacy.html', 'web/about.html', 'web/help/why-is-my-playtime-wrong.html', 'web/help/what-leaves-my-pc.html', 'web/contact.html', 'web/changelog.html', 'web/releases.html', 'web/profile.html', 'web/status.html', 'web/demo.html', 'web/press.html', 'web/404.html', 'web/compare.html', 'web/open-source.html', 'web/how-detection-works.html', 'web/burn-rate-calculator.html', 'web/steam-backlog-calculator.html'];
   for (const page of pages) {
     const html = readFileSync(repoUrl(page), 'utf8');
     const refs = [...html.matchAll(/\b(?:src|href)="(\/[^"#?]*)(?:[?#][^"]*)?"/g)].map(
@@ -73,6 +73,7 @@ test('every local file linked by a web page or stylesheet exists', () => {
         '/compare': 'web/compare.html',
         '/open-source': 'web/open-source.html',
         '/burn-rate-calculator': 'web/burn-rate-calculator.html',
+        '/steam-backlog-calculator': 'web/steam-backlog-calculator.html',
         '/alternatives': 'web/alternatives.html',
         '/guides': 'web/guides.html',
         '/guides/how-to-track-playtime-on-windows': 'web/guides/how-to-track-playtime-on-windows.html',

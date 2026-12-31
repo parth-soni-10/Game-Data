@@ -21,6 +21,7 @@ const footerPages = [
   'web/compare.html',
   'web/open-source.html',
   'web/burn-rate-calculator.html',
+  'web/steam-backlog-calculator.html',
   'web/how-detection-works.html',
   'web/changelog.html',
   'web/login.html',
