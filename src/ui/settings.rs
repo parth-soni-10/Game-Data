@@ -4422,6 +4422,311 @@ mod tests {
         );
     }
 
+    type CardRow = Vec<&'static str>;
+    type CardSection = Vec<&'static str>;
+    type CardSpec = (&'static str, CardSection, Vec<CardRow>);
+
+    fn settings_card_catalog() -> Vec<CardSpec> {
+        vec!
+        [
+            (
+                "appearance",
+                vec!["Appearance", "Theme"],
+                vec![
+                    vec!["Theme", "System", "Dark", "Light"],
+                    vec!["Winter theme", "Cool blue colours"],
+                    vec!["High contrast", "Accessibility", "contrast"],
+                    vec!["Reduce motion", "Accessibility", "motion"],
+                    vec!["Colour-blind-safe charts", "Color blind", "chart patterns"],
+                    vec!["Graph colour"],
+                    vec!["Text size", "Small", "Normal", "Large", "Larger"],
+                    vec!["Language", "English"],
+                ],
+            ),
+            (
+                "system",
+                vec!["System & alerts", "Windows"],
+                vec![
+                    vec!["Start with Windows"],
+                    vec!["Start minimized"],
+                    vec!["Low-memory tray mode"],
+                    vec!["Session notifications"],
+                    vec!["Daily playtime goal", "Minutes per day"],
+                    vec!["Weekly playtime goal", "Minutes per week"],
+                ],
+            ),
+            (
+                "keyboard shortcuts",
+                vec!["Keyboard shortcuts", "Keys"],
+                SHORTCUTS
+                    .iter()
+                    .map(|(keys, action)| vec![*keys, *action])
+                    .collect(),
+            ),
+            (
+                "detection",
+                vec!["Detection", "Core"],
+                vec![
+                    vec!["Universal detection"],
+                    vec!["Steam library scan"],
+                    vec!["Test detection"],
+                ],
+            ),
+            (
+                "user detection rules",
+                vec!["User detection rules", "Detection rules", "User rules"],
+                vec![
+                    vec!["Add a game executable", "User detection rules", "hollow_knight.exe", "Examples"],
+                    vec!["NO USER RULES YET", "No user rules yet"],
+                ],
+            ),
+            (
+                "advanced detection",
+                vec!["Advanced detection", "Scan"],
+                vec![vec!["Aggressive fallback"], vec!["Scan every disk"]],
+            ),
+            (
+                "game folders",
+                vec!["Game folders", "Folders"],
+                vec![vec!["Saved game folders", "this folder no longer exists", "Game folders"]],
+            ),
+            (
+                "tracking",
+                vec!["Tracking", "Time"],
+                vec![
+                    vec!["Focus-only tracking"],
+                    vec!["Pause when idle", "Idle limit"],
+                    vec!["Pause tracking", "Resume"],
+                    vec!["Break note after a long session"],
+                    vec!["Global shortcut to pause or resume"],
+                    vec!["Screenshot capture"],
+                ],
+            ),
+            (
+                "tracked apps",
+                vec!["Tracked apps", "Track"],
+                vec![vec!["Track as a game"], vec!["NO TRACKED APPS YET", "No tracked apps yet"]],
+            ),
+            (
+                "ignored apps",
+                vec!["Ignored apps", "Ignored", "not a game"],
+                vec![vec!["Ignored apps"], vec!["not a game"]],
+            ),
+            (
+                "left out",
+                vec!["Left out", "programs", "rule reason"],
+                vec![vec!["Left out"], vec!["NONE SEEN YET"]],
+            ),
+            (
+                "local-only mode",
+                vec!["Local-only mode", "Local only", "local-only"],
+                vec![vec!["Local-only mode"]],
+            ),
+            (
+                "upload transparency",
+                vec!["Upload transparency", "What leaves this PC", "Upload fields", "Transparency"],
+                vec![vec!["Upload transparency", "field by field", "what leaves this PC", "local-only mode"]],
+            ),
+            (
+                "paired devices",
+                vec!["Paired devices", "Device pairing", "Pair phone", "Revoke"],
+                vec![vec!["Paired devices and one-click revoke."]],
+            ),
+            (
+                "stores",
+                vec!["Stores", "Charts"],
+                vec![vec!["Steam"], vec!["Epic"], vec!["GOG"]],
+            ),
+            (
+                "imports",
+                IMPORTS_SEARCH.0.to_vec(),
+                IMPORTS_SEARCH.1.iter().map(|term| vec![*term]).collect(),
+            ),
+            (
+                "emulators",
+                EMULATORS_SEARCH.0.to_vec(),
+                EMULATORS_SEARCH.1.iter().map(|term| vec![*term]).collect(),
+            ),
+            (
+                "reconcile",
+                RECONCILE_SEARCH.0.to_vec(),
+                RECONCILE_SEARCH.1.iter().map(|term| vec![*term]).collect(),
+            ),
+            (
+                "software",
+                SOFTWARE_SEARCH.0.to_vec(),
+                SOFTWARE_SEARCH.1.iter().map(|term| vec![*term]).collect(),
+            ),
+            (
+                "limits",
+                vec!["Daily play limit", "Limits", "Warnings", "Weekday limits"],
+                vec![vec!["Daily play limit"]],
+            ),
+            (
+                "private games",
+                vec!["Private games", "Private mode", "Private"],
+                vec![vec!["Per-game private mode", "never record hours or last played"]],
+            ),
+            (
+                "detection log",
+                vec!["Detection log", "Bug report", "Counted or ignored"],
+                vec![vec!["Copy detection log"]],
+            ),
+            (
+                "titles",
+                vec!["Titles", "Hide / show", "Hide", "show"],
+                vec![vec!["Show all", "Show less"], vec!["NO TITLES YET", "No titles yet"]],
+            ),
+            (
+                "updates",
+                vec!["Updates", "GitHub", "Update"],
+                vec![
+                    vec!["Automatic updates", "Check now"],
+                    vec!["Update status"],
+                    vec!["Update now"],
+                    vec!["Release notes"],
+                    vec!["Go back to last version", "Rollback", "Previous version"],
+                ],
+            ),
+            (
+                "data",
+                vec!["Data & maintenance", "Local ledger", "Data", "maintenance"],
+                vec![
+                    vec!["Storage", "Open folder", "Data folder"],
+                    vec!["Scan for games"],
+                    vec!["Export JSON"],
+                    vec!["Export CSV"],
+                    vec!["Restore backup", "Restore backup…"],
+                    vec!["Import JSON", "Import JSON…"],
+                    vec!["Export everything", "Full export"],
+                    vec!["Import everything", "Full import"],
+                    vec!["Use import.json", "import.json"],
+                ],
+            ),
+            (
+                "performance",
+                vec!["Performance", "Benchmark", "Performance budget"],
+                vec![vec!["Performance budget", "Idle CPU", "memory use", "benchmark", "measured"]],
+            ),
+            (
+                "privacy",
+                vec!["Privacy", "On this PC"],
+                PRIVACY_LINES
+                    .iter()
+                    .map(|line| vec![*line])
+                    .chain(std::iter::once(vec!["Open privacy page", "privacy page", "website privacy"]))
+                    .collect(),
+            ),
+            (
+                "web sign-in",
+                vec!["Web sign-in", "Phone", "gamehours.pages.dev"],
+                vec![
+                    vec!["Copy key"],
+                    vec!["Show key", "Hide key"],
+                    vec!["Show QR", "QR code"],
+                    vec!["Reset key", "Reset key…"],
+                    vec!["Web sign-in is off while local-only mode is on. Turn it off above to use the web dashboard."],
+                ],
+            ),
+            (
+                "sync conflicts",
+                vec!["Sync conflicts", "sync conflicts", "pending", "sync"],
+                vec![
+                    vec!["Keep mine", "Use theirs"],
+                    vec!["This session was edited differently on two devices."],
+                ],
+            ),
+        ]
+    }
+
+    #[test]
+    fn settings_search_quit_returns_only_the_quit_keyboard_shortcut() {
+        let search = SettingsSearch::new("quit");
+        let shortcuts = vec!["Keyboard shortcuts", "Keys"];
+        let visible: Vec<&str> = SHORTCUTS
+            .iter()
+            .filter(|(keys, action)| search.row(&shortcuts, &[*keys, *action]))
+            .map(|(_, action)| *action)
+            .collect();
+        assert_eq!(visible, vec!["Quit"]);
+        for (name, section, rows) in settings_card_catalog() {
+            if name == "keyboard shortcuts" {
+                continue;
+            }
+            assert!(
+                !search.row(&section, &[]),
+                "quit matched the section for {name}"
+            );
+            for row in &rows {
+                assert!(
+                    !search.row(&section, row),
+                    "quit matched an unrelated card {name}: {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn settings_search_update_returns_only_update_settings() {
+        let search = SettingsSearch::new("UPDATE");
+        let updates = vec!["Updates", "GitHub", "Update"];
+        for row in [
+            &["Automatic updates", "Check now"][..],
+            &["Update status"][..],
+            &["Update now"][..],
+            &["Release notes"][..],
+            &["Go back to last version", "Rollback", "Previous version"][..],
+        ] {
+            assert!(
+                search.row(&updates, row),
+                "update hid an update setting: {row:?}"
+            );
+        }
+        let privacy = vec!["Privacy", "On this PC"];
+        let visible_privacy: Vec<&str> = PRIVACY_LINES
+            .iter()
+            .copied()
+            .filter(|line| search.row(&privacy, &[*line]))
+            .collect();
+        assert_eq!(visible_privacy, vec![PRIVACY_LINES[2]]);
+        assert!(!search.row(
+            &privacy,
+            &["Open privacy page", "privacy page", "website privacy"]
+        ));
+        for (name, section, rows) in settings_card_catalog() {
+            if name == "updates" || name == "privacy" {
+                continue;
+            }
+            assert!(
+                !search.row(&section, &[]),
+                "update matched the section for {name}"
+            );
+            for row in &rows {
+                assert!(
+                    !search.row(&section, row),
+                    "update matched an unrelated card {name}: {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn empty_settings_search_returns_every_card() {
+        let search = SettingsSearch::new(" \t  ");
+        assert!(!search.active());
+        let catalog = settings_card_catalog();
+        assert_eq!(catalog.len(), 29);
+        for (name, section, rows) in &catalog {
+            assert!(!rows.is_empty(), "{name} has no test rows");
+            for row in rows {
+                assert!(
+                    search.row(section, row),
+                    "empty search hid card {name}: {row:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn settings_search_matches_word_starts_and_shows_no_results_for_unknown_words() {
         let art = SettingsSearch::new("art");
