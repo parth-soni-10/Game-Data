@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.26.0
+
+- **Wrapped ready popup.** When you open Game Hours and have real 2026 sessions, a popup in the app's own dialog style says your Wrapped is ready: hours, sessions, games, top game and player type, all from your real story. Open Wrapped goes straight to the story; Later, the close button or Escape closes it and leaves your screen alone. It is remembered once per app build and wrap year in wrapped_notice.json, and it never appears when there are no 2026 sessions.
+
 ## 2.25.0
 
 - **Wrapped story.** The Wrapped screen now plays a 10-slide portrait story built only from your real 2026 sessions, in the paper-and-ink look: cover, hours played, leaderboard, top game, longest session, year by month, longest streak, player type, achievements and a share card. Tap to move on, hold to pause, Space plays or pauses, and unsupported slides are skipped instead of filled in. Save image writes a 1080 × 1350 PNG share card to Videos/GameHours, and the 32-second film stays one click away with its own clip and poster exports.
