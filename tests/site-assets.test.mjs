@@ -52,21 +52,21 @@ test('the icon script writes the 256px web favicon too', () => {
   assert.match(script, /icon-256\.png/);
 });
 
-test('the launch film has an English captions track, no music credit on the site, and a 36 second VTT file', () => {
+test('the launch film has an English captions track, no music credit on the site, and an 18.2 second VTT file', () => {
   const html = readWeb('/index.html');
   assert.match(html, /<track kind="captions" src="\/assets\/video\/gamehours-film\.vtt" srclang="en" label="English" default>/);
-  assert.match(html, /Thirty-six seconds of Game Hours\./);
+  assert.match(html, /Eighteen seconds of Game Hours\./);
   assert.doesNotMatch(html, /36 seconds, 1080p|if it does not play here/i);
   assert.doesNotMatch(html, /incompetech|Somewhere Sunny|Kevin MacLeod|CC BY/i);
   assert.doesNotMatch(html, /Forty-six|forty-six|46 seconds/);
   const vtt = readWeb('/assets/video/gamehours-film.vtt');
   assert.match(vtt, /^WEBVTT/);
-  assert.match(vtt, /00:00:36\.000/);
-  assert.match(vtt, /A real session timer counts while a game runs/);
+  assert.match(vtt, /00:00:18\.200/);
+  assert.match(vtt, /Tap Dec 27 on the play time rhythm chart to read 2h 43m/);
   assert.doesNotMatch(vtt, /\[Music\]|incompetech|Kevin MacLeod|CC BY|NOTE/i);
 });
 
-test('the launch film file is a 36 second MP4 and the poster is a real WebP', () => {
+test('the launch film file is an 18.2 second MP4 and the poster is a real WebP', () => {
   const mp4 = readFileSync(webUrl('/assets/video/gamehours-film.mp4'));
   assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
   const mvhd = mp4.indexOf(Buffer.from('mvhd'));
@@ -74,7 +74,7 @@ test('the launch film file is a 36 second MP4 and the poster is a real WebP', ()
   const version = mp4[mvhd + 4];
   const timescale = version === 1 ? mp4.readUInt32BE(mvhd + 24) : mp4.readUInt32BE(mvhd + 16);
   const duration = version === 1 ? Number(mp4.readBigUInt64BE(mvhd + 28)) : mp4.readUInt32BE(mvhd + 20);
-  assert.equal(duration / timescale, 36);
+  assert.equal(duration / timescale, 18.2);
   const poster = readFileSync(webUrl('/assets/video/gamehours-film-poster.webp'));
   assert.equal(poster.toString('ascii', 0, 4), 'RIFF');
   assert.equal(poster.toString('ascii', 8, 12), 'WEBP');
