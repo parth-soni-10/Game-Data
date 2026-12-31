@@ -4007,6 +4007,145 @@ mod tests {
     }
 
     #[test]
+    fn a_steam_shortcut_duplicate_of_a_normal_game_is_skipped_and_a_dead_exe_is_ignored() {
+        let root =
+            std::env::temp_dir().join(format!("gh-scan-shortcut-dup-{}", uuid::Uuid::new_v4()));
+        let steam = root.join("Steam");
+        let steamapps = steam.join("steamapps");
+        let normal_dir = steamapps.join("common").join("Steam Normal Game");
+        fixture_marked_game(&normal_dir, "SteamNormal.exe");
+        fs::create_dir_all(&steamapps).expect("steamapps");
+        fs::write(
+            steamapps.join("appmanifest_900001.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"900001\"\n  \"name\" \"Steam Normal Game\"\n  \"installdir\" \"Steam Normal Game\"\n}\n",
+        )
+        .expect("manifest");
+        let hand_dir = root.join("Hand Games").join("Hand Added Game");
+        fixture_marked_game(&hand_dir, "HandAdded.exe");
+        let dead_exe = root
+            .join("Gone Games")
+            .join("Dead Game")
+            .join("DeadGame.exe");
+
+        // Small real-format binary shortcuts.vdf byte sample built here.
+        let key = |text: &str| {
+            let mut bytes = text.as_bytes().to_vec();
+            bytes.push(0);
+            bytes
+        };
+        let text_field = |name: &str, value: &str| {
+            let mut bytes = vec![0x01];
+            bytes.extend(key(name));
+            bytes.extend(key(value));
+            bytes
+        };
+        let entry = |index: i32, appid: i32, name: &str, exe: &Path, start: &Path| {
+            let mut bytes = vec![0x00];
+            bytes.extend(key(&index.to_string()));
+            bytes.push(0x02);
+            bytes.extend(key("appid"));
+            bytes.extend(appid.to_le_bytes());
+            bytes.extend(text_field("AppName", name));
+            bytes.extend(text_field("Exe", &format!("\"{}\"", exe.to_string_lossy())));
+            bytes.extend(text_field(
+                "StartDir",
+                &format!("\"{}\"", start.to_string_lossy()),
+            ));
+            bytes.push(0x08);
+            bytes
+        };
+        let mut vdf = vec![0x00];
+        vdf.extend(key("shortcuts"));
+        vdf.extend(entry(
+            0,
+            -7,
+            "Steam Normal Game",
+            &normal_dir.join("SteamNormal.exe"),
+            &normal_dir,
+        ));
+        vdf.extend(entry(
+            1,
+            -8,
+            "Hand Added Game",
+            &hand_dir.join("HandAdded.exe"),
+            &hand_dir,
+        ));
+        vdf.extend(entry(2, -9, "Dead Exe Game", &dead_exe, &root));
+        vdf.push(0x08);
+        vdf.push(0x08);
+        let config_dir = steam.join("userdata").join("4242").join("config");
+        fs::create_dir_all(&config_dir).expect("steam userdata");
+        fs::write(config_dir.join("shortcuts.vdf"), &vdf).expect("shortcuts file");
+
+        let shortcuts = shortcut_games_in(&steam);
+        let names: Vec<&str> = shortcuts
+            .iter()
+            .map(|item| item.game.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["Steam Normal Game", "Hand Added Game"],
+            "dead exe must be skipped: {shortcuts:?}"
+        );
+        let hand = shortcuts
+            .iter()
+            .find(|item| item.game.name == "Hand Added Game")
+            .expect("hand added game");
+        assert_eq!(hand.game.source, "Steam shortcut");
+        assert_eq!(hand.game.appid.as_deref(), Some("shortcut:-8"));
+        assert_eq!(
+            hand.game.store,
+            crate::stores::from_path(&hand.game.install_dir)
+        );
+        assert_eq!(
+            normalize_dir(&hand.game.install_dir),
+            normalize_dir(&display_path(
+                &fs::canonicalize(&hand_dir).expect("real hand dir")
+            ))
+        );
+
+        // The normal appmanifest scan keeps its row; the shortcut copy is a duplicate.
+        let normal = crate::steam::games(Some(&steam));
+        assert_eq!(normal.len(), 1, "{normal:?}");
+        assert_eq!(normal[0].appid, "900001");
+        let normal_exe = find_main_exe_named(&normal[0].install_dir, &normal[0].name)
+            .map(|path| display_path(&path))
+            .unwrap_or_default();
+        let normal_game = ScannedGame {
+            name: normal[0].name.clone(),
+            store: normal[0].store.clone(),
+            source: "Steam",
+            install_dir: display_path(&normal[0].install_dir),
+            exe_path: normal_exe,
+            appid: Some(normal[0].appid.clone()),
+            kind: ScanKind::Steam,
+            running: false,
+        };
+        let duplicate = shortcuts
+            .iter()
+            .find(|item| item.game.name == "Steam Normal Game")
+            .expect("shortcut copy of the normal game");
+        assert!(
+            duplicate.rank > 0,
+            "the normal Steam game keeps priority by rank"
+        );
+        let dirs = vec![normalize_dir(&normal_game.install_dir)];
+        let names: HashSet<String> = [crate::nongames::norm(&normal_game.name)]
+            .into_iter()
+            .collect();
+        let exes: HashSet<String> = [normal_game.exe_path.to_lowercase()].into_iter().collect();
+        assert!(
+            already_listed(&duplicate.game, &dirs, &names, &exes),
+            "the shortcut copy must not be listed twice"
+        );
+        assert!(
+            !already_listed(&hand.game, &dirs, &names, &exes),
+            "the hand added game is not a duplicate"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_game_under_games_steamlibrary_steamapps_common_is_found() {
         let root = std::env::temp_dir().join(format!("gh-scan-nested-{}", uuid::Uuid::new_v4()));
         let first = root
