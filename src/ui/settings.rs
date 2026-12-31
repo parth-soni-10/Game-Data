@@ -419,6 +419,15 @@ const SOFTWARE_SEARCH: (&[&str], &[&str]) = (
     ],
 );
 
+const OVERLAY_SEARCH: (&[&str], &[&str]) = (
+    &["In-play overlay", "Overlay", "Windowed", "Borderless", "Always on top"],
+    &[
+        "Show a small overlay while tracking",
+        "An always-on-top click-through window shows the current session time and today's total. It works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.",
+        "Windowed",
+    ],
+);
+
 impl SettingsSearch {
     pub(super) fn new(input: &str) -> Self {
         Self {
@@ -535,6 +544,7 @@ impl GameHoursApp {
                     Self::imports_card,
                     Self::emulators_card,
                     Self::reconcile_card,
+                    Self::overlay_card,
                     Self::software_card,
                     Self::limits_card,
                     Self::private_card,
@@ -2361,6 +2371,31 @@ impl GameHoursApp {
         if open {
             self.dialog = Some(Dialog::Reconcile(ReconcileDialog::new(gaps)));
         }
+    }
+
+    fn overlay_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = OVERLAY_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut enabled = self.shared.config().overlay_enabled;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "timer-02", "In-play overlay", Some("Windowed"));
+            if setting_toggle_wrapped(
+                ui,
+                "Show a small overlay while tracking",
+                "An always-on-top click-through window shows the current session time and today's total. It works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.",
+                &mut enabled,
+            ) {
+                self.shared
+                    .update_config(|config| config.overlay_enabled = enabled);
+            }
+        });
     }
 
     fn software_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
@@ -4250,6 +4285,35 @@ mod tests {
     }
 
     #[test]
+    fn overlay_setting_is_searchable_and_explains_the_fullscreen_limit() {
+        let (section, terms) = OVERLAY_SEARCH;
+        for query in [
+            "overlay",
+            "windowed",
+            "borderless",
+            "always on top",
+            "click-through",
+            "full-screen",
+        ] {
+            let search = SettingsSearch::new(query);
+            assert!(search.row(section, terms), "query {query} did not match");
+        }
+        assert!(!SettingsSearch::new("winter").row(section, terms));
+        let production = include_str!("settings.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or("");
+        for text in [
+            "In-play overlay",
+            "Show a small overlay while tracking",
+            "Exclusive full-screen games are not supported",
+            "config.overlay_enabled = enabled",
+        ] {
+            assert!(production.contains(text), "missing {text}");
+        }
+    }
+
+    #[test]
     fn performance_card_search_finds_the_measured_budget() {
         let search = SettingsSearch::new("cpu");
         let section = ["Performance", "Benchmark", "Performance budget"];
@@ -4553,6 +4617,11 @@ mod tests {
                 RECONCILE_SEARCH.1.iter().map(|term| vec![*term]).collect(),
             ),
             (
+                "overlay",
+                OVERLAY_SEARCH.0.to_vec(),
+                OVERLAY_SEARCH.1.iter().map(|term| vec![*term]).collect(),
+            ),
+            (
                 "software",
                 SOFTWARE_SEARCH.0.to_vec(),
                 SOFTWARE_SEARCH.1.iter().map(|term| vec![*term]).collect(),
@@ -4715,7 +4784,7 @@ mod tests {
         let search = SettingsSearch::new(" \t  ");
         assert!(!search.active());
         let catalog = settings_card_catalog();
-        assert_eq!(catalog.len(), 29);
+        assert_eq!(catalog.len(), 30);
         for (name, section, rows) in &catalog {
             assert!(!rows.is_empty(), "{name} has no test rows");
             for row in rows {

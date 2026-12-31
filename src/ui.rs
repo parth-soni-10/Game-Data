@@ -498,6 +498,7 @@ pub struct GameHoursApp {
     geometry_enabled: bool,
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
+    overlay_shown: bool,
     wrapped: WrappedUi,
 }
 
@@ -617,6 +618,7 @@ impl GameHoursApp {
             geometry_enabled,
             monitor_max: None,
             window_dirty_at: None,
+            overlay_shown: false,
             wrapped: WrappedUi::default(),
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly
@@ -2346,6 +2348,7 @@ impl eframe::App for GameHoursApp {
             }
         }
         self.ensure_fresh();
+        sync_overlay(self, ctx);
         if self.screen == Screen::Wrapped {
             self.wrapped.advance();
             self.wrapped.poll_export();
@@ -2356,10 +2359,16 @@ impl eframe::App for GameHoursApp {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         }
-        let interval = home::hidden_repaint_interval(
-            self.tray.is_some() && !self.window_visible,
-            self.shared.config().low_memory_tray,
-        );
+        let interval = if self.shared.config().overlay_enabled {
+            // The overlay keeps showing live seconds even when the main window
+            // is hidden in the tray or low-memory tray mode is on.
+            Duration::from_millis(500)
+        } else {
+            home::hidden_repaint_interval(
+                self.tray.is_some() && !self.window_visible,
+                self.shared.config().low_memory_tray,
+            )
+        };
         ctx.request_repaint_after(interval);
     }
 
@@ -2548,6 +2557,56 @@ fn live_counter_bar(app: &mut GameHoursApp, ui: &mut Ui) {
         });
     });
     ui.add_space(GAP_MD);
+}
+
+/// The optional always-on-top in-play overlay window. It draws over windowed
+/// and borderless games. Exclusive full-screen games need DLL injection or
+/// admin hooks, which the app does not use.
+fn sync_overlay(app: &mut GameHoursApp, ctx: &egui::Context) {
+    let id = egui::ViewportId::from_hash_of("gamehours-overlay");
+    if !app.shared.config().overlay_enabled {
+        if app.overlay_shown {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
+            app.overlay_shown = false;
+        }
+        return;
+    }
+    app.overlay_shown = true;
+    let live = app.shared.snapshot().live;
+    let now = utcnow();
+    let today = local_date(now);
+    let saved = app.shared.today_playtime_seconds(today);
+    let (heading, detail, running) = crate::overlay::overlay_view(&live, saved, now);
+    let builder = crate::overlay::window_builder();
+    ctx.show_viewport_immediate(id, builder, |ctx, _class| {
+        egui::CentralPanel::default()
+            .frame(
+                Frame::NONE
+                    .fill(with_alpha(panel(), 238))
+                    .stroke(Stroke::new(1.0_f32, line()))
+                    .corner_radius(RADIUS)
+                    .inner_margin(Margin::symmetric(14, 10)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if running { "NOW PLAYING" } else { "GAME HOURS" })
+                        .font(mono_medium(7.5))
+                        .color(if running { accent() } else { faint_color() }),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&heading)
+                            .font(display_font(16.0))
+                            .color(text_color()),
+                    )
+                    .truncate(),
+                );
+                ui.add(
+                    egui::Label::new(RichText::new(&detail).font(mono(9.0)).color(muted_color()))
+                        .truncate(),
+                );
+            });
+    });
 }
 
 /// What the sidebar rail shows at a glance.

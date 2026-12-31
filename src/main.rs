@@ -29,6 +29,7 @@ mod leaderboard;
 mod lengths;
 mod nongames;
 mod notify;
+mod overlay;
 mod pairing;
 mod perf;
 mod picker;
