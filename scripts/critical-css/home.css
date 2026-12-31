@@ -737,3 +737,20 @@ textarea {
     transition: none;
   }
 }
+
+@media (max-width: 30rem) {
+  .site-header__row {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    padding-block: 0.25rem;
+  }
+  .nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-inline-end: -0.5rem;
+  }
+  .nav a {
+    padding-inline: 0.5rem;
+    font-size: 0.9375rem;
+  }
+}
