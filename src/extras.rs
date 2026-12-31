@@ -32,6 +32,16 @@ fn game_key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Clean a price entered for a game. Only finite positive prices count,
+/// rounded to cents and capped at 100,000; anything else means no price.
+pub fn parse_price_value(price: f64) -> Option<f64> {
+    if !price.is_finite() || price <= 0.0 {
+        return None;
+    }
+    let rounded = (price.min(100_000.0) * 100.0).round() / 100.0;
+    (rounded > 0.0).then_some(rounded)
+}
+
 fn clean_platform(value: &str) -> String {
     let trimmed = value.trim();
     PLATFORMS
@@ -367,6 +377,10 @@ pub struct Extras {
     pub favourites: Vec<String>,
     /// Lowercase game key -> half-star score, verdict and notes.
     pub game_reviews: BTreeMap<String, GameReview>,
+    /// Prices the user entered for never-launched games, in the local currency.
+    /// Kept in extras.json only; never uploaded.
+    #[serde(default)]
+    pub game_prices: BTreeMap<String, f64>,
     /// Lowercase game key -> HowLongToBeat length style key ("main",
     /// "main_plus" or "completionist"). The measurement stays in lengths.json.
     #[serde(default)]
@@ -460,6 +474,16 @@ impl Extras {
             !key.trim().is_empty()
                 && !(review.half_stars == 0 && review.verdict.is_empty() && review.notes.is_empty())
         });
+        let cleaned_prices: BTreeMap<String, f64> = self
+            .game_prices
+            .iter()
+            .filter_map(|(game, price)| {
+                let key = game_key(game);
+                let price = parse_price_value(*price)?;
+                (!key.is_empty()).then_some((key, price))
+            })
+            .collect();
+        self.game_prices = cleaned_prices;
         let cleaned_styles: BTreeMap<String, String> = self
             .length_styles
             .iter()
@@ -837,6 +861,39 @@ impl Extras {
 
     pub fn remove_game_review(&mut self, game: &str) -> bool {
         self.game_reviews.remove(&game_key(game)).is_some()
+    }
+
+    /// Clean a price entered for a game: finite positive dollars/euros rounded
+    /// to cents, capped at 100,000. Zero or invalid means no price.
+    #[allow(dead_code)]
+    pub fn game_price(&self, game: &str) -> Option<f64> {
+        self.game_prices
+            .get(&game_key(game))
+            .copied()
+            .and_then(parse_price_value)
+    }
+
+    /// Save or clear the price paid for a game. Returns true when the stored
+    /// value changed.
+    pub fn set_game_price(&mut self, game: &str, price: Option<f64>) -> bool {
+        let key = game_key(game);
+        if key.is_empty() {
+            return false;
+        }
+        let next = price.and_then(parse_price_value);
+        let old = self.game_prices.get(&key).copied();
+        if old == next {
+            return false;
+        }
+        match next {
+            Some(value) => {
+                self.game_prices.insert(key, value);
+            }
+            None => {
+                self.game_prices.remove(&key);
+            }
+        }
+        true
     }
 
     /// Stored length style for a game, or `None` when the user has not chosen
@@ -2429,5 +2486,43 @@ mod source_row_tests {
             .iter()
             .any(|line| line.contains("Steam local files: 1h")));
         assert_eq!(extras.source_rows("Unknown", 0).len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod unplayed_price_tests {
+    use super::*;
+
+    #[test]
+    fn entered_prices_round_to_cents_clear_and_clean_local_extras() {
+        assert_eq!(parse_price_value(0.0), None);
+        assert_eq!(parse_price_value(-5.0), None);
+        assert_eq!(parse_price_value(f64::INFINITY), None);
+        assert_eq!(parse_price_value(f64::NAN), None);
+        assert_eq!(parse_price_value(19.999), Some(20.0));
+        assert_eq!(parse_price_value(12.345), Some(12.35));
+        assert_eq!(parse_price_value(500_000.0), Some(100_000.0));
+
+        let mut extras = Extras::default();
+        assert!(extras.set_game_price(" Celeste ", Some(19.999)));
+        assert_eq!(extras.game_price("celeste"), Some(20.0));
+        assert!(!extras.set_game_price("CELESTE", Some(20.0)));
+        assert!(extras.set_game_price("Celeste", Some(0.0)));
+        assert_eq!(extras.game_price("Celeste"), None);
+        assert!(!extras.set_game_price("  ", Some(12.0)));
+        assert!(extras.set_game_price("Portal 2", Some(9.99)));
+
+        let mut dirty = Extras::default();
+        dirty.game_prices.insert("bad".into(), f64::NAN);
+        dirty.game_prices.insert("".into(), 15.0);
+        dirty.game_prices.insert("negative".into(), -3.0);
+        dirty.normalize();
+        assert!(dirty.game_prices.is_empty());
+
+        let json = serde_json::to_string(&extras).unwrap();
+        let mut loaded: Extras = serde_json::from_str(&json).unwrap();
+        loaded.normalize();
+        assert_eq!(loaded.game_price("Portal 2"), Some(9.99));
+        assert_eq!(loaded.game_prices.len(), 1);
     }
 }
