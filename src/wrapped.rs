@@ -46,7 +46,7 @@ pub struct WrappedStat {
     pub spoken: &'static str,
 }
 
-fn clean_text(value: &str, max_chars: usize) -> String {
+pub(crate) fn clean_text(value: &str, max_chars: usize) -> String {
     let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() <= max_chars {
         return collapsed;
