@@ -2305,29 +2305,30 @@ impl eframe::App for GameHoursApp {
         if tray_clicked {
             self.open_dashboard(ctx, true);
         }
-        let shortcuts_enabled = shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input())
-            && self.hotkey_recording.is_none();
+        let shortcuts_enabled =
+            shortcuts_allowed(self.dialog.is_some(), ctx.egui_wants_keyboard_input())
+                && self.hotkey_recording.is_none();
         if shortcuts_enabled {
             use crate::hotkey::{app_current, pressed, AppAction};
             let config = self.shared.config();
-            if pressed(&ctx, app_current(&config, AppAction::Quit)) {
+            if pressed(ctx, app_current(&config, AppAction::Quit)) {
                 self.request_quit(ctx);
                 return;
             }
-            if pressed(&ctx, app_current(&config, AppAction::Reload)) {
+            if pressed(ctx, app_current(&config, AppAction::Reload)) {
                 self.reload_data();
             }
-            if pressed(&ctx, app_current(&config, AppAction::Search)) {
+            if pressed(ctx, app_current(&config, AppAction::Search)) {
                 self.screen = Screen::Sessions;
                 self.focus_search = true;
             }
-            if pressed(&ctx, app_current(&config, AppAction::Home)) {
+            if pressed(ctx, app_current(&config, AppAction::Home)) {
                 self.screen = Screen::Home;
             }
-            if pressed(&ctx, app_current(&config, AppAction::Settings)) {
+            if pressed(ctx, app_current(&config, AppAction::Settings)) {
                 self.screen = Screen::Settings;
             }
-            if pressed(&ctx, app_current(&config, AppAction::Library)) {
+            if pressed(ctx, app_current(&config, AppAction::Library)) {
                 self.screen = Screen::Library;
             }
         }

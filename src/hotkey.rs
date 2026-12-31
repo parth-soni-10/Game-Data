@@ -446,7 +446,11 @@ pub fn egui_key_code(key: eframe::egui::Key) -> Option<u32> {
 
 /// Build a combination from a pressed key and the held modifiers. Returns
 /// None when the key is not supported or no Ctrl, Alt, Shift or Win is held.
-pub fn from_egui(key: eframe::egui::Key, mods: eframe::egui::Modifiers, win: bool) -> Option<Hotkey> {
+pub fn from_egui(
+    key: eframe::egui::Key,
+    mods: eframe::egui::Modifiers,
+    win: bool,
+) -> Option<Hotkey> {
     let vk = egui_key_code(key)?;
     if !(mods.ctrl || mods.alt || mods.shift || win) {
         return None;
@@ -538,11 +542,7 @@ pub fn app_label(config: &Config, action: AppAction) -> String {
 
 /// Move one app shortcut to new keys. Refuses keys that another app shortcut
 /// already uses; the old keys stay in config on error.
-pub fn app_rebind(
-    config: &mut Config,
-    action: AppAction,
-    key: Hotkey,
-) -> Result<Hotkey, String> {
+pub fn app_rebind(config: &mut Config, action: AppAction, key: Hotkey) -> Result<Hotkey, String> {
     let old = app_current(config, action);
     if let Some(other) = AppAction::ALL
         .iter()
@@ -1035,8 +1035,14 @@ mod tests {
         assert!(win_shift_s.shift);
         assert!(!win_shift_s.ctrl);
         assert_eq!(win_shift_s.label(), "Win+Shift+S");
-        assert_eq!(parse("win + alt + F9").expect("win+alt+F9").label(), "Win+Alt+F9");
-        assert_eq!(parse("Ctrl+Win+P").expect("ctrl+win+p").label(), "Win+Ctrl+P");
+        assert_eq!(
+            parse("win + alt + F9").expect("win+alt+F9").label(),
+            "Win+Alt+F9"
+        );
+        assert_eq!(
+            parse("Ctrl+Win+P").expect("ctrl+win+p").label(),
+            "Win+Ctrl+P"
+        );
         assert_eq!(parse("Windows+S").expect("windows+s").label(), "Win+S");
         assert!(parse("Win").is_none());
         assert!(parse("Win+Win+P").is_none());
@@ -1079,7 +1085,12 @@ mod tests {
         assert!(!is_modifier_key(eframe::egui::Key::S));
         // Keys without a saved name are refused instead of saved as "?".
         assert!(from_egui(eframe::egui::Key::F1, eframe::egui::Modifiers::CTRL, false).is_some());
-        assert!(from_egui(eframe::egui::Key::Comma, eframe::egui::Modifiers::CTRL, false).is_none());
+        assert!(from_egui(
+            eframe::egui::Key::Comma,
+            eframe::egui::Modifiers::CTRL,
+            false
+        )
+        .is_none());
     }
 
     #[test]
@@ -1091,11 +1102,31 @@ mod tests {
         };
         assert!(egui_matches(combo, eframe::egui::Key::S, mods, true));
         assert!(!egui_matches(combo, eframe::egui::Key::S, mods, false));
-        assert!(!egui_matches(combo, eframe::egui::Key::S, eframe::egui::Modifiers::NONE, true));
+        assert!(!egui_matches(
+            combo,
+            eframe::egui::Key::S,
+            eframe::egui::Modifiers::NONE,
+            true
+        ));
         let quit = parse("Ctrl+Q").expect("Ctrl+Q");
-        assert!(egui_matches(quit, eframe::egui::Key::Q, eframe::egui::Modifiers::CTRL, false));
-        assert!(!egui_matches(quit, eframe::egui::Key::Q, eframe::egui::Modifiers::CTRL, true));
-        assert!(!egui_matches(quit, eframe::egui::Key::R, eframe::egui::Modifiers::CTRL, false));
+        assert!(egui_matches(
+            quit,
+            eframe::egui::Key::Q,
+            eframe::egui::Modifiers::CTRL,
+            false
+        ));
+        assert!(!egui_matches(
+            quit,
+            eframe::egui::Key::Q,
+            eframe::egui::Modifiers::CTRL,
+            true
+        ));
+        assert!(!egui_matches(
+            quit,
+            eframe::egui::Key::R,
+            eframe::egui::Modifiers::CTRL,
+            false
+        ));
     }
 
     #[test]
