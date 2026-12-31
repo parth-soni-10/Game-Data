@@ -85,6 +85,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         // grows and no new session starts. On resume the next tick opens a
         // new segment, so the paused time is not counted.
         if shared.is_tracking_paused() {
+            crate::notify::set_do_not_disturb(false);
             // No play time grows while paused, but a game that closes now
             // must still end its session instead of staying open.
             let process_snapshot = procs::scan(&mut system);
@@ -116,6 +117,7 @@ fn tracker_loop(shared: Arc<Shared>) {
             shared.touch_manual();
         }
         if let Some(manual) = shared.manual_active() {
+            crate::notify::set_do_not_disturb(false);
             // Automatic sessions keep their history but stop counting while the
             // manual session runs, so the same minutes cannot be saved twice.
             engine.pause_all();

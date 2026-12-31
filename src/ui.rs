@@ -408,6 +408,7 @@ pub(crate) const TRACKED_APPS_LABEL: &str = "Tracked apps";
 struct UpdateToast {
     message: String,
     until: Instant,
+    held_since: Option<Instant>,
 }
 
 struct DataCache {
@@ -1259,6 +1260,9 @@ impl GameHoursApp {
     /// Shows the available update on Home and Settings until the user updates
     /// or dismisses it for this session.
     fn update_banner(&mut self, ui: &mut Ui) {
+        if !crate::notify::delivery_allowed(crate::notify::do_not_disturb()) {
+            return;
+        }
         let Some(info) = self.shared.update_info() else {
             return;
         };
@@ -1328,6 +1332,20 @@ impl GameHoursApp {
 
     /// Brief plain note after an update restarted the app.
     fn show_update_toast(&mut self, ctx: &egui::Context) {
+        if crate::notify::do_not_disturb() {
+            if let Some(toast) = self.update_toast.as_mut() {
+                if toast.held_since.is_none() {
+                    toast.held_since = Some(Instant::now());
+                }
+                ctx.request_repaint_after(Duration::from_millis(500));
+            }
+            return;
+        }
+        if let Some(toast) = self.update_toast.as_mut() {
+            if let Some(since) = toast.held_since.take() {
+                toast.until += since.elapsed();
+            }
+        }
         let Some(toast) = &self.update_toast else {
             return;
         };
@@ -2215,12 +2233,16 @@ impl eframe::App for GameHoursApp {
             self.request_quit(ctx);
             return;
         }
-        if self.window_visible && self.update_toast.is_none() && !self.shared.update_quit_pending()
+        if self.window_visible
+            && self.update_toast.is_none()
+            && !self.shared.update_quit_pending()
+            && crate::notify::delivery_allowed(crate::notify::do_not_disturb())
         {
             if let Some(message) = self.shared.take_update_restart_note() {
                 self.update_toast = Some(UpdateToast {
                     message,
                     until: Instant::now() + Duration::from_secs(UPDATE_TOAST_SECONDS),
+                    held_since: None,
                 });
             }
         }
