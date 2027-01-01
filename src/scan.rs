@@ -4645,6 +4645,38 @@ mod tests {
     }
 
     #[test]
+    fn an_epic_manifest_with_a_partial_record_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-epic-partial-{}", uuid::Uuid::new_v4()));
+        let manifests = root.join("Manifests");
+        fs::create_dir_all(&manifests).expect("manifests dir");
+        let game_dir = root.join("Games").join("Fixture Epic Partial Good");
+        fs::create_dir_all(&game_dir).expect("epic game dir");
+        fs::write(game_dir.join("FixturePartialGood.exe"), b"MZ").expect("exe");
+        fs::write(
+            manifests.join("Partial.item"),
+            "{\"AppName\":\"PartialEpic\",\"DisplayName\":\"Partial Epic\"}",
+        )
+        .expect("partial manifest");
+        fs::write(
+            manifests.join("BlankPath.item"),
+            "{\"AppName\":\"BlankEpic\",\"DisplayName\":\"Blank Epic\",\"InstallLocation\":\"   \"}",
+        )
+        .expect("blank path manifest");
+        fs::write(
+            manifests.join("Good.item"),
+            format!(
+                "{{\"AppName\":\"GoodEpic\",\"DisplayName\":\"Fixture Epic Partial Good\",\"InstallLocation\":\"{}\"}}",
+                game_dir.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .expect("good manifest");
+        let found = epic_manifest_games_in(&manifests);
+        let names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
+        assert_eq!(names, vec!["Fixture Epic Partial Good"]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_gog_registry_entry_maps_to_the_game_title_and_folder() {
         let root = std::env::temp_dir().join(format!("gh-gog-ok-{}", uuid::Uuid::new_v4()));
         let game_dir = root.join("GOG Games").join("Fixture RPG");
@@ -4680,6 +4712,23 @@ mod tests {
         let gone = root.join("GOG Games").join("Gone RPG");
         assert!(gog_registry_game("123", &gone.to_string_lossy(), "Gone RPG").is_none());
         assert!(gog_registry_game("123", "", "Empty Path").is_none());
+    }
+
+    #[test]
+    fn a_gog_registry_entry_with_a_partial_id_or_bad_path_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-gog-partial-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("GOG Games").join("Fixture RPG");
+        fs::create_dir_all(&game_dir).expect("gog game dir");
+        fs::write(game_dir.join("FixtureRPG.exe"), b"MZ").expect("exe");
+        let quoted = format!("\"{}\"", game_dir.to_string_lossy());
+        let found = gog_registry_game("", &quoted, "Fixture RPG").expect("partial gog entry");
+        assert_eq!(found.game.name, "Fixture RPG");
+        assert!(found.game.appid.is_none());
+        let file = root.join("not-a-folder.txt");
+        fs::write(&file, b"not a directory").expect("file");
+        assert!(gog_registry_game("123", &file.to_string_lossy(), "Fixture RPG").is_none());
+        assert!(gog_registry_game("123", "  \"\"  ", "Fixture RPG").is_none());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -4741,6 +4790,23 @@ mod tests {
     }
 
     #[test]
+    fn a_ubisoft_registry_entry_with_a_partial_id_or_bad_folder_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-ubi-partial-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Fixture Creed");
+        fs::create_dir_all(&game_dir).expect("ubisoft game dir");
+        fs::write(game_dir.join("FixtureCreed.exe"), b"MZ").expect("exe");
+        let found = registry_store_game("Ubisoft", "", &game_dir.to_string_lossy())
+            .expect("partial ubisoft entry");
+        assert_eq!(found.game.name, "Fixture Creed");
+        assert_eq!(found.game.store, "Ubisoft");
+        assert!(found.game.appid.is_none());
+        let file = root.join("not-a-folder.txt");
+        fs::write(&file, b"not a directory").expect("file");
+        assert!(registry_store_game("Ubisoft", "77", &file.to_string_lossy()).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn an_ea_or_origin_registry_entry_produces_the_game_title() {
         let root = std::env::temp_dir().join(format!("gh-ea-{}", uuid::Uuid::new_v4()));
         let game_dir = root.join("Games").join("Fixture EA Game");
@@ -4758,6 +4824,23 @@ mod tests {
         );
         let gone = root.join("Games").join("Gone EA Game");
         assert!(registry_store_game("EA", "Gone", &gone.to_string_lossy()).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_ea_registry_entry_with_a_partial_id_or_bad_folder_is_skipped() {
+        let root = std::env::temp_dir().join(format!("gh-ea-partial-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Games").join("Fixture EA Game");
+        fs::create_dir_all(&game_dir).expect("ea game dir");
+        fs::write(game_dir.join("FixtureEA.exe"), b"MZ").expect("exe");
+        let found =
+            registry_store_game("EA", "", &game_dir.to_string_lossy()).expect("partial ea entry");
+        assert_eq!(found.game.name, "Fixture EA Game");
+        assert_eq!(found.game.store, "EA");
+        assert!(found.game.appid.is_none());
+        let file = root.join("not-a-folder.txt");
+        fs::write(&file, b"not a directory").expect("file");
+        assert!(registry_store_game("EA", "78", &file.to_string_lossy()).is_none());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -4847,6 +4930,29 @@ mod tests {
         );
         assert!(installed_program("VLC media player", "VideoLAN", "", &icon, "").is_none());
         assert!(installed_program("", "", "", &icon, "").is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installed_program_skips_partial_uninstall_entries() {
+        let root = std::env::temp_dir().join(format!("gh-reg-partial-{}", uuid::Uuid::new_v4()));
+        let empty_dir = root.join("Games").join("No Exe Game");
+        fs::create_dir_all(&empty_dir).expect("empty game dir");
+        fs::write(empty_dir.join("fmod.dll"), b"dll").expect("marker");
+        assert!(installed_program(
+            "Partial Ubi Game",
+            "Ubisoft",
+            &empty_dir.to_string_lossy(),
+            "",
+            "",
+        )
+        .is_none());
+        let file = root.join("not-a-folder.txt");
+        fs::write(&file, b"not a directory").expect("file");
+        assert!(
+            installed_program("Partial Ubi Game", "", &file.to_string_lossy(), "", "",).is_none()
+        );
+        assert!(installed_program("Partial Game", "", "   ", "   ", "").is_none());
         let _ = fs::remove_dir_all(root);
     }
 
