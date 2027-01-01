@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -794,7 +794,9 @@ fn parse_local_install_entry(
     if install.is_empty() {
         return None;
     }
-    let name = text_field(&["title", "name", "app_name", "appName"]);
+    // app_name/appName is an opaque product id, not a title; when no title is
+    // written the folder name is used later.
+    let name = text_field(&["title", "name"]);
     let appid = text_field(&["app_name", "appName", "game_id", "id"]);
     let appid = if appid.is_empty() {
         key.to_string()
@@ -834,6 +836,73 @@ fn parse_local_installs_report(text: &str) -> (Vec<LocalInstall>, usize) {
                 Some(install) => installs.push(install),
                 None => skipped += 1,
             }
+        }
+        return (installs, skipped);
+    }
+    // Heroic sideload_apps/library.json: {"games": [...]}. Only installed
+    // entries count; a browser shortcut or a DLC has no game folder to scan.
+    if let Some(items) = map.get("games").and_then(serde_json::Value::as_array) {
+        for item in items {
+            let Some(obj) = item.as_object() else {
+                skipped += 1;
+                continue;
+            };
+            if obj.get("is_installed").and_then(serde_json::Value::as_bool) == Some(false) {
+                continue;
+            }
+            let install = obj.get("install").and_then(serde_json::Value::as_object);
+            if install
+                .and_then(|install| install.get("is_dlc"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                continue;
+            }
+            let platform = install
+                .and_then(|install| install.get("platform"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if platform.eq_ignore_ascii_case("browser") {
+                continue;
+            }
+            let field = |name: &str| -> String {
+                obj.get(name)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let executable = install
+                .and_then(|install| install.get("executable"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_string();
+            let folder = field("folder_name");
+            let install_dir = if folder.is_empty() {
+                Path::new(&executable)
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .map(|parent| parent.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            } else {
+                folder
+            };
+            if install_dir.is_empty() {
+                skipped += 1;
+                continue;
+            }
+            let appid = if field("app_name").is_empty() {
+                field("appName")
+            } else {
+                field("app_name")
+            };
+            installs.push(LocalInstall {
+                appid: Some(appid).filter(|id| !id.is_empty()),
+                name: field("title"),
+                install_dir,
+                exe: executable,
+            });
         }
         return (installs, skipped);
     }
@@ -914,16 +983,64 @@ fn heroic_gog_files_in(roots: &[PathBuf]) -> Vec<PathBuf> {
     files
 }
 
-/// Zoom and Amazon (Nile) games installed through Heroic:
-/// `<heroic>\zoom_store\installed.json` and
-/// `<heroic>\nile_config\nile\installed.json`.
+/// Zoom and Amazon (Nile) games installed through Heroic, plus hand-added
+/// sideload games:
+/// `<heroic>\zoom_store\installed.json`,
+/// `<heroic>\nile_config\nile\installed.json` and
+/// `<heroic>\nsideload_apps\library.json`.
 fn heroic_extra_files_in(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for root in roots {
         files.push(root.join("zoom_store").join("installed.json"));
         files.push(root.join("nile_config").join("nile").join("installed.json"));
+        files.push(root.join("sideload_apps").join("library.json"));
     }
     files
+}
+
+/// GOG titles from Heroic's library cache: `store_cache/gog_library.json` or
+/// the older `gog_store/library.json`. The installed list has only the product
+/// id and install path, so the title comes from this cache.
+fn gog_store_titles(roots: &[PathBuf]) -> HashMap<String, String> {
+    let mut titles = HashMap::new();
+    for root in roots {
+        for relative in ["store_cache/gog_library.json", "gog_store/library.json"] {
+            let file = root.join(relative);
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                log::warn!(
+                    "Heroic GOG library cache is malformed JSON: {}",
+                    file.display()
+                );
+                continue;
+            };
+            let items = value
+                .get("games")
+                .and_then(serde_json::Value::as_array)
+                .or_else(|| value.as_array());
+            for item in items.into_iter().flatten() {
+                let id = item
+                    .get("app_name")
+                    .or_else(|| item.get("appName"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty());
+                let title = item
+                    .get("title")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty());
+                if let (Some(id), Some(title)) = (id, title) {
+                    titles
+                        .entry(id.to_string())
+                        .or_insert_with(|| title.to_string());
+                }
+            }
+        }
+    }
+    titles
 }
 
 fn epic_installed_files() -> Vec<PathBuf> {
@@ -943,6 +1060,16 @@ fn local_store_games(
     source: &'static str,
     store: &str,
     rank: u8,
+) -> Vec<Found> {
+    local_store_games_with_titles(files, source, store, rank, &HashMap::new())
+}
+
+fn local_store_games_with_titles(
+    files: Vec<PathBuf>,
+    source: &'static str,
+    store: &str,
+    rank: u8,
+    titles: &HashMap<String, String>,
 ) -> Vec<Found> {
     let mut found = Vec::new();
     let mut seen = HashSet::new();
@@ -972,7 +1099,12 @@ fn local_store_games(
                 file.display()
             );
         }
-        for item in installs {
+        for mut item in installs {
+            if item.name.trim().is_empty() {
+                if let Some(title) = item.appid.as_deref().and_then(|id| titles.get(id)) {
+                    item.name = title.clone();
+                }
+            }
             let dir = PathBuf::from(&item.install_dir);
             if !dir.is_dir() {
                 continue;
@@ -1009,7 +1141,11 @@ fn local_store_games(
             if exe_size < 4 * 1024 * 1024 {
                 continue;
             }
-            let name = title_for(&dir, exe.as_deref());
+            let name = if item.name.trim().is_empty() {
+                title_for(&dir, exe.as_deref())
+            } else {
+                item.name.trim().to_string()
+            };
             if name.is_empty() || crate::nongames::is_non_game_title(&name) {
                 continue;
             }
@@ -1111,13 +1247,27 @@ fn gog_games() -> Vec<Found> {
         }
     }
     // Heroic's GOG installs, added on top of the registry entries.
-    found.extend(local_store_games(gog_installed_files(), "GOG", "GOG", 2));
+    let roots = heroic_config_roots();
+    found.extend(local_store_games_with_titles(
+        gog_installed_files(),
+        "GOG",
+        "GOG",
+        2,
+        &gog_store_titles(&roots),
+    ));
     found
 }
 
 #[cfg(not(windows))]
 fn gog_games() -> Vec<Found> {
-    local_store_games(gog_installed_files(), "GOG", "GOG", 2)
+    let roots = heroic_config_roots();
+    local_store_games_with_titles(
+        gog_installed_files(),
+        "GOG",
+        "GOG",
+        2,
+        &gog_store_titles(&roots),
+    )
 }
 
 /// Zoom and Amazon games Heroic installed. Their library files share the
@@ -1160,23 +1310,16 @@ fn read_itch_receipt(folder: &Path) -> Result<Option<serde_json::Value>, String>
 }
 
 /// Turn one itch app folder into a game when it passes the same marker and
-/// game rules as the disk scan. The receipt's `game.title` is the title.
-fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
+/// game rules as the disk scan. The given title is the receipt or cave title.
+fn itch_game_from(folder: &Path, receipt_title: &str, game_id: Option<String>) -> Option<Found> {
     if !folder.is_dir() || !has_game_marker(folder) {
         return None;
     }
-    let receipt_title = receipt
-        .get("game")
-        .and_then(|game| game.get("title"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_string();
-    let exe = find_main_exe_named(folder, &receipt_title)?;
+    let exe = find_main_exe_named(folder, receipt_title)?;
     let name = if receipt_title.is_empty() {
         title_for(folder, Some(&exe))
     } else {
-        receipt_title
+        receipt_title.to_string()
     };
     if name.is_empty() || crate::nongames::is_non_game_title(&name) {
         return None;
@@ -1198,14 +1341,6 @@ fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
         crate::nongames::note_skipped(&name, "not a game");
         return None;
     }
-    let game_id = receipt
-        .get("game")
-        .and_then(|game| game.get("id"))
-        .and_then(|id| {
-            id.as_i64()
-                .map(|number| number.to_string())
-                .or_else(|| id.as_str().map(str::to_string))
-        });
     Some(Found {
         rank: 1,
         game: ScannedGame {
@@ -1222,6 +1357,27 @@ fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
             running: false,
         },
     })
+}
+
+/// Turn one receipt into a game. The receipt's `game.title` and `game.id` are
+/// used, like the itch app's own receipt file.
+fn itch_game(folder: &Path, receipt: &serde_json::Value) -> Option<Found> {
+    let receipt_title = receipt
+        .get("game")
+        .and_then(|game| game.get("title"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string();
+    let game_id = receipt
+        .get("game")
+        .and_then(|game| game.get("id"))
+        .and_then(|id| {
+            id.as_i64()
+                .map(|number| number.to_string())
+                .or_else(|| id.as_str().map(str::to_string))
+        });
+    itch_game_from(folder, &receipt_title, game_id)
 }
 
 /// itch installs under `<apps>`: one folder per game, each with a receipt.
@@ -1263,13 +1419,122 @@ fn itch_games_in(apps: &Path) -> Vec<Found> {
     found
 }
 
-/// itch's default install location on Windows: `%APPDATA%\itch\apps`.
+/// Read installed games from itch's butler SQLite database:
+/// `%APPDATA%\itch\db\butler.db`. A cave is one installed copy; its folder
+/// is the custom install folder when set, otherwise the install location path
+/// joined with the cave folder name. Dead folders, dead executables and
+/// non-game rows are skipped. A missing or malformed database stays quiet.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn itch_butler_games_in(db: &Path) -> Vec<Found> {
+    if !db.is_file() {
+        return Vec::new();
+    }
+    let connection =
+        match rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        {
+            Ok(connection) => connection,
+            Err(error) => {
+                log::warn!(
+                    "itch butler database cannot be read: {} ({error})",
+                    db.display()
+                );
+                return Vec::new();
+            }
+        };
+    let mut statement = match connection.prepare(
+        "SELECT g.id, g.title, g.classification, c.install_folder_name, \
+         c.custom_install_folder, l.path \
+         FROM caves c JOIN games g ON c.game_id = g.id \
+         LEFT JOIN install_locations l ON c.install_location_id = l.id \
+         ORDER BY c.id",
+    ) {
+        Ok(statement) => statement,
+        Err(error) => {
+            log::warn!(
+                "itch butler database is malformed: {} ({error})",
+                db.display()
+            );
+            return Vec::new();
+        }
+    };
+    let rows = match statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+            row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+        ))
+    }) {
+        Ok(rows) => rows,
+        Err(error) => {
+            log::warn!(
+                "itch butler database cannot be queried: {} ({error})",
+                db.display()
+            );
+            return Vec::new();
+        }
+    };
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for row in rows.flatten() {
+        let (game_id, title, classification, folder_name, custom_folder, location) = row;
+        let classification = classification.trim();
+        if !classification.is_empty()
+            && !classification.eq_ignore_ascii_case("game")
+            && !classification.eq_ignore_ascii_case("tool")
+        {
+            continue;
+        }
+        let custom_folder = custom_folder.trim();
+        let location = location.trim();
+        let folder_name = folder_name.trim();
+        let folder = if !custom_folder.is_empty() {
+            PathBuf::from(custom_folder)
+        } else if !location.is_empty() && !folder_name.is_empty() {
+            Path::new(location).join(folder_name)
+        } else {
+            continue;
+        };
+        if !folder.is_dir() {
+            continue;
+        }
+        let Some(game) = itch_game_from(&folder, title.trim(), Some(game_id.to_string())) else {
+            continue;
+        };
+        if seen.insert(normalize_dir(&game.game.install_dir)) {
+            found.push(game);
+        }
+    }
+    found
+}
+
+/// Read both itch records: the butler database and per-install receipts.
+/// The same install folder is listed once, even when both records name it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn itch_games_from(root: &Path) -> Vec<Found> {
+    let mut found = itch_butler_games_in(&root.join("db").join("butler.db"));
+    let mut seen: HashSet<String> = found
+        .iter()
+        .map(|game| normalize_dir(&game.game.install_dir))
+        .collect();
+    for game in itch_games_in(&root.join("apps")) {
+        if seen.insert(normalize_dir(&game.game.install_dir)) {
+            found.push(game);
+        }
+    }
+    found
+}
+
+/// itch's real Windows data folder: `%APPDATA%\itch`, with the butler
+/// database at `db\butler.db` and receipts under `apps`.
 #[cfg(windows)]
 fn itch_games() -> Vec<Found> {
     let Some(appdata) = std::env::var_os("APPDATA") else {
         return Vec::new();
     };
-    itch_games_in(&PathBuf::from(appdata).join("itch").join("apps"))
+    itch_games_from(&PathBuf::from(appdata).join("itch"))
 }
 
 #[cfg(not(windows))]
@@ -3414,6 +3679,212 @@ mod tests {
         let itch = itch_games_in(&apps);
         let names: Vec<&str> = itch.iter().map(|item| item.game.name.as_str()).collect();
         assert_eq!(names, vec!["Good Itch Game"]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn heroic_gog_titles_and_sideload_library_entries_are_found_with_skips() {
+        let root = std::env::temp_dir().join(format!("gh-scan-sideload-{}", uuid::Uuid::new_v4()));
+        let heroic = root.join("heroic");
+        let gog_dir = root.join("Games").join("gog-product-folder");
+        fixture_marked_game(&gog_dir, "GogQuest.exe");
+        let cache = heroic.join("store_cache");
+        fs::create_dir_all(&cache).expect("store cache");
+        fs::write(
+            cache.join("gog_library.json"),
+            r#"{"games":[{"app_name":"1963513391","title":"GOG Quest Title"}]}"#,
+        )
+        .expect("gog cache");
+        let gog = heroic.join("gog_store");
+        fs::create_dir_all(&gog).expect("gog store");
+        fs::write(
+            gog.join("installed.json"),
+            format!(
+                "{{\"installed\":[{{\"appName\":\"1963513391\",\"install_path\":\"{}\",\"platform\":\"windows\"}}]}}",
+                gog_dir.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .expect("gog installed");
+
+        let side_dir = root.join("Games").join("Sideload Quest");
+        fixture_marked_game(&side_dir, "SideloadQuest.exe");
+        let fallback_dir = root.join("Games").join("Fallback Sideload");
+        fixture_marked_game(&fallback_dir, "FallbackSideload.exe");
+        let uninstalled = root.join("Games").join("Not Installed Sideload");
+        fixture_marked_game(&uninstalled, "NotInstalled.exe");
+        let dead = root.join("Games").join("Dead Sideload");
+        let sideload = heroic.join("sideload_apps");
+        fs::create_dir_all(&sideload).expect("sideload dir");
+        let body = format!(
+            r#"{{"games":[
+                {{"app_name":"side1","title":"Sideload Quest","is_installed":true,"folder_name":"{}","install":{{"executable":"SideloadQuest.exe","platform":"windows"}}}},
+                {{"app_name":"side2","title":"Not Installed Sideload","is_installed":false,"folder_name":"{}","install":{{"executable":"NotInstalled.exe","platform":"windows"}}}},
+                {{"app_name":"side3","title":"Dead Sideload","is_installed":true,"folder_name":"{}","install":{{"executable":"Dead.exe","platform":"windows"}}}},
+                {{"app_name":"side4","title":"Fallback Sideload","is_installed":true,"install":{{"executable":"{}","platform":"windows"}}}}
+            ]}}"#,
+            side_dir.to_string_lossy().replace('\\', "\\\\"),
+            uninstalled.to_string_lossy().replace('\\', "\\\\"),
+            dead.to_string_lossy().replace('\\', "\\\\"),
+            fallback_dir
+                .join("FallbackSideload.exe")
+                .to_string_lossy()
+                .replace('\\', "\\\\")
+        );
+        fs::write(sideload.join("library.json"), body).expect("sideload library");
+
+        let roots = vec![heroic.clone()];
+        let gog_found = local_store_games_with_titles(
+            heroic_gog_files_in(&roots),
+            "GOG",
+            "GOG",
+            2,
+            &gog_store_titles(&roots),
+        );
+        assert_eq!(gog_found.len(), 1, "{gog_found:?}");
+        assert_eq!(gog_found[0].game.name, "GOG Quest Title");
+        assert_eq!(
+            normalize_dir(&gog_found[0].game.install_dir),
+            normalize_dir(&display_path(&gog_dir))
+        );
+        let extra = local_store_games(heroic_extra_files_in(&roots), "Heroic", "Heroic", 2);
+        let mut names: Vec<&str> = extra.iter().map(|item| item.game.name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Fallback Sideload", "Sideload Quest"],
+            "uninstalled and dead sideload entries must be skipped: {extra:?}"
+        );
+        let side = extra
+            .iter()
+            .find(|item| item.game.name == "Sideload Quest")
+            .expect("side game");
+        assert_eq!(
+            normalize_dir(&side.game.install_dir),
+            normalize_dir(&display_path(&side_dir))
+        );
+        let fallback = extra
+            .iter()
+            .find(|item| item.game.name == "Fallback Sideload")
+            .expect("fallback game");
+        assert_eq!(
+            normalize_dir(&fallback.game.install_dir),
+            normalize_dir(&display_path(&fallback_dir))
+        );
+        // A game another scanner already found is a duplicate.
+        let dirs = vec![normalize_dir(&side.game.install_dir)];
+        let names_set: HashSet<String> = [crate::nongames::norm(&side.game.name)]
+            .into_iter()
+            .collect();
+        assert!(already_listed(
+            &side.game,
+            &dirs,
+            &names_set,
+            &HashSet::new()
+        ));
+
+        // Malformed cache and libraries give no games and do not panic.
+        let bad = root.join("bad-heroic");
+        let bad_sideload = bad.join("sideload_apps");
+        fs::create_dir_all(&bad_sideload).expect("bad sideload dir");
+        fs::write(bad_sideload.join("library.json"), "{ not json").expect("bad sideload file");
+        let bad_cache = bad.join("store_cache");
+        fs::create_dir_all(&bad_cache).expect("bad cache dir");
+        fs::write(bad_cache.join("gog_library.json"), "{ not json").expect("bad cache");
+        let bad_roots = vec![bad.clone()];
+        assert!(gog_store_titles(&bad_roots).is_empty());
+        assert!(
+            local_store_games(heroic_extra_files_in(&bad_roots), "Heroic", "Heroic", 2).is_empty()
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn itch_butler_database_finds_games_skips_dead_rows_and_handles_bad_files() {
+        let root = std::env::temp_dir().join(format!("gh-scan-butler-{}", uuid::Uuid::new_v4()));
+        let itch = root.join("itch");
+        let db_dir = itch.join("db");
+        fs::create_dir_all(&db_dir).expect("itch db dir");
+        let apps = itch.join("apps");
+        let normal = apps.join("butler-quest");
+        fixture_marked_game(&normal, "ButlerQuest.exe");
+        fixture_itch_receipt(
+            &normal,
+            r#"{"game":{"id":77,"title":"Butler Quest Receipt"}}"#,
+        );
+        let custom = root.join("Custom Itch").join("Custom Game");
+        fixture_marked_game(&custom, "CustomGame.exe");
+
+        let db = db_dir.join("butler.db");
+        {
+            let connection = rusqlite::Connection::open(&db).expect("create butler db");
+            connection
+                .execute_batch(
+                    "CREATE TABLE games (id INTEGER PRIMARY KEY, title TEXT, classification TEXT);\n\
+                     CREATE TABLE install_locations (id TEXT PRIMARY KEY, path TEXT);\n\
+                     CREATE TABLE caves (id INTEGER PRIMARY KEY, game_id INTEGER, install_location_id TEXT, install_folder_name TEXT, custom_install_folder TEXT);",
+                )
+                .expect("butler tables");
+            connection
+                .execute(
+                    "INSERT INTO install_locations (id, path) VALUES (?1, ?2)",
+                    rusqlite::params!["appdata", apps.to_string_lossy().to_string()],
+                )
+                .expect("location");
+            connection
+                .execute(
+                    "INSERT INTO games (id, title, classification) VALUES (77, ?1, 'game'), (78, ?2, 'game'), (79, 'Dead Itch Game', 'game'), (80, 'Soundtrack', 'soundtrack')",
+                    rusqlite::params![
+                        "Butler Quest",
+                        "Custom Itch Game"
+                    ],
+                )
+                .expect("games");
+            connection
+                .execute(
+                    "INSERT INTO caves (id, game_id, install_location_id, install_folder_name, custom_install_folder) VALUES\n\
+                     (1, 77, 'appdata', 'butler-quest', ''),\n\
+                     (2, 78, 'appdata', '', ?1),\n\
+                     (3, 79, 'appdata', 'dead-itch-game', ''),\n\
+                     (4, 80, 'appdata', 'soundtrack', '')",
+                    rusqlite::params![custom.to_string_lossy().to_string()],
+                )
+                .expect("caves");
+        }
+
+        let found = itch_butler_games_in(&db);
+        let mut names: Vec<&str> = found.iter().map(|item| item.game.name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Butler Quest", "Custom Itch Game"],
+            "dead and non-game rows must be skipped: {found:?}"
+        );
+        let game = found
+            .iter()
+            .find(|item| item.game.name == "Butler Quest")
+            .expect("butler game");
+        assert_eq!(game.game.source, "itch");
+        assert_eq!(game.game.store, "itch");
+        assert_eq!(game.game.appid.as_deref(), Some("itch:77"));
+        assert_eq!(
+            normalize_dir(&game.game.install_dir),
+            normalize_dir(&display_path(&normal))
+        );
+
+        // The same folder in the database and its receipt is listed once.
+        let combined = itch_games_from(&itch);
+        let same: Vec<&Found> = combined
+            .iter()
+            .filter(|item| {
+                normalize_dir(&item.game.install_dir) == normalize_dir(&game.game.install_dir)
+            })
+            .collect();
+        assert_eq!(same.len(), 1, "duplicate folder listed: {combined:?}");
+        // Missing and malformed database files stay quiet.
+        assert!(itch_butler_games_in(&db_dir.join("missing.db")).is_empty());
+        let bad = db_dir.join("bad.db");
+        fs::write(&bad, b"not a sqlite database").expect("bad db");
+        assert!(itch_butler_games_in(&bad).is_empty());
         let _ = fs::remove_dir_all(root);
     }
 
