@@ -540,9 +540,211 @@ pub fn family_for_extension(ext: &str) -> Option<&'static str> {
         "chd" | "cue" => Some("duckstation"),
         "3ds" | "3dsx" | "cia" | "cci" | "cxi" => Some("citra"),
         "nds" => Some("desmume"),
-        "iso" => Some("rom"),
+        "iso" | "bin" => Some("rom"),
         _ => None,
     }
+}
+
+/// Read a platform family from a real folder name such as `PS2 Roms` or
+/// `Switch Games`. This names the platform for disc images whose extension
+/// alone (`.iso`, `.bin`) does not say which console they belong to.
+pub fn family_for_folder_name(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    let cleaned: String = lower
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { ' ' })
+        .collect();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    let has = |word: &str| words.contains(&word);
+    let has_pair = |first: &str, second: &str| {
+        words
+            .windows(2)
+            .any(|pair| pair[0] == first && pair[1] == second)
+    };
+    if has("ryujinx") {
+        return Some("ryujinx");
+    }
+    if has("yuzu") || has("switch") {
+        return Some("yuzu");
+    }
+    if has("cemu") || has("wiiu") || (has("wii") && has("u")) {
+        return Some("cemu");
+    }
+    if has("dolphin") || has("gamecube") || has_pair("game", "cube") || has("wii") {
+        return Some("dolphin");
+    }
+    if has("rpcs3") || has("ps3") || has_pair("playstation", "3") {
+        return Some("rpcs3");
+    }
+    if has("shadps4") || has("ps4") || has_pair("playstation", "4") {
+        return Some("shadps4");
+    }
+    if has("pcsx2") || has("ps2") || has_pair("playstation", "2") {
+        return Some("pcsx2");
+    }
+    if has("duckstation") || has("ps1") || has("psx") || has("playstation") {
+        return Some("duckstation");
+    }
+    if has("ppsspp") || has("psp") {
+        return Some("ppsspp");
+    }
+    if has("azahar") || has("citra") || has("3ds") {
+        return Some("citra");
+    }
+    if has("melonds") || has("desmume") || has("nds") || has_pair("nintendo", "ds") {
+        return Some("desmume");
+    }
+    if has("xenia") || has_pair("xbox", "360") {
+        return Some("xenia");
+    }
+    if has("xemu") || has("xbox") {
+        return Some("xemu");
+    }
+    if has("retroarch")
+        || has("snes")
+        || has("nes")
+        || has("nintendo")
+        || has("gba")
+        || has("gbc")
+        || has("gb")
+        || has("gameboy")
+        || has_pair("game", "boy")
+        || has("n64")
+        || has("genesis")
+        || has_pair("mega", "drive")
+    {
+        return Some("retroarch");
+    }
+    None
+}
+
+/// Pick the platform for one ROM file: the real extension first, and the
+/// folder name for ambiguous disc images (`.iso`, `.bin`) or a plain folder.
+pub fn family_for_rom(folder_name: &str, ext: &str) -> Option<&'static str> {
+    let family = family_for_extension(ext)?;
+    if family == "rom" {
+        if let Some(from_folder) = family_for_folder_name(folder_name) {
+            return Some(from_folder);
+        }
+    }
+    Some(family)
+}
+
+/// Files that sit beside ROMs or look like ROMs but are not games: partial
+/// downloads, temp files, BIOS files, saves and cover images.
+pub fn is_skipped_rom_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return true;
+    };
+    let lower = name.to_lowercase();
+    if lower.starts_with('.') || lower.starts_with('~') || lower.ends_with('~') {
+        return true;
+    }
+    const NOT_GAMES: &[&str] = &[
+        "part",
+        "partial",
+        "crdownload",
+        "download",
+        "tmp",
+        "temp",
+        "incomplete",
+        "!qb",
+        "aria2",
+        "srm",
+        "sav",
+        "sa1",
+        "rtc",
+        "state",
+        "st0",
+        "st1",
+        "st2",
+        "st3",
+        "st4",
+        "st5",
+        "st6",
+        "st7",
+        "st8",
+        "st9",
+        "dsv",
+        "dst",
+        "mcr",
+        "mcd",
+        "mem",
+        "eep",
+        "sra",
+        "fla",
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "bmp",
+        "gif",
+        "tga",
+    ];
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_lowercase())
+        .unwrap_or_default();
+    if NOT_GAMES.contains(&ext.as_str()) {
+        return true;
+    }
+    if [
+        ".part.",
+        ".partial.",
+        ".tmp.",
+        ".temp.",
+        ".crdownload.",
+        ".download.",
+        ".incomplete.",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+    {
+        return true;
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let tokens: Vec<&str> = stem
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    if tokens.iter().any(|token| {
+        *token == "bios"
+            || token.ends_with("bios")
+            || (token.starts_with("bios")
+                && token.len() > 4
+                && token[4..].chars().all(|ch| ch.is_ascii_digit()))
+            || (token.starts_with("scph")
+                && token.len() > 4
+                && token[4..].chars().all(|ch| ch.is_ascii_digit()))
+    }) {
+        return true;
+    }
+    path.components().any(|part| {
+        let text = part.as_os_str().to_string_lossy();
+        text.eq_ignore_ascii_case("bios") || text.eq_ignore_ascii_case("bioses")
+    })
+}
+
+/// Clean one ROM file stem into a display title: drop region, revision and
+/// dump tags in brackets, and turn underscores into spaces.
+pub fn clean_rom_title(stem: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for ch in stem.chars() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '_' if depth == 0 => out.push(' '),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    crate::gamedetect::clean_name(&out)
 }
 
 fn scan_rom_folders(root: &Path, out: &mut EmulatorDiscovery, depth: usize, source: &str) {
@@ -552,16 +754,20 @@ fn scan_rom_folders(root: &Path, out: &mut EmulatorDiscovery, depth: usize, sour
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
+    let folder_name = root
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
     let mut found: Option<&'static str> = None;
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             dirs.push(path);
-        } else if path.is_file() {
+        } else if path.is_file() && !is_skipped_rom_file(&path) {
             if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                 if found.is_none() {
-                    found = family_for_extension(ext);
+                    found = family_for_rom(&folder_name, ext);
                 }
             }
         }
@@ -677,7 +883,7 @@ mod tests {
             .map(|f| f.family.as_str())
             .collect();
         assert!(families.contains(&"yuzu"), "{families:?}");
-        assert!(families.contains(&"rom"), "{families:?}");
+        assert!(families.contains(&"xemu"), "{families:?}");
         let _ = fs::remove_dir_all(root);
     }
 
