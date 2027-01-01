@@ -2095,6 +2095,23 @@ fn skip_folder(name: &str) -> bool {
             | "battle.net"
             | "node_modules"
             | "appdata"
+            | "downloads"
+            | "cache"
+            | "caches"
+            | "temp"
+            | "tmp"
+            | "saves"
+            | "savegames"
+            | "saved games"
+            | "save data"
+            | "windows.old"
+            | "$windows.~bt"
+            | "$windows.~ws"
+            | "boot"
+            | "efi"
+            | "msocache"
+            | "config.msi"
+            | "windowsapps"
     )
 }
 
@@ -2135,6 +2152,12 @@ const DISK_CONTAINERS: &[&str] = &[
 /// Deepest folder below a disk root that can hold a game:
 /// `<disk>\Library\Games\Steam\steamapps\common\<game>` is six folders deep.
 const DISK_MAX_DEPTH: usize = 6;
+/// Ordinary folders descend this many levels below a disk root, so a game
+/// copied several folders down (outside known containers) is still found.
+const DISK_PLAIN_DEPTH: usize = 4;
+/// A plain folder with more subfolders than this is a storage or build tree,
+/// not a game container. Its children are checked, but not walked deeper.
+const DISK_MAX_BRANCHES: usize = 200;
 
 /// Result of one disk scan, with the folder count it spent, for tests and
 /// measurement.
@@ -2163,13 +2186,19 @@ impl DiskWalk {
 
     /// Visit the direct children of `dir`. A child is `depth` folders below
     /// the disk root. A game folder is accepted and not searched any deeper.
-    /// Outside a game, only known container folders are stepped into below
-    /// the first level, up to `DISK_MAX_DEPTH`.
+    /// Ordinary folders are stepped into up to `DISK_PLAIN_DEPTH`; known
+    /// container folders continue up to `DISK_MAX_DEPTH`.
     fn walk(&mut self, dir: &Path, depth: usize) {
         let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
-        for entry in entries.flatten() {
+        let entries: Vec<_> = entries.flatten().collect();
+        let subfolders = entries
+            .iter()
+            .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+            .count();
+        let wide_parent = subfolders > DISK_MAX_BRANCHES;
+        for entry in entries {
             if self.out_of_budget() {
                 return;
             }
@@ -2200,7 +2229,8 @@ impl DiskWalk {
                 continue;
             }
             let container = DISK_CONTAINERS.contains(&name.as_str()) || steam_library_in_container;
-            let descend = depth == 1 || (container && depth < DISK_MAX_DEPTH);
+            let descend =
+                (depth < DISK_PLAIN_DEPTH && !wide_parent) || (container && depth < DISK_MAX_DEPTH);
             if descend {
                 self.walk(&path, depth + 1);
                 if self.out_of_budget() {
@@ -2211,7 +2241,7 @@ impl DiskWalk {
     }
 }
 
-/// Look one and two folders deep on every fixed disk for a folder that holds a
+/// Look up to four folders deep on every fixed disk for a folder that holds a
 /// game, and follow the known container names (`Games`, `Library`,
 /// `SteamLibrary`, `steamapps`, `common`, `Steam`) deeper, so layouts like
 /// `<disk>\Games\SteamLibrary\steamapps\common\<name>` and
@@ -4951,6 +4981,79 @@ mod tests {
         assert_eq!(names, vec!["Some Game"], "found: {found:?}");
         let exe_path = normalize_dir(&found[0].game.exe_path).replace('\\', "/");
         assert!(exe_path.ends_with("bin/win_x64/game.exe"), "{exe_path}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn games_three_and_four_folders_deep_are_found_but_deeper_than_the_limit_is_not() {
+        let root = std::env::temp_dir().join(format!("gh-scan-depth-{}", uuid::Uuid::new_v4()));
+        let level1 = root.join("Level1");
+        let level2 = level1.join("Level2");
+        let level3 = level2.join("Level3");
+        let level4 = level3.join("Level4");
+        fixture_marked_game(&level2.join("Game Three"), "GameThree.exe");
+        fixture_marked_game(&level3.join("Game Four"), "GameFour.exe");
+        fixture_marked_game(&level4.join("Game Too Deep"), "GameTooDeep.exe");
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        let mut names: Vec<&str> = scan
+            .found
+            .iter()
+            .map(|item| item.game.name.as_str())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Game Four", "Game Three"],
+            "found: {:?}",
+            scan.found
+        );
+        assert!(
+            !scan
+                .found
+                .iter()
+                .any(|item| item.game.name == "Game Too Deep"),
+            "a folder below the depth limit must not be scanned"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn disk_scan_does_not_enter_skipped_or_downloads_folders() {
+        let root = std::env::temp_dir().join(format!("gh-scan-skips-{}", uuid::Uuid::new_v4()));
+        fixture_marked_game(&root.join("Games").join("Good Game"), "GoodGame.exe");
+        for path in [
+            root.join("Downloads").join("Sub").join("Deep Game"),
+            root.join("node_modules").join("pkg").join("Node Game"),
+            root.join("Cache").join("Cached Game"),
+            root.join("saves").join("Save Game"),
+            root.join("Temp").join("Temp Game"),
+            root.join("Windows").join("OS Game"),
+            root.join("Program Files").join("Vendor").join("Prog Game"),
+        ] {
+            fixture_marked_game(&path, "Skipped.exe");
+        }
+        let scan = disk_scan_from(std::slice::from_ref(&root));
+        let names: Vec<&str> = scan
+            .found
+            .iter()
+            .map(|item| item.game.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Good Game"], "found: {:?}", scan.found);
+        assert_eq!(
+            scan.visited, 2,
+            "only the Games container and Good Game are entered"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_same_deep_game_found_twice_is_listed_once() {
+        let root = std::env::temp_dir().join(format!("gh-scan-deep-dup-{}", uuid::Uuid::new_v4()));
+        let nested = root.join("Level1").join("Level2").join("Level3");
+        fixture_marked_game(&nested.join("Same Game"), "SameGame.exe");
+        let scan = disk_scan_from(&[root.clone(), root.join("Level1").join("Level2")]);
+        assert_eq!(scan.found.len(), 1, "found: {:?}", scan.found);
+        assert_eq!(scan.found[0].game.name, "Same Game");
         let _ = fs::remove_dir_all(root);
     }
 
