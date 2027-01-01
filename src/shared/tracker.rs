@@ -8,6 +8,20 @@ fn poll_interval(config: &Config) -> Duration {
     Duration::from_secs(config.poll_seconds.clamp(1, MAX_POLL_SECONDS))
 }
 
+/// A game in the recent detected list counts as running now only when its
+/// real executable is in this tick's process list.
+fn auto_game_running(game: &crate::gamedetect::AutoGame, snapshot: &procs::Snapshot) -> bool {
+    if game.exe_path.starts_with("<protected>") {
+        let name = std::path::Path::new(&game.exe_path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        snapshot.by_name.contains_key(&name)
+    } else {
+        crate::detector::exe_running_now(snapshot, &game.exe_path)
+    }
+}
+
 fn supervisor_loop(shared: Arc<Shared>) {
     loop {
         if shared.stop.load(Ordering::SeqCst) {
@@ -231,26 +245,9 @@ fn tracker_loop(shared: Arc<Shared>) {
         // `auto_games` keeps recently closed games for 15 minutes. This list
         // holds only games whose process is running on this tick, so the
         // Library does not show RUNNING NOW after the game closed.
-        let running_paths: HashSet<String> = snapshot
-            .paths
-            .iter()
-            .map(|path| crate::steam::normalize_match_path(path))
-            .collect();
         let auto_running: Vec<crate::gamedetect::AutoGame> = auto_games
             .iter()
-            .filter(|game| {
-                if game.exe_path.starts_with("<protected>") {
-                    let name = std::path::Path::new(&game.exe_path)
-                        .file_name()
-                        .map(|name| name.to_string_lossy().to_lowercase())
-                        .unwrap_or_default();
-                    snapshot.by_name.contains_key(&name)
-                } else {
-                    !game.exe_path.is_empty()
-                        && running_paths
-                            .contains(&crate::steam::normalize_match_path(&game.exe_path))
-                }
-            })
+            .filter(|game| auto_game_running(game, &snapshot))
             .cloned()
             .collect();
         unknown_keys.clear();
@@ -265,7 +262,7 @@ fn tracker_loop(shared: Arc<Shared>) {
         for game in &auto_games {
             store_map.insert(game.key.clone(), game.store.clone());
         }
-        let result = engine.tick(
+        let mut result = engine.tick(
             &snapshot,
             &manual,
             &steam_cache,
@@ -273,6 +270,9 @@ fn tracker_loop(shared: Arc<Shared>) {
             &store_map,
             utcnow(),
         );
+        // Close any session whose process is gone even if the detector kept
+        // the game in its recent list or the key changed during exit.
+        result.finished.extend(engine.finish_exited(&snapshot));
         let game_running = result.game_running;
         let idle_paused =
             config.idle_pause_seconds > 0 && snapshot.idle_seconds >= config.idle_pause_seconds;
@@ -557,6 +557,32 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_detected_game_is_not_running_from_an_empty_process_list() {
+        let game = crate::gamedetect::AutoGame {
+            key: "auto:truck".into(),
+            name: "Euro Truck Simulator 2".into(),
+            window_title: "Euro Truck Simulator 2".into(),
+            has_visible_window: true,
+            exe_path:
+                r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe"
+                    .into(),
+            score: 25,
+            reasons: Vec::new(),
+            store: "Other".into(),
+        };
+        let empty = procs::Snapshot::default();
+        assert!(
+            !auto_game_running(&game, &empty),
+            "the recent detected list must not keep RUNNING NOW after exit"
+        );
+        let running = procs::Snapshot {
+            paths: vec![game.exe_path.clone()],
+            ..Default::default()
+        };
+        assert!(auto_game_running(&game, &running));
+    }
 
     #[test]
     fn poll_interval_caps_old_configs_at_one_second() {

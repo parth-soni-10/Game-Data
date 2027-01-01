@@ -215,6 +215,41 @@ fn game_is_focused(
     }
 }
 
+/// True when the executable at `exe_path` is in this process list. The full
+/// path is checked first, so a process whose reported name differs from its
+/// exe file name still matches. The file name is used only when the process
+/// path is hidden. A `<protected>\name.exe` key matches by process name.
+pub fn exe_running_now(snapshot: &Snapshot, exe_path: &str) -> bool {
+    let exe_path = exe_path.trim();
+    if exe_path.is_empty() {
+        return false;
+    }
+    let file_name = exe_path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    if exe_path.starts_with("<protected>") {
+        return !file_name.is_empty() && snapshot.by_name.contains_key(&file_name);
+    }
+    let expected = crate::steam::normalize_match_path(exe_path);
+    if snapshot
+        .paths
+        .iter()
+        .any(|path| crate::steam::normalize_match_path(path) == expected)
+    {
+        return true;
+    }
+    snapshot.entries.iter().any(|entry| {
+        let entry_exe = crate::steam::normalize_match_path(&entry.exe);
+        if entry_exe.is_empty() {
+            !file_name.is_empty() && entry.name.eq_ignore_ascii_case(&file_name)
+        } else {
+            entry_exe == expected
+        }
+    })
+}
+
 fn session_process_alive(
     session: &ActiveSession,
     snapshot: &Snapshot,
@@ -224,17 +259,7 @@ fn session_process_alive(
         if is_helper_or_console_path(&session.exe_path) {
             return false;
         }
-        if session.exe_path.starts_with("<protected>") {
-            let name = session
-                .exe_path
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or_default()
-                .to_lowercase();
-            snapshot.by_name.contains_key(&name)
-        } else {
-            lowered_paths.contains(&crate::steam::normalize_match_path(&session.exe_path))
-        }
+        exe_running_now(snapshot, &session.exe_path)
     } else if session.exe.starts_with("steam:") {
         let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
         !prefix.is_empty()
@@ -553,7 +578,7 @@ impl DetectionEngine {
                 // name instead of by path.
                 snapshot.by_name.contains_key(&file_name)
             } else {
-                lowered_paths.contains(&path)
+                exe_running_now(snapshot, &game.exe_path)
             };
             if !running_now {
                 continue;
@@ -651,50 +676,9 @@ impl DetectionEngine {
                 // window only covers focus loss or idle pauses while the game is
                 // still running. For an auto-detected game, check its exe path
                 // directly because detection also depends on a visible window.
-                let process_alive = !is_helper_or_console_path(&session.exe_path)
-                    && (is_running
-                        || if !session.exe_path.is_empty() {
-                            if session.exe_path.starts_with("<protected>") {
-                                let name = session
-                                    .exe_path
-                                    .rsplit(['\\', '/'])
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_lowercase();
-                                snapshot.by_name.contains_key(&name)
-                            } else {
-                                lowered_paths.contains(&crate::steam::normalize_match_path(
-                                    &session.exe_path,
-                                ))
-                            }
-                        } else if session.exe.starts_with("steam:") {
-                            let prefix = crate::steam::prefix_for(Path::new(&session.install_dir));
-                            !prefix.is_empty()
-                                && lowered_paths.iter().any(|path| {
-                                    path.starts_with(&prefix) && !is_helper_or_console_path(path)
-                                })
-                        } else if !session.exe.starts_with("auto:") {
-                            snapshot.by_name.contains_key(&session.exe.to_lowercase())
-                        } else if let Some(game) =
-                            auto_games.iter().find(|game| game.key == session.exe)
-                        {
-                            // A protected/elevated process has no readable path in
-                            // the session, so match its live state by process name.
-                            if game.exe_path.starts_with("<protected>") {
-                                let name = game
-                                    .exe_path
-                                    .rsplit(['\\', '/'])
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_lowercase();
-                                snapshot.by_name.contains_key(&name)
-                            } else {
-                                lowered_paths
-                                    .contains(&crate::steam::normalize_match_path(&game.exe_path))
-                            }
-                        } else {
-                            false
-                        });
+                let process_alive = is_running
+                    || (!is_helper_or_console_path(&session.exe_path)
+                        && session_process_alive(session, snapshot, &lowered_paths));
                 if !process_alive {
                     if let Some(session) = self.active.remove(key) {
                         finished.push(self.finish_record(&session));

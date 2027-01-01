@@ -942,6 +942,11 @@ impl AutoDetector {
             .into_iter()
             .collect::<Vec<_>>();
         let store = crate::stores::from_path(&path);
+        let game_path = launcher_game
+            .as_ref()
+            .and_then(|game| game.exe_path.clone())
+            .filter(|path| !path.trim().is_empty())
+            .unwrap_or_else(|| path.clone());
         // Splash-screen chain: a visible splash window or child process keeps
         // the game identity of its parent or of the same install root, so the
         // launch chain does not split into a second game/session key.
@@ -971,7 +976,7 @@ impl AutoDetector {
             name: display,
             window_title,
             has_visible_window: window.map(|window| window.visible).unwrap_or(false),
-            exe_path: path,
+            exe_path: game_path,
             score,
             reasons,
             store,
@@ -2038,6 +2043,9 @@ struct LauncherGame {
     name: String,
     /// The window title the game came from, so the known-game screen sees it.
     window_title: String,
+    /// The real game executable under the launcher, when a child process
+    /// identifies it. Running state must follow this exe, not the launcher.
+    exe_path: Option<String>,
 }
 
 /// Curated launcher map. VODKA has no Discord executable entry; its public
@@ -2089,6 +2097,7 @@ fn launcher_game_for(
             return Some(LauncherGame {
                 window_title: window.title.trim().to_string(),
                 name,
+                exe_path: None,
             });
         }
     }
@@ -2098,15 +2107,22 @@ fn launcher_game_for(
             .map(|window| window.title.as_str())
             .unwrap_or("");
         if let Some(name) = known_game_for_process(&child.exe, &child.name, child_title) {
+            let exe_path = (!child.exe.trim().is_empty()).then(|| child.exe.clone());
             return Some(LauncherGame {
                 window_title: name.clone(),
                 name,
+                exe_path,
             });
         }
         if let Some(name) = launcher_game_from_title(child_title) {
+            let exe_path = (!child.exe.trim().is_empty()
+                && launcher_family(&child.name).is_none()
+                && !crate::nongames::helper_process(&child.name))
+            .then(|| child.exe.clone());
             return Some(LauncherGame {
                 window_title: child_title.trim().to_string(),
                 name,
+                exe_path,
             });
         }
     }
@@ -3650,6 +3666,24 @@ mod tests {
                 "{name} with only a launcher title: {games:?}"
             );
         }
+    }
+
+    #[test]
+    fn launcher_game_tracks_the_child_real_exe_not_the_launcher() {
+        let games = detected_with_windows(
+            vec![
+                test_process(42, "vodka.exe", r"C:\Program Files\VODKA\vodka.exe", None),
+                test_process(43, "Hades2.exe", r"D:\Games\Hades II\Hades2.exe", Some(42)),
+            ],
+            vec![(42, "VODKA"), (43, "Hades II")],
+        );
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Hades II");
+        assert!(games[0].key.starts_with("auto:launcher:vodka:"));
+        assert_eq!(
+            games[0].exe_path, r"D:\Games\Hades II\Hades2.exe",
+            "running state follows the real game child, not vodka.exe"
+        );
     }
 
     #[test]
