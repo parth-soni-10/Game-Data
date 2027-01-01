@@ -3111,6 +3111,206 @@ mod tests {
         (truck, auto, running)
     }
 
+    fn injected_processes(entries: Vec<crate::procs::ProcEntry>) -> crate::procs::Snapshot {
+        let mut by_name: std::collections::HashMap<String, std::collections::HashSet<u32>> =
+            std::collections::HashMap::new();
+        let mut paths = Vec::new();
+        for entry in &entries {
+            by_name
+                .entry(entry.name.to_lowercase())
+                .or_default()
+                .insert(entry.pid);
+            if !entry.exe.trim().is_empty() {
+                paths.push(entry.exe.clone());
+            }
+        }
+        crate::procs::Snapshot {
+            by_name,
+            paths,
+            entries,
+            ..Default::default()
+        }
+    }
+
+    fn injected_process(
+        pid: u32,
+        name: &str,
+        exe: &str,
+        parent: Option<u32>,
+    ) -> crate::procs::ProcEntry {
+        crate::procs::ProcEntry {
+            pid,
+            name: name.into(),
+            exe: exe.into(),
+            memory: 0,
+            cpu: 0.0,
+            start_time: 1,
+            parent_pid: parent,
+            command_line: String::new(),
+        }
+    }
+
+    #[test]
+    fn running_state_follows_the_process_exe_not_the_exe_file_name() {
+        let (truck, auto, _) = truck_row_and_auto();
+        let exe =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe";
+        let running = injected_processes(vec![injected_process(
+            100,
+            "ET2-Win64-Shipping.exe",
+            exe,
+            None,
+        )]);
+        assert!(crate::detector::exe_running_now(&running, exe));
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-running-state-running-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let result = engine.tick(
+            &running,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            chrono::Utc::now(),
+        );
+        assert_eq!(result.started.len(), 1, "the game session starts");
+        let live = engine.live();
+        assert_eq!(live.len(), 1);
+        assert!(
+            is_running_now(&truck, &live, &autos),
+            "the Library row is RUNNING NOW while the process exists"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn running_state_clears_when_the_game_process_is_gone() {
+        use chrono::Duration as ChronoDuration;
+        let (truck, auto, running) = truck_row_and_auto();
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-running-state-gone-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        engine.tick(&running, &Default::default(), &[], &autos, &stores, now);
+        assert!(is_running_now(&truck, &engine.live(), &autos));
+        let gone = crate::procs::Snapshot::default();
+        assert!(!crate::detector::exe_running_now(&gone, &truck.exe_path));
+        let next = engine.tick(
+            &gone,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(1),
+        );
+        assert_eq!(next.finished.len(), 1, "the open session stops on exit");
+        let live = engine.live();
+        assert!(live.is_empty(), "no session stays open after the exit");
+        assert!(
+            !is_running_now(&truck, &live, &[]),
+            "the Library row clears within one check"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn running_state_follows_a_launcher_child_and_not_the_launcher() {
+        use chrono::Duration as ChronoDuration;
+        let (truck, mut auto, _) = truck_row_and_auto();
+        let launcher_exe = r"C:\Program Files\VODKA\vodka-launcher.exe";
+        let game_exe =
+            r"C:\My_data\Games\Euro.Truck.Simulator.2.v1.62.4.2-P2P\bin\win_x64\eurotrucks2.exe";
+        auto.exe_path = game_exe.into();
+        let launcher = injected_process(200, "vodka-launcher.exe", launcher_exe, None);
+        let child = injected_process(201, "eurotrucks2.exe", game_exe, Some(200));
+        let running = injected_processes(vec![launcher.clone(), child]);
+        assert!(crate::detector::exe_running_now(&running, game_exe));
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-running-state-launcher-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        assert_eq!(
+            engine
+                .tick(&running, &Default::default(), &[], &autos, &stores, now)
+                .started
+                .len(),
+            1
+        );
+        assert!(is_running_now(&truck, &engine.live(), &autos));
+        // The real game child exits while the launcher stays open.
+        let launcher_only = injected_processes(vec![launcher]);
+        assert!(!crate::detector::exe_running_now(&launcher_only, game_exe));
+        let next = engine.tick(
+            &launcher_only,
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(1),
+        );
+        assert_eq!(next.finished.len(), 1, "the game session stops on exit");
+        let live = engine.live();
+        assert!(
+            live.is_empty(),
+            "the launcher staying open must not keep the session"
+        );
+        assert!(
+            !is_running_now(&truck, &live, &[]),
+            "the Library row clears even while the launcher runs"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn running_state_clears_a_stale_flag_on_the_next_check() {
+        use chrono::Duration as ChronoDuration;
+        let (mut truck, auto, running) = truck_row_and_auto();
+        truck.running = true;
+        let path = std::env::temp_dir().join(format!(
+            "gamehours-running-state-stale-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut engine = crate::detector::DetectionEngine::new(path.clone(), 60, false, 0);
+        let autos = vec![auto];
+        let stores =
+            std::collections::HashMap::from([("auto:truck".to_string(), "Other".to_string())]);
+        let now = chrono::Utc::now();
+        engine.tick(&running, &Default::default(), &[], &autos, &stores, now);
+        assert!(is_running_now(&truck, &engine.live(), &autos));
+        engine.tick(
+            &crate::procs::Snapshot::default(),
+            &Default::default(),
+            &[],
+            &autos,
+            &stores,
+            now + ChronoDuration::seconds(1),
+        );
+        assert!(
+            !is_running_now(&truck, &engine.live(), &[]),
+            "the cached scan flag is not used for RUNNING NOW"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn a_short_pause_and_resume_then_exit_leaves_no_running_row() {
         use chrono::Duration as ChronoDuration;
