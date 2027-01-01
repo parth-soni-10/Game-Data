@@ -285,7 +285,8 @@ test('game statuses, dates and half-star reviews reach the games and period reca
     const request = () => new Request('https://example.test/api/summary', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC' }),
+      // Pin the recap anchor to the fixture month so this test does not depend on today's date.
+      body: JSON.stringify({ key: 'test key', tzOffset: 0, timeZone: 'UTC', anchor: '2026-12-16' }),
     });
     const env = { SUPABASE_URL: 'https://example.test', SUPABASE_SERVICE_KEY: 'key' };
     const base = async (url) => {
