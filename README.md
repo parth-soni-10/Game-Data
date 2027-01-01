@@ -40,9 +40,14 @@ symbols and `panic = "abort"`. The result is one small `gamehours.exe`.
 
 `gamehours.exe` is a portable **runner**, not an installer. There is no setup
 step, no service and no admin prompt: double-click it and it runs. It keeps its
-data next to the exe when that folder is writable, otherwise in
-`%APPDATA%\GameHours`. The only system change it can make is the optional
+data next to the exe when that folder is writable, otherwise it reuses an
+existing `%LOCALAPPDATA%\GameHours` data folder and then `%APPDATA%\GameHours`.
+The only system change it can make is the optional
 "Start with Windows" entry under `HKCU\...\CurrentVersion\Run`.
+
+For Microsoft Store packaging, build the x64 MSIX with
+`packaging/msix/build-msix.ps1`. A packaged build uses Store-managed updates
+instead of the GitHub self-updater. See `packaging/msix/README.md`.
 
 For a per-user install (copy to `%LOCALAPPDATA%\GameHours`, Start Menu and
 Desktop shortcuts, optional autostart), use `install.ps1`. The release zip

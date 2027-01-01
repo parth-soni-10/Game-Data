@@ -107,17 +107,33 @@ fn is_writable(path: &Path) -> bool {
     }
 }
 
+fn has_gamehours_data(path: &Path) -> bool {
+    [
+        "config.json",
+        "sessions.db",
+        "sessions.json",
+        "games.json",
+        "identity.json",
+    ]
+    .iter()
+    .any(|name| path.join(name).is_file())
+}
+
+/// Pick the user data folder when the EXE folder is not writable. Keep an
+/// existing data folder so the portable installer copy in
+/// `%LOCALAPPDATA%\GameHours` and an MSIX install use the same real sessions
+/// and config. New fallback installs keep the old APPDATA-first order.
 fn appdata_dir() -> Option<PathBuf> {
-    if let Some(base) = env::var_os("APPDATA") {
-        let path = PathBuf::from(base).join("GameHours");
-        if is_writable(&path) {
-            return Some(path);
+    let roaming = env::var_os("APPDATA").map(|base| PathBuf::from(base).join("GameHours"));
+    let local = env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("GameHours"));
+    for candidate in [local.as_deref(), roaming.as_deref()].into_iter().flatten() {
+        if has_gamehours_data(candidate) && is_writable(candidate) {
+            return Some(candidate.to_path_buf());
         }
     }
-    if let Some(base) = env::var_os("LOCALAPPDATA") {
-        let path = PathBuf::from(base).join("GameHours");
-        if is_writable(&path) {
-            return Some(path);
+    for candidate in [roaming.as_deref(), local.as_deref()].into_iter().flatten() {
+        if is_writable(candidate) {
+            return Some(candidate.to_path_buf());
         }
     }
     None

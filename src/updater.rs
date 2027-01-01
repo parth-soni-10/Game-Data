@@ -5,6 +5,29 @@ use std::time::Duration;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// The message shown in Settings when Windows manages updates for an MSIX
+/// package. The Store replaces self-updates for packaged apps.
+pub const STORE_UPDATE_NOTE: &str = "Updates are managed by Microsoft Store.";
+
+/// True when this process runs with MSIX package identity. A packaged app
+/// cannot replace its own executable inside WindowsApps, so Store updates are
+/// used instead of the GitHub self-updater.
+pub fn updates_managed_by_store() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+
+        let mut length = 0u32;
+        let result = unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) };
+        result == ERROR_INSUFFICIENT_BUFFER
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {
     pub version: String,

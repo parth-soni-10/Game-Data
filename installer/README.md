@@ -27,7 +27,9 @@ From the repository root after `cargo build --release`, run
 
 `uninstall.ps1` stops the app before removing the installed exe.
 
-A compiled MSI/MSIX installer is not produced yet.
+An x64 MSIX package can be built with `packaging/msix/build-msix.ps1`.
+See `packaging/msix/README.md` for the Store identity values that must be
+replaced before Partner Center submission.
 
 ## Code signing
 
