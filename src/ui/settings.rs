@@ -4109,15 +4109,17 @@ impl GameHoursApp {
         let rollback_ready = crate::updater::rollback_available();
         let mut auto_update = self.shared.config().enabled(Setting::AutoUpdate);
         let mut toggle_auto = false;
-        let section = ["Updates", "GitHub", "Update"];
-        let show_auto = search.row(
-            &section,
-            &[
-                "Automatic updates",
-                "At 08:00 each morning, when no game is running, install a newer release and restart. Off stops all automatic installs; Check now still works.",
-                "Check now",
-            ],
-        );
+        let store_managed = crate::updater::updates_managed_by_store();
+        let section = ["Updates", "Microsoft Store", "GitHub", "Update"];
+        let show_auto = !store_managed
+            && search.row(
+                &section,
+                &[
+                    "Automatic updates",
+                    "At 08:00 each morning, when no game is running, install a newer release and restart. Off stops all automatic installs; Check now still works.",
+                    "Check now",
+                ],
+            );
         let show_status = search.row(&section, &["Update status", status.as_str()]);
         let info_text = info.as_ref().map(|info| {
             let note = if auto_update {
@@ -4130,10 +4132,11 @@ impl GameHoursApp {
         let show_info = info_text
             .as_deref()
             .is_some_and(|text| search.row(&section, &[text]));
-        let show_check = search.row(&section, &["Check now", "Checking…"]);
+        let show_check = !store_managed && search.row(&section, &["Check now", "Checking…"]);
         let show_update = info.is_some() && search.row(&section, &["Update now"]);
         let show_notes = info.is_some() && search.row(&section, &["Release notes"]);
-        let show_rollback = rollback_ready
+        let show_rollback = !store_managed
+            && rollback_ready
             && search.row(
                 &section,
                 &["Go back to last version", "Rollback", "Previous version"],
@@ -4148,7 +4151,12 @@ impl GameHoursApp {
         *drawn = true;
         tight_card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            card_heading(ui, "system-update-01", "Updates", Some("GitHub"));
+            card_heading(
+                ui,
+                "system-update-01",
+                "Updates",
+                Some(if store_managed { "Microsoft Store" } else { "GitHub" }),
+            );
             let mut gaps = RowGaps::default();
             if show_auto {
                 gaps.gap(ui, 0.0);

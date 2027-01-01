@@ -205,6 +205,13 @@ impl Shared {
     where
         F: FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<thread::JoinHandle<()>>,
     {
+        if updater::updates_managed_by_store() {
+            self.update_check_failed.store(false, Ordering::SeqCst);
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = updater::STORE_UPDATE_NOTE.into();
+            }
+            return;
+        }
         if let Ok(mut status) = self.update_status.lock() {
             *status = "Checking for updates…".into();
         }
@@ -356,6 +363,9 @@ impl Shared {
         &self,
         require_ready: bool,
     ) -> Result<InstallAttempt, String> {
+        if updater::updates_managed_by_store() {
+            return Err(updater::STORE_UPDATE_NOTE.into());
+        }
         if self.update_installing.swap(true, Ordering::SeqCst) {
             return Err("An update is already installing.".into());
         }
@@ -411,6 +421,9 @@ impl Shared {
     /// One-click rollback to the copy saved by the last update. It refuses
     /// while a game is tracked and does not offer beta or preview channels.
     pub fn rollback_update(&self) -> Result<(), String> {
+        if updater::updates_managed_by_store() {
+            return Err(updater::STORE_UPDATE_NOTE.into());
+        }
         if self.update_installing.swap(true, Ordering::SeqCst) {
             return Err("An update is already running.".into());
         }
@@ -450,6 +463,9 @@ impl Shared {
     }
 
     pub fn spawn_update_watcher(self: &Arc<Self>) -> Option<JoinHandle<()>> {
+        if updater::updates_managed_by_store() {
+            return None;
+        }
         let shared = self.clone();
         match thread::Builder::new()
             .name("update-watch".into())

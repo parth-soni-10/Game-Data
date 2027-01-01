@@ -105,6 +105,10 @@ fn main() {
         return;
     }
     if args.iter().any(|arg| arg == "--check-update") {
+        if updater::updates_managed_by_store() {
+            println!("{}", updater::STORE_UPDATE_NOTE);
+            return;
+        }
         match updater::check() {
             Ok(Some(info)) => println!("Update {} available: {}", info.version, info.url),
             Ok(None) => println!("Game Hours {} is up to date", updater::app_version()),
