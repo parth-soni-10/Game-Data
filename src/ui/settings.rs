@@ -553,6 +553,7 @@ impl GameHoursApp {
                     Self::detection_log_card,
                     Self::titles_card,
                     Self::updates_card,
+                    Self::cleaner_card,
                     Self::data_card,
                     Self::performance_card,
                     Self::privacy_card,
@@ -3157,6 +3158,63 @@ impl GameHoursApp {
         }
     }
 
+    fn cleaner_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let section = ["Cleaner", "Recycle Bin"];
+        let show_toggle = search.row(
+            &section,
+            &[
+                "Auto-clean Recycle Bin",
+                "Empty the Windows Recycle Bin once when Game Hours starts.",
+                "This deletes all items in the Windows Recycle Bin only. It never touches files outside the Recycle Bin. It uses the normal Windows Recycle Bin and needs no admin rights.",
+            ],
+        );
+        let show_status = search.row(
+            &section,
+            &[
+                "Cleaner last run",
+                "cleaner-log.txt",
+                "Cleaner has not run yet.",
+            ],
+        );
+        if !(show_toggle || show_status) {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = GAP_XS;
+            card_heading(ui, "trash", "Cleaner", Some("Recycle Bin"));
+            if show_toggle {
+                let mut auto_clean = self.shared.config().enabled(Setting::AutoCleanRecycleBin);
+                if setting_toggle_wrapped(
+                    ui,
+                    "Auto-clean Recycle Bin",
+                    "When on, Game Hours empties the Windows Recycle Bin once each time it starts. This deletes all items in the Windows Recycle Bin only, never files outside it. It uses the normal Recycle Bin and needs no admin rights.",
+                    &mut auto_clean,
+                ) {
+                    self.shared.update_config(|config| {
+                        config.set_enabled(Setting::AutoCleanRecycleBin, auto_clean)
+                    });
+                }
+            }
+            if show_status {
+                let last = crate::cleaner::last_log_line(&self.shared.paths.root)
+                    .unwrap_or_else(|| "Cleaner has not run yet.".to_string());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("Last cleaner check: {last}"))
+                            .font(FontId::proportional(10.5))
+                            .color(muted_color()),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+    }
+
     fn data_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
         let mut pick_import = false;
         let section = ["Data & maintenance", "Local ledger", "Data", "maintenance"];
@@ -4696,6 +4754,14 @@ mod tests {
                 ],
             ),
             (
+                "cleaner",
+                vec!["Cleaner", "Recycle Bin"],
+                vec![
+                    vec!["Auto-clean Recycle Bin", "Windows Recycle Bin"],
+                    vec!["Cleaner last run", "cleaner-log.txt"],
+                ],
+            ),
+            (
                 "data",
                 vec!["Data & maintenance", "Local ledger", "Data", "maintenance"],
                 vec![
@@ -4822,7 +4888,7 @@ mod tests {
         let search = SettingsSearch::new(" \t  ");
         assert!(!search.active());
         let catalog = settings_card_catalog();
-        assert_eq!(catalog.len(), 30);
+        assert_eq!(catalog.len(), 31);
         for (name, section, rows) in &catalog {
             assert!(!rows.is_empty(), "{name} has no test rows");
             for row in rows {

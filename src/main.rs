@@ -5,6 +5,7 @@ mod aggregate;
 mod alerts;
 mod apprules;
 mod autostart;
+mod cleaner;
 mod compat;
 mod config;
 mod confirm;
@@ -157,6 +158,12 @@ fn main() {
         let report = shared::probe(&paths, &config, &games, &sessions);
         let _ = fs::write(paths.root.join("probe.txt"), report + "\n");
         return;
+    }
+
+    // Optional Cleaner: off by default. It uses the normal Windows Recycle
+    // Bin API and writes one cleaner-log.txt line for every run or skip.
+    if !benchmark {
+        cleaner::run_startup(config.enabled(Setting::AutoCleanRecycleBin), &paths.root);
     }
 
     // Remove updater temp files a short time after launch. The delay lets the

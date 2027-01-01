@@ -334,10 +334,11 @@ pub enum Setting {
     LongSessionNote,
     AutoUpdate,
     ScreenshotCapture,
+    AutoCleanRecycleBin,
 }
 
 impl Setting {
-    const ALL: [Setting; 11] = [
+    const ALL: [Setting; 12] = [
         Setting::Notifications,
         Setting::DetectAllGames,
         Setting::AggressiveDetection,
@@ -349,6 +350,7 @@ impl Setting {
         Setting::LongSessionNote,
         Setting::AutoUpdate,
         Setting::ScreenshotCapture,
+        Setting::AutoCleanRecycleBin,
     ];
 
     /// The old bool key that held this setting. The serde name is the same.
@@ -365,6 +367,7 @@ impl Setting {
             Setting::LongSessionNote => "long_session_note",
             Setting::AutoUpdate => "auto_update",
             Setting::ScreenshotCapture => "screenshot_capture",
+            Setting::AutoCleanRecycleBin => "auto_clean_recycle_bin",
         }
     }
 
@@ -375,6 +378,7 @@ impl Setting {
                 | Setting::GlobalShortcut
                 | Setting::LongSessionNote
                 | Setting::ScreenshotCapture
+                | Setting::AutoCleanRecycleBin
         )
     }
 
@@ -1342,6 +1346,10 @@ mod tests {
         assert_eq!(config.non_game_purge_version, 0);
         assert!(config.enabled(Setting::ScanAllDisks));
         assert!(!config.enabled(Setting::ScreenshotCapture));
+        assert!(
+            !config.enabled(Setting::AutoCleanRecycleBin),
+            "auto-clean Recycle Bin must be off by default"
+        );
     }
 
     #[test]
