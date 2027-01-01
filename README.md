@@ -181,19 +181,35 @@ allocation) no longer apply. The ignore list in `.cargo/audit.toml` is empty.
 ## Any Windows PC
 
 Game Hours does not use a fixed list from the developer's PC. It reads what
-Windows and the stores record: Windows uninstall keys, Steam
-`steamapps/libraryfolders.vdf` and app manifests, Epic `.item`
-manifests, GOG, Ubisoft and EA records, and Xbox `MicrosoftGame.config` files.
+Windows and the stores record:
+- Steam: `steamapps/libraryfolders.vdf` and app manifests.
+- Epic: `%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, plus
+  Heroic's `%APPDATA%\heroic\legendaryConfig\legendary\installed.json` on Windows.
+- GOG: `HKLM\SOFTWARE\GOG.com\Games` (32-bit and 64-bit views) and
+  `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` values `path` and `gameName`, plus
+  Heroic's `%APPDATA%\heroic\gog_store\installed.json` and GOG library cache.
+- Ubisoft: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` value
+  `InstallDir`.
+- EA: `HKLM\SOFTWARE\WOW6432Node\Electronic Arts\EA Games\<name>` and
+  `HKLM\SOFTWARE\WOW6432Node\Origin Games\<id>` value `Install Dir`.
+- Windows registry scan: uninstall keys at
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
+  `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall` and
+  `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`; values
+  `DisplayName`, `Publisher`, `InstallLocation`, `DisplayIcon` and `Steam AppId`.
+- Xbox: `MicrosoftGame.config` files.
+
 A program is a game when a store owns it or its folder contains a store
 manifest or app id. The name and publisher are the last fallback for a copied
 game.
 
-**Battle.net:** there is no separate Battle.net scanner. Game Hours finds a
-Battle.net game through its Windows uninstall registry entry when the install
-folder is under `Battle.net` and holds a main exe; it then shows source
-`Installed app` and store `Battle.net`. The Battle.net launcher and its helper
-processes stay on the non-game list. Any other Battle.net game can be added with
-**Add a game…** or a configured folder.
+**Battle.net:** there is no Battle.net reader yet. No Battle.net library file or
+dedicated Battle.net registry path is read. Game Hours finds a Battle.net game
+only through its Windows uninstall registry entry when the install folder is
+under `Battle.net` and holds a main exe; it then shows source `Installed app`
+and store `Battle.net`. The Battle.net launcher and its helper processes stay on
+the non-game list. Any other Battle.net game can be added with **Add a game…** or
+a configured folder.
 
 If the scan misses a game, open **Add a game…**. Pick the running `.exe`, or use
 **Browse…** to add its install folder. A typed path works too. The folder picker
