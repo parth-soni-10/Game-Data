@@ -21,7 +21,7 @@ import { onRequest as socialApi, resetSocialLimits } from '../web/functions/api/
 import { onRequest as downloadsApi, resetDownloadLimits } from '../web/functions/api/downloads.js';
 import { FORM_URL, onRequest as suggestApi, resetSuggestLimits } from '../web/functions/api/suggest.js';
 import { onRequest as releaseApi, resetReleaseCache } from '../web/functions/api/release.js';
-import { DATA_FILE, PAGE_FILE, SITEMAP_FILE, runCli } from '../scripts/compare-refresh.mjs';
+import { ALTERNATIVES_FILE, DATA_FILE, PAGE_FILE, SITEMAP_FILE, alternativeFile, runCli } from '../scripts/compare-refresh.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -929,18 +929,25 @@ test('compare-refresh job fired twice with the same clock leaves one copy of eac
   const dir = mkdtempSync(join(tmpdir(), 'gh-compare-dup-'));
   try {
     mkdirSync(join(dir, 'web', 'data'), { recursive: true });
-    for (const file of [DATA_FILE, PAGE_FILE, SITEMAP_FILE]) copyFileSync(join(root, file), join(dir, file));
+    mkdirSync(join(dir, 'web', 'alternatives'), { recursive: true });
+    for (const file of [DATA_FILE, PAGE_FILE, SITEMAP_FILE, ALTERNATIVES_FILE]) copyFileSync(join(root, file), join(dir, file));
+    const compareData = JSON.parse(readFileSync(join(root, DATA_FILE), 'utf8'));
+    for (const rival of compareData.rivals) copyFileSync(join(root, alternativeFile(rival.id)), join(dir, alternativeFile(rival.id)));
     const offline = async () => ({ status: 503, text: async () => 'unavailable' });
     const now = new Date('2026-12-29T06:00:00.000Z');
     const first = await runCli([], { root: dir, env: {}, fetchImpl: offline, now });
     assert.ok(first.changed.includes(DATA_FILE));
     const saved = readFileSync(join(dir, DATA_FILE), 'utf8');
     const page = readFileSync(join(dir, PAGE_FILE), 'utf8');
+    const altIndex = readFileSync(join(dir, ALTERNATIVES_FILE), 'utf8');
+    const altPage = readFileSync(join(dir, alternativeFile(compareData.rivals[0].id)), 'utf8');
     const sitemap = readFileSync(join(dir, SITEMAP_FILE), 'utf8');
     const second = await runCli([], { root: dir, env: {}, fetchImpl: offline, now });
     assert.deepEqual(second.changed, [], 'a replay at the same clock writes nothing');
     assert.equal(readFileSync(join(dir, DATA_FILE), 'utf8'), saved, 'compare data is unchanged');
     assert.equal(readFileSync(join(dir, PAGE_FILE), 'utf8'), page, 'compare page is unchanged');
+    assert.equal(readFileSync(join(dir, ALTERNATIVES_FILE), 'utf8'), altIndex, 'alternatives index is unchanged');
+    assert.equal(readFileSync(join(dir, alternativeFile(compareData.rivals[0].id)), 'utf8'), altPage, 'alternative page is unchanged');
     assert.equal(readFileSync(join(dir, SITEMAP_FILE), 'utf8'), sitemap, 'sitemap is unchanged');
     const data = JSON.parse(saved);
     assert.equal(data.rivals.length, new Set(data.rivals.map((rival) => rival.id)).size, 'no duplicate rival rows');

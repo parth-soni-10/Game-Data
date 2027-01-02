@@ -8,9 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ALTERNATIVES_FILE,
   DATA_FILE,
   PAGE_FILE,
   SITEMAP_FILE,
+  alternativeFile,
   formatChecked,
   formatLongDate,
   parseSourceResult,
@@ -20,6 +22,7 @@ import {
   renderComparePage,
   runCli,
   updateCompareSitemap,
+  updateSitemapPages,
 } from '../scripts/compare-refresh.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -146,7 +149,9 @@ test('website checks need the expected real page text', () => {
 });
 
 test('a partial failure updates checkedAt and successful rows, and keeps failed row facts and date', () => {
-  const outcomes = data.rivals.map((rival) => {
+  const input = baselineData();
+  input.rivals.find((rival) => rival.id === 'playcounter').version = 'v1.10.0';
+  const outcomes = input.rivals.map((rival) => {
     if (rival.id === 'exophase') return { id: rival.id, ok: false, error: 'HTTP 403 from https://www.exophase.com/' };
     if (rival.id === 'playcounter') {
       return {
@@ -159,9 +164,9 @@ test('a partial failure updates checkedAt and successful rows, and keeps failed 
     }
     return { id: rival.id, ok: true, version: rival.version, versionDate: rival.versionDate, versionSource: rival.versionSource };
   });
-  const before = structuredClone(data);
-  const result = refreshData(data, outcomes, { now: new Date('2027-01-01T06:05:00Z') });
-  assert.deepEqual(data, before, 'refreshData must not mutate its input');
+  const before = structuredClone(input);
+  const result = refreshData(input, outcomes, { now: new Date('2027-01-01T06:05:00Z') });
+  assert.deepEqual(input, before, 'refreshData must not mutate its input');
   assert.equal(result.data.checked, '2027-01-01');
   assert.equal(result.data.checkedAt, '2027-01-01T06:05:00.000Z');
   assert.equal(result.data.lastAttempt, '2027-01-01');
@@ -322,15 +327,23 @@ test('sitemap update changes only the compare lastmod and rejects bad input', ()
   assert.ok(aboutDate, 'the real sitemap has an about lastmod');
   assert.match(updated, new RegExp(`<loc>https://gamehours\\.pages\\.dev/about</loc>\\s*<lastmod>${aboutDate}</lastmod>`));
   assert.equal((updated.match(/<loc>/g) || []).length, (sitemap.match(/<loc>/g) || []).length);
+  const altLoc = 'https://gamehours.pages.dev/alternatives/playnite';
+  const altUpdated = updateSitemapPages(sitemap, [[altLoc, '2027-01-02']]);
+  assert.match(altUpdated, /<loc>https:\/\/gamehours\.pages\.dev\/alternatives\/playnite<\/loc>\s*<lastmod>2027-01-02<\/lastmod>/);
+  const compareDate = sitemap.match(/<loc>https:\/\/gamehours\.pages\.dev\/compare<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/)?.[1];
+  assert.ok(compareDate, 'the real sitemap has a compare lastmod');
+  assert.match(altUpdated, new RegExp(`<loc>https://gamehours\\.pages\\.dev/compare</loc>\\s*<lastmod>${compareDate}</lastmod>`));
   assert.throws(() => updateCompareSitemap(sitemap, '1 January 2027'), /bad sitemap date/);
   assert.throws(() => updateCompareSitemap(sitemap.replace('/compare', '/missing'), '2027-01-01'), /missing the \/compare URL/);
 });
 
-test('runCli writes the data, page and sitemap only from real fetch outcomes', async () => {
+test('runCli writes the data, page, alternatives and sitemap only from real fetch outcomes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gh-compare-'));
   try {
     mkdirSync(join(dir, 'web', 'data'), { recursive: true });
-    for (const file of [DATA_FILE, PAGE_FILE, SITEMAP_FILE]) copyFileSync(join(root, file), join(dir, file));
+    mkdirSync(join(dir, 'web', 'alternatives'), { recursive: true });
+    for (const file of [DATA_FILE, PAGE_FILE, SITEMAP_FILE, ALTERNATIVES_FILE]) copyFileSync(join(root, file), join(dir, file));
+    for (const rival of data.rivals) copyFileSync(join(root, alternativeFile(rival.id)), join(dir, alternativeFile(rival.id)));
     const oldSitemap = sitemap.replace(
       /(<loc>https:\/\/gamehours\.pages\.dev\/compare<\/loc>\s*<lastmod>)\d{4}-\d{2}-\d{2}/,
       '$12026-12-26',
@@ -343,24 +356,47 @@ test('runCli writes the data, page and sitemap only from real fetch outcomes', a
       if (url === checks.timeplayed.url) return { status: 200, text: async () => '<title>Timeplayed.me - Playtime Tracker</title>' };
       return { status: 503, text: async () => 'unavailable' };
     };
-    const result = await runCli([], { root: dir, env: {}, fetchImpl });
+    const now = new Date('2027-02-01T06:00:00Z');
+    const result = await runCli([], { root: dir, env: {}, fetchImpl, now });
     const saved = JSON.parse(readFileSync(join(dir, DATA_FILE), 'utf8'));
     const savedPage = readFileSync(join(dir, PAGE_FILE), 'utf8');
+    const savedAltIndex = readFileSync(join(dir, ALTERNATIVES_FILE), 'utf8');
+    const savedPlayniteAlt = readFileSync(join(dir, alternativeFile('playnite')), 'utf8');
+    const savedExophaseAlt = readFileSync(join(dir, alternativeFile('exophase')), 'utf8');
     const savedSitemap = readFileSync(join(dir, SITEMAP_FILE), 'utf8');
+    const playcounterBefore = data.rivals.find((rival) => rival.id === 'playcounter');
+    const exophaseBefore = data.rivals.find((rival) => rival.id === 'exophase');
     assert.equal(saved.checked, saved.lastAttempt);
     assert.match(saved.checkedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.equal(saved.succeeded, undefined);
     assert.equal(saved.failures.length, data.rivals.length - 2);
     assert.equal(saved.rivals.find((rival) => rival.id === 'playnite').checked, saved.lastAttempt);
-    assert.equal(saved.rivals.find((rival) => rival.id === 'playcounter').checked, '2026-12-27');
-    assert.deepEqual(saved.rivals.find((rival) => rival.id === 'playcounter'), data.rivals.find((rival) => rival.id === 'playcounter'));
+    assert.equal(saved.rivals.find((rival) => rival.id === 'playcounter').checked, playcounterBefore.checked);
+    assert.equal(saved.rivals.find((rival) => rival.id === 'exophase').checked, exophaseBefore.checked);
+    assert.deepEqual(saved.rivals.find((rival) => rival.id === 'playcounter'), playcounterBefore);
     assert.ok(savedPage.includes('Some sources could not be checked'));
     assert.ok(savedPage.includes(`"dateModified": "${saved.checked}"`));
+    assert.ok(savedAltIndex.includes(`Facts checked <time datetime="${saved.checked}">`));
+    assert.ok(savedAltIndex.includes(`"dateModified": "${saved.checked}"`));
+    assert.ok(savedAltIndex.includes('<p>Checked ' + saved.lastAttempt + '</p>'));
+    assert.ok(savedAltIndex.includes('<p>Checked ' + exophaseBefore.checked + '</p>'));
+    assert.ok(savedPlayniteAlt.includes(`Facts checked <time datetime="${saved.lastAttempt}">`));
+    assert.ok(savedPlayniteAlt.includes(`"dateModified": "${saved.lastAttempt}"`));
+    assert.ok(savedPlayniteAlt.includes(`Version: ${saved.rivals.find((rival) => rival.id === 'playnite').version}.`));
+    assert.ok(savedExophaseAlt.includes(`Facts checked <time datetime="${exophaseBefore.checked}">`));
+    assert.ok(savedExophaseAlt.includes('The last refresh could not check Exophase'));
+    assert.ok(savedExophaseAlt.includes(`"dateModified": "${exophaseBefore.checked}"`));
     assert.ok(savedSitemap.includes(`<loc>https://gamehours.pages.dev/compare</loc>\n    <lastmod>${saved.lastAttempt}</lastmod>`));
+    for (const rival of saved.rivals) {
+      assert.ok(savedSitemap.includes(`<loc>https://gamehours.pages.dev/alternatives/${rival.id}</loc>\n    <lastmod>${saved.lastAttempt}</lastmod>`), `updated sitemap date for ${rival.id}`);
+    }
     assert.ok(result.changed.includes(DATA_FILE));
     assert.ok(result.changed.includes(PAGE_FILE));
+    assert.ok(result.changed.includes(ALTERNATIVES_FILE));
+    assert.ok(result.changed.includes(alternativeFile('playnite')));
     assert.ok(result.changed.includes(SITEMAP_FILE));
-    assert.match(result.summary, /2\/13 sources checked, 11 failed/);
+    assert.ok(result.changed.includes('web/alternatives/exophase.html'));
+    assert.ok(result.summary.includes(`2/${data.rivals.length} sources checked, ${data.rivals.length - 2} failed`));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -410,7 +446,7 @@ test('the Compare refresh workflow has manual and monthly triggers, opens a pull
   assert.match(workflow, /run: node scripts\/compare-refresh\.mjs/);
   assert.match(workflow, /run: npm ci/);
   assert.match(workflow, /run: node scripts\/minify-assets\.mjs/);
-  assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml\)/);
+  assert.match(workflow, /files=\(web\/data\/compare\.json web\/compare\.html web\/sitemap\.xml web\/alternatives\.html web\/alternatives\/\*\.html\)/);
   assert.match(workflow, /git config user\.name "Parth Soni"/);
   assert.match(workflow, /git config user\.email "soni\.soni\.parth@gmail\.com"/);
   assert.match(workflow, /git commit -m "Refresh comparison page facts for \$today"/);

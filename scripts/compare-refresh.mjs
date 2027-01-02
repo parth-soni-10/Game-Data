@@ -15,7 +15,18 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const DATA_FILE = 'web/data/compare.json';
 export const PAGE_FILE = 'web/compare.html';
 export const SITEMAP_FILE = 'web/sitemap.xml';
+export const ALTERNATIVES_FILE = 'web/alternatives.html';
 export const COMPARE_URL = 'https://gamehours.pages.dev/compare';
+export const ALTERNATIVES_URL = 'https://gamehours.pages.dev/alternatives';
+
+export function alternativeFile(id) {
+  if (!/^[a-z0-9-]+$/.test(String(id || ''))) throw new Error(`bad rival id for alternative page: ${id}`);
+  return `web/alternatives/${id}.html`;
+}
+
+function alternativeUrl(id) {
+  return `https://gamehours.pages.dev/alternatives/${id}`;
+}
 export const COMPARE_START = '<!-- compare:start -->';
 export const COMPARE_END = '<!-- compare:end -->';
 
@@ -36,6 +47,8 @@ const TABLE_COLUMNS = [
   ['lengths', 'Game lengths'],
   ['launcher', 'Launcher / library'],
 ];
+
+const ALT_COLUMNS = TABLE_COLUMNS;
 
 export function escapeHtml(value) {
   return String(value ?? '')
@@ -414,19 +427,122 @@ export function renderComparePage(html, data) {
   return out;
 }
 
-// Keep the sitemap lastmod for /compare in step with the page commit date.
-export function updateCompareSitemap(xml, date) {
+function renderAltMeta(date) {
+  return `<time datetime="${escapeHtml(date)}">${escapeHtml(formatLongDate(date))}</time>`;
+}
+
+function renderAltTable(data, rival) {
+  const rows = ALT_COLUMNS.map(
+    ([key, label]) =>
+      `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(data.baseline[key] ?? 'Not listed')}</td><td>${escapeHtml(rival[key] ?? 'Not listed')}</td></tr>`,
+  ).join('\n');
+  return `<table class="alt__table"><thead><tr><th scope="col">Feature</th><th scope="col">Game Hours</th><th scope="col">${escapeHtml(rival.name)}</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderAltWins(rival) {
+  const items = (rival.wins || []).map((win) => {
+    const links = (win.sources || [])
+      .filter((source) => safeUrl(source.url))
+      .map((source) => `<a href="${escapeHtml(source.url)}">${escapeHtml(source.label)}</a>`)
+      .join(' ');
+    return `<li>${escapeHtml(win.text)}${links ? ` ${links}` : ''}</li>`;
+  });
+  return `<ul class="alt__wins">${items.join('\n')}</ul>`;
+}
+
+function renderAltSources(rival) {
+  const links = (rival.sources || [])
+    .filter((source) => safeUrl(source?.url))
+    .map((source) => `<a href="${escapeHtml(source.url)}">${escapeHtml(source.label)}</a>`)
+    .join(' · ');
+  return `Sources: ${links || 'none listed'} · <a href="/compare">Full comparison table</a>`;
+}
+
+function renderAltFailure(data, rival) {
+  const failure = (data.failures || []).find((entry) => entry.id === rival.id);
+  if (!failure) return '';
+  return `<p class="alt__lead">The last refresh could not check ${escapeHtml(rival.name)} (${escapeHtml(failure.reason)}). This row keeps the last successful check from ${escapeHtml(formatLongDate(failure.checked))}.</p>`;
+}
+
+function replaceDateModified(html, date) {
+  const pattern = /"dateModified": "\d{4}-\d{2}-\d{2}"/g;
+  const matches = html.match(pattern) || [];
+  if (matches.length !== 1) throw new Error(`alternative page must have one dateModified field, found ${matches.length}`);
+  return html.replace(pattern, `"dateModified": "${date}"`);
+}
+
+// Update one rival alternative page from the stored comparison data. Pure.
+export function renderAlternativePage(html, data, rival) {
+  const metaPattern = /<p class="alt__meta">[\s\S]*?<\/p>/;
+  const metaMatch = html.match(metaPattern);
+  if (!metaMatch) throw new Error(`${rival.id} alternative page is missing its alt__meta line`);
+  const meta = `<p class="alt__meta">Facts checked ${renderAltMeta(rival.checked)}. Version: ${escapeHtml(rival.version || 'not shown')}. <a href="/compare">See all ${data.rivals.length} rivals</a>.</p>`;
+  let out = html.replace(metaMatch[0], meta);
+  out = out.replace(/\n[ \t]*<p class="alt__lead">The last refresh could not check[\s\S]*?<\/p>/g, '');
+  const failure = renderAltFailure(data, rival);
+  if (failure) out = out.replace(meta, `${meta}\n      ${failure}`);
+  out = replaceDateModified(out, rival.checked);
+
+  const tablePattern = /<div class="alt__table-wrap">[\s\S]*?<\/div>/;
+  if (!tablePattern.test(out)) throw new Error(`${rival.id} alternative page is missing its feature table`);
+  out = out.replace(tablePattern, `<div class="alt__table-wrap">${renderAltTable(data, rival)}</div>`);
+
+  const winsPattern = /<ul class="alt__wins">[\s\S]*?<\/ul>/;
+  if (!winsPattern.test(out)) throw new Error(`${rival.id} alternative page is missing its wins list`);
+  out = out.replace(winsPattern, renderAltWins(rival));
+
+  const sourcesPattern = /<p class="alt__sources">[\s\S]*?<\/p>/;
+  if (!sourcesPattern.test(out)) throw new Error(`${rival.id} alternative page is missing its sources line`);
+  out = out.replace(sourcesPattern, `<p class="alt__sources">${renderAltSources(rival)}</p>`);
+  return out;
+}
+
+// Update the alternatives index from the stored comparison data. Pure.
+export function renderAlternativesIndex(html, data) {
+  const metaPattern = /<p class="alt__meta">[\s\S]*?<\/p>/;
+  const metaMatch = html.match(metaPattern);
+  if (!metaMatch) throw new Error('alternatives index is missing its alt__meta line');
+  const meta = `<p class="alt__meta">Facts checked ${renderAltMeta(data.checked)}. <a href="/compare">Open the full comparison table</a>.</p>`;
+  let out = html.replace(metaMatch[0], meta);
+  const listPattern = /<ul class="alt__list">[\s\S]*?<\/ul>/;
+  if (!listPattern.test(out)) throw new Error('alternatives index is missing its rival list');
+  const cards = data.rivals
+    .map(
+      (rival) =>
+        `<li class="alt__card"><h2><a href="/alternatives/${escapeHtml(rival.id)}">${escapeHtml(rival.name)} alternative</a></h2><p>${escapeHtml(rival.platforms)} · ${escapeHtml(rival.price)}</p><p>Checked ${escapeHtml(rival.checked)}</p></li>`,
+    )
+    .join('\n');
+  out = out.replace(listPattern, `<ul class="alt__list">${cards}</ul>`);
+  return replaceDateModified(out, data.checked);
+}
+
+function updateSitemapUrl(xml, loc, date) {
   const value = String(date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isoDate(`${value}T00:00:00Z`) !== value) {
-    throw new Error(`bad sitemap date for /compare: ${value}`);
+    throw new Error(`bad sitemap date for ${loc}: ${value}`);
   }
-  const pattern = /<url>\s*<loc>https:\/\/gamehours\.pages\.dev\/compare<\/loc>[\s\S]*?<\/url>/;
+  const escaped = loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`<url>\\s*<loc>${escaped}</loc>[\\s\\S]*?</url>`);
   const match = xml.match(pattern);
-  if (!match) throw new Error('sitemap is missing the /compare URL');
+  if (!match) {
+    throw new Error(loc === COMPARE_URL ? 'sitemap is missing the /compare URL' : `sitemap is missing ${loc}`);
+  }
   const block = match[0];
-  if (!/<lastmod>[^<]*<\/lastmod>/.test(block)) throw new Error('sitemap /compare URL has no lastmod');
+  if (!/<lastmod>[^<]*<\/lastmod>/.test(block)) throw new Error(`sitemap ${loc} has no lastmod`);
   const updated = block.replace(/<lastmod>[^<]*<\/lastmod>/, `<lastmod>${value}</lastmod>`);
   return xml.replace(block, updated);
+}
+
+// Update only the sitemap URLs whose files changed in this refresh.
+export function updateSitemapPages(xml, updates) {
+  let out = xml;
+  for (const [loc, date] of updates) out = updateSitemapUrl(out, loc, date);
+  return out;
+}
+
+// Keep the sitemap lastmod for /compare in step with the page commit date.
+export function updateCompareSitemap(xml, date) {
+  return updateSitemapPages(xml, [[COMPARE_URL, date]]);
 }
 
 function writeIfChanged(file, next) {
@@ -450,6 +566,7 @@ export async function runCli(argv = process.argv.slice(2), { root = ROOT, env = 
   const dataPath = join(root, DATA_FILE);
   const pagePath = join(root, PAGE_FILE);
   const sitemapPath = join(root, SITEMAP_FILE);
+  const indexAltPath = join(root, ALTERNATIVES_FILE);
   const data = JSON.parse(readFileSync(dataPath, 'utf8'));
   let nextData = data;
   let sitemapDate = data.checked;
@@ -475,10 +592,26 @@ export async function runCli(argv = process.argv.slice(2), { root = ROOT, env = 
   }
 
   const nextPage = renderComparePage(readFileSync(pagePath, 'utf8'), nextData);
-  const nextSitemap = updateCompareSitemap(readFileSync(sitemapPath, 'utf8'), sitemapDate);
+  const nextAltIndex = renderAlternativesIndex(readFileSync(indexAltPath, 'utf8'), nextData);
+  const alternativePages = nextData.rivals.map((rival) => {
+    const file = alternativeFile(rival.id);
+    const current = readFileSync(join(root, file), 'utf8');
+    return { id: rival.id, file, next: renderAlternativePage(current, nextData, rival) };
+  });
   const changed = [];
+  const sitemapUpdates = new Map([[COMPARE_URL, sitemapDate]]);
   if (!options.renderOnly && writeIfChanged(dataPath, `${JSON.stringify(nextData, null, 2)}\n`)) changed.push(DATA_FILE);
   if (writeIfChanged(pagePath, nextPage)) changed.push(PAGE_FILE);
+  if (writeIfChanged(indexAltPath, nextAltIndex)) {
+    changed.push(ALTERNATIVES_FILE);
+    sitemapUpdates.set(ALTERNATIVES_URL, sitemapDate);
+  }
+  for (const page of alternativePages) {
+    if (!writeIfChanged(join(root, page.file), page.next)) continue;
+    changed.push(page.file);
+    sitemapUpdates.set(alternativeUrl(page.id), sitemapDate);
+  }
+  const nextSitemap = updateSitemapPages(readFileSync(sitemapPath, 'utf8'), sitemapUpdates);
   if (writeIfChanged(sitemapPath, nextSitemap)) changed.push(SITEMAP_FILE);
   process.stdout.write(changed.length ? `Updated: ${changed.join(', ')}\n` : 'No files changed.\n');
   return { data: nextData, changed, summary };
