@@ -2,6 +2,7 @@
 
 ## 2.26.0
 
+- **In-play overlay.** Settings → In-play overlay adds a small always-on-top click-through window that shows the running game, the current session time and today's total. It is off by default and works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.
 - **Wrapped ready popup.** When you open Game Hours and have real 2026 sessions, a popup in the app's own dialog style says your Wrapped is ready: hours, sessions, games, top game and player type, all from your real story. Open Wrapped goes straight to the story; Later, the close button or Escape closes it and leaves your screen alone. It is remembered once per app build and wrap year in wrapped_notice.json, and it never appears when there are no 2026 sessions.
 
 ## 2.25.0

@@ -22,6 +22,7 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
   assert.equal(version, '2.26.0');
   const section = versionSection(changelog, version);
   const expected = [
+    'In-play overlay',
     'Wrapped ready popup',
   ];
   for (const title of expected) {
