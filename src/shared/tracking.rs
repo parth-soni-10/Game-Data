@@ -236,7 +236,7 @@ impl Shared {
         }
         let stream_client = if streamed {
             client.or_else(|| {
-                let mut system = sysinfo::System::new();
+                let mut system = sysinfo::System::new().ok()?;
                 let snapshot = crate::procs::scan(&mut system);
                 crate::streaming::detect_running(&snapshot)
             })

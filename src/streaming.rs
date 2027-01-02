@@ -101,7 +101,7 @@ pub fn detect_running(snapshot: &Snapshot) -> Option<CloudClient> {
 mod tests {
     use super::*;
     use crate::procs::ProcEntry;
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     #[test]
     fn known_client_processes_are_named_and_other_apps_are_not() {
