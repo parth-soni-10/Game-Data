@@ -250,6 +250,16 @@ impl Shared {
         self.start_manual(name)
     }
 
+    /// Manual start with the optional cloud-gaming flag.
+    pub fn start_game_now_streamed(
+        &self,
+        name: &str,
+        streamed: bool,
+        client: Option<crate::streaming::CloudClient>,
+    ) -> Result<(), String> {
+        self.start_manual_streamed(name, streamed, client)
+    }
+
     /// Same as start_game_now, and remembers the exe as a real game so the
     /// automatic tracker treats it as a game later.
     pub fn start_game_now_exe(
@@ -260,6 +270,19 @@ impl Shared {
     ) -> Result<(), String> {
         self.allow_exe_as_game(name, exe_path, install_dir);
         self.start_manual(name)
+    }
+
+    /// Same as start_game_now_exe, with the optional cloud-gaming flag.
+    pub fn start_game_now_exe_streamed(
+        &self,
+        name: &str,
+        exe_path: &str,
+        install_dir: &str,
+        streamed: bool,
+        client: Option<crate::streaming::CloudClient>,
+    ) -> Result<(), String> {
+        self.allow_exe_as_game(name, exe_path, install_dir);
+        self.start_manual_streamed(name, streamed, client)
     }
 
     /// Total size of the files in the Game Hours data folder, in bytes.

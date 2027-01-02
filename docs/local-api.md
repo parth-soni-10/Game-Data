@@ -31,7 +31,10 @@ No route writes or changes stored data. Responses use
 
 `/api/sessions` returns the session export shape: `id`, `game`, `start`, `end`,
 `duration`, optional `deleted`, and the saved extra fields such as `store`,
-`rating` and `finished` at the top level of each object.
+`rating`, `finished`, `streamed` and `streamClient` at the top level of each
+object. `streamed` is `true` only on a cloud-gaming session, and
+`streamClient` names the client when known (`geforce-now`, `xbox-cloud-gaming`
+or `steam-link`).
 
 `/api/library` returns the `ScannedGame` fields: `name`, `store`, `source`,
 `install_dir`, `exe_path`, `appid`, `kind` (`steam`, `store`, `folder`,

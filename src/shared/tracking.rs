@@ -20,6 +20,12 @@ pub struct ManualSession {
     pub start: String,
     #[serde(default)]
     pub last_seen: String,
+    /// True when this manual session runs through a cloud gaming client.
+    #[serde(default)]
+    pub streamed: bool,
+    /// Stable cloud client key when one is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_client: Option<String>,
 }
 
 fn manual_path(root: &Path) -> std::path::PathBuf {
@@ -58,6 +64,16 @@ pub(super) fn load_recovered_manual(root: &Path) -> Option<ManualSession> {
         .unwrap_or(start);
     manual.start = format_iso(start);
     manual.last_seen = format_iso(last_seen);
+    let stream_client = if manual.streamed {
+        manual
+            .stream_client
+            .as_deref()
+            .and_then(crate::streaming::CloudClient::from_key)
+            .map(|client| client.key().to_string())
+    } else {
+        None
+    };
+    manual.stream_client = stream_client;
     Some(manual)
 }
 
@@ -186,6 +202,19 @@ impl Shared {
     }
 
     pub fn start_manual(&self, game: &str) -> Result<(), String> {
+        self.start_manual_streamed(game, false, None)
+    }
+
+    /// Start a manual session and mark it as cloud gaming when `streamed` is
+    /// set. With no client chosen, a running GeForce NOW or Steam Link client
+    /// is named from the real process list. Xbox Cloud Gaming is never
+    /// guessed: the player names it when they choose it.
+    pub fn start_manual_streamed(
+        &self,
+        game: &str,
+        streamed: bool,
+        client: Option<crate::streaming::CloudClient>,
+    ) -> Result<(), String> {
         let game = game.trim();
         if game.is_empty() {
             return Err("Type or pick the game you are playing.".into());
@@ -205,12 +234,23 @@ impl Shared {
         if guard.is_some() {
             return Err("A manual session is already running. Stop it first.".into());
         }
+        let stream_client = if streamed {
+            client.or_else(|| {
+                let mut system = sysinfo::System::new();
+                let snapshot = crate::procs::scan(&mut system);
+                crate::streaming::detect_running(&snapshot)
+            })
+        } else {
+            None
+        };
         let start = format_iso(utcnow());
         let manual = ManualSession {
             id: uuid::Uuid::new_v4().simple().to_string(),
             game: game.to_string(),
             start: start.clone(),
             last_seen: start,
+            streamed,
+            stream_client: stream_client.map(|client| client.key().to_string()),
         };
         save_manual_file(&self.paths.root, &manual)?;
         *guard = Some(manual);
@@ -229,6 +269,19 @@ impl Shared {
         let mut extra = serde_json::Map::new();
         extra.insert("store".into(), serde_json::Value::String("Manual".into()));
         extra.insert("manual".into(), serde_json::Value::Bool(true));
+        if manual.streamed {
+            extra.insert("streamed".into(), serde_json::Value::Bool(true));
+            if let Some(client) = manual
+                .stream_client
+                .as_deref()
+                .and_then(crate::streaming::CloudClient::from_key)
+            {
+                extra.insert(
+                    "streamClient".into(),
+                    serde_json::Value::String(client.key().into()),
+                );
+            }
+        }
         let session = Session {
             id: manual.id.clone(),
             game: manual.game.clone(),
@@ -456,6 +509,21 @@ impl Shared {
                 queue.retain(|item| item.key != question.key);
             }
         }
+    }
+
+    /// Mark or clear the cloud-gaming flag on one saved session.
+    pub fn update_streamed(
+        &self,
+        id: &str,
+        streamed: bool,
+        client: Option<crate::streaming::CloudClient>,
+    ) -> bool {
+        let result = self.sessions.update_streamed(id, streamed, client);
+        if result {
+            self.bump();
+            self.sync.request_push();
+        }
+        result
     }
 
     /// Save the optional entry on one session. An empty rating and a false
