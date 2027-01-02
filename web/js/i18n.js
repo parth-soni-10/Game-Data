@@ -70,7 +70,7 @@
     else run();
   }
 
-  var api = { SUPPORTED: SUPPORTED, BASE: BASE, pickLanguage: pickLanguage, translate: translate, apply: apply, load: load };
+  var api = { SUPPORTED, BASE, pickLanguage: pickLanguage, translate, apply: apply, load };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.GH_I18N = api;
 })(typeof window !== "undefined" ? window : globalThis);
