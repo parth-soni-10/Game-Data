@@ -28,6 +28,7 @@ No route writes or changes stored data. Responses use
 | `GET /api/sessions` | Local session ledger (`SessionStore::records()`), including the same fields as Settings → Data → Export JSON. | JSON array of session objects. |
 | `GET /api/library` | Library games from the app's existing scan snapshot (`ScanState.results`), the same rows the Library screen shows. | JSON array of scanned game objects. |
 | `GET /api/daily` | Play seconds per local day from non-deleted sessions, using the same midnight and pause-segment clipping as the recap. | JSON array of `{ "date": "YYYY-MM-DD", "seconds": N }` entries in date order, the same entry shape as `playDays` in the public profile JSON. Days with no play time are left out. |
+| `GET /api/finish-by` | Finish-by plans for queued games (`backlog`, `playing` and `on_hold` rows) from the same `finish_by_plan` calculation as the Plan screen. | JSON array of finish-by plan objects. |
 
 `/api/sessions` returns the session export shape: `id`, `game`, `start`, `end`,
 `duration`, optional `deleted`, and the saved extra fields such as `store`,
@@ -39,6 +40,16 @@ or `steam-link`).
 `/api/library` returns the `ScannedGame` fields: `name`, `store`, `source`,
 `install_dir`, `exe_path`, `appid`, `kind` (`steam`, `store`, `folder`,
 `registry` or `running`) and `running`.
+
+`/api/finish-by` returns one object per queued game with `game`, `status`,
+`tracked_seconds`, `expected_hours`, `remaining_hours`, `target_date`,
+`hours_per_week`, `finish_on`, `required_hours_per_week` and `past_target`.
+Dates are `YYYY-MM-DD` strings or `null`. `target_date` is the saved finish-by
+date, and `hours_per_week` is the saved weekly target where set. When a date is
+set, `required_hours_per_week` shows the weekly hours needed to reach it. When
+weekly hours are set, `finish_on` shows the projected date from the remaining
+hours. Both stay `null` when the expected length is unknown or the target is
+missing. Finished and dropped rows are left out.
 
 ## Example responses
 
@@ -77,6 +88,29 @@ against the real server response.
   }
 ]
 ```
+
+`GET /api/finish-by` with one queued game with no finish-by target or expected
+length yet:
+
+```json
+[
+  {
+    "game": "unplanned",
+    "status": "backlog",
+    "tracked_seconds": 0,
+    "expected_hours": 8.0,
+    "remaining_hours": 8.0,
+    "target_date": null,
+    "hours_per_week": 0.0,
+    "finish_on": null,
+    "required_hours_per_week": null,
+    "past_target": false
+  }
+]
+```
+
+Target dates, weekly hours, projected dates and unknown lengths are checked in
+`localapi::tests::finish_by_endpoint_exposes_targets_and_derived_dates`.
 
 `GET /api/daily` is checked in
 `localapi::tests::daily_endpoint_sums_real_local_days_with_midnight_splits`
