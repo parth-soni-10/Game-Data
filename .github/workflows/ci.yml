@@ -70,6 +70,25 @@ jobs:
       - name: Tests (portable targets)
         run: cargo test --locked
 
+      # Same release build and package steps as the Linux release job. This
+      # checks the Linux x86_64 build on every pull request and main push.
+      - name: Build Linux release
+        run: cargo build --release --locked
+
+      - name: Package Linux release
+        run: |
+          mkdir -p dist
+          cp target/release/gamehours dist/gamehours-linux-x64
+          chmod +x dist/gamehours-linux-x64
+          tar -czf dist/gamehours-linux-x64.tar.gz -C dist gamehours-linux-x64
+          (cd dist && sha256sum gamehours-linux-x64 > gamehours-linux-x64.sha256)
+
+      - name: Show Linux release files
+        run: |
+          ls -l dist/gamehours-linux-x64 dist/gamehours-linux-x64.tar.gz dist/gamehours-linux-x64.sha256
+          cat dist/gamehours-linux-x64.sha256
+          file dist/gamehours-linux-x64
+
   web:
     runs-on: ubuntu-latest
     steps:
