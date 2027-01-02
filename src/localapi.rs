@@ -480,19 +480,23 @@ mod tests {
         let alice_root = crate::user_scope::root_for_identity(&base, r"PC\Alice");
         let bob_root = crate::user_scope::root_for_identity(&base, r"PC\Bob");
         let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
-        let start = format_iso(local_to_utc(day.and_hms_opt(20, 0, 0).unwrap()).unwrap());
+        let start_time = format_iso(local_to_utc(day.and_hms_opt(20, 0, 0).unwrap()).unwrap());
         let alice_end = format_iso(local_to_utc(day.and_hms_opt(21, 0, 0).unwrap()).unwrap());
         let bob_end = format_iso(local_to_utc(day.and_hms_opt(20, 30, 0).unwrap()).unwrap());
 
         let alice = shared_at(alice_root);
-        alice
-            .sessions
-            .add_session(session("alice-1", "Hades II", &start, &alice_end, "Steam"));
+        alice.sessions.add_session(session(
+            "alice-1",
+            "Hades II",
+            &start_time,
+            &alice_end,
+            "Steam",
+        ));
         let bob = shared_at(bob_root);
         bob.sessions.add_session(session(
             "bob-1",
             "Stardew Valley",
-            &start,
+            &start_time,
             &bob_end,
             "Steam",
         ));
