@@ -33,6 +33,17 @@ function escapeHtml(value) {
     .replace(/>/g, '&gt;');
 }
 
+export function releaseAssetSha256(release, assetName = 'gamehours-windows-x64.exe') {
+  const assets = Array.isArray(release && release.assets) ? release.assets : [];
+  const asset = assets.find((item) => item && item.name === assetName);
+  if (!asset) return '';
+  const digest = typeof asset.digest === 'string' ? asset.digest.trim().toLowerCase() : '';
+  const match = digest.match(/^sha256:([0-9a-f]{64})$/);
+  if (match) return match[1];
+  const sha = typeof asset.sha256 === 'string' ? asset.sha256.trim().toLowerCase() : '';
+  return /^[0-9a-f]{64}$/.test(sha) ? sha : '';
+}
+
 export function releaseSignature(body) {
   const match = String(body || '').match(/\bCode signature:\s*(signed|unsigned)\b/i);
   return match ? match[1].toLowerCase() : 'not stated';
@@ -132,6 +143,7 @@ export async function bakeReleaseFile({ root = ROOT, token = '', fetchImpl = fet
     tag_name: String(release.tag_name).trim().slice(0, 100),
     published_at: String(release.published_at).trim(),
     body: String(release.body || '').slice(0, 20000),
+    sha256: releaseAssetSha256(release),
   };
   const nextJson = `${JSON.stringify(payload)}\n`;
   if (updated !== source) writeFileSync(file, updated);
