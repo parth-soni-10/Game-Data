@@ -430,6 +430,23 @@ const OVERLAY_SEARCH: (&[&str], &[&str]) = (
     ],
 );
 
+const SAVE_PLAYTIME_SEARCH: (&[&str], &[&str]) = (
+    &[
+        "In-game save playtime",
+        "Save file playtime",
+        "Save playtime",
+        "In-game time",
+    ],
+    &[
+        "Read documented save files for in-game playtime",
+        "Off by default. When on, Game Hours reads the newest save file of supported games, read-only, and shows the in-game save time next to the tracked total in the game summary. Supported: Minecraft Java statistics and Stardew Valley PC saves. Other games show not checked with a reason. Saves are never written, moved or repaired.",
+        "read-only",
+        "not checked",
+        "Minecraft",
+        "Stardew Valley",
+    ],
+);
+
 impl SettingsSearch {
     pub(super) fn new(input: &str) -> Self {
         Self {
@@ -547,6 +564,7 @@ impl GameHoursApp {
                     Self::emulators_card,
                     Self::reconcile_card,
                     Self::overlay_card,
+                    Self::save_playtime_card,
                     Self::software_card,
                     Self::limits_card,
                     Self::private_card,
@@ -2433,6 +2451,31 @@ impl GameHoursApp {
             ) {
                 self.shared
                     .update_config(|config| config.overlay_enabled = enabled);
+            }
+        });
+    }
+
+    fn save_playtime_card(&mut self, ui: &mut Ui, search: &SettingsSearch, drawn: &mut bool) {
+        let (section, terms) = SAVE_PLAYTIME_SEARCH;
+        if !search.row(section, terms) {
+            return;
+        }
+        if *drawn {
+            ui.add_space(GAP_MD);
+        }
+        *drawn = true;
+        let mut enabled = self.shared.config().save_playtime_enabled;
+        tight_card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_heading(ui, "timer-02", "In-game save playtime", Some("Read-only"));
+            if setting_toggle_wrapped(
+                ui,
+                "Read documented save files for in-game playtime",
+                "Off by default. When on, Game Hours reads the newest save file of supported games, read-only, and shows the in-game save time next to the tracked total in the game summary. Supported: Minecraft Java statistics and Stardew Valley PC saves. Other games show not checked with a reason. Saves are never written, moved or repaired.",
+                &mut enabled,
+            ) {
+                self.shared
+                    .update_config(|config| config.save_playtime_enabled = enabled);
             }
         });
     }
@@ -4418,6 +4461,29 @@ mod tests {
     }
 
     #[test]
+    fn save_playtime_setting_is_searchable_and_explains_read_only_scope() {
+        let (section, terms) = SAVE_PLAYTIME_SEARCH;
+        for query in [
+            "save file",
+            "in-game",
+            "playtime",
+            "minecraft",
+            "stardew",
+            "read-only",
+            "not checked",
+        ] {
+            let search = SettingsSearch::new(query);
+            assert!(search.row(section, terms), "query {query} did not match");
+        }
+        let production = include_str!("settings.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or("");
+        assert!(production.contains("config.save_playtime_enabled = enabled"));
+        assert!(production.contains("Saves are never written, moved or repaired."));
+    }
+
+    #[test]
     fn performance_card_search_finds_the_measured_budget() {
         let search = SettingsSearch::new("cpu");
         let section = ["Performance", "Benchmark", "Performance budget"];
@@ -4726,6 +4792,15 @@ mod tests {
                 OVERLAY_SEARCH.1.iter().map(|term| vec![*term]).collect(),
             ),
             (
+                "save playtime",
+                SAVE_PLAYTIME_SEARCH.0.to_vec(),
+                SAVE_PLAYTIME_SEARCH
+                    .1
+                    .iter()
+                    .map(|term| vec![*term])
+                    .collect(),
+            ),
+            (
                 "software",
                 SOFTWARE_SEARCH.0.to_vec(),
                 SOFTWARE_SEARCH.1.iter().map(|term| vec![*term]).collect(),
@@ -4896,7 +4971,7 @@ mod tests {
         let search = SettingsSearch::new(" \t  ");
         assert!(!search.active());
         let catalog = settings_card_catalog();
-        assert_eq!(catalog.len(), 31);
+        assert_eq!(catalog.len(), 32);
         for (name, section, rows) in &catalog {
             assert!(!rows.is_empty(), "{name} has no test rows");
             for row in rows {
