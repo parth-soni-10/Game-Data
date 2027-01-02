@@ -104,7 +104,10 @@ fn handle_connection(mut stream: TcpStream, shared: &Shared) {
         return;
     };
     let path = target.split('?').next().unwrap_or("");
-    let known = matches!(path, "/api/sessions" | "/api/library" | "/api/daily");
+    let known = matches!(
+        path,
+        "/api/sessions" | "/api/library" | "/api/daily" | "/api/finish-by"
+    );
     let response = match (method.as_str(), path) {
         ("GET", "/api/sessions") => json_response(&shared.sessions.records()),
         ("GET", "/api/library") => {
@@ -114,6 +117,16 @@ fn handle_connection(mut stream: TcpStream, shared: &Shared) {
         ("GET", "/api/daily") => {
             let totals = daily_totals(&shared.sessions.records());
             json_response(&totals)
+        }
+        ("GET", "/api/finish-by") => {
+            let today = local_date(crate::timeutil::utcnow());
+            let plans = crate::extras::finish_by_plan(
+                &shared.extras_snapshot(),
+                &shared.sessions.records(),
+                today,
+            );
+            let rows: Vec<FinishByApiRow> = plans.into_iter().map(FinishByApiRow::from).collect();
+            json_response(&rows)
         }
         (_, _) if known => error_response(405, "Method Not Allowed", "method not allowed"),
         _ => error_response(404, "Not Found", "not found"),
@@ -167,6 +180,39 @@ fn http_response(status: u16, reason: &str, body: &str, extra: Option<&str>) -> 
         body.len(),
         extra.unwrap_or("")
     )
+}
+
+/// One queued game's finish-by plan with dates as YYYY-MM-DD strings.
+#[derive(Clone, Debug, Serialize)]
+struct FinishByApiRow {
+    game: String,
+    status: String,
+    tracked_seconds: i64,
+    expected_hours: f64,
+    remaining_hours: f64,
+    target_date: Option<String>,
+    hours_per_week: f64,
+    finish_on: Option<String>,
+    required_hours_per_week: Option<f64>,
+    past_target: bool,
+}
+
+impl From<crate::extras::FinishByPlan> for FinishByApiRow {
+    fn from(plan: crate::extras::FinishByPlan) -> Self {
+        let date_text = |date: chrono::NaiveDate| date.format("%Y-%m-%d").to_string();
+        Self {
+            game: plan.game,
+            status: plan.status,
+            tracked_seconds: plan.tracked_seconds,
+            expected_hours: plan.expected_hours,
+            remaining_hours: plan.remaining_hours,
+            target_date: plan.target_date.map(date_text),
+            hours_per_week: plan.hours_per_week,
+            finish_on: plan.finish_on.map(date_text),
+            required_hours_per_week: plan.required_hours_per_week,
+            past_target: plan.past_target,
+        }
+    }
 }
 
 /// One local day of play time. Same shape as `playDays` entries in the public
@@ -442,6 +488,8 @@ mod tests {
         let error: Value = serde_json::from_str(&body).expect("error JSON");
         assert_eq!(error["error"], "method not allowed");
         assert_eq!(shared.sessions.records().len(), 1);
+        let (status, _) = request(port, "POST", "/api/finish-by");
+        assert_eq!(status, 405);
         let (status, _) = request(port, "GET", "/api/does-not-exist");
         assert_eq!(status, 404);
         drop(server);
@@ -472,6 +520,62 @@ mod tests {
     }
 
     #[test]
+    fn finish_by_endpoint_exposes_targets_and_derived_dates() {
+        let (root, shared) = temp_shared();
+        let today = local_date(crate::timeutil::utcnow());
+        let target = today + chrono::Duration::days(28);
+        let target_text = target.format("%Y-%m-%d").to_string();
+        shared.update_extras(|extras| {
+            extras.add_backlog("Skyrim", 20.0, today);
+            extras.set_backlog_target_date("Skyrim", &target_text);
+            extras.add_backlog("Celeste", 10.0, today);
+            extras.set_backlog_hours_per_week("Celeste", 5.0);
+            extras.add_backlog("Unknown", 0.0, today);
+            extras.set_backlog_hours_per_week("Unknown", 5.0);
+            extras.add_backlog("No Target", 8.0, today);
+        });
+        let server = start(shared.clone(), 0).expect("start server");
+        let (status, body) = request(server.address().port(), "GET", "/api/finish-by");
+        assert_eq!(status, 200);
+        let live: Value = serde_json::from_str(&body).expect("finish-by JSON");
+        let rows = live.as_array().expect("finish-by array");
+        let row = |game: &str| {
+            rows.iter()
+                .find(|row| row["game"] == game)
+                .unwrap_or_else(|| panic!("missing {game} row"))
+        };
+        let skyrim = row("skyrim");
+        assert_eq!(skyrim["target_date"], target_text);
+        assert_eq!(skyrim["finish_on"], target_text);
+        assert_eq!(skyrim["hours_per_week"], 0.0);
+        let needed = skyrim["required_hours_per_week"].as_f64().unwrap();
+        assert!((needed - 5.0).abs() < 1e-9, "{needed}");
+        assert_eq!(skyrim["past_target"], false);
+
+        let celeste = row("celeste");
+        assert_eq!(celeste["target_date"], Value::Null);
+        assert_eq!(celeste["hours_per_week"], 5.0);
+        let projected = (today + chrono::Duration::days(14))
+            .format("%Y-%m-%d")
+            .to_string();
+        assert_eq!(celeste["finish_on"], projected);
+
+        let unknown = row("unknown");
+        assert_eq!(unknown["target_date"], Value::Null);
+        assert_eq!(unknown["hours_per_week"], 5.0);
+        assert_eq!(unknown["finish_on"], Value::Null);
+        assert_eq!(unknown["required_hours_per_week"], Value::Null);
+
+        let no_target = row("no target");
+        assert_eq!(no_target["target_date"], Value::Null);
+        assert_eq!(no_target["hours_per_week"], 0.0);
+        assert_eq!(no_target["finish_on"], Value::Null);
+        assert_eq!(no_target["required_hours_per_week"], Value::Null);
+        drop(server);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn docs_examples_match_real_responses() {
         let (root, shared) = temp_shared();
         shared.sessions.add_session(session(
@@ -482,16 +586,23 @@ mod tests {
             "Steam",
         ));
         shared.scan.lock().unwrap().results = vec![example_game()];
+        let today = local_date(crate::timeutil::utcnow());
+        shared.update_extras(|extras| {
+            extras.add_backlog("Unplanned", 8.0, today);
+        });
         let server = start(shared.clone(), 0).expect("start server");
         let port = server.address().port();
         let examples = doc_json_examples();
-        assert!(examples.len() >= 2, "docs need two JSON examples");
+        assert!(examples.len() >= 3, "docs need three JSON examples");
         let (status, sessions) = request(port, "GET", "/api/sessions");
         assert_eq!(status, 200);
         assert_eq!(sessions.trim_end(), examples[0].trim_end());
         let (status, library) = request(port, "GET", "/api/library");
         assert_eq!(status, 200);
         assert_eq!(library.trim_end(), examples[1].trim_end());
+        let (status, finish_by) = request(port, "GET", "/api/finish-by");
+        assert_eq!(status, 200);
+        assert_eq!(finish_by.trim_end(), examples[2].trim_end());
         drop(server);
         let _ = fs::remove_dir_all(root);
     }

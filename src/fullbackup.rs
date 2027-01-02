@@ -265,6 +265,15 @@ mod tests {
                 crate::extras::Backlog {
                     status: "playing".into(),
                     started_on: Some("2026-12-01".into()),
+                    target_date: Some("2027-01-28".into()),
+                    ..crate::extras::Backlog::default()
+                },
+            );
+            extras.backlog.insert(
+                "celeste".into(),
+                crate::extras::Backlog {
+                    status: "backlog".into(),
+                    hours_per_week: 5.0,
                     ..crate::extras::Backlog::default()
                 },
             );
@@ -294,7 +303,7 @@ mod tests {
         let preview = preview_full_import(&export_path).expect("preview");
         assert_eq!(preview.sessions, 1);
         assert_eq!(preview.games, 1);
-        assert_eq!(preview.backlog, 1);
+        assert_eq!(preview.backlog, 2);
         assert_eq!(preview.reviews, 1);
         assert_eq!(preview.manual_games, 1);
         assert!(preview.summary().contains("1 session(s)"));
@@ -329,6 +338,12 @@ mod tests {
         let extras = target.extras_snapshot();
         assert_eq!(extras.manual_games.len(), 1);
         assert_eq!(extras.backlog["hades ii"].status, "playing");
+        assert_eq!(
+            extras.backlog["hades ii"].target_date.as_deref(),
+            Some("2027-01-28")
+        );
+        assert_eq!(extras.backlog["celeste"].hours_per_week, 5.0);
+        assert_eq!(extras.backlog["celeste"].target_date, None);
         assert_eq!(extras.game_reviews["hades ii"].half_stars, 9);
         let backups: Vec<_> = fs::read_dir(target_root.join("backups"))
             .unwrap()
