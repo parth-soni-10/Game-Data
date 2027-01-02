@@ -25,6 +25,12 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
     'In-play overlay',
     'Wrapped ready popup',
     'Linux x86_64 build',
+    'Comparison page facts',
+    'Release checksum in `/api/status`',
+    'Cloud-gaming sessions',
+    'Finish-by plans in the local API',
+    'Separate local data for each Windows account',
+    'In-game save playtime',
   ];
   for (const title of expected) {
     assert.ok(section.includes(`**${title}.`), `missing 2.26.0 notes for ${title}`);
