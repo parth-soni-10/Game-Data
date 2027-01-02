@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          files=(web/data/compare.json web/compare.html web/sitemap.xml)
+          files=(web/data/compare.json web/compare.html web/sitemap.xml web/alternatives.html web/alternatives/*.html)
           if git diff --quiet -- "${files[@]}"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "The fetched facts match the stored page data. No pull request made."

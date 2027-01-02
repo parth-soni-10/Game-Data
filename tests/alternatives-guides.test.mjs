@@ -16,14 +16,17 @@ test('every rival has a real alternative page built from the checked comparison 
   assert.equal(data.rivals.length, 13);
   const index = read('web/alternatives.html');
   assert.match(index, /<h1>Game Hours alternatives<\/h1>/);
-  assert.match(index, new RegExp(data.checked));
+  assert.ok(index.includes('Facts checked <time datetime="' + data.checked + '">'));
+  assert.ok(index.includes('"dateModified": "' + data.checked + '"'));
+  const failures = new Map((data.failures || []).map((failure) => [failure.id, failure]));
   for (const rival of data.rivals) {
     const file = 'web/alternatives/' + rival.id + '.html';
     assert.ok(exists(file), file + ' exists');
     const html = read(file);
     assert.match(html, new RegExp('<link rel="canonical" href="https://gamehours.pages.dev/alternatives/' + rival.id + '">'));
     assert.match(html, new RegExp('<h1>' + rival.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' alternative<\\/h1>'));
-    assert.ok(html.includes('Facts checked <time datetime="' + data.checked + '">'));
+    assert.ok(html.includes('Facts checked <time datetime="' + rival.checked + '">'), rival.id + ' checked date');
+    assert.ok(html.includes('"dateModified": "' + rival.checked + '"'), rival.id + ' dateModified');
     assert.ok(html.includes(esc(rival.platforms)), rival.id + ' platforms');
     assert.ok(html.includes(esc(rival.price)), rival.id + ' price');
     assert.ok(html.includes(esc(rival.tracking)), rival.id + ' tracking');
@@ -31,14 +34,22 @@ test('every rival has a real alternative page built from the checked comparison 
     assert.ok(html.includes(esc(data.baseline.tracking)), rival.id + ' baseline');
     for (const source of rival.sources || []) assert.ok(html.includes(esc(source.url)), rival.id + ' source ' + source.url);
     for (const win of rival.wins || []) assert.ok(html.includes(esc(win.text)), rival.id + ' rival win');
+    const failure = failures.get(rival.id);
+    if (failure) {
+      assert.ok(html.includes('The last refresh could not check ' + esc(rival.name)), rival.id + ' failure notice');
+      assert.ok(html.includes('keeps the last successful check from'), rival.id + ' failure keeps last check');
+    } else {
+      assert.doesNotMatch(html, /The last refresh could not check/, rival.id + ' has no failure notice');
+    }
     assert.match(html, /<a href="\/compare">Full comparison table<\/a>/);
     assert.match(html, /<a href="\/alternatives" aria-current="page">Alternatives<\/a>/);
     assert.match(html, /Made by Parth and Aaradhya/);
     assert.ok(index.includes('href="/alternatives/' + rival.id + '"'), rival.id + ' linked in alternatives index');
+    assert.ok(index.includes('<a href="/alternatives/' + rival.id + '">' + esc(rival.name) + ' alternative</a>'), rival.id + ' named in alternatives index');
+    assert.ok(index.includes('<p>Checked ' + rival.checked + '</p>'), rival.id + ' checked date in alternatives index');
     assert.match(sitemap, new RegExp('<loc>https://gamehours.pages.dev/alternatives/' + rival.id + '</loc>'));
     assert.ok(SITEMAP_PAGES.some((entry) => entry.loc === 'https://gamehours.pages.dev/alternatives/' + rival.id && entry.file === file));
   }
-  assert.match(read('web/alternatives/exophase.html'), /last refresh could not check Exophase/);
   assert.match(read('web/compare.html'), /<a href="\/alternatives">Alternatives<\/a>/);
   assert.match(sitemap, /<loc>https:\/\/gamehours.pages.dev\/alternatives<\/loc>/);
   assert.match(llms, /\[Alternatives\]\(https:\/\/gamehours.pages.dev\/alternatives\)/);
