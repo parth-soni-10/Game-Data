@@ -228,8 +228,9 @@ pub fn root_for_key(base: &Path, key: &str) -> PathBuf {
     users.join(key)
 }
 
-/// Data folder for an explicit text identity. Used by tests and by callers
-/// that already have an account name; production startup uses `scoped_root`.
+/// Data folder for an explicit text identity. Used by tests; production
+/// startup uses `scoped_root`.
+#[cfg(test)]
 pub fn root_for_identity(base: &Path, identity: &str) -> PathBuf {
     root_for_key(base, &account_key(identity))
 }
