@@ -547,9 +547,17 @@ pub(super) fn session_row_accessible(session: &Session) -> String {
         session_accessible_when(session),
         fmt_duration(session.duration, false)
     );
-    match session.active_seconds() {
+    let base = match session.active_seconds() {
         Some(active) => format!("{base}, Active input {}", fmt_duration(active, false)),
         None => base,
+    };
+    if session.is_streamed() {
+        match session.stream_client() {
+            Some(client) => format!("{base}, Streamed via {}", client.label()),
+            None => format!("{base}, Streamed"),
+        }
+    } else {
+        base
     }
 }
 
@@ -762,38 +770,53 @@ pub(super) fn session_row(
         egui::pos2(cols.game.right(), cols.game.bottom()),
     );
     let tags = session.tags();
-    if tags.is_empty() {
-        paint_cell_text(
+    let stream_label = if session.is_streamed() {
+        Some(match session.stream_client() {
+            Some(client) => format!("Streamed · {}", client.label()),
+            None => "Streamed".to_string(),
+        })
+    } else {
+        None
+    };
+    let detail = match (&stream_label, tags.is_empty()) {
+        (Some(label), true) => Some(label.clone()),
+        (Some(label), false) => Some(format!("{label} · Tags: {}", tags.join(", "))),
+        (None, false) => Some(format!("Tags: {}", tags.join(", "))),
+        (None, true) => None,
+    };
+    match detail {
+        None => paint_cell_text(
             ui,
             name_rect,
             &session.game,
             display_font(12.5),
             text_color(),
             Align2::LEFT_CENTER,
-        );
-    } else {
-        paint_cell_text(
-            ui,
-            Rect::from_min_max(
-                name_rect.min,
-                egui::pos2(name_rect.right(), name_rect.center().y),
-            ),
-            &session.game,
-            display_font(12.5),
-            text_color(),
-            Align2::LEFT_CENTER,
-        );
-        paint_cell_text(
-            ui,
-            Rect::from_min_max(
-                egui::pos2(name_rect.left(), name_rect.center().y),
-                name_rect.max,
-            ),
-            &format!("Tags: {}", tags.join(", ")),
-            mono(8.0),
-            faint_color(),
-            Align2::LEFT_CENTER,
-        );
+        ),
+        Some(detail) => {
+            paint_cell_text(
+                ui,
+                Rect::from_min_max(
+                    name_rect.min,
+                    egui::pos2(name_rect.right(), name_rect.center().y),
+                ),
+                &session.game,
+                display_font(12.5),
+                text_color(),
+                Align2::LEFT_CENTER,
+            );
+            paint_cell_text(
+                ui,
+                Rect::from_min_max(
+                    egui::pos2(name_rect.left(), name_rect.center().y),
+                    name_rect.max,
+                ),
+                &detail,
+                mono(8.0),
+                faint_color(),
+                Align2::LEFT_CENTER,
+            );
+        }
     }
     paint_store_badge(ui, cols.store, &session_store(session));
     let started_text = parse_iso(&session.start)
@@ -994,7 +1017,7 @@ pub(super) fn session_row_compact(
             egui::pos2(metrics.text_left, row_rect.top() + 6.0),
             Vec2::new(metrics.text_width, 24.0),
         );
-        let hover = format!("{}\n{}", session.game, started_text);
+        let hover = format!("{}\n{}", session.game, session_row_accessible(session));
         ui.interact(
             name_rect,
             ui.scope_id().with(("compact-name", &session.id)),

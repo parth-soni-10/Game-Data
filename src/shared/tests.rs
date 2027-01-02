@@ -380,6 +380,121 @@ fn manual_session_saves_reloads_and_recovers_with_last_known_end() {
 }
 
 #[test]
+fn streamed_manual_session_keeps_flag_and_client_through_stop_and_recovery() {
+    let root = std::env::temp_dir().join(format!("gh-stream-manual-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    shared
+        .start_manual_streamed(
+            "Hades II",
+            true,
+            Some(crate::streaming::CloudClient::GeForceNow),
+        )
+        .expect("start streamed manual session");
+    let active = shared.manual_active().expect("active manual");
+    assert!(active.streamed);
+    assert_eq!(active.stream_client.as_deref(), Some("geforce-now"));
+    let saved = shared.stop_manual().expect("stop saves session");
+    assert!(saved.is_streamed());
+    assert_eq!(
+        saved.stream_client(),
+        Some(crate::streaming::CloudClient::GeForceNow)
+    );
+    assert_eq!(saved.extra.get("streamed"), Some(&serde_json::json!(true)));
+    assert_eq!(
+        saved.extra.get("streamClient"),
+        Some(&serde_json::json!("geforce-now"))
+    );
+    shared.stop.store(true, Ordering::SeqCst);
+    drop(shared);
+
+    let restarted = test_shared(root.clone());
+    let reloaded = restarted
+        .sessions
+        .records()
+        .into_iter()
+        .find(|record| record.id == saved.id)
+        .expect("saved streamed session reloads");
+    assert!(reloaded.is_streamed());
+    assert_eq!(
+        reloaded.stream_client(),
+        Some(crate::streaming::CloudClient::GeForceNow)
+    );
+    restarted.shutdown(Duration::from_millis(20));
+    drop(restarted);
+
+    // A recovered manual file keeps the cloud-gaming choice too.
+    let recover_root =
+        std::env::temp_dir().join(format!("gh-stream-recover-{}", uuid::Uuid::new_v4()));
+    let recover_shared = test_shared(recover_root.clone());
+    recover_shared
+        .start_manual_streamed(
+            "Celeste",
+            true,
+            Some(crate::streaming::CloudClient::XboxCloudGaming),
+        )
+        .expect("start streamed recovery session");
+    let active = recover_shared.manual_active().expect("active manual");
+    let path = recover_root.join("active_manual.json");
+    let text = std::fs::read_to_string(&path).expect("active manual file");
+    let file: ManualSession = serde_json::from_str(&text).expect("active manual JSON");
+    assert!(file.streamed);
+    assert_eq!(file.stream_client.as_deref(), Some("xbox-cloud-gaming"));
+    recover_shared.stop.store(true, Ordering::SeqCst);
+    drop(recover_shared);
+    let restarted_recover = test_shared(recover_root.clone());
+    let recovered = restarted_recover
+        .manual_recovered()
+        .expect("recovered manual");
+    assert_eq!(recovered.id, active.id);
+    assert!(recovered.streamed);
+    assert_eq!(
+        recovered.stream_client.as_deref(),
+        Some("xbox-cloud-gaming")
+    );
+    let restored = restarted_recover
+        .save_recovered_manual()
+        .expect("save recovered session");
+    assert!(restored.is_streamed());
+    assert_eq!(
+        restored.stream_client(),
+        Some(crate::streaming::CloudClient::XboxCloudGaming)
+    );
+    restarted_recover.shutdown(Duration::from_millis(20));
+    drop(restarted_recover);
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(recover_root);
+}
+
+#[test]
+fn streamed_session_stays_in_local_summary_and_today_totals() {
+    use crate::timeutil::parse_iso;
+
+    let root = std::env::temp_dir().join(format!("gh-stream-summary-{}", uuid::Uuid::new_v4()));
+    let shared = test_shared(root.clone());
+    let mut record = Session {
+        id: "stream-summary".into(),
+        game: "Hades II".into(),
+        start: "2026-12-27T10:00:00Z".into(),
+        end: "2026-12-27T11:00:00Z".into(),
+        duration: 3600,
+        deleted: false,
+        extra: serde_json::Map::new(),
+    };
+    record.set_streamed(true, Some(crate::streaming::CloudClient::SteamLink));
+    shared.sessions.add_session(record);
+    let included = shared.included_sessions();
+    assert_eq!(included.len(), 1);
+    assert!(included[0].is_streamed());
+    let day = parse_iso("2026-12-27T10:00:00Z")
+        .map(crate::timeutil::local_date)
+        .expect("local date");
+    assert_eq!(shared.today_playtime_seconds(day), 3600);
+    shared.shutdown(Duration::from_millis(20));
+    drop(shared);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn manual_recovery_loads_from_disk_and_can_be_discarded() {
     use crate::timeutil::parse_iso;
 
@@ -392,6 +507,8 @@ fn manual_recovery_loads_from_disk_and_can_be_discarded() {
         game: "Celeste".into(),
         start: format_iso(start),
         last_seen: format_iso(last_seen),
+        streamed: false,
+        stream_client: None,
     };
     let path = root.join("active_manual.json");
     std::fs::write(&path, serde_json::to_string_pretty(&manual).unwrap()).expect("manual file");
@@ -599,6 +716,8 @@ fn update_notice_persists_first_seen_and_waits_for_idle_after_three_days() {
             game: "Hades II".into(),
             start: format_iso(first),
             last_seen: format_iso(first),
+            streamed: false,
+            stream_client: None,
         });
     }
     assert!(!restarted.tracking_idle());

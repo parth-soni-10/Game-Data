@@ -55,6 +55,7 @@ mod software;
 mod steam;
 mod store;
 mod stores;
+mod streaming;
 mod suggest;
 mod sync;
 mod timeutil;

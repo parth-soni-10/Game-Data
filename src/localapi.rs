@@ -346,6 +346,28 @@ mod tests {
     }
 
     #[test]
+    fn sessions_endpoint_shows_the_streamed_flag_and_client() {
+        let (root, shared) = temp_shared();
+        let mut record = session(
+            "s1",
+            "Hades II",
+            "2026-12-27T20:00:00Z",
+            "2026-12-27T21:00:00Z",
+            "Manual",
+        );
+        record.set_streamed(true, Some(crate::streaming::CloudClient::SteamLink));
+        shared.sessions.add_session(record);
+        let server = start(shared.clone(), 0).expect("start server");
+        let (status, body) = request(server.address().port(), "GET", "/api/sessions");
+        assert_eq!(status, 200);
+        let live: Value = serde_json::from_str(&body).expect("sessions JSON");
+        assert_eq!(live[0]["streamed"], true);
+        assert_eq!(live[0]["streamClient"], "steam-link");
+        drop(server);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn library_endpoint_returns_the_library_scan_results() {
         let (root, shared) = temp_shared();
         shared.scan.lock().unwrap().results = vec![example_game()];

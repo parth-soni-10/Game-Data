@@ -102,6 +102,12 @@ pub(super) fn track_review_details(session: &Session) -> String {
     if session.is_finished() {
         details.push_str(" · finished");
     }
+    if session.is_streamed() {
+        match session.stream_client() {
+            Some(client) => details.push_str(&format!(" · streamed via {}", client.label())),
+            None => details.push_str(" · streamed"),
+        }
+    }
     details
 }
 
@@ -218,6 +224,18 @@ impl GameHoursApp {
             let wide = width >= 420.0;
             let poster_w = if wide { 96.0 } else { 76.0 };
             let mut stop = false;
+            let stream_note = if manual.streamed {
+                match manual
+                    .stream_client
+                    .as_deref()
+                    .and_then(crate::streaming::CloudClient::from_key)
+                {
+                    Some(client) => format!(" · Streamed via {}", client.label()),
+                    None => " · Streamed".into(),
+                }
+            } else {
+                String::new()
+            };
             if wide {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP_LG;
@@ -232,9 +250,9 @@ impl GameHoursApp {
                                 .font(display_font(20.0))
                                 .color(text_color()),
                         );
-                        ui.label(muted(
-                            "Automatic detection is paused while this manual session runs.",
-                        ));
+                        ui.label(muted(format!(
+                            "Automatic detection is paused while this manual session runs.{stream_note}"
+                        )));
                         ui.add_space(GAP_MD);
                         if primary_button(ui, "Stop session").clicked() {
                             stop = true;
@@ -253,9 +271,9 @@ impl GameHoursApp {
                         .font(display_font(18.0))
                         .color(text_color()),
                 );
-                ui.label(muted(
-                    "Automatic detection is paused while this manual session runs.",
-                ));
+                ui.label(muted(format!(
+                    "Automatic detection is paused while this manual session runs.{stream_note}"
+                )));
                 ui.add_space(GAP_MD);
                 if primary_button(ui, "Stop session").clicked() {
                     stop = true;
@@ -561,6 +579,35 @@ impl GameHoursApp {
                     start = true;
                 }
             }
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                crate::ui_theme::switch(ui, "Streamed (cloud gaming)", &mut self.track_streamed);
+            });
+            if !self.track_streamed {
+                self.track_stream_client = None;
+            } else {
+                ui.add_space(GAP_SM);
+                egui::ComboBox::from_id_salt("track-stream-client")
+                    .selected_text(
+                        self.track_stream_client
+                            .map(|client| client.label())
+                            .unwrap_or("Detect running client"),
+                    )
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.track_stream_client,
+                            None,
+                            "Detect running client",
+                        );
+                        for client in crate::streaming::CloudClient::ALL {
+                            ui.selectable_value(
+                                &mut self.track_stream_client,
+                                Some(client),
+                                client.label(),
+                            );
+                        }
+                    });
+            }
             if !self.track_error.is_empty() {
                 ui.add_space(GAP_SM);
                 ui.label(
@@ -678,7 +725,11 @@ impl GameHoursApp {
                 }
             }
             if start {
-                match self.shared.start_manual(&self.track_game) {
+                match self.shared.start_manual_streamed(
+                    &self.track_game,
+                    self.track_streamed,
+                    self.track_stream_client,
+                ) {
                     Ok(()) => {
                         self.track_error.clear();
                         self.track_game.clear();
