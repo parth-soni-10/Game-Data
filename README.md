@@ -407,9 +407,18 @@ Data lives next to the executable when that folder is writable, otherwise in
 `%APPDATA%\GameHours` (or `%LOCALAPPDATA%\GameHours`). Set `GAMEHOURS_HOME` to
 force a folder. Debug builds use `data/` in the project folder.
 
+Each Windows account gets its own data root under `users/<account-key>/` in
+that base folder, so two Windows accounts on one PC never share sessions,
+totals, library rows, settings or the local API output. On first start after
+this change, the first account to run keeps existing single-user data at the
+base root in place (recorded in `users/legacy-owner.txt`); other accounts get
+their own new folders and no play data is copied between them.
+
 | File | Purpose |
 |---|---|
 | `config.json` | local settings (tokens DPAPI-encrypted) |
+| `users/<account-key>/` | per-Windows-account data folder (same files as below; the first account keeps legacy base-root data in place) |
+| `users/legacy-owner.txt` | account key that owns existing single-user data kept at the base root |
 | `profiles.json` | shared PC profile names and the active profile; existing data stays in the default profile folder |
 | `profiles/<id>/` | separate data folder for each extra shared PC profile (config, sessions, goals, extras, caches and sign-in files) |
 | `games.json` | manual process name → display name |

@@ -22,7 +22,8 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Base data folder before choosing a shared PC profile.
+    /// Base app data folder before choosing the Windows account and shared PC
+    /// profile. Every Windows account gets its own folder under this base.
     pub fn base() -> Self {
         if let Some(root) = env::var_os("GAMEHOURS_HOME").map(PathBuf::from) {
             let _ = fs::create_dir_all(&root);
@@ -45,11 +46,14 @@ impl AppPaths {
         Self { root }
     }
 
-    /// Active shared PC profile folder. The default profile keeps the legacy
-    /// data root, so existing single-profile data needs no migration.
+    /// Active data folder for the Windows account running this process, then
+    /// the active shared PC profile inside that account's folder. The first
+    /// account to start keeps existing single-user data at the base root, so
+    /// legacy data needs no copy or move.
     pub fn default() -> Self {
         let base = Self::base();
-        let root = crate::profiles::active_root(&base.root);
+        let user_root = crate::user_scope::scoped_root(&base.root);
+        let root = crate::profiles::active_root(&user_root);
         let _ = fs::create_dir_all(&root);
         Self { root }
     }

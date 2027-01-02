@@ -284,16 +284,19 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    fn temp_shared() -> (PathBuf, Arc<Shared>) {
-        let root = std::env::temp_dir().join(format!("gh-localapi-{}", uuid::Uuid::new_v4()));
+    fn shared_at(root: PathBuf) -> Arc<Shared> {
         fs::create_dir_all(&root).expect("temp root");
-        let shared = Shared::new(
+        Shared::new(
             AppPaths { root: root.clone() },
             Config::default(),
             GameList::load(root.join("games.json")),
             SessionStore::load(root.join("sessions.json")),
-        );
-        (root, shared)
+        )
+    }
+
+    fn temp_shared() -> (PathBuf, Arc<Shared>) {
+        let root = std::env::temp_dir().join(format!("gh-localapi-{}", uuid::Uuid::new_v4()));
+        (root.clone(), shared_at(root))
     }
 
     fn session(id: &str, game: &str, start: &str, end: &str, store: &str) -> Session {
@@ -469,6 +472,68 @@ mod tests {
         );
         drop(server);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn two_windows_accounts_get_only_their_own_local_api_data() {
+        let base = std::env::temp_dir().join(format!("gh-localapi-users-{}", uuid::Uuid::new_v4()));
+        let alice_root = crate::user_scope::root_for_identity(&base, r"PC\Alice");
+        let bob_root = crate::user_scope::root_for_identity(&base, r"PC\Bob");
+        let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        let start_time = format_iso(local_to_utc(day.and_hms_opt(20, 0, 0).unwrap()).unwrap());
+        let alice_end = format_iso(local_to_utc(day.and_hms_opt(21, 0, 0).unwrap()).unwrap());
+        let bob_end = format_iso(local_to_utc(day.and_hms_opt(20, 30, 0).unwrap()).unwrap());
+
+        let alice = shared_at(alice_root);
+        alice.sessions.add_session(session(
+            "alice-1",
+            "Hades II",
+            &start_time,
+            &alice_end,
+            "Steam",
+        ));
+        let bob = shared_at(bob_root);
+        bob.sessions.add_session(session(
+            "bob-1",
+            "Stardew Valley",
+            &start_time,
+            &bob_end,
+            "Steam",
+        ));
+
+        let alice_server = start(alice, 0).expect("start alice server");
+        let bob_server = start(bob, 0).expect("start bob server");
+
+        let (status, body) = request(alice_server.address().port(), "GET", "/api/sessions");
+        assert_eq!(status, 200);
+        let rows: Value = serde_json::from_str(&body).expect("alice sessions JSON");
+        assert_eq!(rows.as_array().map(Vec::len), Some(1));
+        assert_eq!(rows[0]["id"], "alice-1");
+        assert_eq!(rows[0]["game"], "Hades II");
+
+        let (status, body) = request(bob_server.address().port(), "GET", "/api/sessions");
+        assert_eq!(status, 200);
+        let rows: Value = serde_json::from_str(&body).expect("bob sessions JSON");
+        assert_eq!(rows.as_array().map(Vec::len), Some(1));
+        assert_eq!(rows[0]["id"], "bob-1");
+        assert_eq!(rows[0]["game"], "Stardew Valley");
+
+        let (status, body) = request(alice_server.address().port(), "GET", "/api/daily");
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).expect("alice daily JSON"),
+            json!([{ "date": "2026-12-27", "seconds": 3600 }])
+        );
+        let (status, body) = request(bob_server.address().port(), "GET", "/api/daily");
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).expect("bob daily JSON"),
+            json!([{ "date": "2026-12-27", "seconds": 1800 }])
+        );
+
+        drop(alice_server);
+        drop(bob_server);
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
