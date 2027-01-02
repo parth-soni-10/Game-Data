@@ -349,11 +349,24 @@ pub(super) fn game_summary(game: &str, sessions: &[Session], today: NaiveDate) -
     }
 }
 
+fn save_playtime_display(save: &crate::save_playtime::SavePlaytime) -> (String, String) {
+    match save {
+        crate::save_playtime::SavePlaytime::Checked { seconds, source } => (
+            fmt_duration(*seconds, false),
+            format!("In-game save read from {source}"),
+        ),
+        crate::save_playtime::SavePlaytime::NotChecked { reason } => {
+            ("not checked".into(), format!("Reason: {reason}"))
+        }
+    }
+}
+
 fn game_summary_card(
     ui: &mut Ui,
     summary: &GameSummary,
     poster: Option<&egui::TextureHandle>,
     icon: Option<&egui::TextureHandle>,
+    save_playtime: Option<&crate::save_playtime::SavePlaytime>,
 ) -> bool {
     let mut back = false;
     card_frame().show(ui, |ui| {
@@ -383,9 +396,10 @@ fn game_summary_card(
                         .color(text_color()),
                 );
                 ui.add_space(GAP_XS);
+                let mut save_detail = None;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(GAP_MD, GAP_XS);
-                    let stats = [
+                    let mut stats = vec![
                         ("Total", fmt_duration(summary.total_seconds, false)),
                         ("This week", fmt_duration(summary.week_seconds, false)),
                         ("This month", fmt_duration(summary.month_seconds, false)),
@@ -398,6 +412,12 @@ fn game_summary_card(
                             count_label(summary.sessions, "SESSION", "SESSIONS"),
                         ),
                     ];
+                    if let Some(save) = save_playtime {
+                        stats[0].0 = "Tracked total";
+                        let (value, detail) = save_playtime_display(save);
+                        stats.push(("In-game save", value));
+                        save_detail = Some(detail);
+                    }
                     for (label, value) in stats {
                         ui.vertical(|ui| {
                             ui.label(mono_label(label.to_uppercase(), 10.0));
@@ -409,6 +429,16 @@ fn game_summary_card(
                         });
                     }
                 });
+                if let Some(detail) = save_detail {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(detail)
+                                .font(FontId::proportional(10.0))
+                                .color(muted_color()),
+                        )
+                        .wrap(),
+                    );
+                }
             });
         });
     });
@@ -1155,6 +1185,21 @@ pub(super) fn session_range(session: &Session) -> String {
 impl GameHoursApp {
     // --------------------------------------------------------------- sessions
 
+    fn save_playtime_for(&mut self, game: &str) -> crate::save_playtime::SavePlaytime {
+        let now = Instant::now();
+        if let Some((cached_game, cached_at, value)) = &self.save_playtime_cache {
+            if cached_game.eq_ignore_ascii_case(game)
+                && now.duration_since(*cached_at) < std::time::Duration::from_secs(15)
+            {
+                return value.clone();
+            }
+        }
+        let locations = crate::save_playtime::SaveLocations::system();
+        let value = crate::save_playtime::read_game_playtime(game, &locations);
+        self.save_playtime_cache = Some((game.to_string(), now, value.clone()));
+        value
+    }
+
     pub(super) fn sessions(&mut self, ui: &mut Ui) {
         if ui.input(|input| input.key_pressed(egui::Key::Escape))
             && escape_clears_search(self.dialog.is_some(), &self.search)
@@ -1188,6 +1233,11 @@ impl GameHoursApp {
         let summary = focus
             .as_deref()
             .map(|game| game_summary(game, &self.cache.all, today));
+        let save_playtime = if self.shared.config().save_playtime_enabled {
+            focus.as_deref().map(|game| self.save_playtime_for(game))
+        } else {
+            None
+        };
         let live_ids: std::collections::HashSet<String> = self
             .shared
             .snapshot()
@@ -1258,7 +1308,13 @@ impl GameHoursApp {
             .show(ui, |ui| {
                 ui.set_width(page_content_width(ui.ctx().content_rect().width()));
                 if let Some(summary) = &summary {
-                    if game_summary_card(ui, summary, poster.as_ref(), icon.as_ref()) {
+                    if game_summary_card(
+                        ui,
+                        summary,
+                        poster.as_ref(),
+                        icon.as_ref(),
+                        save_playtime.as_ref(),
+                    ) {
                         back_home = true;
                     }
                     ui.add_space(GAP_MD);
@@ -1900,5 +1956,26 @@ mod tests {
         assert_eq!(second, "a");
         assert_eq!(default_merge_pair(&hades[..1]), None);
         assert_eq!(merge_pair_key(" Hades II "), "hades ii");
+    }
+
+    #[test]
+    fn save_playtime_card_labels_tracked_and_not_checked_separately() {
+        let checked = crate::save_playtime::SavePlaytime::Checked {
+            seconds: 3723,
+            source: "Stardew Valley main save".into(),
+        };
+        let (value, detail) = save_playtime_display(&checked);
+        assert_eq!(value, "1h 02m");
+        assert!(detail.contains("In-game save read from"), "{detail}");
+
+        let unchecked = crate::save_playtime::SavePlaytime::NotChecked {
+            reason: "no proven save reader for this game".into(),
+        };
+        let (value, detail) = save_playtime_display(&unchecked);
+        assert_eq!(value, "not checked");
+        assert!(
+            detail.contains("no proven save reader for this game"),
+            "{detail}"
+        );
     }
 }

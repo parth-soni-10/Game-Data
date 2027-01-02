@@ -500,6 +500,7 @@ pub struct GameHoursApp {
     monitor_max: Option<egui::Vec2>,
     window_dirty_at: Option<Instant>,
     overlay_shown: bool,
+    save_playtime_cache: Option<(String, Instant, crate::save_playtime::SavePlaytime)>,
     wrapped: WrappedUi,
 }
 
@@ -617,6 +618,7 @@ impl GameHoursApp {
             monitor_max: None,
             window_dirty_at: None,
             overlay_shown: false,
+            save_playtime_cache: None,
             wrapped: WrappedUi::default(),
         };
         // Debug-only screenshot hook: GAMEHOURS_PERIOD=monthly|yearly

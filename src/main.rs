@@ -46,6 +46,7 @@ mod qr;
 mod recap;
 mod reconcile;
 mod roms;
+mod save_playtime;
 mod scan;
 mod screenshots;
 mod shared;

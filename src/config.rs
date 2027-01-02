@@ -581,6 +581,10 @@ pub struct Config {
     /// Always-on-top compact overlay window for windowed/borderless games.
     #[serde(default)]
     pub overlay_enabled: bool,
+    /// Read documented save files for real in-game playtime, read-only.
+    /// Off by default.
+    #[serde(default)]
+    pub save_playtime_enabled: bool,
     /// Global shortcuts chosen in Settings, such as "Ctrl+Alt+F9". Empty uses
     /// the built-in default (Ctrl+Alt+P and Ctrl+Alt+S).
     pub hotkey_pause: String,
@@ -652,6 +656,7 @@ impl Default for Config {
             steam_api_key: String::new(),
             steam_id: String::new(),
             overlay_enabled: false,
+            save_playtime_enabled: false,
             hotkey_pause: String::new(),
             hotkey_screenshot: String::new(),
             shortcut_home: String::new(),
@@ -1596,6 +1601,24 @@ mod tests {
         assert!(text.contains("\"overlay_enabled\":true"), "{text}");
         let loaded: Config = serde_json::from_str(&text).expect("config");
         assert!(loaded.overlay_enabled);
+        assert!(loaded.extra.is_empty());
+    }
+
+    #[test]
+    fn save_playtime_defaults_off_and_round_trips_without_staying_in_extra() {
+        assert!(!Config::default().save_playtime_enabled);
+        let old: Config =
+            serde_json::from_str(r#"{"save_playtime_enabled": true}"#).expect("config");
+        assert!(old.save_playtime_enabled);
+        assert!(!old.extra.contains_key("save_playtime_enabled"));
+        let text = serde_json::to_string(&Config {
+            save_playtime_enabled: true,
+            ..Config::default()
+        })
+        .expect("json");
+        assert!(text.contains("\"save_playtime_enabled\":true"), "{text}");
+        let loaded: Config = serde_json::from_str(&text).expect("config");
+        assert!(loaded.save_playtime_enabled);
         assert!(loaded.extra.is_empty());
     }
 
