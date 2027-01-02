@@ -12,13 +12,10 @@
 //! process cannot prove a cloud session. The player can name it on the session
 //! instead; the app never guesses it from a browser or the Xbox app.
 
-use serde::{Deserialize, Serialize};
-
 use crate::procs::Snapshot;
 
 /// A streaming client that can own a cloud-gaming session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloudClient {
     GeForceNow,
     XboxCloudGaming,
@@ -50,8 +47,7 @@ impl CloudClient {
         match value
             .trim()
             .to_lowercase()
-            .replace(' ', "-")
-            .replace('_', "-")
+            .replace([' ', '_'], "-")
             .as_str()
         {
             "geforce-now" | "geforcenow" => Some(Self::GeForceNow),
@@ -148,10 +144,6 @@ mod tests {
             Some(CloudClient::XboxCloudGaming)
         );
         assert_eq!(CloudClient::from_key("not a client"), None);
-        assert_eq!(
-            serde_json::to_string(&CloudClient::GeForceNow).unwrap(),
-            "\"geforce-now\""
-        );
     }
 
     #[test]
