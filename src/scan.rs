@@ -3,10 +3,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+
 use crate::config::{Config, Setting};
 use crate::gamedetect::AutoGame;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum ScanKind {
     /// Installed through Steam. Tracked unless ignored by app id.
@@ -21,7 +24,7 @@ pub enum ScanKind {
     Running,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct ScannedGame {
     pub name: String,
     pub store: String,
