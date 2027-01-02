@@ -517,6 +517,9 @@ node --test tests/*.test.mjs
 
 Pushes to `main` that change the desktop app run `.github/workflows/release.yml`,
 which tests and builds the Windows release, then publishes a GitHub Release.
+The same workflow then runs a Linux release job on `ubuntu-latest`, installs
+`libgtk-3-dev`, `libayatana-appindicator3-dev` and `librsvg2-dev`, runs the
+locked tests and release build, and adds the Linux files to that release.
 Website, docs and website-test-only pushes do not start this workflow. A manual
 `workflow_dispatch` run with `force=true` can publish an urgent fix.
 
@@ -527,6 +530,9 @@ A release includes:
 - `gamehours-windows-x64.sha256`
 - `install.ps1`
 - `uninstall.ps1`
+- `gamehours-linux-x64`
+- `gamehours-linux-x64.tar.gz`
+- `gamehours-linux-x64.sha256`
 
 The release tag is based on the `Cargo.toml` version and the workflow run
 number, so each published release gets its own tag and download. After a

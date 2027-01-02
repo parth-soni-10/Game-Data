@@ -177,3 +177,50 @@ jobs:
             }
           }
           node @pruneArgs
+
+  linux-release:
+    needs: [gate, windows-release]
+    if: needs.gate.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux tray dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release
+        env:
+          GAMEHOURS_BUILD_NUMBER: ${{ github.run_number }}
+        run: cargo build --release --locked
+
+      - name: Package release
+        run: |
+          version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+          echo "TAG=v$version-build.${{ github.run_number }}" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp target/release/gamehours dist/gamehours-linux-x64
+          chmod +x dist/gamehours-linux-x64
+          tar -czf dist/gamehours-linux-x64.tar.gz -C dist gamehours-linux-x64
+          (cd dist && sha256sum gamehours-linux-x64 > gamehours-linux-x64.sha256)
+
+      - name: Upload Linux artifact to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" \
+            dist/gamehours-linux-x64 \
+            dist/gamehours-linux-x64.tar.gz \
+            dist/gamehours-linux-x64.sha256 \
+            --clobber
