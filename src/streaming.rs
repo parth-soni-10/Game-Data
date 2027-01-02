@@ -47,7 +47,13 @@ impl CloudClient {
     }
 
     pub fn from_key(value: &str) -> Option<Self> {
-        match value.trim().to_lowercase().replace('_', "-").as_str() {
+        match value
+            .trim()
+            .to_lowercase()
+            .replace(' ', "-")
+            .replace('_', "-")
+            .as_str()
+        {
             "geforce-now" | "geforcenow" => Some(Self::GeForceNow),
             "xbox-cloud-gaming" | "xbox-cloud" | "xcloud" => Some(Self::XboxCloudGaming),
             "steam-link" | "steamlink" | "steam-remote-play" => Some(Self::SteamLink),
