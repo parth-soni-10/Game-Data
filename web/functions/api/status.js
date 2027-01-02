@@ -10,7 +10,7 @@
 //
 // Response:
 //   { ok, checkedAt,
-//     release: { tag, publishedAt, url, downloadUrl, assetName, sha256, source } | null,
+//     release: { tag, publishedAt, url, downloadUrl, assetName, sha256, sha256Reason, source } | null,
 //     components: { site: { ok, detail },
 //                   dashboard: { ok, detail },
 //                   download: { ok, detail, url } } }
@@ -22,6 +22,9 @@ const REPO = 'parth-soni-10/Game-Data';
 const RELEASE_PAGE = `https://github.com/${REPO}/releases/tag/`;
 const DOWNLOAD_BASE = `https://github.com/${REPO}/releases/download/`;
 const DOWNLOAD_ASSET = 'gamehours-windows-x64.exe';
+const SHA256_ASSET = 'gamehours-windows-x64.sha256';
+const SHA256_MISSING_REASON =
+  'Release asset SHA-256 was not available from GitHub, the baked release.json file or the .sha256 asset.';
 const CHECK_TIMEOUT_MS = 8000;
 
 function json(data, status = 200, extra = {}) {
@@ -47,6 +50,29 @@ function cleanTag(value) {
   return /^[A-Za-z0-9._+-]{1,120}$/.test(tag) ? tag : '';
 }
 
+function cleanSha(value) {
+  const sha = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return /^[0-9a-f]{64}$/.test(sha) ? sha : '';
+}
+
+function assetSha(asset) {
+  if (!asset || typeof asset !== 'object') return '';
+  const direct = cleanSha(asset.sha256);
+  if (direct) return direct;
+  const digest = typeof asset.digest === 'string' ? asset.digest.trim().toLowerCase() : '';
+  const match = digest.match(/^sha256:([0-9a-f]{64})$/);
+  return match ? match[1] : '';
+}
+
+export function parseSha256File(text) {
+  const line = String(text || '')
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .find(Boolean) || '';
+  const match = line.match(/^([0-9a-fA-F]{64})(?:\s+\*?gamehours-windows-x64\.exe)?$/);
+  return match ? match[1].toLowerCase() : '';
+}
+
 export function cleanStatusRelease(raw, source = 'github') {
   if (!raw || typeof raw !== 'object') return null;
   const tag = cleanTag(raw.tag_name ?? raw.tag);
@@ -62,15 +88,38 @@ export function cleanStatusRelease(raw, source = 'github') {
   const url = rawUrl.startsWith(RELEASE_PAGE) && !/\s/.test(rawUrl)
     ? rawUrl
     : `${RELEASE_PAGE}${encodeURIComponent(tag)}`;
+  const sha256 = assetSha(asset) || (asset ? '' : cleanSha(raw.sha256));
   return {
     tag,
     publishedAt: new Date(parsed).toISOString(),
     url,
     downloadUrl,
     assetName: DOWNLOAD_ASSET,
-    sha256: asset && typeof asset.sha256 === 'string' && /^[0-9a-f]{64}$/.test(asset.sha256) ? asset.sha256 : '',
+    sha256,
+    sha256Reason: sha256 ? '' : SHA256_MISSING_REASON,
     source,
   };
+}
+
+// The baked release.json can be older than the release, and a mirrored release
+// can lack the REST API digest. Read the small published .sha256 asset as the
+// last real source. If that fails, keep the hash empty and say why.
+async function withAssetSha(fetchImpl, release) {
+  if (!release || release.sha256) return release;
+  try {
+    const res = await fetchImpl(`${DOWNLOAD_BASE}${release.tag}/${SHA256_ASSET}`, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { accept: 'text/plain' },
+      signal: signal(),
+    });
+    if (!res || !res.ok) throw new Error('sha256 asset not ok');
+    const sha = parseSha256File(await res.text());
+    if (!sha) throw new Error('sha256 asset shape');
+    return { ...release, sha256: sha, sha256Reason: '' };
+  } catch (_) {
+    return { ...release, sha256: '', sha256Reason: SHA256_MISSING_REASON };
+  }
 }
 
 async function checkSite(fetchImpl, siteUrl) {
@@ -122,14 +171,15 @@ async function readBakedRelease(fetchImpl, siteUrl) {
 }
 
 async function loadRelease(fetchImpl, token, siteUrl) {
+  let release = null;
   try {
     const releases = await fetchGitHubReleases({ fetchImpl, token, maxPages: 1 });
-    const latest = cleanStatusRelease(releases[0], 'github');
-    if (latest) return latest;
+    release = cleanStatusRelease(releases[0], 'github');
   } catch (_) {
     // Fall through to the baked release.json file.
   }
-  return readBakedRelease(fetchImpl, siteUrl);
+  if (!release) release = await readBakedRelease(fetchImpl, siteUrl);
+  return withAssetSha(fetchImpl, release);
 }
 
 async function checkDownload(fetchImpl, release) {

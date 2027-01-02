@@ -487,11 +487,29 @@ pub(crate) fn validate_session_edit(
     Ok((start, end))
 }
 
+fn stream_client_combo(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut Option<crate::streaming::CloudClient>,
+    auto_label: &str,
+) {
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(value.map(|client| client.label()).unwrap_or(auto_label))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, None, auto_label);
+            for client in crate::streaming::CloudClient::ALL {
+                ui.selectable_value(value, Some(client), client.label());
+            }
+        });
+}
+
 pub struct SessionEditor {
     pub id: String,
     pub game: String,
     pub start: String,
     pub end: String,
+    pub streamed: bool,
+    pub stream_client: Option<crate::streaming::CloudClient>,
     pub error: String,
     pub open: bool,
 }
@@ -505,6 +523,8 @@ impl SessionEditor {
                 .map(local_text)
                 .unwrap_or_default(),
             end: parse_iso(&session.end).map(local_text).unwrap_or_default(),
+            streamed: session.is_streamed(),
+            stream_client: session.stream_client(),
             error: String::new(),
             open: true,
         }
@@ -524,6 +544,19 @@ impl SessionEditor {
                 &mut keep,
             );
             field(ui, "edit-game", "Game", &mut self.game, "Game name");
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                switch(ui, "Streamed (cloud gaming)", &mut self.streamed);
+            });
+            if self.streamed {
+                ui.add_space(GAP_SM);
+                stream_client_combo(
+                    ui,
+                    "edit-stream-client",
+                    &mut self.stream_client,
+                    "No client named",
+                );
+            }
             ui.add_space(GAP_MD);
             field(
                 ui,
@@ -560,12 +593,22 @@ impl SessionEditor {
         if save {
             match validate_session_edit(&self.game, &self.start, &self.end, utcnow()) {
                 Ok((start, end)) => {
-                    if shared.edit_session(
+                    let edited = shared.edit_session(
                         &self.id,
                         self.game.trim(),
                         &format_iso(start),
                         &format_iso(end),
-                    ) {
+                    );
+                    let streamed_ok = shared.update_streamed(
+                        &self.id,
+                        self.streamed,
+                        if self.streamed {
+                            self.stream_client
+                        } else {
+                            None
+                        },
+                    );
+                    if edited && streamed_ok {
                         keep = false;
                     } else {
                         self.error = "Could not save this session. Try again.".into();
@@ -2528,6 +2571,8 @@ impl AddGameDialog {
 pub struct StartPlayingDialog {
     pub search: String,
     pub name: String,
+    pub streamed: bool,
+    pub stream_client: Option<crate::streaming::CloudClient>,
     pub error: String,
     pub open: bool,
 }
@@ -2537,6 +2582,8 @@ impl StartPlayingDialog {
         Self {
             search: String::new(),
             name: String::new(),
+            streamed: false,
+            stream_client: None,
             error: String::new(),
             open: true,
         }
@@ -2636,6 +2683,19 @@ impl StartPlayingDialog {
                 width,
                 CONTROL_H,
             );
+            ui.add_space(GAP_MD);
+            ui.horizontal(|ui| {
+                switch(ui, "Streamed (cloud gaming)", &mut self.streamed);
+            });
+            if self.streamed {
+                ui.add_space(GAP_SM);
+                stream_client_combo(
+                    ui,
+                    "start-playing-stream-client",
+                    &mut self.stream_client,
+                    "Detect running client",
+                );
+            }
             if !self.error.is_empty() {
                 ui.add_space(GAP_MD);
                 error_note(ui, &self.error);
@@ -2651,7 +2711,13 @@ impl StartPlayingDialog {
             });
         });
         if let Some(app) = pick {
-            match shared.start_game_now_exe(&app.name, &app.exe_path, &app.install_dir) {
+            match shared.start_game_now_exe_streamed(
+                &app.name,
+                &app.exe_path,
+                &app.install_dir,
+                self.streamed,
+                self.stream_client,
+            ) {
                 Ok(()) => keep = false,
                 Err(err) => self.error = err,
             }
@@ -2661,7 +2727,7 @@ impl StartPlayingDialog {
             if name.is_empty() {
                 self.error = "Pick a game or type a name.".into();
             } else {
-                match shared.start_game_now(name) {
+                match shared.start_game_now_streamed(name, self.streamed, self.stream_client) {
                     Ok(()) => keep = false,
                     Err(err) => self.error = err,
                 }

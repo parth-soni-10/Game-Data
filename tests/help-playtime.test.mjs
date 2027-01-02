@@ -80,7 +80,7 @@ test('the help page is linked in every public footer and from the About and Cont
     const footer = footerOf(read(page));
     assert.match(
       footer,
-      new RegExp(`<a href="${route}"(?: aria-current="page")?>Help</a>`),
+      new RegExp(`<a href="${route}"(?: aria-current="page")?>Playtime help</a>`),
       `${page} footer Help link`,
     );
   }

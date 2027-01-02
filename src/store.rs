@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::streaming::CloudClient;
 use crate::timeutil::{format_iso, parse_iso};
 
 fn now_timestamp() -> i64 {
@@ -150,6 +151,28 @@ impl Session {
         // Retired entry fields are dropped whenever a record is normalised,
         // so old records lose them the next time the store writes a change.
         self.extra.remove("moods");
+        // Keep the cloud-gaming flag honest: only a real boolean true with an
+        // optional known client key survives. An old or damaged value is
+        // dropped instead of inventing a streamed session.
+        if self.extra.get("streamed").and_then(Value::as_bool) == Some(true) {
+            let client = self
+                .extra
+                .get("streamClient")
+                .and_then(Value::as_str)
+                .and_then(CloudClient::from_key);
+            match client {
+                Some(client) => {
+                    self.extra
+                        .insert("streamClient".into(), Value::String(client.key().into()));
+                }
+                None => {
+                    self.extra.remove("streamClient");
+                }
+            }
+        } else {
+            self.extra.remove("streamed");
+            self.extra.remove("streamClient");
+        }
         // Freebuff is a desktop tool, not a game: never keep its sessions.
         if self.game.to_lowercase().contains("freebuff") {
             self.deleted = true;
@@ -180,6 +203,46 @@ impl Session {
             .get("finished")
             .and_then(Value::as_bool)
             .unwrap_or(false)
+    }
+
+    /// True when the session ran through a cloud gaming or remote play client.
+    pub fn is_streamed(&self) -> bool {
+        self.extra
+            .get("streamed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    /// The named streaming client, when one was detected or chosen.
+    pub fn stream_client(&self) -> Option<CloudClient> {
+        if !self.is_streamed() {
+            return None;
+        }
+        self.extra
+            .get("streamClient")
+            .and_then(Value::as_str)
+            .and_then(CloudClient::from_key)
+    }
+
+    /// Mark or clear the cloud-gaming flag. Clearing removes both fields so
+    /// a normal local session keeps the old record shape.
+    pub fn set_streamed(&mut self, streamed: bool, client: Option<CloudClient>) {
+        if streamed {
+            self.extra.insert("streamed".into(), Value::Bool(true));
+            match client {
+                Some(client) => {
+                    self.extra
+                        .insert("streamClient".into(), Value::String(client.key().into()));
+                }
+                None => {
+                    self.extra.remove("streamClient");
+                }
+            }
+        } else {
+            self.extra.remove("streamed");
+            self.extra.remove("streamClient");
+        }
+        self.touch();
     }
 
     /// Real active input time recorded next to the session duration, when the
@@ -877,6 +940,30 @@ impl SessionStore {
         false
     }
 
+    /// Mark or clear the cloud-gaming flag on one session. The changed
+    /// timestamp is updated so GitHub sync takes this version.
+    pub fn update_streamed(&self, id: &str, streamed: bool, client: Option<CloudClient>) -> bool {
+        let mut guard = match self.data.lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        for record in guard.iter_mut() {
+            if record.id != id {
+                continue;
+            }
+            let mut next = record.clone();
+            next.deleted = false;
+            next.set_streamed(streamed, client);
+            if let Some(clean) = next.normalize() {
+                *record = clean;
+                self.save_locked(&mut guard);
+                return true;
+            }
+            return false;
+        }
+        false
+    }
+
     /// Save the optional rating and finished mark for one session.
     /// The changed timestamp is updated so GitHub sync takes this version.
     pub fn update_review(&self, id: &str, rating: Option<u8>, finished: bool) -> bool {
@@ -1171,15 +1258,18 @@ impl SessionStore {
     }
 
     pub fn export_csv(&self, path: &Path) -> std::io::Result<()> {
-        let mut out = String::from("id,game,start,end,duration_seconds,deleted,store\n");
+        let mut out = String::from(
+            "id,game,start,end,duration_seconds,deleted,store,streamed,stream_client\n",
+        );
         for record in self.records() {
             let store = record
                 .extra
                 .get("store")
                 .and_then(Value::as_str)
                 .unwrap_or("Other");
+            let client = record.stream_client().map(CloudClient::key).unwrap_or("");
             out.push_str(&format!(
-                "{},{},{},{},{},{},{}\n",
+                "{},{},{},{},{},{},{},{},{}\n",
                 csv_escape(&record.id),
                 csv_escape(&record.game),
                 csv_escape(&record.start),
@@ -1187,6 +1277,8 @@ impl SessionStore {
                 record.duration,
                 record.deleted,
                 csv_escape(store),
+                record.is_streamed(),
+                csv_escape(client),
             ));
         }
         write_atomic(path, &out)
@@ -1538,6 +1630,71 @@ mod tests {
         assert_eq!(again.duplicates, 3);
         assert_eq!(again.skipped(), 5);
         assert_eq!(store.records().len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn streamed_flag_survives_save_reload_export_import_and_clears_cleanly() {
+        let dir = std::env::temp_dir().join(format!("gh-stream-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let store = SessionStore::load(dir.join("sessions.json"));
+        let mut record = Session {
+            id: "stream-1".into(),
+            game: "Hades II".into(),
+            start: "2026-12-27T20:00:00Z".into(),
+            end: "2026-12-27T21:00:00Z".into(),
+            duration: 3600,
+            deleted: false,
+            extra: Map::new(),
+        };
+        record.set_streamed(true, Some(CloudClient::GeForceNow));
+        store.add_session(record);
+
+        let reloaded = SessionStore::load(dir.join("sessions.json"));
+        let saved = reloaded.records().into_iter().next().expect("saved");
+        assert!(saved.is_streamed());
+        assert_eq!(saved.stream_client(), Some(CloudClient::GeForceNow));
+        assert_eq!(saved.extra.get("streamed"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            saved.extra.get("streamClient"),
+            Some(&serde_json::json!("geforce-now"))
+        );
+
+        let json = dir.join("export.json");
+        store.export_json(&json).expect("json export");
+        let exported: Value =
+            serde_json::from_str(&fs::read_to_string(&json).unwrap()).expect("export JSON");
+        assert_eq!(exported[0]["streamed"], true);
+        assert_eq!(exported[0]["streamClient"], "geforce-now");
+        let other = SessionStore::load(dir.join("other.json"));
+        other.import_json(&json).expect("import");
+        let imported = other.records().into_iter().next().expect("imported");
+        assert!(imported.is_streamed());
+        assert_eq!(imported.stream_client(), Some(CloudClient::GeForceNow));
+
+        let csv = dir.join("export.csv");
+        store.export_csv(&csv).expect("csv export");
+        let csv_text = fs::read_to_string(&csv).expect("csv text");
+        assert!(csv_text.contains("duration_seconds,deleted,store,streamed,stream_client"));
+        assert!(csv_text.contains(",true,\"geforce-now\""));
+
+        assert!(reloaded.update_streamed("stream-1", false, None));
+        let cleared = reloaded.records().into_iter().next().expect("cleared");
+        assert!(!cleared.is_streamed());
+        assert_eq!(cleared.stream_client(), None);
+        assert!(!cleared.extra.contains_key("streamed"));
+        assert!(!cleared.extra.contains_key("streamClient"));
+
+        let mut bad = cleared.clone();
+        bad.extra.insert("streamed".into(), Value::Bool(true));
+        bad.extra.insert(
+            "streamClient".into(),
+            Value::String("unknown-client".into()),
+        );
+        let clean = bad.normalize().expect("normalize");
+        assert!(clean.is_streamed());
+        assert_eq!(clean.stream_client(), None);
+        assert!(!clean.extra.contains_key("streamClient"));
         let _ = fs::remove_dir_all(dir);
     }
 

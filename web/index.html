@@ -152,7 +152,7 @@
         <a href="/about" data-i18n="nav.about">About</a>
         <a href="/compare">Compare</a>
         <a href="/changelog">Changelog</a>
-        <a href="/help">Help</a>
+        <a href="/help" aria-label="Help centre">Help</a>
         <a href="/login" data-i18n="nav.signin">Sign in</a>
       </nav>
     </div>
@@ -175,7 +175,6 @@
         <p class="hero__release" id="release-info"><!-- release-fallback:start --><span class="hero__release-item">Version: v2.19.0-build.248<span class="hero__release-sep" aria-hidden="true"> ·</span></span> <span class="hero__release-item">Release date: 26 Dec 2026<span class="hero__release-sep" aria-hidden="true"> ·</span></span> <span class="hero__release-item">Signature: unsigned</span><!-- release-fallback:end --></p>
         <p class="hero__proof"><a href="https://github.com/parth-soni-10/Game-Data/releases/latest" data-i18n="index.notes">Release notes</a><a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256" data-i18n="index.sha">SHA-256</a></p>
       </div>
-      <p class="hero__meta" data-i18n="index.meta">Windows. Free. Open source. No sign-up. Key from the app.</p>
       <dl class="site-stats" id="site-stats" aria-label="Game Hours activity" hidden>
         <div class="site-stats__item">
           <dt><span class="site-stats__head"><span>Players active</span></span></dt>
@@ -186,7 +185,7 @@
           <dd><strong id="stat-total"></strong><span class="site-stats__period">all time</span></dd>
         </div>
       </dl>
-      <p class="hero__note">Portable app: the .exe runs without an installer or admin rights. The release zip also includes install.ps1 and uninstall.ps1 for an optional per-user install with Start menu and desktop shortcuts. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>.</p>
+      <p class="hero__note">Portable app: the .exe runs without an installer or admin rights. The release zip also includes install.ps1 and uninstall.ps1 for an optional per-user install with Start menu and desktop shortcuts. Windows SmartScreen or antivirus software may warn about this download because the file is not code signed. It is the real Game Hours build; compare its hash with the <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.sha256">SHA-256 file</a>. If it is a false positive, report it on the <a href="/contact">contact page</a> or <a href="https://github.com/parth-soni-10/Game-Data/issues">GitHub</a>. The Linux x86_64 build is published with each new <a href="https://github.com/parth-soni-10/Game-Data/releases">GitHub release</a> as <code>gamehours-linux-x64.tar.gz</code>, with <code>gamehours-linux-x64.sha256</code> for the binary.</p>
       <figure class="hero__shot">
         <picture>
           <source type="image/avif" media="(prefers-color-scheme: dark) and (max-width: 55.999rem)" srcset="/assets/img/shots/dashboard-phone-dark-2026-12-20-480w.avif 480w, /assets/img/shots/dashboard-phone-dark-2026-12-20-640w.avif 640w, /assets/img/shots/dashboard-phone-dark-2026-12-20.avif 780w" sizes="calc(100vw - 2rem)">
@@ -214,11 +213,11 @@
         <div class="shots__side">
           <figure class="shot">
             <picture><source type="image/avif" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12-20-480w.avif 480w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-640w.avif 640w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-720w.avif 720w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-960w.avif 960w, /assets/img/shots/dashboard-desktop-dark-2026-12-20.avif 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)"><img src="/assets/img/shots/dashboard-desktop-dark-2026-12-20.webp" srcset="/assets/img/shots/dashboard-desktop-dark-2026-12-20-480w.webp 480w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-720w.webp 720w, /assets/img/shots/dashboard-desktop-dark-2026-12-20-960w.webp 960w, /assets/img/shots/dashboard-desktop-dark-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours web dashboard on a desktop in dark theme: 8h 46m 49s played in December 2026, 4 games, a daily chart and KPI tiles for Play time, Games played and Finished." loading="lazy" decoding="async"></picture>
-            <figcaption>Dark theme: the recap in dark colours.</figcaption>
+            
           </figure>
           <figure class="shot">
             <picture><source type="image/avif" srcset="/assets/img/shots/dashboard-phone-dark-2026-12-20-480w.avif 480w, /assets/img/shots/dashboard-phone-dark-2026-12-20-640w.avif 640w, /assets/img/shots/dashboard-phone-dark-2026-12-20.avif 780w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)"><img src="/assets/img/shots/dashboard-phone-dark-2026-12-20.webp" srcset="/assets/img/shots/dashboard-phone-dark-2026-12-20-480w.webp 480w, /assets/img/shots/dashboard-phone-dark-2026-12-20-640w.webp 640w, /assets/img/shots/dashboard-phone-dark-2026-12-20.webp 780w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="780" height="488" alt="Game Hours web dashboard on a phone in dark theme: the This week card shows 4h 13m 32s for Dec 21 to 27, with a bar for each day, above the start of the Played on Game Hours card." loading="lazy" decoding="async"></picture>
-            <figcaption>The phone week card in dark mode.</figcaption>
+            
           </figure>
           <figure class="shot">
             <picture><source type="image/avif" srcset="/assets/img/shots/login-desktop-light-2026-12-20-480w.avif 480w, /assets/img/shots/login-desktop-light-2026-12-20-640w.avif 640w, /assets/img/shots/login-desktop-light-2026-12-20-720w.avif 720w, /assets/img/shots/login-desktop-light-2026-12-20-960w.avif 960w, /assets/img/shots/login-desktop-light-2026-12-20.avif 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)"><img src="/assets/img/shots/login-desktop-light-2026-12-20.webp" srcset="/assets/img/shots/login-desktop-light-2026-12-20-480w.webp 480w, /assets/img/shots/login-desktop-light-2026-12-20-640w.webp 640w, /assets/img/shots/login-desktop-light-2026-12-20-720w.webp 720w, /assets/img/shots/login-desktop-light-2026-12-20-960w.webp 960w, /assets/img/shots/login-desktop-light-2026-12-20.webp 1280w" sizes="(min-width: 75rem) 584px, (min-width: 56rem) calc(50vw - 4.5rem), calc(100vw - 2rem)" width="1280" height="800" alt="Game Hours sign-in page on a desktop in light theme, with a key field, a Show button, a Sign in button and a download link for the app." loading="lazy" decoding="async"></picture>
@@ -342,10 +341,10 @@
       <div class="wrap band__inner">
         <div class="band__copy">
           <h2 id="web-title">Your hours, on your phone.</h2>
-          <p>Sign in with the key from the app to see weekly, monthly and yearly totals, daily bars, top games and a poster wall. On the web profile you can mark an app as not a game or delete a game.</p>
+          <p>On the web profile you can mark an app as not a game or delete a game.</p>
         </div>
         <a class="btn btn--quiet band__cta" href="/login">
-          <span class="btn__text">Open the dashboard</span>
+          <span class="btn__text">Sign in</span>
         </a>
       </div>
     </section>
@@ -357,7 +356,7 @@
       <nav aria-label="Footer">
         <a href="https://github.com/parth-soni-10/Game-Data/releases/latest/download/gamehours-windows-x64.exe">Download</a>
         <a href="/about">About</a>
-        <a href="/help/why-is-my-playtime-wrong">Help</a>
+        <a href="/help/why-is-my-playtime-wrong">Playtime help</a>
         <a href="/help">Help centre</a>
         <a href="/compare">Compare</a>
         <a href="/contact">Contact</a>

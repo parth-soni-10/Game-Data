@@ -2,7 +2,9 @@
 
 ## 2.26.0
 
+- **In-play overlay.** Settings → In-play overlay adds a small always-on-top click-through window that shows the running game, the current session time and today's total. It is off by default and works over windowed and borderless games. Exclusive full-screen games are not supported: drawing inside them needs DirectX hooks or admin rights, which Game Hours does not use.
 - **Wrapped ready popup.** When you open Game Hours and have real 2026 sessions, a popup in the app's own dialog style says your Wrapped is ready: hours, sessions, games, top game and player type, all from your real story. Open Wrapped goes straight to the story; Later, the close button or Escape closes it and leaves your screen alone. It is remembered once per app build and wrap year in wrapped_notice.json, and it never appears when there are no 2026 sessions.
+- **Linux x86_64 build.** Each new GitHub release also attaches `gamehours-linux-x64`, `gamehours-linux-x64.tar.gz` and `gamehours-linux-x64.sha256`, built on Ubuntu from the same source. The Linux release job installs the GTK 3, AppIndicator and librsvg libraries and runs the same locked tests and release build as Windows.
 
 ## 2.25.0
 

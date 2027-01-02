@@ -28,6 +28,7 @@ mod known_games;
 mod launcher;
 mod leaderboard;
 mod lengths;
+mod localapi;
 mod nongames;
 mod notify;
 mod overlay;
@@ -54,6 +55,7 @@ mod software;
 mod steam;
 mod store;
 mod stores;
+mod streaming;
 mod suggest;
 mod sync;
 mod timeutil;
@@ -66,6 +68,7 @@ mod ui_theme;
 mod unplayed;
 mod updater;
 mod upload;
+mod user_scope;
 mod userrules;
 mod watchlist;
 mod whats_new;
@@ -190,6 +193,18 @@ fn main() {
     let saved_window = crate::window_state::load(&paths.window_file());
     let shared = shared::Shared::new(paths, config, games, sessions);
     shared.set_startup_health(data_health);
+    // Optional read-only local API. Off unless launched with --local-api.
+    let _local_api = match localapi::start_from_args(&args, shared.clone(), localapi::PORT) {
+        Ok(Some(server)) => {
+            info!("local API listening on http://{}/", server.address());
+            Some(server)
+        }
+        Ok(None) => None,
+        Err(err) => {
+            log::error!("local API did not start: {err}");
+            None
+        }
+    };
     // On the first run the window opens so the new key is seen once, even
     // when the app normally starts in the tray. Local-only mode has no web
     // sign-in, so it does not show a key.

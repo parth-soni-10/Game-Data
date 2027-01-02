@@ -112,6 +112,11 @@ pub const KNOWN: &[&str] = &[
     "xboxpcapp",
     "gamingapp",
     "gamepass",
+    // Cloud gaming and remote play clients. The game runs on another machine,
+    // so these processes are never a local play session.
+    "geforcenow",
+    "geforcenowstreamer",
+    "streaming_client",
     "launchbox",
     "paradoxlauncher",
     "2klauncher",
@@ -1193,7 +1198,10 @@ pub fn helper_process(name: &str) -> bool {
         || lower == "nprotect"
         || lower == "gameguard"
         || lower == "xigncode"
-        || lower == "mhyprot";
+        || lower == "mhyprot"
+        || lower == "geforcenow"
+        || lower == "geforcenowstreamer"
+        || lower == "streaming_client";
     helper_like
         || lower == "electron"
         || lower.starts_with("electron ")
@@ -2276,6 +2284,25 @@ mod tests {
         ] {
             assert!(is_non_game_process(name), "{name} should be a non-game");
         }
+    }
+
+    #[test]
+    fn streaming_clients_are_not_local_games() {
+        for name in [
+            "GeForceNOW.exe",
+            "GeForceNOWStreamer.exe",
+            "streaming_client.exe",
+        ] {
+            assert!(is_non_game_process(name), "{name} is a streaming client");
+            assert!(
+                helper_process(name),
+                "{name} must stay out of auto detection"
+            );
+        }
+        // The Xbox app plays local games too, so it is already excluded as a
+        // launcher and is never used as cloud-gaming proof.
+        assert!(is_non_game_process("XboxPcApp.exe"));
+        assert!(is_non_game_process("chrome.exe"));
     }
 
     #[test]

@@ -11,14 +11,20 @@ import {
   bakeHtml,
   bakeReleaseFile,
   readLatestRelease,
+  releaseAssetSha256,
   releaseMarkup,
   releaseText,
 } from '../scripts/bake-release.mjs';
 
+const SHA = 'e'.repeat(64);
 const release = {
   tag_name: 'v2.19.0-build.240',
   published_at: '2026-12-26T10:00:00Z',
   body: 'Automated Windows build. Code signature: signed.',
+  assets: [
+    { name: 'gamehours-windows-x64.exe', size: 100, digest: `sha256:${SHA}` },
+    { name: 'gamehours-windows-x64.sha256', size: 93, digest: `sha256:${'f'.repeat(64)}` },
+  ],
 };
 
 test('the home page carries a real baked release fallback between the markers', () => {
@@ -109,6 +115,14 @@ test('readLatestRelease uses the authenticated API first and falls back to the A
   assert.match(feedCalls[1].url, /releases\.atom$/);
 });
 
+test('releaseAssetSha256 reads the digest of the Windows exe asset and never invents a hash', () => {
+  assert.equal(releaseAssetSha256(release), SHA);
+  assert.equal(releaseAssetSha256({ assets: [{ name: 'gamehours-windows-x64.exe', sha256: SHA }] }), SHA);
+  assert.equal(releaseAssetSha256({ assets: [{ name: 'gamehours-windows-x64.exe', digest: 'sha256:nope' }] }), '');
+  assert.equal(releaseAssetSha256({ assets: [] }), '');
+  assert.equal(releaseAssetSha256(null), '');
+});
+
 test('bakeReleaseFile writes the fresh fallback into index.html and keeps it unchanged when already current', async () => {
   const root = mkdtempSync(join(tmpdir(), 'gamehours-bake-'));
   try {
@@ -133,6 +147,7 @@ test('bakeReleaseFile writes the fresh fallback into index.html and keeps it unc
       tag_name: 'v2.19.0-build.240',
       published_at: '2026-12-26T10:00:00Z',
       body: release.body,
+      sha256: SHA,
     });
     const second = await bakeReleaseFile({ root, fetchImpl, log: (line) => logs.push(line) });
     assert.equal(second.changed, false);

@@ -22,7 +22,9 @@ test('the current Cargo version has real CHANGELOG notes for the shipped feature
   assert.equal(version, '2.26.0');
   const section = versionSection(changelog, version);
   const expected = [
+    'In-play overlay',
     'Wrapped ready popup',
+    'Linux x86_64 build',
   ];
   for (const title of expected) {
     assert.ok(section.includes(`**${title}.`), `missing 2.26.0 notes for ${title}`);
